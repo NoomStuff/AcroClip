@@ -44,7 +44,9 @@ recipe_sources = {
 # type2-runtime builds in alpine:3.21 and links these Alpine static libraries. Its build log has
 # expired, so the recipes come from aports 3.21-stable as of the release build on 2025-11-07.
 # The runtime's own version strings confirm zstd 1.5.6 and zlib 1.3.1.
-aports = ("https://gitlab.alpinelinux.org/alpine/aports.git", "3eefe013233a0474c75a51fdc0ba509d01efeb79")
+# Alpine's own GitLab answers GitHub runners with HTTP 418. Its official GitHub mirror holds the
+# same commits, and the raw objects below prove the bytes whichever host served them.
+aports = ("https://github.com/alpinelinux/aports.git", "3eefe013233a0474c75a51fdc0ba509d01efeb79")
 alpine_packages = {
     "main/musl": ("1.2.5", "9", "https://musl.libc.org/releases/musl-1.2.5.tar.gz"),
     "main/zstd": ("1.5.6", "2", "https://github.com/facebook/zstd/archive/v1.5.6.tar.gz"),
