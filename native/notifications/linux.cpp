@@ -62,7 +62,7 @@ using json = nlohmann::json;
 namespace {
 constexpr int bannerWidth = 420, bannerHeight = 128, topMargin = 8;
 constexpr double tau = 6.283185307179586;
-constexpr const char *defaultNamespace = "acroclip-feedback";
+constexpr const char *layerNamespace = "acroclip-feedback";
 
 struct Rgb {
   double r, g, b;
@@ -579,15 +579,22 @@ struct Banner {
   }
 };
 
-/** Probes Hyprland's rule API. Layer-shell itself has no capture exclusion flag. */
-bool configureCaptureExclusion() {
+/**
+ * Turns off Hyprland's layer animation for the banner, which animates itself. The banner shows in
+ * screen recordings: Hyprland's no_screen_share paints a black box over the surface instead of
+ * leaving it out, which looks worse in a clip than the banner does. Builds before 0.35 set that
+ * flag on acroclip_feedback_rule, so a session they ran in gets that rule turned off.
+ */
+bool configureLayerRule() {
   static const char *code = R"(
-if not _G.acroclip_feedback_rule or not _G.acroclip_feedback_rule:is_enabled() then
-    _G.acroclip_feedback_rule = hl.layer_rule({
-        name = "acroclip-feedback",
+if _G.acroclip_feedback_rule and _G.acroclip_feedback_rule:is_enabled() then
+    _G.acroclip_feedback_rule:set_enabled(false)
+end
+if not _G.acroclip_banner_rule or not _G.acroclip_banner_rule:is_enabled() then
+    _G.acroclip_banner_rule = hl.layer_rule({
+        name = "acroclip-banner",
         match = {namespace = "^acroclip-feedback$"},
         no_anim = true,
-        no_screen_share = true,
     })
 end
 )";
@@ -607,7 +614,7 @@ end
   close(output[1]);
   if (spawned != 0) {
     close(output[0]);
-    warnOnce("exclusion", std::string("Compositor capture exclusion unavailable: ") + strerror(spawned));
+    warnOnce("layer-rule", std::string("Hyprland layer rule unavailable: ") + strerror(spawned));
     return false;
   }
   std::string reply;
@@ -639,7 +646,7 @@ end
   const auto begin = reply.find_first_not_of(" \t\r\n"), end = reply.find_last_not_of(" \t\r\n");
   const std::string trimmed = begin == std::string::npos ? "" : reply.substr(begin, end - begin + 1);
   const bool supported = !timedOut && WIFEXITED(code_) && WEXITSTATUS(code_) == 0 && trimmed == "ok";
-  if (!supported) warnOnce("exclusion", "Compositor capture exclusion unavailable: " + (timedOut ? std::string("hyprctl timed out") : trimmed.substr(0, 300)));
+  if (!supported) warnOnce("layer-rule", "Hyprland layer rule unavailable: " + (timedOut ? std::string("hyprctl timed out") : trimmed.substr(0, 300)));
   return supported;
 }
 
@@ -691,8 +698,6 @@ public:
       problem = "Compositor has no layer-shell support";
       return nullptr;
     }
-    const char *custom = getenv("ACROCLIP_FEEDBACK_NAMESPACE");
-    result->layerNamespace = custom && *custom ? custom : defaultNamespace;
     result->hyprland = getenv("HYPRLAND_INSTANCE_SIGNATURE") && *getenv("HYPRLAND_INSTANCE_SIGNATURE");
     return result;
   }
@@ -731,15 +736,15 @@ public:
 
   void show(Banner &banner) override {
     current = &banner;
-    // The first banner waits for the rule so its first frame is excluded. Later checks
-    // only restore a rule a compositor reload dropped, without stalling the animation.
-    if (hyprland && layerNamespace == defaultNamespace) {
-      if (!excludedOnce) {
-        excludedOnce = true;
-        configureCaptureExclusion();
+    // The first banner waits for the rule so Hyprland never animates it. Later checks only
+    // restore a rule a compositor reload dropped, without stalling the banner's own animation.
+    if (hyprland) {
+      if (!ruledOnce) {
+        ruledOnce = true;
+        configureLayerRule();
       } else if (!checking.exchange(true)) {
         std::thread([] {
-          configureCaptureExclusion();
+          configureLayerRule();
           checking = false;
         }).detach();
       }
@@ -761,7 +766,7 @@ public:
     // Clicks pass through to whatever is underneath, like the Windows banner.
     wl_surface_set_input_region(surface, empty);
     wl_region_destroy(empty);
-    layer = zwlr_layer_shell_v1_get_layer_surface(shell, surface, nullptr, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, layerNamespace.c_str());
+    layer = zwlr_layer_shell_v1_get_layer_surface(shell, surface, nullptr, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, layerNamespace);
     zwlr_layer_surface_v1_add_listener(layer, &layerListener, this);
     zwlr_layer_surface_v1_set_size(layer, bannerWidth, bannerHeight);
     zwlr_layer_surface_v1_set_anchor(layer, ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT);
@@ -856,8 +861,7 @@ private:
   int preferredScale = 0;
   ShmBuffer buffers[3];
   Banner *current = nullptr;
-  std::string layerNamespace;
-  bool hyprland = false, excludedOnce = false;
+  bool hyprland = false, ruledOnce = false;
   static inline std::atomic<bool> checking{false};
 
   double largestOutputScale() const {
