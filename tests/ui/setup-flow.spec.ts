@@ -66,11 +66,13 @@ test("onboarding UI persists choices without starting recording or OS startup", 
          });
       expect(existsSync(collection)).toBe(true);
       const state = await page.evaluate(() => window.acroClip.state());
+      // Setup offers software encoding, checked, only when no hardware encoder exists.
+      const capabilities = await page.evaluate(() => window.acroClip.recordingCapabilities());
       expect(state.preferences).toMatchObject({
          collection,
          clipSeconds: 45,
          shortcut: "Control+Alt+Shift+F9",
-         allowSoftwareEncoder: false,
+         allowSoftwareEncoder: capabilities.supported && capabilities.hardwareEncoders.length === 0,
          shareSizeMB: 20,
          autoShare: false,
          setupComplete: true,
