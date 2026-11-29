@@ -3,6 +3,8 @@ import { existsSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import path from "node:path";
+import { readElfVersions, runtimeLibraryManifest, type RuntimeLibraryManifest } from "../src/main/linux-libraries";
+import { classifyLibraries, libraryClass } from "./linux-library-policy";
 
 const version = process.arch === "arm64" ? "30.2.3.1" : "32.2.0";
 const packageVersion = process.arch === "arm64" ? "30.2.3+dfsg-3~bpo24.04.1" : "32.2.0-0obsproject1~noble";
@@ -31,14 +33,19 @@ await chmod(path.join(runtime, "acroclip-notifier"), 0o755);
 await mkdir(path.join(runtime, "lib"), { recursive: true });
 await mkdir(path.join(runtime, "obs-plugins"), { recursive: true });
 await copyFile(path.join(output, "acroclip-recorder"), path.join(runtime, "acroclip-recorder"));
-const mux = run("dpkg-query", ["-L", "obs-studio"])
-   .split("\n")
-   .find((file) => path.basename(file) === "obs-ffmpeg-mux");
-if (!mux) throw new Error("The pinned OBS package has no mux helper");
-await copyFile(mux, path.join(runtime, "obs-ffmpeg-mux"));
+const packageFiles = run("dpkg-query", ["-L", "obs-studio"]).split("\n");
+const helper = (name: string) => {
+   const file = packageFiles.find((entry) => path.basename(entry) === name);
+   if (!file) throw new Error(`The pinned OBS package has no ${name} helper`);
+   return file;
+};
+// libOBS starts its helpers from the recorder's own directory (dirname of /proc/self/exe).
+// obs-nvenc runs obs-nvenc-test before it registers any NVENC encoder.
+const helpers = ["obs-ffmpeg-mux", ...(process.arch === "x64" ? ["obs-nvenc-test"] : [])].map((name) => ({ name, file: helper(name) }));
+for (const { name, file } of helpers) await copyFile(file, path.join(runtime, name));
 const libraryRoot = `/usr/lib/${process.arch === "arm64" ? "aarch64" : "x86_64"}-linux-gnu`;
 const modules = ["linux-capture", "linux-pulseaudio", "linux-pipewire", "obs-ffmpeg", ...(process.arch === "x64" ? ["obs-nvenc"] : []), "obs-x264"];
-const initialFiles = [path.join(runtime, "acroclip-recorder"), mux, path.join(libraryRoot, "libobs-opengl.so")];
+const initialFiles = [path.join(runtime, "acroclip-recorder"), ...helpers.map(({ file }) => file), path.join(libraryRoot, "libobs-opengl.so")];
 await copyFile(path.join(libraryRoot, "libobs-opengl.so"), path.join(runtime, "lib", "libobs-opengl.so"));
 for (const name of modules) {
    const module = name === "linux-pipewire" ? waylandModule : path.join(libraryRoot, "obs-plugins", `${name}.so`);
@@ -49,33 +56,70 @@ for (const name of modules) {
       await cp(data, path.join(runtime, "data/obs-plugins", name), { recursive: true, filter: (file) => path.basename(file) !== ".gitkeep" });
 }
 await cp("/usr/share/obs/libobs", path.join(runtime, "data/libobs"), { recursive: true });
+/** The sonames ldd resolves for a file, transitively, with the files they resolve to. */
+const resolved = (file: string) => {
+   const result = run("ldd", [file]);
+   if (result.includes("not found")) throw new Error(`Missing ELF dependency for ${file}\n${result}`);
+   return [...result.matchAll(/^\s*(\S+) => (\/\S+)/gm)].map((match) => ({ soname: match[1]!, file: match[2]! }));
+};
+const closure = new Map<string, string>();
+for (const input of initialFiles)
+   for (const { soname, file } of resolved(input)) if (libraryClass(soname) !== "system" && !closure.has(soname)) closure.set(soname, file);
+const classes = classifyLibraries(new Map([...closure].map(([soname, file]) => [soname, resolved(file).map((dependency) => dependency.soname)])));
 const recorded: Array<{ path: string; sha256: string; package: string }> = [];
-const libraries = new Set<string>();
-for (const input of initialFiles) {
-   const result = run("ldd", [input]);
-   if (result.includes("not found")) throw new Error(`Missing ELF dependency for ${input}\n${result}`);
-   for (const line of result.split("\n")) {
-      const match = /^\s*(\S+) => (\/\S+)/.exec(line);
-      if (!match?.[1] || !match[2]) continue;
-      // The loader, C runtime, and host GPU/display dependencies belong to the OS.
-      // Mesa can require newer Wayland client symbols than the build distro has.
-      // Bundling an older client breaks even X11 EGL when Mesa loads its vendor.
-      if (/^(?:libc\.so|libm\.so|libpthread\.so|libdl\.so|librt\.so|libGL|libEGL|libOpenGL|libcuda|libnvidia|libwayland-client\.so)/.test(match[1])) continue;
-      if (libraries.has(match[1])) continue;
-      libraries.add(match[1]);
-      await copyFile(match[2], path.join(runtime, "lib", match[1]));
-      const actual = await realpath(match[2]);
-      const owner = run("dpkg-query", ["-S", actual]).trim().split(": ")[0]!;
-      const sourcePackage = run("dpkg-query", ["-W", "-f=${source:Package} ${source:Version}", owner]).trim();
-      recorded.push({
-         path: `lib/${match[1]}`,
-         sha256: createHash("sha256")
-            .update(await readFile(actual))
-            .digest("hex"),
-         package: sourcePackage,
-      });
-   }
+const staged = new Map<string, { class: "host" | "bundled"; directory: string }>();
+for (const [soname, file] of closure) {
+   const kind = classes.get(soname) === "host" ? "host" : "bundled";
+   const directory = kind === "host" ? `lib/fallback/${soname}` : "lib";
+   await mkdir(path.join(runtime, directory), { recursive: true });
+   await copyFile(file, path.join(runtime, directory, soname));
+   staged.set(soname, { class: kind, directory });
+   const actual = await realpath(file);
+   const owner = run("dpkg-query", ["-S", actual]).trim().split(": ")[0]!;
+   const sourcePackage = run("dpkg-query", ["-W", "-f=${source:Package} ${source:Version}", owner]).trim();
+   recorded.push({
+      path: `${directory}/${soname}`,
+      sha256: createHash("sha256")
+         .update(await readFile(actual))
+         .digest("hex"),
+      package: sourcePackage,
+   });
 }
+staged.set("libobs-opengl.so", { class: "bundled", directory: "lib" });
+// Every shipped ELF object, so the manifest knows each version tag any of them needs.
+const elfFiles = [
+   "acroclip-recorder",
+   ...helpers.map(({ name }) => name),
+   ...modules.map((name) => `obs-plugins/${name}.so`),
+   ...[...staged].map(([soname, { directory }]) => `${directory}/${soname}`),
+];
+const versions = new Map(
+   elfFiles.map((file) => {
+      const result = readElfVersions(path.join(runtime, file));
+      if (!result) throw new Error(`Could not read ELF versions from ${file}`);
+      return [file, result] as const;
+   })
+);
+const machine = process.arch === "arm64" ? 183 : 62;
+const needs = new Map<string, Set<string>>();
+for (const result of versions.values()) {
+   if (result.machine !== machine) throw new Error("A staged ELF object has another architecture");
+   for (const [soname, tags] of Object.entries(result.needs)) for (const tag of tags) (needs.get(soname) ?? needs.set(soname, new Set()).get(soname)!).add(tag);
+}
+const manifest: RuntimeLibraryManifest = {
+   version: 1,
+   machine,
+   libraries: [...staged]
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([soname, { class: kind, directory }]) => ({
+         soname,
+         class: kind,
+         directory,
+         defines: [...versions.get(`${directory}/${soname}`)!.defines].sort(),
+         needs: [...(needs.get(soname) ?? [])].sort(),
+      })),
+};
+await writeFile(path.join(runtime, runtimeLibraryManifest), `${JSON.stringify(manifest, null, 1)}\n`);
 const sourceFiles = [
    "native/notifications/linux.py",
    "native/recorder.cpp",
@@ -99,6 +143,8 @@ const sourceFiles = [
    "scripts/build-wayland-module.py",
    "native/CMakeLists.txt",
    "scripts/build-native-linux.ts",
+   "scripts/linux-library-policy.ts",
+   "src/main/linux-libraries.ts",
 ];
 await writeFile(
    path.join(runtime, "provenance.json"),
@@ -120,6 +166,7 @@ await writeFile(
                .digest("hex"),
             size: (await stat(path.join(runtime, "acroclip-recorder"))).size,
          },
+         helpers: helpers.map(({ name }) => name),
          libraries: recorded,
          sourceHashes: Object.fromEntries(
             await Promise.all(
@@ -143,4 +190,6 @@ await writeFile(
 );
 await cp("/usr/share/doc/obs-studio/copyright", path.join(runtime, "LICENSE-OBS"));
 await copyFile(path.join(root, ".cache/wayland-patched-source/COPYING"), path.join(runtime, "COPYING-OBS"));
-console.log(`Built Linux X11/Wayland/PulseAudio recorder against exact OBS ${version}, staged ${libraries.size} ELF dependencies. ${runtime}`);
+console.log(
+   `Built Linux X11/Wayland/PulseAudio recorder against exact OBS ${version}, staged ${closure.size} ELF dependencies, ${manifest.libraries.filter((library) => library.class === "host").length} of them only for hosts that lack a compatible copy. ${runtime}`
+);

@@ -3264,12 +3264,11 @@ int main(int argc, char **argv) {
     )
       throw std::runtime_error("libOBS initialization failed");
 #ifdef __linux__
-    // The bundled libva comes from Ubuntu. Drivers stay on the host, whose
-    // distro may use a different directory than libva's compiled default.
-    if (!std::getenv("LIBVA_DRIVERS_PATH"))
-      setenv("LIBVA_DRIVERS_PATH",
-             "/usr/lib/dri:/usr/lib64/dri:/usr/lib/x86_64-linux-gnu/dri:"
-             "/usr/lib/aarch64-linux-gnu/dri:/usr/local/lib/dri", 0);
+    // The app picks host or bundled copies of driver-facing libraries
+    // (src/main/linux-runtime.ts) and names the ones that fell back to ours.
+    if (const char *fallbacks = std::getenv("ACROCLIP_LIBRARY_FALLBACKS"))
+      blog(LOG_INFO, "Bundled libraries in use instead of the system's: %s",
+           fallbacks);
     obsShutdown.initialized = true;
     if (!acroclip::wayland::enabled()) {
       if (!std::getenv("DISPLAY"))

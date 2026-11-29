@@ -447,7 +447,7 @@ def collect(args):
     candidates = [Path(line.rsplit(" => ", 1)[1]) for line in ldconfig.splitlines() if " => " in line]
     multiarch = run(["dpkg-architecture", "-qDEB_HOST_MULTIARCH"]).strip()
     library_root = Path("/usr/lib") / multiarch
-    candidates.extend(Path(file) for file in run(["dpkg-query", "-L", "obs-studio"]).splitlines() if Path(file).name == "obs-ffmpeg-mux")
+    candidates.extend(Path(file) for file in run(["dpkg-query", "-L", "obs-studio"]).splitlines() if Path(file).name in {"obs-ffmpeg-mux", "obs-nvenc-test"})
     candidates.append(library_root / "libobs-opengl.so")
     candidates.extend((library_root / "obs-plugins").glob("*.so"))
     candidates.extend((library_root / "pulseaudio").glob("*.so"))
