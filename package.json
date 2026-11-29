@@ -45,6 +45,9 @@
       "productName": "AcroClip",
       "afterPack": "scripts/after-pack.cjs",
       "artifactName": "${productName}-${version}-${os}-${arch}.${ext}",
+      "toolsets": {
+         "appimage": "1.0.3"
+      },
       "directories": {
          "output": "release"
       },

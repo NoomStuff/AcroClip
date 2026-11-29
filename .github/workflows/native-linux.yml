@@ -104,11 +104,8 @@ jobs:
          - name: Stage full notices and package the final AppImage and source packet
            timeout-minutes: 20
            run: |
-              if [ "$(uname -m)" = aarch64 ]; then
-                 mkdir -p work/appimage-toolset
-                 7z x work/linux-release-sources/toolset/appimage-12.0.1.7z -owork/appimage-toolset -y
-                 python3 scripts/collect-appimage-sources.py --output work/linux-release-sources/toolset --toolset work/appimage-toolset --archive work/linux-release-sources/toolset/appimage-12.0.1.7z
-              fi
+              # Reuses the recovered packet's records for the same toolset, and starts over for another one.
+              python3 -u scripts/collect-appimage-sources.py --output work/linux-release-sources/toolset
               bun scripts/linux-source-kit.ts . --stage-notices
               bunx electron-builder --linux AppImage --publish never
               bun scripts/linux-source-kit.ts .

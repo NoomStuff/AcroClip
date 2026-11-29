@@ -8,6 +8,8 @@ import { readControlledLinuxBuild } from "./controlled-media-linux";
 
 const fileSchema = z.object({ path: z.string().min(1), sha256: z.string().regex(/^[a-f\d]{64}$/), size: z.number().int().nonnegative() });
 type FileRecord = z.infer<typeof fileSchema>;
+/** The static-runtime toolset injects six Ubuntu libraries, each with one soname link, on x64 and arm64. */
+export const appImageLibraryCount = 6;
 const sourceSchema = fileSchema.extend({ url: z.string().optional() });
 const packageSchema = z.object({
    binaryPackage: z.string(),
@@ -36,10 +38,14 @@ const electronSchema = z.object({
    licenseFiles: z.array(fileSchema).min(1),
    buildInstructions: z.array(fileSchema).min(1),
 });
+const linkSchema = z.object({ path: z.string().regex(/^usr\/lib\/[^/]+$/), target: z.string().regex(/^[^/]+$/) });
+type LinkRecord = z.infer<typeof linkSchema>;
 const toolsetSchema = z.object({
    toolset: fileSchema,
    runtime: fileSchema,
-   packages: z.array(z.object({ binaryArchive: fileSchema, sourceArchives: z.array(sourceSchema).min(1), copyright: fileSchema, file: fileSchema })).max(6),
+   packages: z
+      .array(z.object({ binaryArchive: fileSchema, sourceArchives: z.array(sourceSchema).min(1), copyright: fileSchema, file: fileSchema, link: linkSchema }))
+      .length(appImageLibraryCount),
    sources: z.array(sourceSchema).min(4),
    licenseFiles: z.array(fileSchema).min(1),
    buildInstructions: z.array(fileSchema).min(1),
@@ -55,7 +61,7 @@ export interface LinuxSourceKit {
    applicationSource: FileRecord;
    sourcePackageCounts: { native: number; static: number };
    nativeElfPaths: string[];
-   appimage: { runtime: FileRecord; libraries: FileRecord[] };
+   appimage: { runtime: FileRecord; libraries: FileRecord[]; links: LinkRecord[] };
 }
 
 const kitSchema = z.object({
@@ -67,8 +73,21 @@ const kitSchema = z.object({
    applicationSource: fileSchema,
    sourcePackageCounts: z.object({ native: z.number().int().positive(), static: z.number().int().positive() }),
    nativeElfPaths: z.array(z.string()).min(1),
-   appimage: z.object({ runtime: fileSchema, libraries: z.array(fileSchema).max(6) }),
+   appimage: z.object({
+      runtime: fileSchema,
+      libraries: z.array(fileSchema).length(appImageLibraryCount),
+      links: z.array(linkSchema).length(appImageLibraryCount),
+   }),
 });
+
+/** What the toolset puts in the AppImage: its runtime prefix, and usr/lib's library files and soname links. */
+function toolsetInventory(toolset: z.infer<typeof toolsetSchema>): LinuxSourceKit["appimage"] {
+   return {
+      runtime: toolset.runtime,
+      libraries: toolset.packages.map((component) => component.file),
+      links: toolset.packages.map((component) => component.link),
+   };
+}
 
 export async function verifyPacketFiles(directory: string, files: FileRecord[]): Promise<void> {
    const seen = new Set<string>();
@@ -234,7 +253,7 @@ export async function collectLinuxSourceFiles(
       files: [...files.values()].sort((a, b) => a.path.localeCompare(b.path)),
       nativeCount: native.packages.length,
       staticCount,
-      appimage: { runtime: toolset.runtime, libraries: toolset.packages.map((component) => component.file) },
+      appimage: toolsetInventory(toolset),
    };
 }
 
@@ -333,8 +352,6 @@ export async function assembleLinuxSourceKit(
 
 export async function validateLinuxSourceKit(project: string, directory: string): Promise<LinuxSourceKit> {
    const kit = kitSchema.parse(JSON.parse(await readFile(path.join(directory, "linux-kit.json"), "utf8")));
-   if (kit.appimage.libraries.length !== (kit.platform === "linux-arm64" ? 0 : 6))
-      throw new Error("AppImage injected library count does not match its architecture.");
    await verifyPacketFiles(directory, kit.files);
    const files = new Map(kit.files.map((file) => [file.path, file]));
    if (new Set(kit.staged.map((file) => file.path)).size !== kit.staged.length || new Set(kit.nativeElfPaths).size !== kit.nativeElfPaths.length)
@@ -361,7 +378,7 @@ export async function validateLinuxSourceKit(project: string, directory: string)
       ...toolset.packages.flatMap((component) => [component.binaryArchive, component.copyright, ...component.sourceArchives]),
    ])
       requireFile({ ...file, path: `toolset/${file.path}` });
-   if (JSON.stringify(kit.appimage) !== JSON.stringify({ runtime: toolset.runtime, libraries: toolset.packages.map((component) => component.file) }))
+   if (JSON.stringify(kit.appimage) !== JSON.stringify(toolsetInventory(toolset)))
       throw new Error("AppImage packaging inventory differs from its checked exact source toolset");
    for (const notice of toolset.licenseFiles) {
       const staged = kit.staged.find((file) => file.path === `resources/notices/appimage/${notice.path}`);
