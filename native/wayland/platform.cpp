@@ -165,6 +165,9 @@ std::shared_ptr<Capture> createScreen(const std::string &restoreToken) {
     obs_data_set_bool(settings, "ShowCursor", true);
     if (!restoreToken.empty())
       obs_data_set_string(settings, "RestoreToken", restoreToken.c_str());
+    blog(LOG_INFO, restoreToken.empty()
+                       ? "[acroclip] Asking the portal which screen to capture"
+                       : "[acroclip] Restoring the remembered portal screen");
     source = obs_source_create_private("pipewire-desktop-capture-source",
                                        "Portal-selected screen", settings);
     obs_data_release(settings);
