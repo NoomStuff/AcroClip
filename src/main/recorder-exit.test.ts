@@ -238,6 +238,25 @@ describe("recorder helper termination", () => {
       helperTestTimeout
    );
    it(
+      "sends the resolved screen id when the saved choice is empty",
+      async () => {
+         const { child, root, errors } = await fixture("normal");
+         await child.stop();
+         await child.start({ ...defaultPreferences, collection: root, captureAudio: false, sourceKind: "screen", sourceId: "" }, [
+            { id: "portal:screen", kind: "screen", name: "Screen from the system picker", thumbnail: "" },
+         ]);
+         const started = (await readFile(join(root, "commands.jsonl"), "utf8"))
+            .trim()
+            .split("\n")
+            .map((line) => JSON.parse(line) as { action: string; sourceId?: string })
+            .filter((command) => command.action === "start")
+            .at(-1);
+         expect(started).toMatchObject({ sourceId: "portal:screen" });
+         expect(errors).toEqual([]);
+      },
+      helperTestTimeout
+   );
+   it(
       "waits instead of failing when an app source saved without its app is closed",
       async () => {
          const { child, root, errors } = await fixture("normal");

@@ -4,6 +4,8 @@ import { applicationId, applicationLabel, normalizeApplicationLabel } from "./ap
 import { isPackagedApp, registerWindowsIdentity, windowsAppId } from "./identity";
 import { app, BrowserWindow, dialog, globalShortcut, ipcMain, nativeImage, protocol, shell, Tray, session, systemPreferences, screen } from "electron";
 import { mkdirSync, realpathSync } from "node:fs";
+import { portalTokenStore } from "./portal-token";
+import { HyprlandShortcuts } from "./hyprland-shortcuts";
 import { mkdir, realpath, rm, stat, statfs, writeFile } from "node:fs/promises";
 import { arch, availableParallelism, cpus, freemem, homedir, release, totalmem, version as kernelVersion } from "node:os";
 import { randomUUID } from "node:crypto";
@@ -90,6 +92,10 @@ protocol.registerSchemesAsPrivileged([
 ]);
 // The player switches and mixes a clip's audio tracks in place, instead of preparing a copy per selection.
 app.commandLine.appendSwitch("enable-blink-features", "AudioVideoTracks");
+// Wayland has no global key grabs. KDE and GNOME offer shortcuts through the portal instead. Hyprland's
+// portal needs a hand-written bind per shortcut, so AcroClip adds Hyprland binds itself (see below).
+if (process.platform === "linux" && process.env["WAYLAND_DISPLAY"] && !process.env["HYPRLAND_INSTANCE_SIGNATURE"])
+   app.commandLine.appendSwitch("enable-features", "GlobalShortcutsPortal");
 const here = dirname(fileURLToPath(import.meta.url));
 const testProfile = process.env["ACROCLIP_PROFILE"];
 if (testProfile) app.setPath("userData", resolve(testProfile));
@@ -452,6 +458,7 @@ const storage = new StorageMonitor({
    onWarning: (message, detail) => notice(message, false, "info", "native", { tone: "warning", detail }),
    onUnreadable: () => log(`storage: couldn't read free space for ${collections.root}`, "warn"),
 });
+const portalToken = portalTokenStore(join(app.getPath("userData"), "portal-restore-token"), (message) => log(message, "warn"));
 const recorder = new Recorder({
    gameCatalogPath: join(app.getPath("userData"), "game-catalog.json"),
    onDesktopGameTick: () => void watchDesktopGame().catch(() => undefined),
@@ -472,6 +479,7 @@ const recorder = new Recorder({
       }, 33);
    },
    nativePath: helperPath("acroclip-recorder"),
+   portalToken,
    onOutput: (text) => diagnostics.recorderOutput(text),
    onLifecycle: (event) => {
       if (event.kind === "started") {
@@ -1304,7 +1312,8 @@ function releaseServices() {
    storage.close();
    feedback.close();
    presence.close();
-   globalShortcut.unregisterAll();
+   globalKeys.unregisterAll();
+   hyprlandShortcuts?.close();
 }
 async function requestExit() {
    try {
@@ -1347,6 +1356,7 @@ const collectionIndependent = new Set([
    "record-start",
    "record-stop",
    "record-save",
+   "portal-choose-screen",
    "recording-capabilities",
    "capture-shortcut",
    "preview-source",
@@ -1414,6 +1424,10 @@ function handle(channel: string, fn: (...args: unknown[]) => unknown) {
    });
 }
 let hotkeysSuspended = false;
+const hyprlandShortcuts = HyprlandShortcuts.detect(process.env, (message) => log(message, "warn"));
+const globalKeys: Pick<typeof globalShortcut, "register" | "unregister" | "unregisterAll"> = hyprlandShortcuts ?? globalShortcut;
+// Hyprland keeps runtime binds after AcroClip ends, for example on a signal from the session.
+app.on("will-quit", () => hyprlandShortcuts?.close());
 const installedShortcuts = new Map<ShortcutAction, string>();
 function globalAction(id: ShortcutAction): void {
    const active = capturing();
@@ -1432,8 +1446,8 @@ function suspendShortcuts(enabled: boolean): void {
    if (hotkeysSuspended === enabled) return;
    hotkeysSuspended = enabled;
    for (const [id, key] of installedShortcuts) {
-      if (enabled) globalShortcut.unregister(key);
-      else if (!globalShortcut.register(key, () => globalAction(id)))
+      if (enabled) globalKeys.unregister(key);
+      else if (!globalKeys.register(key, () => globalAction(id)))
          notice(`${shortcutLabel(id)} shortcut is unavailable. Choose another in Settings.`, true, "info", "action");
    }
 }
@@ -1452,16 +1466,16 @@ function installShortcuts(next: Preferences, current: Preferences | null): () =>
    if (JSON.stringify([...desired]) === JSON.stringify([...installedShortcuts])) return () => {};
    const previous = new Map(installedShortcuts);
    const clear = () => {
-      for (const key of installedShortcuts.values()) globalShortcut.unregister(key);
+      for (const key of installedShortcuts.values()) globalKeys.unregister(key);
       installedShortcuts.clear();
    };
    const restore = () => {
       clear();
-      for (const [id, key] of previous) if (globalShortcut.register(key, () => globalAction(id))) installedShortcuts.set(id, key);
+      for (const [id, key] of previous) if (globalKeys.register(key, () => globalAction(id))) installedShortcuts.set(id, key);
    };
    clear();
    for (const [id, key] of desired) {
-      if (globalShortcut.register(key, () => globalAction(id))) installedShortcuts.set(id, key);
+      if (globalKeys.register(key, () => globalAction(id))) installedShortcuts.set(id, key);
       else if (!current) notice(`${shortcutLabel(id)} shortcut is unavailable. Choose another in Settings.`, true);
       else if (bindingFor(current, id) !== key) {
          restore();
@@ -1664,6 +1678,9 @@ function registerIPC() {
       });
    });
    handle("record-start", () => startRecording());
+   handle("portal-choose-screen", async () => {
+      await recorder.choosePortalScreen(preferences, await captureSources.list());
+   });
    handle("record-stop", () => stopRecording());
    handle("record-save", () => saveClip("app"));
    handle("share", (id, target) => {

@@ -336,6 +336,8 @@ export interface DesktopAPI {
    captureShortcut(enabled: boolean): Promise<void>;
    chooseFolder(): Promise<string | null>;
    startRecording(): Promise<void>;
+   /** Forgets the screen the system picker remembered, and asks again now if a portal screen is capturing. */
+   choosePortalScreen(): Promise<void>;
    stopRecording(): Promise<void>;
    saveClip(): Promise<void>;
    createShareable(clipId: string, targetMB?: number): Promise<void>;

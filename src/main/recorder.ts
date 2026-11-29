@@ -58,6 +58,11 @@ interface RecorderOptions {
    onAudioLevels?: (levels: AudioLevels) => void;
    /** The helper's own log (OBS's), for the local recorder log. Never shown to the user. */
    onOutput?: (text: string) => void;
+   /**
+    * The Wayland screen portal's restore token. With one, the system picker can reuse the last
+    * choice instead of asking every time capture starts. Each use returns a new token.
+    */
+   portalToken?: { read: () => string; write: (token: string) => void; clear: () => Promise<void> };
    /** The helper started or ended, for the app log. */
    /** The shared poll clock's turn to sample which game fills a desktop capture. */
    onDesktopGameTick?: () => void;
@@ -101,6 +106,7 @@ interface NativeMessage {
    bufferedSource?: string;
    bufferedSourceId?: string;
    bufferedSourceKind?: "screen" | "app";
+   portalRestoreToken?: string;
 }
 
 /** Requests the app repeats on its own. Their errors are never answered by the user. */
@@ -148,6 +154,7 @@ export class Recorder {
    private recentApplications: { at: number; items: GameCandidate[] } | null = null;
    private candidatesResolve: ((items: GameCandidate[]) => void) | null = null;
    private autoPreferences: Preferences | null = null;
+   private forgottenPortalToken = "";
    /** An app source whose app isn't open yet. Capture waits and starts once it opens. */
    private waitingApp: Preferences | null = null;
    private autoSources: CaptureSource[] = [];
@@ -555,7 +562,8 @@ export class Recorder {
          }, 20_000);
          this.commands.set(id, { resolve, reject, timeout, onNotAccepted });
          try {
-            this.send({ ...value, id });
+            const portal = value["action"] === "start" || value["action"] === "source" ? { portalRestoreToken: this.options.portalToken?.read() ?? "" } : {};
+            this.send({ ...value, ...portal, id });
          } catch (error) {
             clearTimeout(timeout);
             this.commands.delete(id);
@@ -814,6 +822,9 @@ export class Recorder {
          if (value.audioIssues) this.updateAudioIssues(value.audioIssues);
       }
       if (value.event === "status") {
+         // A forgotten choice's token can still arrive from a status sent before the switch.
+         const token = value.portalRestoreToken;
+         if (token && token !== this.forgottenPortalToken && token !== this.options.portalToken?.read()) this.options.portalToken?.write(token);
          if (typeof value.monitorMessage === "string") this.options.onAudioMonitorError?.(value.monitorMessage, value.listeningMessage ?? "");
          this.fullscreen = value.fullscreen === true;
          this.update({
@@ -928,6 +939,9 @@ export class Recorder {
          throw new Error("This app can't be captured on its own. Choose Screen instead.");
       return {
          ...nativeAudioPreferences(preferences),
+         // A saved choice can be empty, which means the first screen. The recorder needs the id that
+         // was actually resolved, or a Wayland session can't tell it means the portal picker.
+         sourceId: selected.id,
          pixelSize: selected.pixelSize,
          sourceName: this.source,
          displayId: selected.displayId,
@@ -1094,6 +1108,19 @@ export class Recorder {
       if (value.source === this.sourceAudioId) value = { ...value, source: "capture" };
       if (!Number.isFinite(value.volume) || value.volume < 0 || value.volume > 4) throw new Error("Audio volume must be between 0 and 400 percent");
       if (this.process) await this.command({ action: "audio", ...value });
+   }
+   /**
+    * Asks the screen portal again while capturing a portal screen. Without capture, the next start
+    * asks anyway once the remembered choice is gone.
+    */
+   async choosePortalScreen(preferences: Preferences, sources: CaptureSource[]): Promise<void> {
+      this.forgottenPortalToken = this.options.portalToken?.read() ?? "";
+      await this.options.portalToken?.clear();
+      if (!this.process || !["recording", "waiting"].includes(this.current.state) || this.current.sourceKind !== "screen") return;
+      if (preferences.sourceKind === "app") return;
+      const configuration = await this.configuration(preferences.sourceKind === "auto" ? { ...preferences, sourceKind: "screen" } : preferences, sources);
+      this.fastStatusUntil = Date.now() + 8000;
+      await this.command({ action: "source", ...configuration, ...(preferences.sourceKind === "auto" ? { resolvedKind: "screen" } : {}), portalChoose: true });
    }
    async switchSource(preferences: Preferences, sources: CaptureSource[] = []): Promise<void> {
       this.autoFailure = "";

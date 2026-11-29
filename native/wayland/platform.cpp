@@ -151,11 +151,20 @@ void Capture::closeSession() {
       throw std::runtime_error("The portal session could not be closed");
   });
 }
-std::shared_ptr<Capture> createScreen() {
+std::string Capture::restoreToken() const {
+  // The module saves each new token into its settings when the portal answers.
+  auto *settings = obs_source_get_settings(value);
+  std::string token = settings ? obs_data_get_string(settings, "RestoreToken") : "";
+  obs_data_release(settings);
+  return token;
+}
+std::shared_ptr<Capture> createScreen(const std::string &restoreToken) {
   obs_source_t *source = nullptr;
   invoke([&] {
     auto *settings = obs_data_create();
     obs_data_set_bool(settings, "ShowCursor", true);
+    if (!restoreToken.empty())
+      obs_data_set_string(settings, "RestoreToken", restoreToken.c_str());
     source = obs_source_create_private("pipewire-desktop-capture-source",
                                        "Portal-selected screen", settings);
     obs_data_release(settings);

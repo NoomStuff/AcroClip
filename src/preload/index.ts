@@ -15,6 +15,7 @@ const api: DesktopAPI = {
    autosavePreferences: (value, changedKeys) => ipcRenderer.invoke("preferences-autosave", value, changedKeys),
    chooseFolder: () => ipcRenderer.invoke("choose-folder"),
    startRecording: () => ipcRenderer.invoke("record-start"),
+   choosePortalScreen: () => ipcRenderer.invoke("portal-choose-screen"),
    stopRecording: () => ipcRenderer.invoke("record-stop"),
    saveClip: () => ipcRenderer.invoke("record-save"),
    createShareable: (id, target) => ipcRenderer.invoke("share", id, target),

@@ -68,6 +68,8 @@ export function Recording({
    const dock = useDock(layout, minimums);
    const [sourcePhase, setSourcePhase] = useState<"loading" | "ready" | "error">("loading");
    const [sourceRequest, setSourceRequest] = useState(0);
+   /** The remembered portal screen was forgotten while capture was off, so the next start asks. */
+   const [portalForgotten, setPortalForgotten] = useState(false);
    const [sources, setSources] = useState<CaptureSource[]>([]);
    const knownSources = useRef<CaptureSource[]>([]);
    const [capabilities, setCapabilities] = useState<RecordingCapabilities | null>(null);
@@ -321,7 +323,7 @@ export function Recording({
                         title={source.kind === "screen" ? "Screen capture" : source.name}
                         detail={
                            source.kind === "screen"
-                              ? "Choose a screen in the system picker when you start capturing. Live preview is unavailable in this session."
+                              ? "The system picker chooses the screen. Live preview isn't available in Wayland sessions."
                               : "This application is captured directly. Live preview is unavailable in this Wayland session."
                         }
                      />
@@ -565,6 +567,22 @@ export function Recording({
                                  </div>
                               ))}
                            </div>
+                        )}
+                        {portal && state.preferences.sourceKind === "screen" && sourcePhase === "ready" && (
+                           <>
+                              <Button
+                                 className="source-retry"
+                                 onClick={() =>
+                                    void run(async () => {
+                                       await api.choosePortalScreen();
+                                       setPortalForgotten(!active);
+                                    })
+                                 }
+                              >
+                                 Choose another screen
+                              </Button>
+                              {portalForgotten && !active && <p className="source-empty">The system picker asks again when capture starts.</p>}
+                           </>
                         )}
                         {sourcePhase === "error" && (
                            <Button className="source-retry" onClick={() => setSourceRequest((value) => value + 1)}>

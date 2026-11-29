@@ -536,6 +536,10 @@ private:
   bool bufferedScreen = false;
 #ifdef __linux__
   std::shared_ptr<acroclip::wayland::Capture> portalCapture;
+  // The last portal screen while another source records. Auto switches back to
+  // it without asking the user to pick the screen again. Out of the scene, OBS
+  // hides the source, which pauses its stream.
+  std::shared_ptr<acroclip::wayland::Capture> parkedPortal;
 #endif
 public:
   Recorder() {
@@ -689,6 +693,7 @@ private:
 #ifdef __linux__
     std::atomic_store(&portalCapture,
                       std::shared_ptr<acroclip::wayland::Capture>{});
+    parkedPortal.reset();
 #endif
     item = nullptr;
     obs_wait_for_destroy_queue();
@@ -2426,7 +2431,21 @@ public:
     next = acroclip::macos::createCapture(c);
 #elif defined(__linux__)
     if (acroclip::wayland::enabled() && kind == "screen") {
-      nextPortal = acroclip::wayland::createScreen();
+      // Choosing another screen asks the portal again, without the old token.
+      const bool choose = c.value("portalChoose", false);
+      auto reusable = choose ? nullptr : std::atomic_load(&portalCapture);
+      if (!reusable && !choose)
+        reusable = parkedPortal;
+      if (reusable) {
+        const auto health = reusable->health();
+        if (!health.closed && !health.failed)
+          nextPortal = reusable;
+      }
+      parkedPortal.reset();
+      if (!nextPortal)
+        nextPortal = acroclip::wayland::createScreen(
+            choose ? std::string()
+                   : c.value("portalRestoreToken", std::string()));
       next = obs_source_get_ref(nextPortal->source());
     } else if (kind == "app") {
       std::string id = c.value("sourceId", "");
@@ -2641,6 +2660,9 @@ public:
       capture = next;
     }
 #ifdef __linux__
+    if (!nextPortal)
+      if (auto previous = std::atomic_load(&portalCapture))
+        parkedPortal = std::move(previous);
     std::atomic_store(&portalCapture, std::move(nextPortal));
 #endif
     item = obs_scene_add(scene, capture);
@@ -3003,11 +3025,14 @@ public:
     fullscreen = acroclip::macos::foregroundFullscreen();
     captureError = acroclip::macos::captureError();
 #endif
+    std::string portalToken;
 #ifdef __linux__
     if (acroclip::wayland::enabled() && screenCapture) {
       auto portal = std::atomic_load(&portalCapture);
-      if (portal)
+      if (portal) {
         captureError = portal->health().message();
+        portalToken = portal->restoreToken();
+      }
     }
 #endif
 #ifdef _WIN32
@@ -3094,7 +3119,8 @@ public:
           {"waiting",
            active && (!targetAvailable() || captureInterrupted)},
           {"availableSeconds", std::min(double(seconds), available)},
-          {"pendingSaves", clipWriter->pending()}};
+          {"pendingSaves", clipWriter->pending()},
+          {"portalRestoreToken", portalToken}};
   }
   bool beginEncodedOutput() {
     if (!obs_output_can_begin_data_capture(output, 0) ||

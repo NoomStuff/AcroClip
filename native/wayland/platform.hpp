@@ -29,10 +29,13 @@ public:
   ~Capture();
   obs_source_t *source() const;
   Health health() const;
+  // The portal's latest restore token, empty until the user has chosen.
+  std::string restoreToken() const;
   void closeSession();
 
 private:
   obs_source_t *value;
 };
-std::shared_ptr<Capture> createScreen();
+// A restore token from an earlier session lets the portal skip its picker.
+std::shared_ptr<Capture> createScreen(const std::string &restoreToken);
 } // namespace acroclip::wayland
