@@ -3,7 +3,7 @@ import { shareableTargetAllowed } from "../shared/shareable-target";
 import { applicationId, applicationLabel, normalizeApplicationLabel } from "./application-identity";
 import { isPackagedApp, registerWindowsIdentity, windowsAppId } from "./identity";
 import { app, BrowserWindow, dialog, globalShortcut, ipcMain, nativeImage, protocol, shell, Tray, session, systemPreferences, screen } from "electron";
-import { mkdirSync, realpathSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { portalTokenStore } from "./portal-token";
 import { HyprlandShortcuts } from "./hyprland-shortcuts";
 import { mkdir, realpath, rm, stat, statfs, writeFile } from "node:fs/promises";
@@ -95,8 +95,8 @@ protocol.registerSchemesAsPrivileged([
 app.commandLine.appendSwitch("enable-blink-features", "AudioVideoTracks");
 // Wayland has no global key grabs. KDE and GNOME offer shortcuts through the portal instead. Hyprland's
 // portal needs a hand-written bind per shortcut, so AcroClip adds Hyprland binds itself (see below).
-if (process.platform === "linux" && process.env["WAYLAND_DISPLAY"] && !process.env["HYPRLAND_INSTANCE_SIGNATURE"])
-   app.commandLine.appendSwitch("enable-features", "GlobalShortcutsPortal");
+const portalShortcuts = process.platform === "linux" && !!process.env["WAYLAND_DISPLAY"] && !process.env["HYPRLAND_INSTANCE_SIGNATURE"];
+if (portalShortcuts) app.commandLine.appendSwitch("enable-features", "GlobalShortcutsPortal");
 const here = dirname(fileURLToPath(import.meta.url));
 const testProfile = process.env["ACROCLIP_PROFILE"];
 if (testProfile) app.setPath("userData", resolve(testProfile));
@@ -1458,11 +1458,28 @@ function suspendShortcuts(enabled: boolean): void {
    }
 }
 /**
+ * The portal reports nothing back, so an unseen request looks like a broken shortcut. Its window can
+ * open behind AcroClip's, which is why this says to look for it. Once per profile is enough.
+ */
+function explainShortcutRequest(): void {
+   const marker = join(app.getPath("userData"), "portal-shortcuts-explained");
+   if (existsSync(marker)) return;
+   try {
+      writeFileSync(marker, "");
+   } catch (error) {
+      log(`shortcuts: couldn't remember the desktop's request: ${errorMessage(error)}`, "warn");
+   }
+   notice("If your desktop asks about AcroClip's shortcuts, allow them. Its window can open behind this one.", false, "info", "action");
+}
+/**
  * Registers the global shortcuts for `next`. At startup (`current` null) one that can't register is reported.
  * Later, only a changed binding that can't register is refused. One that was already taken keeps failing quietly
  * instead of blocking unrelated settings, and is tried again on each save.
  */
 function installShortcuts(next: Preferences, current: Preferences | null): () => void {
+   // KDE asks the user to allow the shortcuts. Before setup its window would open behind AcroClip's,
+   // asking about shortcuts the user hasn't picked yet.
+   if (portalShortcuts && !next.setupComplete) return () => {};
    const desired = new Map(
       shortcutRegistry
          .filter((item) => item.scope === "global")
@@ -1488,6 +1505,7 @@ function installShortcuts(next: Preferences, current: Preferences | null): () =>
          throw new Error(`${shortcutLabel(id)} shortcut isn't available. Choose another key combination.`);
       }
    }
+   if (portalShortcuts && installedShortcuts.size) explainShortcutRequest();
    return restore;
 }
 function registerIPC() {
