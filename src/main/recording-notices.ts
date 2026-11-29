@@ -152,6 +152,18 @@ export class RecordingNotices {
       const footage = current.state === "recording" && current.availableSeconds > 0 && !idle(current) && name !== "";
       if (footage) this.source = name;
       if (this.stopping || this.switchingSource) return;
+      if (current.portalPicking) {
+         // The user is choosing a screen. Nothing is lost, and capture hasn't really started yet.
+         this.idleSince = this.lostSince = undefined;
+         if (!this.confirmed) this.progress(current.message || "Choose a screen in the system picker");
+         else {
+            // Another screen is being chosen. Whatever it settles on is the new baseline.
+            this.held = "";
+            this.seen = false;
+            this.adopting = true;
+         }
+         return;
+      }
       // A game in Auto, or the chosen source otherwise. Auto's screen fallback is not a game.
       const target = idle(current) ? "" : this.mode === "auto" ? (footage && current.sourceKind === "app" ? name : "") : footage ? name : this.held;
       if (!this.confirmed) this.beforeConfirmed(current, footage, target);

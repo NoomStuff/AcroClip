@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import path from "node:path";
-import { readElfVersions, runtimeLibraryManifest, type RuntimeLibraryManifest } from "../src/main/linux-libraries";
+import { newestGlibc, readElfVersions, runtimeLibraryManifest, type RuntimeLibraryManifest } from "../src/main/linux-libraries";
 import { classifyLibraries, libraryClass } from "./linux-library-policy";
 
 const version = process.arch === "arm64" ? "30.2.3.1" : "32.2.0";
@@ -111,9 +111,12 @@ for (const result of versions.values()) {
    if (result.machine !== machine) throw new Error("A staged ELF object has another architecture");
    for (const [soname, tags] of Object.entries(result.needs)) for (const tag of tags) (needs.get(soname) ?? needs.set(soname, new Set()).get(soname)!).add(tag);
 }
+const glibc = newestGlibc([...needs.values()].flatMap((tags) => [...tags]));
+if (!glibc) throw new Error("No staged ELF object names a glibc version");
 const manifest: RuntimeLibraryManifest = {
    version: 1,
    machine,
+   glibc,
    libraries: [...staged]
       .sort(([left], [right]) => left.localeCompare(right))
       .map(([soname, { class: kind, directory }]) => ({

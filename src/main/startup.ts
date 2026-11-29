@@ -1,4 +1,4 @@
-import { copyFile, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { randomUUID } from "node:crypto";
 
@@ -46,14 +46,70 @@ export async function linuxDesktopIdentity(dataDirectory: string, executable: st
       await rm(temporary, { force: true });
    }
 }
-export async function linuxStartup(enabled: boolean, configDirectory: string, executable: string, args: string[]): Promise<void> {
+/** A systemd ExecStart line. systemd expands % specifiers and $ variables even inside quotes. */
+export function systemdExec(executable: string, args: string[]): string {
+   return [executable, ...args]
+      .map((value) => {
+         if (/[\r\n\0]/.test(value)) throw new Error("The app path can't be used for desktop integration.");
+         return `"${value.replace(/[\\"]/g, "\\$&").replaceAll("%", "%%").replaceAll("$", "$$$$")}"`;
+      })
+      .join(" ");
+}
+
+/**
+ * Who starts login items in this session. "xdg" desktops read ~/.config/autostart. Compositors such
+ * as Hyprland and sway don't, unless a session manager like uwsm runs systemd's XDG autostart
+ * target. When they do start graphical-session.target, a systemd user unit can stand in. "none"
+ * means nothing would start AcroClip at login.
+ */
+export type LinuxAutostart = "xdg" | "systemd" | "none";
+/** Compositors that never read ~/.config/autostart on their own. */
+const bareCompositors = new Set(["hyprland", "sway", "niri", "river", "wayfire", "dwl", "labwc", "mango", "cosmic-comp"]);
+export function linuxAutostart(environment: NodeJS.ProcessEnv, active: (unit: string) => boolean): LinuxAutostart {
+   if (active("xdg-desktop-autostart.target")) return "xdg";
+   const desktops = (environment["XDG_CURRENT_DESKTOP"] ?? "").toLowerCase().split(":");
+   // Full desktops like XFCE and Cinnamon run autostart entries themselves, without systemd.
+   if (!desktops.some((desktop) => bareCompositors.has(desktop))) return "xdg";
+   return active("graphical-session.target") ? "systemd" : "none";
+}
+
+const unitName = "acroclip.service";
+/**
+ * Starts AcroClip at login. The autostart entry is always written, since a desktop that reads it
+ * is the norm. Where nothing reads it, a systemd user unit starts AcroClip with the graphical
+ * session instead. When both run, the second launch hands off to the first and quits.
+ */
+export async function linuxStartup(
+   enabled: boolean,
+   configDirectory: string,
+   executable: string,
+   args: string[],
+   autostart: LinuxAutostart = "xdg"
+): Promise<void> {
    const directory = join(configDirectory, "autostart");
    const path = join(directory, "acroclip.desktop");
+   const units = join(configDirectory, "systemd", "user");
+   const unit = join(units, unitName);
+   const wanted = join(units, "graphical-session.target.wants", unitName);
    if (!enabled) {
-      await rm(path, { force: true });
+      await Promise.all([rm(path, { force: true }), rm(unit, { force: true }), rm(wanted, { force: true })]);
       return;
    }
    const command = desktopExec(executable, args);
+   const service = autostart === "systemd" ? systemdExec(executable, args) : "";
    await mkdir(directory, { recursive: true });
    await writeFile(path, `[Desktop Entry]\nType=Application\nName=AcroClip\nExec=${command}\nTerminal=false\nX-GNOME-Autostart-enabled=true\n`);
+   if (autostart !== "systemd") {
+      await Promise.all([rm(unit, { force: true }), rm(wanted, { force: true })]);
+      return;
+   }
+   await mkdir(join(units, "graphical-session.target.wants"), { recursive: true });
+   // KillMode=process: AcroClip restarts itself after an update, and that new process must outlive
+   // the one systemd started.
+   await writeFile(
+      unit,
+      `[Unit]\nDescription=AcroClip\nPartOf=graphical-session.target\nAfter=graphical-session.target\n\n[Service]\nType=exec\nExecStart=${service}\nKillMode=process\n\n[Install]\nWantedBy=graphical-session.target\n`
+   );
+   await rm(wanted, { force: true });
+   await symlink(join("..", unitName), wanted);
 }

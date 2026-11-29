@@ -3026,11 +3026,14 @@ public:
     captureError = acroclip::macos::captureError();
 #endif
     std::string portalToken;
+    bool portalPicking = false;
 #ifdef __linux__
     if (acroclip::wayland::enabled() && screenCapture) {
       auto portal = std::atomic_load(&portalCapture);
       if (portal) {
-        captureError = portal->health().message();
+        const auto health = portal->health();
+        captureError = health.message();
+        portalPicking = !health.authorized && !health.failed && !health.closed;
         portalToken = portal->restoreToken();
       }
     }
@@ -3120,7 +3123,8 @@ public:
            active && (!targetAvailable() || captureInterrupted)},
           {"availableSeconds", std::min(double(seconds), available)},
           {"pendingSaves", clipWriter->pending()},
-          {"portalRestoreToken", portalToken}};
+          {"portalRestoreToken", portalToken},
+          {"portalPicking", portalPicking}};
   }
   bool beginEncodedOutput() {
     if (!obs_output_can_begin_data_capture(output, 0) ||

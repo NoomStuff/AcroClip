@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { ElfVersions, RuntimeLibrary, RuntimeLibraryManifest } from "./linux-libraries";
-import { hostLibraryDirectories, linuxRecorderRuntime, resolveRuntimeLibraries, type HostLibraries } from "./linux-runtime";
+import { newestGlibc, type ElfVersions, type RuntimeLibrary, type RuntimeLibraryManifest } from "./linux-libraries";
+import { glibcProblem, hostLibraryDirectories, linuxRecorderRuntime, resolveRuntimeLibraries, type HostLibraries } from "./linux-runtime";
 
 const host = (soname: string, defines: string[] = []): RuntimeLibrary => ({ soname, class: "host", directory: `lib/fallback/${soname}`, defines, needs: [] });
 const manifest = (libraries: RuntimeLibrary[]): RuntimeLibraryManifest => ({ version: 1, machine: 62, libraries });
@@ -163,5 +163,25 @@ describe("Linux recorder environment", () => {
             () => []
          )[0]
       ).toBe("/usr/lib/aarch64-linux-gnu");
+   });
+});
+
+describe("Linux glibc floor", () => {
+   const manifest = (glibc?: string): RuntimeLibraryManifest => ({ version: 1, machine: 62, ...(glibc ? { glibc } : {}), libraries: [] });
+   it("finds the newest GLIBC_ tag numerically", () => {
+      expect(newestGlibc(["GLIBC_2.4", "GLIBC_2.38", "GLIBC_2.17", "GLIBCXX_3.4.32", "GLIBC_PRIVATE"])).toBe("2.38");
+      expect(newestGlibc(["GCC_3.0"])).toBeUndefined();
+   });
+   it("refuses an older host with the versions and distros that work", () => {
+      expect(glibcProblem("/r", "2.35", manifest("2.38"))).toBe(
+         "Capture needs glibc 2.38 or newer, and this system has 2.35. Ubuntu 24.04, Linux Mint 22, Debian 13, Fedora 39 and later releases work."
+      );
+      expect(glibcProblem("/r", "2.38", manifest("2.38"))).toBeUndefined();
+      expect(glibcProblem("/r", "2.40", manifest("2.38"))).toBeUndefined();
+      expect(glibcProblem("/r", null, manifest("2.38"))).toContain("glibc 2.38 or newer");
+   });
+   it("trusts runtimes staged before the floor was recorded", () => {
+      expect(glibcProblem("/r", "2.31", manifest())).toBeUndefined();
+      expect(glibcProblem("/r", "2.31", undefined)).toBeUndefined();
    });
 });

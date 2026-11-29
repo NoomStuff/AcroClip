@@ -29,7 +29,30 @@ export interface RuntimeLibraryManifest {
    readonly version: 1;
    /** ELF e_machine of the shipped binaries. */
    readonly machine: number;
+   /** The newest GLIBC_ version tag any shipped binary needs. glibc always comes from the host. */
+   readonly glibc?: string | undefined;
    readonly libraries: readonly RuntimeLibrary[];
+}
+
+/** Compares dotted version numbers, like glibc's 2.38 and 2.4. */
+export function compareVersions(left: string, right: string): number {
+   const a = left.split(".").map(Number);
+   const b = right.split(".").map(Number);
+   for (let index = 0; index < Math.max(a.length, b.length); index++) {
+      const difference = (a[index] ?? 0) - (b[index] ?? 0);
+      if (difference) return difference;
+   }
+   return 0;
+}
+
+/** The newest glibc a set of version tags asks for, or undefined when none is a GLIBC_ tag. */
+export function newestGlibc(tags: Iterable<string>): string | undefined {
+   let newest: string | undefined;
+   for (const tag of tags) {
+      const match = /^GLIBC_(\d+(?:\.\d+)+)$/.exec(tag);
+      if (match && (!newest || compareVersions(match[1]!, newest) > 0)) newest = match[1]!;
+   }
+   return newest;
 }
 
 export type ElfReader = (offset: number, length: number) => Buffer;

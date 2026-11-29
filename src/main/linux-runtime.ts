@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { posix } from "node:path";
 import { z } from "zod";
-import { readElfVersions, runtimeLibraryManifest, type ElfVersions, type RuntimeLibraryManifest } from "./linux-libraries";
+import { compareVersions, readElfVersions, runtimeLibraryManifest, type ElfVersions, type RuntimeLibraryManifest } from "./linux-libraries";
 
 export type FallbackReason = "missing" | "older" | "dependency";
 
@@ -162,6 +162,29 @@ function inheritedLibraryPath(environment: NodeJS.ProcessEnv): string[] {
    });
 }
 
+/** The host's glibc, or undefined on a musl system or when Node can't tell. */
+export function hostGlibc(): string | undefined {
+   const header = (process.report.getReport() as { header?: { glibcVersionRuntime?: unknown } }).header;
+   return typeof header?.glibcVersionRuntime === "string" ? header.glibcVersionRuntime : undefined;
+}
+
+/**
+ * Why the recorder can't run on this host's glibc, or undefined when it can. The recorder is built
+ * on Ubuntu 24.04, and an older glibc only fails once the loader starts it, with an error nobody
+ * can act on. Electron itself runs on older systems, so the app opens and says so instead.
+ */
+export function glibcProblem(
+   root: string,
+   host: string | null = hostGlibc() ?? null,
+   manifest: RuntimeLibraryManifest | undefined = readManifest(root)
+): string | undefined {
+   const needed = manifest?.glibc;
+   if (!needed) return undefined;
+   if (!host) return `Capture needs a Linux system with glibc ${needed} or newer, like Ubuntu 24.04, Linux Mint 22, Debian 13 or Fedora 39.`;
+   if (compareVersions(host, needed) >= 0) return undefined;
+   return `Capture needs glibc ${needed} or newer, and this system has ${host}. Ubuntu 24.04, Linux Mint 22, Debian 13, Fedora 39 and later releases work.`;
+}
+
 export function linuxRecorderEnvironment(root: string, environment: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
    return linuxRecorderRuntime(root, environment).environment;
 }
@@ -180,6 +203,10 @@ const relativeDirectory = z.string().refine((directory) => !posix.isAbsolute(dir
 const manifestSchema = z.object({
    version: z.literal(1),
    machine: z.number().int(),
+   glibc: z
+      .string()
+      .regex(/^\d+(\.\d+)+$/)
+      .optional(),
    libraries: z.array(
       z.object({
          soname: z.string().min(1),

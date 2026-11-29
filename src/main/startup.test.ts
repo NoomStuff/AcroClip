@@ -2,7 +2,7 @@ import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { desktopExec, linuxDesktopIdentity, linuxDesktopName, linuxStartup, xdgDirectory } from "./startup";
+import { desktopExec, linuxAutostart, linuxDesktopIdentity, linuxDesktopName, linuxStartup, systemdExec, xdgDirectory } from "./startup";
 
 describe("Linux packaged portal identity", () => {
    it("creates a matching desktop entry and updates only entries it owns", async () => {
@@ -51,6 +51,42 @@ describe("Linux launcher configuration", () => {
       await linuxStartup(true, directory, "/apps/My App", ["--clip"]);
       expect(await readFile(join(directory, "autostart", "acroclip.desktop"), "utf8")).toContain('Exec="/apps/My App" "--clip"');
       await linuxStartup(false, directory, "/apps/My App", []);
+      await expect(readFile(join(directory, "autostart", "acroclip.desktop"))).rejects.toThrow();
+   });
+});
+
+describe("Linux login items without XDG autostart", () => {
+   it("tells desktops that read autostart entries from bare compositors", () => {
+      const units =
+         (...active: string[]) =>
+         (unit: string) =>
+            active.includes(unit);
+      expect(linuxAutostart({ XDG_CURRENT_DESKTOP: "KDE" }, units("graphical-session.target"))).toBe("xdg");
+      expect(linuxAutostart({ XDG_CURRENT_DESKTOP: "XFCE" }, units())).toBe("xdg");
+      expect(linuxAutostart({ XDG_CURRENT_DESKTOP: "Hyprland" }, units("graphical-session.target"))).toBe("systemd");
+      expect(linuxAutostart({ XDG_CURRENT_DESKTOP: "Hyprland" }, units("graphical-session.target", "xdg-desktop-autostart.target"))).toBe("xdg");
+      expect(linuxAutostart({ XDG_CURRENT_DESKTOP: "sway:wlroots" }, units())).toBe("none");
+   });
+   it("quotes systemd specifiers and variables", () => {
+      expect(systemdExec('/apps/50% "off"/$HOME\\x', ["--startup"])).toBe('"/apps/50%% \\"off\\"/$$HOME\\\\x" "--startup"');
+      expect(() => systemdExec("/apps/a\nb", [])).toThrow("app path");
+   });
+   it("adds a unit the graphical session wants, and removes it with the setting", async () => {
+      const directory = await mkdtemp(join(tmpdir(), "acroclip-autostart-"));
+      const unit = join(directory, "systemd", "user", "acroclip.service");
+      const wanted = join(directory, "systemd", "user", "graphical-session.target.wants", "acroclip.service");
+      await linuxStartup(true, directory, "/apps/AcroClip.AppImage", ["--startup"], "systemd");
+      expect(await readFile(unit, "utf8")).toContain('ExecStart="/apps/AcroClip.AppImage" "--startup"\nKillMode=process');
+      expect(await readFile(wanted, "utf8")).toContain("WantedBy=graphical-session.target");
+      expect(await readFile(join(directory, "autostart", "acroclip.desktop"), "utf8")).toContain("AcroClip.AppImage");
+      // Run again, as every launch does, then move to a desktop that reads autostart entries.
+      await linuxStartup(true, directory, "/apps/AcroClip.AppImage", ["--startup"], "systemd");
+      await linuxStartup(true, directory, "/apps/AcroClip.AppImage", ["--startup"], "xdg");
+      await expect(readFile(unit)).rejects.toThrow();
+      await expect(readFile(wanted)).rejects.toThrow();
+      await linuxStartup(true, directory, "/apps/AcroClip.AppImage", ["--startup"], "systemd");
+      await linuxStartup(false, directory, "/apps/AcroClip.AppImage", []);
+      await expect(readFile(unit)).rejects.toThrow();
       await expect(readFile(join(directory, "autostart", "acroclip.desktop"))).rejects.toThrow();
    });
 });

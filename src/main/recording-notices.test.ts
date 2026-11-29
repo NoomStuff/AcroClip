@@ -343,3 +343,36 @@ it("keeps watching capture after a rejected stop", () => {
    state({ state: "error", message: "Encoder failed" });
    expect(notices.at(-1)?.kind).toBe("critical-error");
 });
+
+const picking = {
+   state: "waiting",
+   sourceKind: "screen",
+   sourceName: "Desktop",
+   message: "Choose a screen in the system picker",
+   portalPicking: true,
+} as const;
+const screen = { state: "recording", availableSeconds: 1, sourceKind: "screen", sourceName: "Desktop" } as const;
+
+it("waits for the system picker however long it takes before saying capture started", () => {
+   const { notices, after, kinds, start } = fixture();
+   start("Screen from the system picker", "screen");
+   after(1000, picking);
+   after(SOURCE_READY_MS * 3, picking);
+   expect(kinds()).toEqual(["recording-starting", "recording-progress"]);
+   expect(notices.at(-1)?.detail).toBe("Choose a screen in the system picker");
+   after(1000, screen);
+   expect(kinds().at(-1)).toBe("recording-started");
+   expect(notices.at(-1)?.detail).toBe("Desktop");
+});
+
+it("treats choosing another screen in the system picker as a move, not a loss", () => {
+   const { notices, after, start } = fixture();
+   start("Screen from the system picker", "screen");
+   after(1000, screen);
+   const before = notices.length;
+   after(1000, picking);
+   after(PAUSE_AFTER_MS * 4, picking);
+   after(1000, { ...screen, sourceName: "Desktop 2" });
+   after(PAUSE_AFTER_MS * 2, { ...screen, sourceName: "Desktop 2" });
+   expect(notices).toHaveLength(before);
+});

@@ -64,7 +64,8 @@ import { BACKGROUND_CHECK_INTERVAL, Updates } from "./updates";
 import { testUpdateServer } from "./update-manager";
 import { fadeForExit, launcherPath, releaseSplash } from "./splash";
 import { isWaylandSession } from "./linux-session";
-import { linuxDesktopIdentity, linuxStartup, linuxDesktopName, xdgDirectory } from "./startup";
+import { linuxAutostart, linuxDesktopIdentity, linuxStartup, linuxDesktopName, xdgDirectory } from "./startup";
+import { spawn, spawnSync } from "node:child_process";
 import { pendingExitDecision } from "./lifecycle";
 import { Feedback, type FeedbackDetails } from "./feedback";
 import { captureErrorReport, feedbackRequest, routeNotice, type NoticeKind, type NoticeSurface } from "./notice-routing";
@@ -1141,9 +1142,14 @@ async function applyStartup(enabled: boolean) {
    if (process.env["ACROCLIP_TEST"] === "1") return;
    const executable = process.env["PORTABLE_EXECUTABLE_FILE"] ?? process.env["APPIMAGE"] ?? launcherPath();
    const args = [...(isPackagedApp() ? [] : [app.getAppPath()]), startupArgument];
-   if (process.platform === "linux")
-      await linuxStartup(enabled, xdgDirectory(process.env["XDG_CONFIG_HOME"], join(app.getPath("home"), ".config")), executable, args);
-   else app.setLoginItemSettings({ openAtLogin: enabled, path: executable, args });
+   if (process.platform === "linux") {
+      const systemctl = (...command: string[]) => spawnSync("systemctl", ["--user", ...command], { stdio: "ignore", timeout: 2000 }).status === 0;
+      const autostart = linuxAutostart(process.env, (unit) => systemctl("is-active", "--quiet", unit));
+      if (enabled && autostart === "none") log("startup: this session starts no login items, so AcroClip can't start with it", "warn");
+      await linuxStartup(enabled, xdgDirectory(process.env["XDG_CONFIG_HOME"], join(app.getPath("home"), ".config")), executable, args, autostart);
+      // The user manager reads units again at the next login anyway. This makes a change count now.
+      spawn("systemctl", ["--user", "daemon-reload"], { stdio: "ignore" }).on("error", () => undefined);
+   } else app.setLoginItemSettings({ openAtLogin: enabled, path: executable, args });
 }
 interface ExitOptions {
    /** The user asked to restart into an update: only destructive choices may still prompt. */
@@ -2077,6 +2083,8 @@ else {
          void saveClip("command").catch(captureActionError);
          return;
       }
+      // A second login item, like the autostart entry and the systemd unit both, finds AcroClip running.
+      if (arguments_.includes(startupArgument)) return;
       if (!mainWindow || mainWindow.isDestroyed()) {
          if (app.isReady()) createWindow();
          return;

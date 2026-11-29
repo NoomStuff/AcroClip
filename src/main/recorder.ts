@@ -1,4 +1,4 @@
-import { linuxRecorderEnvironment } from "./linux-runtime";
+import { glibcProblem, linuxRecorderEnvironment } from "./linux-runtime";
 import { captureSourceFor } from "../shared/capture-policy";
 import { applicationId } from "./application-identity";
 import { promisify } from "node:util";
@@ -107,6 +107,8 @@ interface NativeMessage {
    bufferedSourceId?: string;
    bufferedSourceKind?: "screen" | "app";
    portalRestoreToken?: string;
+   /** The system picker is open and nobody has chosen a screen yet. */
+   portalPicking?: boolean;
 }
 
 /** Requests the app repeats on its own. Their errors are never answered by the user. */
@@ -580,6 +582,10 @@ export class Recorder {
       if ((process.platform !== "win32" && process.platform !== "linux" && process.platform !== "darwin") || !existsSync(executable))
          throw new Error("Capture isn't supported on this system yet.");
       const root = path.dirname(executable);
+      if (process.platform === "linux") {
+         const problem = glibcProblem(root);
+         if (problem) throw new Error(problem);
+      }
       this.expectedExit = false;
       const child = spawn(executable, [root], {
          cwd: root,
@@ -855,6 +861,7 @@ export class Recorder {
             ...(value.bufferedSource !== undefined ? { bufferedSourceName: value.bufferedSource } : {}),
             ...(value.bufferedSourceId !== undefined ? { bufferedSourceId: value.bufferedSourceId } : {}),
             ...(value.bufferedSourceKind !== undefined ? { bufferedSourceKind: value.bufferedSourceKind } : {}),
+            portalPicking: value.portalPicking === true,
          });
       }
       if (value.event === "saved" && value.path) {
