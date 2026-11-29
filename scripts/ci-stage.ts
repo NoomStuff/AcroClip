@@ -141,7 +141,7 @@ export async function collectForSeal(input: string, output: string): Promise<voi
    if ((await readdir(output)).length) throw new Error("Seal input destination must be empty.");
    const directories = await readdir(input);
    if (directories.length !== targets.length || targets.some((target) => !directories.includes(`verified-${target}`)))
-      throw new Error("Expected exactly five verified targets.");
+      throw new Error("Expected exactly four verified targets.");
    for (const target of targets) {
       const directory = path.join(input, `verified-${target}`);
       const expected = await candidateIdentity(target);

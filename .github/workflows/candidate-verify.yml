@@ -63,10 +63,8 @@ jobs:
               ACROCLIP_TEST_X11_APP=1 python3 scripts/smoke-linux.py resources/recorder
               python3 scripts/build-wayland-fixture.py
               python3 scripts/smoke-wayland.py resources/recorder
-              if [ "${{ matrix.target }}" = linux-x64 ]; then
-                python3 scripts/smoke-wine.py resources/recorder
-                ACROCLIP_XWAYLAND_ADAPTER_TEST=1 python3 scripts/smoke-xwayland.py resources/recorder
-              fi
+              python3 scripts/smoke-wine.py resources/recorder
+              ACROCLIP_XWAYLAND_ADAPTER_TEST=1 python3 scripts/smoke-xwayland.py resources/recorder
          - name: Verify the final AppImage and its sources
            if: runner.os == 'Linux'
            env:

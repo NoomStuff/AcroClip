@@ -22,13 +22,12 @@ toolset_version = "1.0.3"
 toolset_name = "appimage-tools-runtime-20251108.tar.gz"
 toolset_sha = "84021a78ee214ae6fd33a2d62a92ba25542dd10bc86bf117a9b2d0bba44e7665"
 toolset_url = "https://github.com/electron-userland/electron-builder-binaries/releases/download/appimage%401.0.3/" + toolset_name
-architecture = "arm64" if collector.ubuntu_architecture() == "arm64" else "x64"
+architecture = "x64"
 # The toolset's runtimes are the official AppImage/type2-runtime 20251108 release assets, byte for byte.
 runtime_release = "20251108"
 runtime_commit = "dd6cebedcbddde9c82f89b011e8e1d40b6e43868"
 runtimes = {
     "x64": ("runtime-x86_64", "2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d", 944632),
-    "arm64": ("runtime-aarch64", "00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444", 936456),
 }
 runtime_version = "AppImage runtime version: https://github.com/AppImage/type2-runtime/commit/" + runtime_commit[:7]
 # Versions the static runtime reports for the libraries linked into it.

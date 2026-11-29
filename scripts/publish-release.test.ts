@@ -35,13 +35,11 @@ afterEach(async () => {
 const names = [
    "sources/AcroClip-sources-windows-x64.zip",
    "sources/AcroClip-sources-linux-x64.zip",
-   "sources/AcroClip-sources-linux-arm64.zip",
    "sources/AcroClip-sources-macos-x64.zip",
    "sources/AcroClip-sources-macos-arm64.zip",
    "downloads/AcroClip-windows-x64-setup.exe",
    "feeds/latest.yml",
    "feeds/latest-linux.yml",
-   "feeds/latest-linux-arm64.yml",
 ];
 
 async function fixture() {

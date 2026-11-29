@@ -64,7 +64,7 @@ import { BACKGROUND_CHECK_INTERVAL, Updates } from "./updates";
 import { testUpdateServer } from "./update-manager";
 import { fadeForExit, launcherPath, releaseSplash } from "./splash";
 import { isWaylandSession } from "./linux-session";
-import { linuxAutostart, linuxDesktopIdentity, linuxStartup, linuxDesktopName, xdgDirectory } from "./startup";
+import { linuxAutostart, linuxDesktopIdentity, linuxStartup, linuxDesktopName, removeLinuxDesktopIdentity, xdgDirectory } from "./startup";
 import { spawn, spawnSync } from "node:child_process";
 import { pendingExitDecision } from "./lifecycle";
 import { Feedback, type FeedbackDetails } from "./feedback";
@@ -2212,11 +2212,12 @@ else {
          updateTray();
          updatePresence();
          if (process.platform === "linux" && isPackagedApp() && process.env["ACROCLIP_TEST"] !== "1") {
-            await linuxDesktopIdentity(
-               xdgDirectory(process.env["XDG_DATA_HOME"], join(app.getPath("home"), ".local", "share")),
-               process.env["APPIMAGE"] ?? process.execPath,
-               iconPath()
-            ).catch((error: unknown) => notice(errorMessage(error), true));
+            const data = xdgDirectory(process.env["XDG_DATA_HOME"], join(app.getPath("home"), ".local", "share"));
+            const appImage = process.env["APPIMAGE"];
+            // Outside an AppImage, a package such as acroclip-bin installs the desktop entry.
+            await (appImage ? linuxDesktopIdentity(data, appImage, iconPath()) : removeLinuxDesktopIdentity(data)).catch((error: unknown) =>
+               notice(errorMessage(error), true)
+            );
          }
          // AppImage updates can replace the versioned executable path, and older login items lack the startup argument.
          if (isPackagedApp() && preferences.startWithOS) await applyStartup(true).catch((error: unknown) => notice(errorMessage(error), true));

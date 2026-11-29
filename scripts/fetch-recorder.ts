@@ -26,7 +26,7 @@ const requested = process.argv.slice(2).find((argument) => !argument.startsWith(
 
 if (process.platform !== "linux" && !windows)
    throw new Error("Only Linux and Windows releases can be unpacked here. Build the recorder with bun run build:native.");
-const releasedArchitectures: Record<string, string> = windows ? { x64: "x64" } : { x64: "x64", arm64: "arm64" };
+const releasedArchitectures: Record<string, string> = { x64: "x64" };
 const arch = releasedArchitectures[process.arch];
 if (!arch) throw new Error(`No ${windows ? "Windows" : "Linux"} release exists for ${process.arch}.`);
 const asset = windows ? `AcroClip-windows-${arch}-portable.exe` : `AcroClip-linux-${arch}.AppImage`;

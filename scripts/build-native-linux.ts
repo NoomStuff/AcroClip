@@ -6,8 +6,8 @@ import path from "node:path";
 import { newestGlibc, readElfVersions, runtimeLibraryManifest, type RuntimeLibraryManifest } from "../src/main/linux-libraries";
 import { classifyLibraries, libraryClass } from "./linux-library-policy";
 
-const version = process.arch === "arm64" ? "30.2.3.1" : "32.2.0";
-const packageVersion = process.arch === "arm64" ? "30.2.3+dfsg-3~bpo24.04.1" : "32.2.0-0obsproject1~noble";
+const version = "32.2.0";
+const packageVersion = "32.2.0-0obsproject1~noble";
 const root = process.cwd();
 const runtime = path.resolve(process.env["ACROCLIP_RECORDER_STAGE"] ?? "resources/recorder");
 if (runtime !== path.join(root, "resources", "recorder") && !runtime.startsWith(path.join(root, ".cache") + path.sep))
@@ -17,7 +17,7 @@ const run = (command: string, args: string[]): string => {
    if (result.status !== 0) throw new Error(`${command} failed\n${result.stdout}\n${result.stderr}`);
    return result.stdout;
 };
-if (process.platform !== "linux" || (process.arch !== "x64" && process.arch !== "arm64")) throw new Error("This backend supports Linux x64 and arm64");
+if (process.platform !== "linux" || process.arch !== "x64") throw new Error("This backend supports Linux x64 only");
 if (run("pkg-config", ["--modversion", "libobs"]).trim() !== version || run("dpkg-query", ["-W", "-f=${Version}", "obs-studio"]).trim() !== packageVersion)
    throw new Error(`Install obs-studio=${packageVersion}. Headers and runtime must match ${version}`);
 const output = path.join(root, ".cache", "native-linux-build");
@@ -41,10 +41,10 @@ const helper = (name: string) => {
 };
 // libOBS starts its helpers from the recorder's own directory (dirname of /proc/self/exe).
 // obs-nvenc runs obs-nvenc-test before it registers any NVENC encoder.
-const helpers = ["obs-ffmpeg-mux", ...(process.arch === "x64" ? ["obs-nvenc-test"] : [])].map((name) => ({ name, file: helper(name) }));
+const helpers = ["obs-ffmpeg-mux", "obs-nvenc-test"].map((name) => ({ name, file: helper(name) }));
 for (const { name, file } of helpers) await copyFile(file, path.join(runtime, name));
-const libraryRoot = `/usr/lib/${process.arch === "arm64" ? "aarch64" : "x86_64"}-linux-gnu`;
-const modules = ["linux-capture", "linux-pulseaudio", "linux-pipewire", "obs-ffmpeg", ...(process.arch === "x64" ? ["obs-nvenc"] : []), "obs-x264"];
+const libraryRoot = "/usr/lib/x86_64-linux-gnu";
+const modules = ["linux-capture", "linux-pulseaudio", "linux-pipewire", "obs-ffmpeg", "obs-nvenc", "obs-x264"];
 const initialFiles = [
    path.join(runtime, "acroclip-recorder"),
    path.join(runtime, "acroclip-notifier"),
@@ -105,7 +105,7 @@ const versions = new Map(
       return [file, result] as const;
    })
 );
-const machine = process.arch === "arm64" ? 183 : 62;
+const machine = 62;
 const needs = new Map<string, Set<string>>();
 for (const result of versions.values()) {
    if (result.machine !== machine) throw new Error("A staged ELF object has another architecture");
@@ -166,10 +166,10 @@ await writeFile(
       {
          obsVersion: version,
          packageVersion,
-         sourceCommit: process.arch === "arm64" ? "144599fbff18e348652ccadfc3ca08794a03d970" : "7546be7266dde276d82d4681fe1ab4fd8e32cf2b",
-         source: `https://github.com/obsproject/obs-studio/tree/${process.arch === "arm64" ? "144599fbff18e348652ccadfc3ca08794a03d970" : "7546be7266dde276d82d4681fe1ab4fd8e32cf2b"}`,
-         repository: process.arch === "arm64" ? "https://ports.ubuntu.com/ubuntu-ports/" : "https://ppa.launchpadcontent.net/obsproject/obs-studio/ubuntu/",
-         platform: `Ubuntu 24.04 ${process.arch}, X11, Wayland screen portal and exact XWayland application capture`,
+         sourceCommit: "7546be7266dde276d82d4681fe1ab4fd8e32cf2b",
+         source: "https://github.com/obsproject/obs-studio/tree/7546be7266dde276d82d4681fe1ab4fd8e32cf2b",
+         repository: "https://ppa.launchpadcontent.net/obsproject/obs-studio/ubuntu/",
+         platform: `Ubuntu 24.04 x64, X11, Wayland screen portal and exact XWayland application capture`,
          waylandModule: waylandProvenance,
          modules,
          build: "scripts/build-native-linux.ts",

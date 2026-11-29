@@ -181,7 +181,9 @@ def official_json(url):
 
 
 def ubuntu_architecture():
-    return "arm64" if platform.machine().lower() in ("arm64", "aarch64") else "amd64"
+    if platform.machine().lower() not in ("x86_64", "amd64"):
+        raise ValueError("Linux release sources are collected on x86_64 only")
+    return "amd64"
 
 
 def published_binary(owner, version, series="noble"):

@@ -5,7 +5,7 @@ import { copyFile, lstat, mkdir, readFile, readdir, writeFile } from "node:fs/pr
 import { join, resolve } from "node:path";
 import { z } from "zod";
 
-export const targets = ["win-x64", "linux-x64", "linux-arm64", "mac-x64", "mac-arm64"] as const;
+export const targets = ["win-x64", "linux-x64", "mac-x64", "mac-arm64"] as const;
 const fileSchema = z
    .object({ path: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/), size: z.number().int().positive(), sha256: z.string().regex(/^[a-f0-9]{64}$/) })
    .strict();

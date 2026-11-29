@@ -61,7 +61,7 @@ export async function verifyAppImageLibraries(extracted: string, expected: FileR
 
 export async function verifyLinuxUpdater(image: string, version: string, scratch: string): Promise<FileRecord> {
    const yaml = createRequire(import.meta.url)("js-yaml") as { load(text: string, options: { schema: unknown }): unknown; JSON_SCHEMA: unknown };
-   const metadataFile = path.join(path.dirname(image), process.arch === "arm64" ? "latest-linux-arm64.yml" : "latest-linux.yml");
+   const metadataFile = path.join(path.dirname(image), "latest-linux.yml");
    const metadata = z
       .object({
          version: z.string(),
@@ -107,7 +107,7 @@ export async function verifyLinuxUpdater(image: string, version: string, scratch
    if (!inflateRawSync(embedded).equals(inflateRawSync(await readFile(regenerated))))
       throw new Error("AppImage differential update blockmap differs from its actual payload");
    return {
-      path: process.arch === "arm64" ? "latest-linux-arm64.yml" : "latest-linux.yml",
+      path: "latest-linux.yml",
       sha256: await hashFile(metadataFile),
       size: (await stat(metadataFile)).size,
    };

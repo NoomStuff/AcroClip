@@ -19,16 +19,20 @@ export function xdgDirectory(configured: string | undefined, fallback: string): 
    return configured && isAbsolute(configured) ? configured : fallback;
 }
 export const linuxDesktopName = "dev.acroclip.app.desktop";
+const managedMarker = "X-AcroClip-Managed=true";
+/** Whether the user's entry is missing or one AcroClip wrote, so AcroClip may replace or remove it. */
+async function ownsDesktopEntry(file: string): Promise<boolean | "missing"> {
+   try {
+      return (await readFile(file, "utf8")).split(/\r?\n/).includes(managedMarker);
+   } catch (error) {
+      if (error instanceof Error && "code" in error && error.code === "ENOENT") return "missing";
+      throw error;
+   }
+}
 export async function linuxDesktopIdentity(dataDirectory: string, executable: string, icon: string): Promise<void> {
    const directory = join(dataDirectory, "applications");
    const file = join(directory, linuxDesktopName);
-   const marker = "X-AcroClip-Managed=true";
-   try {
-      const existing = await readFile(file, "utf8");
-      if (!existing.split(/\r?\n/).includes(marker)) return;
-   } catch (error) {
-      if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
-   }
+   if (!(await ownsDesktopEntry(file))) return;
    if (/[\r\n\0]/.test(executable) || /[\r\n\0]/.test(icon)) throw new Error("The app path can't be used for desktop integration.");
    await mkdir(directory, { recursive: true });
    const icons = join(dataDirectory, "icons", "hicolor", "256x256", "apps");
@@ -38,13 +42,23 @@ export async function linuxDesktopIdentity(dataDirectory: string, executable: st
    try {
       await writeFile(
          temporary,
-         `[Desktop Entry]\nType=Application\nName=AcroClip\nExec=${desktopExec(executable, [])}\nIcon=dev.acroclip.app\nTerminal=false\nCategories=AudioVideo;\nStartupWMClass=dev.acroclip.app\n${marker}\n`,
+         `[Desktop Entry]\nType=Application\nName=AcroClip\nExec=${desktopExec(executable, [])}\nIcon=dev.acroclip.app\nTerminal=false\nCategories=AudioVideo;\nStartupWMClass=dev.acroclip.app\n${managedMarker}\n`,
          { flag: "wx" }
       );
       await rename(temporary, file);
    } finally {
       await rm(temporary, { force: true });
    }
+}
+/**
+ * A distro package installs its own entry under /usr/share. The user's copy from an earlier AppImage
+ * would shadow it and start the old AppImage, and one written for /opt would outlive an uninstall.
+ */
+export async function removeLinuxDesktopIdentity(dataDirectory: string): Promise<void> {
+   const file = join(dataDirectory, "applications", linuxDesktopName);
+   if ((await ownsDesktopEntry(file)) !== true) return;
+   await rm(file, { force: true });
+   await rm(join(dataDirectory, "icons", "hicolor", "256x256", "apps", "dev.acroclip.app.png"), { force: true });
 }
 /** A systemd ExecStart line. systemd expands % specifiers and $ variables even inside quotes. */
 export function systemdExec(executable: string, args: string[]): string {

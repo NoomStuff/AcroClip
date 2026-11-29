@@ -83,7 +83,7 @@ export async function sealCandidate(input: string, output: string): Promise<void
    const commit = process.env["CANDIDATE_SHA"] ?? process.env["GITHUB_SHA"];
    const run = process.env["GITHUB_RUN_ID"];
    if (!commit || !run) throw new Error("Candidate sealing requires exact CI identity.");
-   const names = appDownloadNames(version, ["x64", "arm64"], ["x64", "arm64"]);
+   const names = appDownloadNames(version, ["x64", "arm64"]);
    const indexed = new Map<string, string>();
    for (const file of await files(input)) {
       const name = path.posix.basename(file);
@@ -98,12 +98,12 @@ export async function sealCandidate(input: string, output: string): Promise<void
    for (const [name, source] of indexed) await copyFile(path.join(input, source), path.join(flat, name));
    const covered = new Set<string>();
    const sources: string[] = [];
-   for (const platform of ["windows-x64", "linux-x64", "linux-arm64", "darwin-x64", "darwin-arm64"] as const satisfies readonly SourcePlatform[]) {
+   for (const platform of ["windows-x64", "linux-x64", "darwin-x64", "darwin-arm64"] as const satisfies readonly SourcePlatform[]) {
       const filename =
          platform === "windows-x64"
             ? `AcroClip-${version}-windows-x64-release.json`
             : platform.startsWith("linux")
-              ? `AcroClip-${version}-linux-${platform === "linux-x64" ? "x86_64" : "arm64"}.AppImage.release.json`
+              ? `AcroClip-${version}-linux-x86_64.AppImage.release.json`
               : `AcroClip-${version}-mac-${platform.slice(7)}.zip.release.json`;
       const proof = platformReport(JSON.parse(await readFile(path.join(flat, filename), "utf8")), platform, version);
       if (proof.appCommit !== commit) throw new Error(`Stale verification: ${filename}`);
@@ -137,8 +137,7 @@ export async function sealCandidate(input: string, output: string): Promise<void
    // the complete installer against the feed's verified SHA-512.
    const downloads = publishedDownloads(version);
    await prepareDownloads(flat, path.join(output, "downloads"), downloads);
-   for (const channel of ["latest.yml", "latest-linux.yml", "latest-linux-arm64.yml"])
-      await prepareUpdateFeed(flat, path.join(output, "feeds"), `v${version}`, channel);
+   for (const channel of ["latest.yml", "latest-linux.yml"]) await prepareUpdateFeed(flat, path.join(output, "feeds"), `v${version}`, channel);
    // Keep each large package once in the sealed artifact.
    for (const name of new Set([...names, ...downloads.map((file) => file.source), ...sources])) await unlink(path.join(flat, name));
    const records = await Promise.all(

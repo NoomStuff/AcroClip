@@ -29,7 +29,7 @@ it.each(["valid", "bytes", "extra", "missing", "duplicate", "traversal", "commit
          if (scenario === "duplicate") manifest.files.push(manifest.files[0]!);
          if (scenario === "traversal") manifest.files[0]!.path = "../payload.tar";
          if (scenario === "commit") manifest.commit = "c".repeat(40);
-         if (scenario === "target") manifest.target = "linux-arm64";
+         if (scenario === "target") manifest.target = "linux-x64";
          if (scenario === "runId") manifest.runId = "124";
          if (scenario === "version") manifest.version = "1.2.4";
          if (scenario === "inputsSha256") manifest.inputsSha256 = "c".repeat(64);

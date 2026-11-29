@@ -6,7 +6,7 @@ set -euo pipefail
 taskProject=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 taskSources="$taskProject/work/release-sources"
 taskArch=$(uname -m)
-case "$taskArch" in x86_64) taskArch=x64 ;; aarch64) taskArch=arm64 ;; *) echo "Unsupported Linux architecture" >&2; exit 1 ;; esac
+case "$taskArch" in x86_64) taskArch=x64 ;; *) echo "Linux media builds run on x86_64 only" >&2; exit 1 ;; esac
 taskOutput="$taskProject/work/controlled-media/linux-$taskArch"
 taskBuildRoot=${ACROCLIP_MEDIA_BUILD_ROOT:-$(mktemp -d -t acroclip-media.XXXXXX)}
 taskJobs=${ACROCLIP_MEDIA_BUILD_JOBS:-1}

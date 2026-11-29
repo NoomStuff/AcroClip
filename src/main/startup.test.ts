@@ -1,8 +1,17 @@
-import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { desktopExec, linuxAutostart, linuxDesktopIdentity, linuxDesktopName, linuxStartup, systemdExec, xdgDirectory } from "./startup";
+import {
+   desktopExec,
+   linuxAutostart,
+   linuxDesktopIdentity,
+   linuxDesktopName,
+   linuxStartup,
+   removeLinuxDesktopIdentity,
+   systemdExec,
+   xdgDirectory,
+} from "./startup";
 
 describe("Linux packaged portal identity", () => {
    it("creates a matching desktop entry and updates only entries it owns", async () => {
@@ -20,6 +29,22 @@ describe("Linux packaged portal identity", () => {
       expect(await readFile(file, "utf8")).toContain('Exec="/apps/new.AppImage"');
       await writeFile(file, "[Desktop Entry]\nName=My custom launcher\n");
       await linuxDesktopIdentity(directory, "/apps/third.AppImage", "/apps/icon.png");
+      expect(await readFile(file, "utf8")).toBe("[Desktop Entry]\nName=My custom launcher\n");
+   });
+   it("removes only its own entry when a package provides the system one", async () => {
+      const directory = await mkdtemp(join(tmpdir(), "acroclip-desktop-"));
+      const file = join(directory, "applications", linuxDesktopName);
+      const icon = join(directory, "icons", "hicolor", "256x256", "apps", "dev.acroclip.app.png");
+      const source = join(directory, "source-icon.png");
+      await writeFile(source, "isolated app icon");
+      await removeLinuxDesktopIdentity(directory);
+      await linuxDesktopIdentity(directory, "/apps/AcroClip.AppImage", source);
+      await removeLinuxDesktopIdentity(directory);
+      await expect(access(file)).rejects.toThrow();
+      await expect(access(icon)).rejects.toThrow();
+      await mkdir(join(directory, "applications"), { recursive: true });
+      await writeFile(file, "[Desktop Entry]\nName=My custom launcher\n");
+      await removeLinuxDesktopIdentity(directory);
       expect(await readFile(file, "utf8")).toBe("[Desktop Entry]\nName=My custom launcher\n");
    });
    it("rejects paths that inject desktop entry keys", async () => {

@@ -26,7 +26,7 @@ async function fixture() {
       await writeFile(path.join(input, name), bytes);
       return { path: name, size: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") };
    }
-   const names = appDownloadNames(version, ["x64", "arm64"], ["x64", "arm64"]);
+   const names = appDownloadNames(version, ["x64", "arm64"]);
    const assets = await Promise.all(names.map((name) => file(name)));
    await file(`AcroClip-${version}-win-x64-Installer.exe.blockmap`);
    const macReports: {
@@ -37,13 +37,13 @@ async function fixture() {
          asset: { path: string; sha256: string; size: number };
       };
    }[] = [];
-   for (const platform of ["windows-x64", "linux-x64", "linux-arm64", "darwin-x64", "darwin-arm64"]) {
+   for (const platform of ["windows-x64", "linux-x64", "darwin-x64", "darwin-arm64"]) {
       const source = await file(`AcroClip-${version}-${platform}-sources-${commit.slice(0, 8)}.zip`);
       const covered = assets.filter((asset) =>
          platform === "windows-x64"
             ? asset.path.endsWith(".exe")
             : platform.startsWith("linux")
-              ? asset.path.endsWith(`${platform === "linux-x64" ? "x86_64" : "arm64"}.AppImage`)
+              ? asset.path.endsWith("x86_64.AppImage")
               : asset.path.endsWith(`mac-${platform.slice(7)}.zip`)
       );
       const name = platform === "windows-x64" ? `AcroClip-${version}-windows-x64-release.json` : `${covered[0]!.path}.release.json`;
@@ -68,7 +68,6 @@ async function fixture() {
    for (const [channel, name] of [
       ["latest.yml", names[0]!],
       ["latest-linux.yml", names[2]!],
-      ["latest-linux-arm64.yml", names[3]!],
    ]) {
       const bytes = await readFile(path.join(input, name!));
       const sha512 = createHash("sha512").update(bytes).digest("base64");
@@ -93,7 +92,6 @@ it("seals exact verified packages and source packets under versionless public na
          .sort();
    expect(published("downloads/")).toEqual(
       [
-         "AcroClip-linux-arm64.AppImage",
          "AcroClip-linux-x64.AppImage",
          "AcroClip-macos-arm64.dmg",
          "AcroClip-macos-x64.dmg",
@@ -103,7 +101,7 @@ it("seals exact verified packages and source packets under versionless public na
       ].map((name) => `downloads/${name}`)
    );
    expect(published("sources/")).toEqual(
-      ["linux-arm64", "linux-x64", "macos-arm64", "macos-x64", "windows-x64"].map((platform) => `sources/AcroClip-sources-${platform}.zip`)
+      ["linux-x64", "macos-arm64", "macos-x64", "windows-x64"].map((platform) => `sources/AcroClip-sources-${platform}.zip`)
    );
    expect(sealed.files.some((file) => file.path.endsWith(".zip") && file.path.includes("-mac-"))).toBe(false);
    const feed = await readFile(path.join(output, "feeds", "latest.yml"), "utf8");

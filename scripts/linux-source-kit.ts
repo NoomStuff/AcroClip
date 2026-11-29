@@ -8,7 +8,7 @@ import { readControlledLinuxBuild } from "./controlled-media-linux";
 
 const fileSchema = z.object({ path: z.string().min(1), sha256: z.string().regex(/^[a-f\d]{64}$/), size: z.number().int().nonnegative() });
 type FileRecord = z.infer<typeof fileSchema>;
-/** The static-runtime toolset injects six Ubuntu libraries, each with one soname link, on x64 and arm64. */
+/** The static-runtime toolset injects six Ubuntu libraries, each with one soname link. */
 export const appImageLibraryCount = 6;
 const sourceSchema = fileSchema.extend({ url: z.string().optional() });
 const packageSchema = z.object({
@@ -54,7 +54,7 @@ const toolsetSchema = z.object({
 
 export interface LinuxSourceKit {
    version: 1;
-   platform: "linux-x64" | "linux-arm64";
+   platform: "linux-x64";
    appCommit: string;
    staged: FileRecord[];
    files: FileRecord[];
@@ -66,7 +66,7 @@ export interface LinuxSourceKit {
 
 const kitSchema = z.object({
    version: z.literal(1),
-   platform: z.enum(["linux-x64", "linux-arm64"]),
+   platform: z.literal("linux-x64"),
    appCommit: z.string().regex(/^[a-f\d]{40}$/),
    staged: z.array(fileSchema).min(1),
    files: z.array(fileSchema).min(1),
@@ -337,7 +337,7 @@ export async function assembleLinuxSourceKit(
    }
    const kit: LinuxSourceKit = {
       version: 1,
-      platform: process.arch === "arm64" ? "linux-arm64" : "linux-x64",
+      platform: "linux-x64",
       appCommit,
       staged,
       files: [...files, applicationSource],
@@ -460,7 +460,7 @@ export async function validateLinuxSourceKit(project: string, directory: string)
    const electron = electronSchema.parse(JSON.parse(await readFile(path.join(directory, "electron-component.json"), "utf8")));
    [...electron.sourceArchives, ...electron.licenseFiles, ...electron.buildInstructions].forEach(requireFile);
    const correspondence = z
-      .object({ platform: z.literal("linux"), arch: z.literal(kit.platform === "linux-arm64" ? "arm64" : "x64"), ffmpegDll: fileSchema.omit({ path: true }) })
+      .object({ platform: z.literal("linux"), arch: z.literal("x64"), ffmpegDll: fileSchema.omit({ path: true }) })
       .parse(JSON.parse(await readFile(path.join(directory, "evidence/electron-ffmpeg-linux/correspondence.json"), "utf8")));
    const module = kit.staged.find((file) => file.path === "electron/libffmpeg.so");
    if (!module || module.sha256 !== correspondence.ffmpegDll.sha256 || module.size !== correspondence.ffmpegDll.size)

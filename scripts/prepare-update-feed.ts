@@ -21,15 +21,13 @@ const feedSchema = z
    .passthrough();
 
 export async function prepareUpdateFeed(directory: string, output: string, tag: string, channel: string): Promise<void> {
-   if (!/^v\d+\.\d+\.\d+$/.test(tag) || !["latest.yml", "latest-linux.yml", "latest-linux-arm64.yml"].includes(channel))
-      throw new Error("Unexpected release tag or update channel.");
+   if (!/^v\d+\.\d+\.\d+$/.test(tag) || !["latest.yml", "latest-linux.yml"].includes(channel)) throw new Error("Unexpected release tag or update channel.");
    const feed = feedSchema.parse(yaml.load(await readFile(path.join(directory, channel), "utf8"), { schema: yaml.JSON_SCHEMA }));
    const file = feed.files[0]!;
    const name = file.url;
    const expectedName = {
       "latest.yml": `AcroClip-${tag.slice(1)}-win-x64-Installer.exe`,
       "latest-linux.yml": `AcroClip-${tag.slice(1)}-linux-x86_64.AppImage`,
-      "latest-linux-arm64.yml": `AcroClip-${tag.slice(1)}-linux-arm64.AppImage`,
    }[channel];
    if (feed.version !== tag.slice(1) || path.basename(name) !== name || /[\\/:]/.test(name) || name !== expectedName || feed.path !== name)
       throw new Error("Update feed does not name the release's app package.");
