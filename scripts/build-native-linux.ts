@@ -40,7 +40,8 @@ const helper = (name: string) => {
    return file;
 };
 // libOBS starts its helpers from the recorder's own directory (dirname of /proc/self/exe).
-const helpers = ["obs-ffmpeg-mux"].map((name) => ({ name, file: helper(name) }));
+// obs-nvenc runs obs-nvenc-test before it registers any NVENC encoder.
+const helpers = ["obs-ffmpeg-mux", ...(process.arch === "x64" ? ["obs-nvenc-test"] : [])].map((name) => ({ name, file: helper(name) }));
 for (const { name, file } of helpers) await copyFile(file, path.join(runtime, name));
 const libraryRoot = `/usr/lib/${process.arch === "arm64" ? "aarch64" : "x86_64"}-linux-gnu`;
 const modules = ["linux-capture", "linux-pulseaudio", "linux-pipewire", "obs-ffmpeg", ...(process.arch === "x64" ? ["obs-nvenc"] : []), "obs-x264"];
