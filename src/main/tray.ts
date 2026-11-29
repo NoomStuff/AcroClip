@@ -16,14 +16,15 @@ export function trayStatus(tray: Pick<Tray, "setToolTip" | "setContextMenu">, ac
    let shown = "";
    return (status, starting) => {
       const active = status.state === "recording" || status.state === "waiting";
-      const detail =
-         status.state === "waiting"
-            ? `Capture paused${status.message ? ` · ${status.message}` : ""}`
-            : status.state === "error"
-              ? status.message || "Capture stopped"
-              : active
-                ? "Capturing"
-                : "";
+      const detail = status.portalPicking
+         ? "Choosing a screen in the system picker"
+         : status.state === "waiting"
+           ? `Capture paused${status.message ? ` · ${status.message}` : ""}`
+           : status.state === "error"
+             ? status.message || "Capture stopped"
+             : active
+               ? "Capturing"
+               : "";
       const next = JSON.stringify([detail, active, starting]);
       if (next === shown) return;
       shown = next;

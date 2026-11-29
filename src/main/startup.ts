@@ -105,10 +105,11 @@ export async function linuxStartup(
    }
    await mkdir(join(units, "graphical-session.target.wants"), { recursive: true });
    // KillMode=process: AcroClip restarts itself after an update, and that new process must outlive
-   // the one systemd started.
+   // the one systemd started. A stop while capturing asks before exiting, which nobody answers at
+   // logout, so systemd gives up after 15 seconds instead of its default 90.
    await writeFile(
       unit,
-      `[Unit]\nDescription=AcroClip\nPartOf=graphical-session.target\nAfter=graphical-session.target\n\n[Service]\nType=exec\nExecStart=${service}\nKillMode=process\n\n[Install]\nWantedBy=graphical-session.target\n`
+      `[Unit]\nDescription=AcroClip\nPartOf=graphical-session.target\nAfter=graphical-session.target\n\n[Service]\nType=exec\nExecStart=${service}\nKillMode=process\nTimeoutStopSec=15\n\n[Install]\nWantedBy=graphical-session.target\n`
    );
    await rm(wanted, { force: true });
    await symlink(join("..", unitName), wanted);
