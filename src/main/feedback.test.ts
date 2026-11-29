@@ -43,9 +43,10 @@ function helperProcess() {
 function helper() {
    const child = helperProcess();
    mocks.spawn.mockReturnValue(child);
-   const feedback = new Feedback("notifier", vi.fn(), "icon.png");
+   const warn = vi.fn<(message: string) => void>();
+   const feedback = new Feedback("notifier", warn, "icon.png");
    instances.push(feedback);
-   return { feedback, child };
+   return { feedback, child, warn };
 }
 it("does not start a helper when visual feedback and sound are disabled", () => {
    const { feedback } = helper();
@@ -87,6 +88,23 @@ it("stays on system notifications once the helper fails after two restarts", () 
    feedback.show("Recording stopped");
    expect(mocks.spawn).toHaveBeenCalledTimes(3);
    expect(mocks.show).toHaveBeenCalledTimes(4);
+});
+it("stays on system notifications without restarting a helper that reports the desktop can't show banners", () => {
+   const { feedback, child, warn } = helper();
+   feedback.start();
+   child.emit("exit", 3);
+   feedback.show("Clip saved");
+   feedback.show("Recording stopped");
+   expect(mocks.spawn).toHaveBeenCalledOnce();
+   expect(mocks.show).toHaveBeenCalledTimes(2);
+   expect(warn).toHaveBeenCalledExactlyOnceWith("Native feedback uses system notifications on this desktop");
+});
+it("shows a pending banner as a system notification when the helper reports it can't show banners", () => {
+   const { feedback, child } = helper();
+   feedback.show("Capture started");
+   child.emit("exit", 3);
+   expect(mocks.show).toHaveBeenCalledOnce();
+   expect(child.kill).toHaveBeenCalledOnce();
 });
 it("starts the helper ahead of the first banner and reuses it", () => {
    const { feedback, child } = helper();

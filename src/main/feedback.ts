@@ -31,6 +31,8 @@ function systemNotice(message: string, error: boolean, busy: boolean, details: F
 }
 
 const HELPER_RESTARTS = 2;
+/** The Linux helper's exit code when the desktop can't show its banner, such as a Wayland compositor without layer-shell. */
+const HELPER_UNAVAILABLE = 3;
 
 /** Feedback is independent of the library renderer and never acquires focus. */
 export class Feedback {
@@ -135,12 +137,16 @@ export class Feedback {
          } else if (event.event === "failed" || event.event === "shown") this.failHelper(child, "Banner could not display");
       });
       child.once("close", () => output.close());
-      child.stderr.on("data", (value: Buffer) => this.onWarning(value.toString("utf8").slice(0, 4000)));
+      child.stderr.on("data", (value: Buffer) => {
+         const text = value.toString("utf8").slice(0, 4000).trimEnd();
+         if (text) this.onWarning(text);
+      });
       child.once("error", (failure) => {
          this.failHelper(child, failure.message);
       });
-      child.once("exit", () => {
-         this.failHelper(child, "Notification helper exited unexpectedly");
+      child.once("exit", (code) => {
+         if (code === HELPER_UNAVAILABLE) this.unavailable(child);
+         else this.failHelper(child, "Notification helper exited unexpectedly");
       });
       child.stdin.on("error", (failure) => this.failHelper(child, failure.message));
       return child;
@@ -154,15 +160,25 @@ export class Feedback {
       this.displayTimeout = null;
       this.awaitingShown = null;
    }
+   /** The desktop can't show banners. Restarting would fail the same way, so the session stays on system notifications. */
+   private unavailable(child: ChildProcessWithoutNullStreams): void {
+      if (this.child !== child) return;
+      this.helperFailures = HELPER_RESTARTS + 1;
+      this.dropHelper(child, "Native feedback uses system notifications on this desktop");
+   }
    private failHelper(child: ChildProcessWithoutNullStreams, reason: string): void {
       if (this.child !== child) return;
-      this.child = null;
       this.helperFailures++;
+      this.dropHelper(child, `Native feedback failed: ${reason}`);
+   }
+   /** Stops using the helper, and shows a banner it still owed as a system notification. */
+   private dropHelper(child: ChildProcessWithoutNullStreams, message: string): void {
+      this.child = null;
       this.helperShown = false;
       this.clearDisplayTimeout();
       const pending = this.visible;
       this.visible = null;
-      this.onWarning(`Native feedback failed: ${reason}`);
+      this.onWarning(message);
       child.kill();
       if (pending) this.system(pending.notice);
    }

@@ -382,12 +382,28 @@ export async function validateLinuxSourceKit(project: string, directory: string)
    if (!nativeProvenanceRecord || nativeProvenanceRecord.sha256 !== stagedNativeProvenance?.sha256)
       throw new Error("Native source fingerprint differs from the staged build record");
    const provenance = z
-      .object({ sourceHashes: z.record(z.string(), z.string().regex(/^[a-f\d]{64}$/)), recorder: z.object({ sha256: z.string(), size: z.number() }) })
+      .object({
+         sourceHashes: z.record(z.string(), z.string().regex(/^[a-f\d]{64}$/)),
+         recorder: z.object({ sha256: z.string(), size: z.number() }),
+         notifier: z.object({ sha256: z.string(), size: z.number() }),
+      })
       .parse(JSON.parse(await readFile(packetPath(directory, "evidence/native-provenance.json"), "utf8")));
-   const helper = kit.staged.find((file) => file.path === "resources/recorder/acroclip-recorder");
-   if (!helper || helper.sha256 !== provenance.recorder.sha256 || helper.size !== provenance.recorder.size)
-      throw new Error("Native helper differs from the compiled source fingerprint record");
-   for (const required of ["native/recorder.cpp", "native/clip-writer.cpp", "native/clip-writer.hpp", "native/CMakeLists.txt", "scripts/build-native-linux.ts"])
+   for (const [name, record] of [
+      ["acroclip-recorder", provenance.recorder],
+      ["acroclip-notifier", provenance.notifier],
+   ] as const) {
+      const helper = kit.staged.find((file) => file.path === `resources/recorder/${name}`);
+      if (!helper || helper.sha256 !== record.sha256 || helper.size !== record.size)
+         throw new Error(`Native helper differs from the compiled source fingerprint record: ${name}`);
+   }
+   for (const required of [
+      "native/recorder.cpp",
+      "native/clip-writer.cpp",
+      "native/clip-writer.hpp",
+      "native/CMakeLists.txt",
+      "native/notifications/linux.cpp",
+      "scripts/build-native-linux.ts",
+   ])
       if (!provenance.sourceHashes[required]) throw new Error(`Native helper source fingerprint omits ${required}`);
    for (const [relative, expected] of Object.entries(provenance.sourceHashes)) {
       packetPath(directory, relative);

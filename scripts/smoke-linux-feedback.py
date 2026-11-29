@@ -1,4 +1,8 @@
-"""Real GTK rendering inside disposable compositors. Hyprland can nest on an explicitly supplied parent socket."""
+"""Real banner rendering inside disposable compositors. Hyprland can nest on an explicitly supplied parent socket.
+
+Weston has no layer-shell, like GNOME, so there the helper must report itself unavailable.
+ACROCLIP_NOTIFIER picks the helper binary, resources/recorder/acroclip-notifier by default.
+"""
 import base64
 import json
 import os
@@ -11,6 +15,7 @@ import time
 root = pathlib.Path.cwd()
 proof = root / '.cache/linux-feedback'
 proof.mkdir(parents=True, exist_ok=True)
+helper_path = str(pathlib.Path(os.environ.get('ACROCLIP_NOTIFIER', 'resources/recorder/acroclip-notifier')).resolve())
 
 
 def run(desktop):
@@ -29,9 +34,26 @@ def run(desktop):
         config.write_text('hl.monitor({output="",mode="1280x720@60",position="auto",scale=1})\nhl.layer_rule({name="test-no-anim",match={namespace="^acroclip-feedback$"},no_anim=true})\n'
                           # A nested Xwayland can take the parent's display number and remove its socket on exit.
                           'hl.config({xwayland={enabled=false}})\n' if desktop == 'Hyprland' else
-                          'output HEADLESS-1 mode 1280x720@60Hz\nseat seat0 fallback true\nxwayland disable\n')
+                          # A fractional scale proves the banner draws at the output's density.
+                          'output HEADLESS-1 mode 1280x720@60Hz scale 1.5\nseat seat0 fallback true\nxwayland disable\n' if desktop == 'sway' else '')
         log = open(proof / (desktop + '.log'), 'w')
         outer = None
+        if desktop == 'weston':
+            compositor = subprocess.Popen(['weston', '--backend=headless', '--socket=wayland-feedback', '--no-config'], env=env, stdout=log, stderr=log)
+            try:
+                deadline = time.monotonic() + 15
+                while not (private / 'wayland-feedback').exists():
+                    assert compositor.poll() is None and time.monotonic() < deadline, 'Compositor failed, inspect log'
+                    time.sleep(.05)
+                result = subprocess.run([helper_path], env=dict(env, WAYLAND_DISPLAY='wayland-feedback'), input='', capture_output=True, text=True, timeout=5)
+                report = json.loads(result.stdout)
+                assert result.returncode == 3 and report == dict(event='unavailable', reason='Compositor has no layer-shell support'), result
+                print('weston: a compositor without layer-shell reports banners unavailable')
+                return
+            finally:
+                compositor.terminate()
+                compositor.wait(timeout=5)
+                log.close()
         if desktop == 'Hyprland':
             parent = os.environ.get('ACROCLIP_TEST_PARENT_WAYLAND')
             if not parent or not pathlib.Path(parent).is_socket():
@@ -48,7 +70,7 @@ def run(desktop):
             env['WAYLAND_DISPLAY'] = [p for p in private.glob('wayland-*.lock') if p.name != str(initial_socket) + '.lock'][0].name.removesuffix('.lock')
             if desktop == 'Hyprland':
                 env['HYPRLAND_INSTANCE_SIGNATURE'] = next((private / 'hypr').iterdir()).name
-            helper = subprocess.Popen(['python3', 'native/notifications/linux.py'], env=env,
+            helper = subprocess.Popen([helper_path], env=env,
                                       stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log, text=True)
 
             def send(data):
@@ -72,6 +94,18 @@ def run(desktop):
             event('ready', 'shown')
             time.sleep(.7)
             subprocess.run(['grim', str(proof / (desktop + '.png'))], env=env, check=True)
+            if desktop == 'sway':
+                from PIL import Image, ImageChops, ImageStat
+                # At 1.5x the 630x192 banner sits flush right below a 12 px margin. Its opaque text area
+                # must match the 1.5x render proof, which only a buffer drawn at that density does.
+                reference = private / 'reference.png'
+                subprocess.run([helper_path, '--render-proof'], input=json.dumps(dict(message='Capture started', detail='Private fixture',
+                               recordingStatus='recording', scale=1.5, proofPath=str(reference))) + '\n', text=True, check=True)
+                region = (150, 40, 600, 150)
+                captured = Image.open(proof / 'sway.png').convert('RGB').crop((650, 12, 1280, 204)).crop(region)
+                expected = Image.open(reference).convert('RGB').crop(region)
+                difference = max(ImageStat.Stat(ImageChops.difference(captured, expected)).mean)
+                assert difference < 1, f'Banner differs from its 1.5x drawing by {difference}'
             if desktop == 'Hyprland':
                 send(dict(id='capture-proof', message='Starting capture...', detail='Private capture fixture', saving=True, recordingStatus='starting'))
                 event('capture-proof', 'shown')
@@ -109,7 +143,7 @@ def run(desktop):
             artwork = 'data:image/png;base64,' + base64.b64encode(thumbnail.read_bytes()).decode()
             send(dict(id='saving', message='Clip saving...', saving=True, artwork=artwork, replay=True))
             event('saving', 'shown')
-            # Multiple requests in one pipe write must not remain in Python's input buffer.
+            # Multiple requests in one pipe write must all be read.
             helper.stdin.write(json.dumps(dict(id='repeat', message='Clip saving...', saving=True, artwork=artwork, replay=True)) + '\n' +
                                json.dumps(dict(id='saved', message='Clip saved', artwork=artwork, completed=True)) + '\n')
             helper.stdin.flush()
@@ -139,5 +173,5 @@ def run(desktop):
 
 if __name__ == '__main__':
     import sys
-    for desktop in sys.argv[1:] or ['Hyprland', 'sway']:
+    for desktop in sys.argv[1:] or ['Hyprland', 'sway', 'weston']:
         run(desktop)
