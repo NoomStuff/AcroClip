@@ -2923,8 +2923,8 @@ private:
     }
     if (encoder.empty())
       throw std::runtime_error(
-          "No supported hardware H.264 encoder is available. Software "
-          "recording is not silently enabled");
+          "No hardware video encoder was found. Turn on Allow software "
+          "encoding in Settings to capture with your CPU");
     video = obs_video_encoder_create(encoder.c_str(), "Video", d.get(), nullptr);
     d.reset();
     if (!video)
