@@ -22,6 +22,9 @@ import urllib.request
 import urllib.parse
 from controlled_wayland_sources import MODULE, copy_inputs, verify_inputs, check_header_packages
 
+# AcroClip's own helpers. Their source is the application source, bound by provenance.json hashes.
+OWN_BINARIES = {"acroclip-recorder", "acroclip-notifier"}
+
 
 def source_response(request, timeout=120):
     url = request.full_url if isinstance(request, urllib.request.Request) else request
@@ -408,12 +411,12 @@ def check(args):
         except Exception as error:
             blockers.append(f"{notice['path']}: {error}")
     if packet:
-        expected = {file.removeprefix("resources/recorder/") for file in packet["nativeElfPaths"] if file != "resources/recorder/acroclip-recorder"}
+        expected = {file.removeprefix("resources/recorder/") for file in packet["nativeElfPaths"] if file.removeprefix("resources/recorder/") not in OWN_BINARIES}
         if expected != set(proven):
             blockers.append("Source packet ELF coverage differs from its native inventory")
     else:
         for file in stage.rglob("*"):
-            if file.is_file() and file.name != "acroclip-recorder" and file.open("rb").read(4) == b"\x7fELF" and str(file.relative_to(stage)) not in proven:
+            if file.is_file() and file.name not in OWN_BINARIES and file.open("rb").read(4) == b"\x7fELF" and str(file.relative_to(stage)) not in proven:
                 blockers.append(f"Staged ELF has no exact package/source evidence: {file.relative_to(stage)}")
     print(json.dumps({"packages": len(manifest["packages"]), "elfFiles": len(proven), "blockers": blockers, "staticDependencyReview": manifest.get("staticDependencyReview", "pending")}, indent=2))
     if not blockers and args.refresh_provenance:
@@ -466,7 +469,7 @@ def collect(args):
             groups.setdefault((owner, fields["Version"]), [])
     expected_files = {entry["path"]: entry["sha256"] for entry in provenance["libraries"]}
     for file in stage.rglob("*"):
-        if file.is_file() and file.name != "acroclip-recorder" and file.open("rb").read(4) == b"\x7fELF":
+        if file.is_file() and file.name not in OWN_BINARIES and file.open("rb").read(4) == b"\x7fELF":
             relative = str(file.relative_to(stage))
             actual = digest(file)
             if relative in expected_files and expected_files[relative] != actual:

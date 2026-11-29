@@ -28,7 +28,7 @@ run("cmake", ["-S", path.join(root, "native"), "-B", output, "-DCMAKE_BUILD_TYPE
 run("cmake", ["--build", output, "--clean-first", "-j2"]);
 await rm(runtime, { recursive: true, force: true });
 await mkdir(runtime, { recursive: true });
-await copyFile("native/notifications/linux.py", path.join(runtime, "acroclip-notifier"));
+await copyFile(path.join(output, "notifications", "acroclip-notifier"), path.join(runtime, "acroclip-notifier"));
 await chmod(path.join(runtime, "acroclip-notifier"), 0o755);
 await mkdir(path.join(runtime, "lib"), { recursive: true });
 await mkdir(path.join(runtime, "obs-plugins"), { recursive: true });
@@ -45,7 +45,12 @@ const helpers = ["obs-ffmpeg-mux", ...(process.arch === "x64" ? ["obs-nvenc-test
 for (const { name, file } of helpers) await copyFile(file, path.join(runtime, name));
 const libraryRoot = `/usr/lib/${process.arch === "arm64" ? "aarch64" : "x86_64"}-linux-gnu`;
 const modules = ["linux-capture", "linux-pulseaudio", "linux-pipewire", "obs-ffmpeg", ...(process.arch === "x64" ? ["obs-nvenc"] : []), "obs-x264"];
-const initialFiles = [path.join(runtime, "acroclip-recorder"), ...helpers.map(({ file }) => file), path.join(libraryRoot, "libobs-opengl.so")];
+const initialFiles = [
+   path.join(runtime, "acroclip-recorder"),
+   path.join(runtime, "acroclip-notifier"),
+   ...helpers.map(({ file }) => file),
+   path.join(libraryRoot, "libobs-opengl.so"),
+];
 await copyFile(path.join(libraryRoot, "libobs-opengl.so"), path.join(runtime, "lib", "libobs-opengl.so"));
 for (const name of modules) {
    const module = name === "linux-pipewire" ? waylandModule : path.join(libraryRoot, "obs-plugins", `${name}.so`);
@@ -121,7 +126,13 @@ const manifest: RuntimeLibraryManifest = {
 };
 await writeFile(path.join(runtime, runtimeLibraryManifest), `${JSON.stringify(manifest, null, 1)}\n`);
 const sourceFiles = [
-   "native/notifications/linux.py",
+   "native/notifications/linux.cpp",
+   "native/notifications/CMakeLists.txt",
+   "native/notifications/protocols/wlr-layer-shell-unstable-v1.xml",
+   "native/notifications/protocols/xdg-shell.xml",
+   "native/notifications/protocols/viewporter.xml",
+   "native/notifications/protocols/fractional-scale-v1.xml",
+   "native/vendor/json.hpp",
    "native/recorder.cpp",
    "native/clip-writer.cpp",
    "native/clip-writer.hpp",
@@ -167,6 +178,13 @@ await writeFile(
             size: (await stat(path.join(runtime, "acroclip-recorder"))).size,
          },
          helpers: helpers.map(({ name }) => name),
+         notifier: {
+            path: "acroclip-notifier",
+            sha256: createHash("sha256")
+               .update(await readFile(path.join(runtime, "acroclip-notifier")))
+               .digest("hex"),
+            size: (await stat(path.join(runtime, "acroclip-notifier"))).size,
+         },
          libraries: recorded,
          sourceHashes: Object.fromEntries(
             await Promise.all(
