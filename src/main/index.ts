@@ -2095,6 +2095,19 @@ function registerIPC() {
 }
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
+   // Before Chromium reaches the portal, which only knows apps that have a desktop entry.
+   let desktopIdentityError = "";
+   if (process.platform === "linux" && isPackagedApp() && process.env["ACROCLIP_TEST"] !== "1") {
+      try {
+         const data = xdgDirectory(process.env["XDG_DATA_HOME"], join(app.getPath("home"), ".local", "share"));
+         const appImage = process.env["APPIMAGE"];
+         // Outside an AppImage, a package such as acroclip-bin installs the desktop entry.
+         if (appImage) linuxDesktopIdentity(data, appImage, iconPath());
+         else removeLinuxDesktopIdentity(data);
+      } catch (error) {
+         desktopIdentityError = errorMessage(error);
+      }
+   }
    app.on("second-instance", (_event, arguments_) => {
       if (closingRequested || quitting) return;
       if (arguments_.includes("--clip")) {
@@ -2229,14 +2242,7 @@ else {
          });
          updateTray();
          updatePresence();
-         if (process.platform === "linux" && isPackagedApp() && process.env["ACROCLIP_TEST"] !== "1") {
-            const data = xdgDirectory(process.env["XDG_DATA_HOME"], join(app.getPath("home"), ".local", "share"));
-            const appImage = process.env["APPIMAGE"];
-            // Outside an AppImage, a package such as acroclip-bin installs the desktop entry.
-            await (appImage ? linuxDesktopIdentity(data, appImage, iconPath()) : removeLinuxDesktopIdentity(data)).catch((error: unknown) =>
-               notice(errorMessage(error), true)
-            );
-         }
+         if (desktopIdentityError) notice(desktopIdentityError, true);
          // AppImage updates can replace the versioned executable path, and older login items lack the startup argument.
          if (isPackagedApp() && preferences.startWithOS) await applyStartup(true).catch((error: unknown) => notice(errorMessage(error), true));
          installShortcuts(preferences, null);
