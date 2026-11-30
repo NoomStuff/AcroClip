@@ -760,8 +760,7 @@ export class Recorder {
             this.devicesResolve = null;
             this.screensResolve?.([]);
             this.screensResolve = null;
-            this.portalChoice?.resolve(false);
-            this.portalChoice = null;
+            this.endPortalChoice();
             this.portalHeld = null;
             this.windowsResolve?.();
             this.windowsResolve = null;
@@ -1223,6 +1222,8 @@ export class Recorder {
       }
    }
    async start(preferences: Preferences, sources: CaptureSource[] = []): Promise<void> {
+      // Capture takes over an open picker, and reports its answer.
+      this.endPortalChoice();
       this.autoFailure = "";
       this.missingAudio = {};
       this.pendingAudio = [];
@@ -1264,6 +1265,7 @@ export class Recorder {
    }
    async stop(): Promise<void> {
       this.portalHeld = null;
+      this.endPortalChoice();
       this.autoFailure = "";
       this.autoPreferences = null;
       this.waitingApp = null;
@@ -1274,6 +1276,10 @@ export class Recorder {
       if (value.source === this.sourceAudioId) value = { ...value, source: "capture" };
       if (!Number.isFinite(value.volume) || value.volume < 0 || value.volume > 4) throw new Error("Audio volume must be between 0 and 400 percent");
       if (this.process) await this.command({ action: "audio", ...value });
+   }
+   private endPortalChoice(): void {
+      this.portalChoice?.resolve(false);
+      this.portalChoice = null;
    }
    private portalTokenOf(kind: PortalKind): PortalToken | undefined {
       return kind === "app" ? this.options.portalWindowToken : this.options.portalToken;
@@ -1305,14 +1311,13 @@ export class Recorder {
          return true;
       }
       // A second request replaces the first one's picker.
-      this.portalChoice?.resolve(false);
+      this.endPortalChoice();
       const answer = new Promise<boolean>((resolve) => (this.portalChoice = { kind, resolve }));
       this.portalHeld = null;
       try {
          await this.command({ action: "portal-choose", window: kind === "app" });
       } catch (error) {
-         this.portalChoice?.resolve(false);
-         this.portalChoice = null;
+         this.endPortalChoice();
          throw error;
       }
       // The recorder reports the answer with its status.

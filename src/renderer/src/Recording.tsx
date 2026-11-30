@@ -178,12 +178,14 @@ export function Recording({
    const wayland = !!capabilities?.captureBackend;
    const recorderPreview = wayland && capabilities?.nativePreview === true;
    const previewUnavailable = (wayland || !!source?.picker) && !recorderPreview;
+   const picking = choosing ?? (active && state.recorder.portalPicking ? (source?.kind ?? "screen") : null);
+   /** Nothing to preview until the desktop's picker is answered, so the page offers that instead. */
+   const pickerPrompt = source?.picker ? (picking === source.kind ? "open" : source.picker === "choose" && !active ? "ask" : null) : null;
    const idlePreview =
       capabilities?.captureBackend === "wayland-direct"
          ? source?.kind === "screen" || capabilities.applicationBackend === "wayland"
          : source?.picker === "shared";
-   const previewWaiting = recorderPreview && (active ? state.recorder.state !== "recording" : !idlePreview);
-   const picking = choosing ?? (active && state.recorder.portalPicking ? (source?.kind ?? "screen") : null);
+   const previewWaiting = !!pickerPrompt || (recorderPreview && (active ? state.recorder.state !== "recording" : !idlePreview));
    const nativeScreenPreview = state.platform === "win32" && source?.kind === "screen";
    const previewPaused = visible && background && !!source && !previewUnavailable && !previewWaiting && state.preferences.setupComplete;
    const preview = useSourcePreview(
@@ -385,21 +387,17 @@ export function Recording({
                >
                   <DockGrip dock={dock} panel="preview" label="Preview" />
                   <canvas ref={preview.outgoing} className="preview-outgoing" aria-hidden="true" />
-                  {source?.picker && picking === source.kind ? (
+                  {source && pickerPrompt === "open" ? (
                      <Empty
                         icon={<ScreenShare size={38} />}
                         title={source.kind === "screen" ? "Choose a screen" : "Choose a window"}
                         detail="Your desktop is asking what AcroClip may record."
                      />
-                  ) : source?.picker === "choose" && !active ? (
+                  ) : source && pickerPrompt === "ask" ? (
                      <Empty
                         icon={<ScreenShare size={38} />}
                         title={source.kind === "screen" ? "No screen chosen yet" : "No window chosen yet"}
-                        detail={
-                           source.kind === "screen"
-                              ? "Your desktop decides which screens apps may record. It asks once and remembers your choice."
-                              : "Your desktop decides which windows apps may record, so it shows the list."
-                        }
+                        detail={`Your desktop decides which ${source.kind === "screen" ? "screens" : "windows"} apps may record, so it shows the list.`}
                      >
                         <Button className="primary" onClick={() => void choose(source.kind, source.id)}>
                            {source.kind === "screen" ? "Choose a screen" : "Choose a window"}
