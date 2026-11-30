@@ -3,9 +3,10 @@ import { shareableTargetAllowed } from "../shared/shareable-target";
 import { applicationId, applicationLabel, normalizeApplicationLabel } from "./application-identity";
 import { isPackagedApp, registerWindowsIdentity, windowsAppId } from "./identity";
 import { app, BrowserWindow, dialog, globalShortcut, ipcMain, nativeImage, protocol, shell, Tray, session, systemPreferences, screen } from "electron";
-import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, realpathSync } from "node:fs";
 import { portalTokenStore } from "./portal-token";
 import { HyprlandShortcuts } from "./hyprland-shortcuts";
+import { PortalShortcuts } from "./portal-shortcuts";
 import { mkdir, realpath, rm, stat, statfs, writeFile } from "node:fs/promises";
 import { arch, availableParallelism, cpus, freemem, homedir, release, totalmem, version as kernelVersion } from "node:os";
 import { randomUUID } from "node:crypto";
@@ -93,10 +94,9 @@ protocol.registerSchemesAsPrivileged([
 ]);
 // The player switches and mixes a clip's audio tracks in place, instead of preparing a copy per selection.
 app.commandLine.appendSwitch("enable-blink-features", "AudioVideoTracks");
-// Wayland has no global key grabs. KDE and GNOME offer shortcuts through the portal instead. Hyprland's
+// Wayland has no global key grabs. Desktops offer shortcuts through the portal instead. Hyprland's
 // portal needs a hand-written bind per shortcut, so AcroClip adds Hyprland binds itself (see below).
-const portalShortcuts = process.platform === "linux" && !!process.env["WAYLAND_DISPLAY"] && !process.env["HYPRLAND_INSTANCE_SIGNATURE"];
-if (portalShortcuts) app.commandLine.appendSwitch("enable-features", "GlobalShortcutsPortal");
+const portalDesktop = process.platform === "linux" && !!process.env["WAYLAND_DISPLAY"] && !process.env["HYPRLAND_INSTANCE_SIGNATURE"];
 const here = dirname(fileURLToPath(import.meta.url));
 const testProfile = process.env["ACROCLIP_PROFILE"];
 if (testProfile) app.setPath("userData", resolve(testProfile));
@@ -1453,9 +1453,38 @@ function handle(channel: string, fn: (...args: unknown[]) => unknown) {
 }
 let hotkeysSuspended = false;
 const hyprlandShortcuts = HyprlandShortcuts.detect(process.env, (message) => log(message, "warn"));
-const globalKeys: Pick<typeof globalShortcut, "register" | "unregister" | "unregisterAll"> = hyprlandShortcuts ?? globalShortcut;
+const shortcutsRefused = (labels: string[]) => `Your desktop gave ${labels.join(" and ")} no key. Set one in your desktop's keyboard settings, under AcroClip.`;
+const portalShortcuts =
+   portalDesktop && process.env["ACROCLIP_TEST"] !== "1"
+      ? new PortalShortcuts(() => PortalShortcuts.spawn(helperPath("acroclip-notifier")), {
+           asking: () => notice("Your desktop is asking about AcroClip's shortcuts. Allow them to save clips from any window.", false, "info", "action"),
+           refused: (labels) => notice(shortcutsRefused(labels), true),
+           unavailable: (reason) => {
+              log(`shortcuts: unavailable: ${reason}`, "error");
+              notice(
+                 `Your desktop doesn't offer apps global shortcuts. To save clips, set a key in its settings that runs ${process.env["APPIMAGE"] ?? "acroclip"} --clip`,
+                 true
+              );
+           },
+           warning: (message) => log(message, "warn"),
+        })
+      : null;
+interface GlobalKeys {
+   register: (accelerator: string, callback: () => void, label?: string) => boolean;
+   unregister: (accelerator: string) => void;
+   unregisterAll: () => void;
+}
+const globalKeys: GlobalKeys = hyprlandShortcuts ??
+   portalShortcuts ?? {
+      register: (accelerator, callback) => globalShortcut.register(accelerator, callback),
+      unregister: (accelerator) => globalShortcut.unregister(accelerator),
+      unregisterAll: () => globalShortcut.unregisterAll(),
+   };
 // Hyprland keeps runtime binds after AcroClip ends, for example on a signal from the session.
-app.on("will-quit", () => hyprlandShortcuts?.close());
+app.on("will-quit", () => {
+   hyprlandShortcuts?.close();
+   portalShortcuts?.close();
+});
 const installedShortcuts = new Map<ShortcutAction, string>();
 function globalAction(id: ShortcutAction): void {
    const active = capturing();
@@ -1475,23 +1504,9 @@ function suspendShortcuts(enabled: boolean): void {
    hotkeysSuspended = enabled;
    for (const [id, key] of installedShortcuts) {
       if (enabled) globalKeys.unregister(key);
-      else if (!globalKeys.register(key, () => globalAction(id)))
+      else if (!globalKeys.register(key, () => globalAction(id), shortcutLabel(id)))
          notice(`${shortcutLabel(id)} shortcut is unavailable. Choose another in Settings.`, true, "info", "action");
    }
-}
-/**
- * The portal reports nothing back, so an unseen request looks like a broken shortcut. Its window can
- * open behind AcroClip's, which is why this says to look for it. Once per profile is enough.
- */
-function explainShortcutRequest(): void {
-   const marker = join(app.getPath("userData"), "portal-shortcuts-explained");
-   if (existsSync(marker)) return;
-   try {
-      writeFileSync(marker, "");
-   } catch (error) {
-      log(`shortcuts: couldn't remember the desktop's request: ${errorMessage(error)}`, "warn");
-   }
-   notice("If your desktop asks about AcroClip's shortcuts, allow them. Its window can open behind this one.", false, "info", "action");
 }
 /**
  * Registers the global shortcuts for `next`. At startup (`current` null) one that can't register is reported.
@@ -1499,8 +1514,8 @@ function explainShortcutRequest(): void {
  * instead of blocking unrelated settings, and is tried again on each save.
  */
 function installShortcuts(next: Preferences, current: Preferences | null): () => void {
-   // KDE asks the user to allow the shortcuts. Before setup its window would open behind AcroClip's,
-   // asking about shortcuts the user hasn't picked yet.
+   // The desktop asks the user to allow the shortcuts. Before setup its window would open behind
+   // AcroClip's, asking about shortcuts the user hasn't picked yet.
    if (portalShortcuts && !next.setupComplete) return () => {};
    const desired = new Map(
       shortcutRegistry
@@ -1516,18 +1531,17 @@ function installShortcuts(next: Preferences, current: Preferences | null): () =>
    };
    const restore = () => {
       clear();
-      for (const [id, key] of previous) if (globalKeys.register(key, () => globalAction(id))) installedShortcuts.set(id, key);
+      for (const [id, key] of previous) if (globalKeys.register(key, () => globalAction(id), shortcutLabel(id))) installedShortcuts.set(id, key);
    };
    clear();
    for (const [id, key] of desired) {
-      if (globalKeys.register(key, () => globalAction(id))) installedShortcuts.set(id, key);
+      if (globalKeys.register(key, () => globalAction(id), shortcutLabel(id))) installedShortcuts.set(id, key);
       else if (!current) notice(`${shortcutLabel(id)} shortcut is unavailable. Choose another in Settings.`, true);
       else if (bindingFor(current, id) !== key) {
          restore();
          throw new Error(`${shortcutLabel(id)} shortcut isn't available. Choose another key combination.`);
       }
    }
-   if (portalShortcuts && installedShortcuts.size) explainShortcutRequest();
    return restore;
 }
 function registerIPC() {

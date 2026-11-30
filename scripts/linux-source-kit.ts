@@ -419,6 +419,8 @@ export async function validateLinuxSourceKit(project: string, directory: string)
       "native/clip-writer.hpp",
       "native/CMakeLists.txt",
       "native/notifications/linux.cpp",
+      "native/notifications/shortcuts.cpp",
+      "native/notifications/shortcuts.hpp",
       "scripts/build-native-linux.ts",
    ])
       if (!provenance.sourceHashes[required]) throw new Error(`Native helper source fingerprint omits ${required}`);

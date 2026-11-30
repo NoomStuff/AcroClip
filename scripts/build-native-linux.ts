@@ -130,6 +130,8 @@ const manifest: RuntimeLibraryManifest = {
 await writeFile(path.join(runtime, runtimeLibraryManifest), `${JSON.stringify(manifest, null, 1)}\n`);
 const sourceFiles = [
    "native/notifications/linux.cpp",
+   "native/notifications/shortcuts.cpp",
+   "native/notifications/shortcuts.hpp",
    "native/notifications/CMakeLists.txt",
    "native/notifications/protocols/wlr-layer-shell-unstable-v1.xml",
    "native/notifications/protocols/xdg-shell.xml",
