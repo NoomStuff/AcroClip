@@ -38,6 +38,8 @@ test("cached loading states, enumeration retry, and interrupted library movement
    try {
       const page = await app.firstWindow();
       await expect.poll(async () => (await page.evaluate(() => window.acroClip.state())).collectionStatus?.phase, { timeout: 15000 }).toBe("ready");
+      // The fixtures below replay this state, and a page that believes its window is hidden mounts no clips.
+      await expect.poll(async () => (await page.evaluate(() => window.acroClip.state())).windowVisible).toBe(true);
       const openedMs = performance.now() - started;
       const actual = await page.evaluate(() => window.acroClip.state());
       await app.evaluate(({ BrowserWindow }) => {

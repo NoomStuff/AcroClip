@@ -100,8 +100,15 @@ export function LibraryGrid<Item>({
       // Where the viewport sits over the grid, which starts below the heading and breadcrumb.
       const top = viewport.getBoundingClientRect().top - element.getBoundingClientRect().top;
       const window = rowsInView(offsets, top - overscan, top + viewport.clientHeight + overscan);
-      if (window.first === first && window.end === end) onSettled(gridPlaces((index) => itemKey(items[index]!), rows, offsets, columns));
-      else setRange(window);
+      if (window.first === first && window.end === end) {
+         viewport.style.overflowAnchor = "";
+         onSettled(gridPlaces((index) => itemKey(items[index]!), rows, offsets, columns));
+         return;
+      }
+      // The spacers keep every card in place while rows come and go. Scroll anchoring can't know that:
+      // it answers rows leaving above the viewport by scrolling, which asks for them back, without end.
+      viewport.style.overflowAnchor = "none";
+      setRange(window);
    }, [grid, scroller]);
    // After every render, before paint: sizes can change with the view, the zoom or the window's width.
    useLayoutEffect(() => {

@@ -110,6 +110,22 @@ test("real media plays, creates a verified shareable, and supports overlapping t
       expect(await page.getByRole("menuitem").allTextContents()).toEqual(contextActions);
       await page.keyboard.press("Escape");
       await expect(clipButton).toBeFocused();
+      // Asking for the menu again while it closes opens it. The end of the close must not take it away.
+      for (let delay = 100; delay <= 200; delay += 4) {
+         await page.evaluate(async (wait) => {
+            const button = document.activeElement!;
+            const press = (key: string, shiftKey = false) =>
+               button.dispatchEvent(new KeyboardEvent("keydown", { key, shiftKey, bubbles: true, cancelable: true }));
+            const until = performance.now() + wait;
+            while (performance.now() < until) await new Promise((done) => setTimeout(done, 1));
+            press("F10", true);
+         }, delay);
+         await page.waitForTimeout(220);
+         await expect(page.getByRole("menu", { name: "Actions for Desktop moment", exact: true }), `reopened after ${delay} ms`).toBeVisible({ timeout: 1 });
+         await page.keyboard.press("Escape");
+         await expect(clipButton).toBeFocused();
+      }
+      await page.waitForTimeout(200);
       await page.getByRole("button", { name: "Grid view", exact: true }).click();
       await clipButton.click({ button: "right" });
       await hoverSubmenu(page.getByRole("menuitem", { name: "Tags", exact: true }));

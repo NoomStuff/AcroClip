@@ -385,8 +385,12 @@ export function Menu({
    const dismiss = useCallback(() => {
       setPhase((current) => (current === "closed" ? current : "closing"));
    }, []);
+   const latestRequest = useRef(contextRequest);
+   latestRequest.current = contextRequest;
    const finishClosing = useCallback(() => {
-      setPhase("closed");
+      // Asked for again while closing. The old close must not cancel the new request, which is about to reopen the menu.
+      if (latestRequest.current && latestRequest.current !== contextAnchor) return;
+      setPhase((current) => (current === "closing" ? "closed" : current));
       if (contextAnchor) contextClose.current?.();
    }, [contextAnchor]);
    useEffect(() => {
