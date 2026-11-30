@@ -1,0 +1,51 @@
+Format: 1.8
+Date: Wed, 27 Apr 2022 23:38:42 +0200
+Source: libnotify
+Binary: libnotify-dev libnotify4 libnotify-bin libnotify-doc gir1.2-notify-0.7
+Architecture: amd64 all
+Version: 0.7.7-3ubuntu0.18.04.1
+Distribution: bionic-proposed
+Urgency: medium
+Maintainer: Launchpad Build Daemon <buildd@lcy02-amd64-031.buildd>
+Changed-By: Marco Trevisan (Treviño) <marco@ubuntu.com>
+Description:
+ gir1.2-notify-0.7 - sends desktop notifications to a notification daemon (Introspecti
+ libnotify-bin - sends desktop notifications to a notification daemon (Utilities)
+ libnotify-dev - sends desktop notifications to a notification daemon (Development
+ libnotify-doc - sends desktop notifications to a notification daemon (Documentati
+ libnotify4 - sends desktop notifications to a notification daemon
+Launchpad-Bugs-Fixed: 1802483
+Changes:
+ libnotify (0.7.7-3ubuntu0.18.04.1) bionic; urgency=medium
+ .
+   * debian: Update references as per ubuntu/bionic branching
+   * debian/patches: Handle file paths, uris and desktop-ID's in Snapped apps
+     (LP: #1802483)
+Checksums-Sha1:
+ a33973f4eab2aa6d525fa66925a3fb0bc8051079 3588 gir1.2-notify-0.7_0.7.7-3ubuntu0.18.04.1_amd64.deb
+ f7edd0807e82c66c701af8a4c3ac06d9a3f45f4d 10748 libnotify-bin-dbgsym_0.7.7-3ubuntu0.18.04.1_amd64.ddeb
+ d16d32be8a219d25ee54e80f2e023bdd71bd8c8d 6784 libnotify-bin_0.7.7-3ubuntu0.18.04.1_amd64.deb
+ dc73ca40b49a03bbcb33cb59b2519699cd82f489 18844 libnotify-dev_0.7.7-3ubuntu0.18.04.1_amd64.deb
+ fb78d1e81bf2bf62e7a204dc32b0d74a1fbd1471 16944 libnotify-doc_0.7.7-3ubuntu0.18.04.1_all.deb
+ 9166d2918d9511b378188c661957a174f0214b62 36076 libnotify4-dbgsym_0.7.7-3ubuntu0.18.04.1_amd64.ddeb
+ 97c6a9cb1f9b83b6a88a9bdaa43c2b9e96c067cc 18652 libnotify4_0.7.7-3ubuntu0.18.04.1_amd64.deb
+ 1cbc68bf20ded2e1ac3f3e8144ec1d14820bd04e 18519 libnotify_0.7.7-3ubuntu0.18.04.1_amd64.buildinfo
+Checksums-Sha256:
+ b7e12f3deb6720b45d3e388dc3a1833902451f9c3e8f9d14853286393244aa6b 3588 gir1.2-notify-0.7_0.7.7-3ubuntu0.18.04.1_amd64.deb
+ 1f2c77adf3228c53f6370437e9643e65f740614505af9df9e83fecbe7207d582 10748 libnotify-bin-dbgsym_0.7.7-3ubuntu0.18.04.1_amd64.ddeb
+ e8964d44645a55b8df79ca62c3ef2602969324c6d104be608c5831b3212f6d04 6784 libnotify-bin_0.7.7-3ubuntu0.18.04.1_amd64.deb
+ d6d83cbf985ae109a916e9dbfc62c01af27cfa36eca6ccd5895989d2c1891654 18844 libnotify-dev_0.7.7-3ubuntu0.18.04.1_amd64.deb
+ 1bf81ce64437eff713eb130c49b3af034b6b4f9f21b14376a75d0999daa6aaf0 16944 libnotify-doc_0.7.7-3ubuntu0.18.04.1_all.deb
+ beeec7092077868b4e5f10b86c6c3bad01eb6d07748c11996376e5f156463ab2 36076 libnotify4-dbgsym_0.7.7-3ubuntu0.18.04.1_amd64.ddeb
+ 670cb89325e3cd5650673c352ed59b400cb192fe1bd4faa1c5a9f8c7e16d84d3 18652 libnotify4_0.7.7-3ubuntu0.18.04.1_amd64.deb
+ dafffaf7e6c14740c73582f19fe4aba6af27f743ffbb12a080331d110614ee36 18519 libnotify_0.7.7-3ubuntu0.18.04.1_amd64.buildinfo
+Files:
+ 1e89763dee3ef2e3dcae319f9c2aba4d 3588 introspection optional gir1.2-notify-0.7_0.7.7-3ubuntu0.18.04.1_amd64.deb
+ cf1d8c40065283a54e7d75e54067b9b7 10748 debug optional libnotify-bin-dbgsym_0.7.7-3ubuntu0.18.04.1_amd64.ddeb
+ d26033b7e3c0a0fd647d85a7c5367128 6784 utils optional libnotify-bin_0.7.7-3ubuntu0.18.04.1_amd64.deb
+ a0e61fbb2446ea4f9d8471430629949d 18844 libdevel optional libnotify-dev_0.7.7-3ubuntu0.18.04.1_amd64.deb
+ f9e40d55e8b21103eeb47aafb639d2e9 16944 doc optional libnotify-doc_0.7.7-3ubuntu0.18.04.1_all.deb
+ cc2c957d23d98fafa9bc92abf13175ff 36076 debug optional libnotify4-dbgsym_0.7.7-3ubuntu0.18.04.1_amd64.ddeb
+ 475cb41e5eb1221d20d99619deaa7c41 18652 libs optional libnotify4_0.7.7-3ubuntu0.18.04.1_amd64.deb
+ a4192f65f5c96beac47e3ea8d24c6097 18519 libs optional libnotify_0.7.7-3ubuntu0.18.04.1_amd64.buildinfo
+Original-Maintainer: Debian GNOME Maintainers <pkg-gnome-maintainers@lists.alioth.debian.org>

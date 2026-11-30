@@ -4,3 +4,5 @@
 *.png binary
 *.ico binary
 *.icns binary
+# Kept byte for byte. Their digests are pinned in scripts/linux-source-pins.json.
+scripts/linux-source-records/** -text

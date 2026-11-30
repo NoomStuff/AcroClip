@@ -1,0 +1,63 @@
+Format: 1.8
+Date: Fri, 10 Jul 2026 09:50:32 -0400
+Source: alsa-lib
+Binary: libasound2-data libasound2-dev libasound2-doc libasound2-plugin-smixer libasound2t64 libatopology-dev libatopology2t64
+Built-For-Profiles: noudeb
+Architecture: all amd64
+Version: 1.2.11-1ubuntu0.3
+Distribution: noble
+Urgency: medium
+Maintainer: Launchpad Build Daemon <buildd@lcy02-amd64-004.buildd>
+Changed-By: Marc Deslauriers <marc.deslauriers@ubuntu.com>
+Description:
+ libasound2-data - Configuration files and profiles for ALSA drivers
+ libasound2-dev - shared library for ALSA applications -- development files
+ libasound2-doc - documentation for user-space ALSA application programming
+ libasound2-plugin-smixer - smixer plugin for ALSA library
+ libasound2t64 - shared library for ALSA applications
+ libatopology-dev - shared library for handling ALSA topology -- development files
+ libatopology2t64 - shared library for handling ALSA topology definitions
+Changes:
+ alsa-lib (1.2.11-1ubuntu0.3) noble-security; urgency=medium
+ .
+   * SECURITY UPDATE: double free via crafted ALSA configuration text
+     - debian/patches/CVE-2026-56109.patch: conf: add missing return value check
+       in parse_def() in src/conf.c.
+     - CVE-2026-56109
+Checksums-Sha1:
+ 853fce6f4f1142bd9c58be6c230e38c5fc4ae0d2 12126 alsa-lib_1.2.11-1ubuntu0.3_amd64.buildinfo
+ ff38278df7fbd3d8afa894746effb274f6872bbc 21350 libasound2-data_1.2.11-1ubuntu0.3_all.deb
+ 376482ff95c6e0d17e4598ce709faf304e55b00e 115386 libasound2-dev_1.2.11-1ubuntu0.3_amd64.deb
+ 2a5605e306a6f1ccce934d1e90dc27bf8c8e6e9b 2845048 libasound2-doc_1.2.11-1ubuntu0.3_all.deb
+ 055b93e7317ee3c8b74104ec7988bae667e13ec2 38366 libasound2-plugin-smixer-dbgsym_1.2.11-1ubuntu0.3_amd64.ddeb
+ 695e38919e587dbca699d86a9d4c51df6ab58c7f 11660 libasound2-plugin-smixer_1.2.11-1ubuntu0.3_amd64.deb
+ 42d99ebd1f530431b05c64020038b1bdf08406fc 1261404 libasound2t64-dbgsym_1.2.11-1ubuntu0.3_amd64.ddeb
+ 47247a67d31e47a7193437e2c4f696211b972687 397772 libasound2t64_1.2.11-1ubuntu0.3_amd64.deb
+ 2652d29f190a4dfc4bd06fd9a2f54dfd04987ae7 11066 libatopology-dev_1.2.11-1ubuntu0.3_amd64.deb
+ 83c4e6e8fca1b6bcfaa5298eaaac2812a195039a 132864 libatopology2t64-dbgsym_1.2.11-1ubuntu0.3_amd64.ddeb
+ e46c15d1e53ee8e77a69267a5ad79754ed207d5a 49772 libatopology2t64_1.2.11-1ubuntu0.3_amd64.deb
+Checksums-Sha256:
+ ce8d115ceb7dd659ccf31812aa8279a48f0be6db0172a19d46e44244c0704a72 12126 alsa-lib_1.2.11-1ubuntu0.3_amd64.buildinfo
+ 0c26896193480d9dbb055e85e8ddfb9c9f34cf19afee340987cd6311e2886fc1 21350 libasound2-data_1.2.11-1ubuntu0.3_all.deb
+ b83795b1ba0e40cfa8363359fd17a06260838d8ae0f315531771a62f7c7e215a 115386 libasound2-dev_1.2.11-1ubuntu0.3_amd64.deb
+ 0c9aec42044c1f482cb234388345cfe4915fd3709fae1947d6f79412e07932a5 2845048 libasound2-doc_1.2.11-1ubuntu0.3_all.deb
+ 3337ed04fa1823e10aeebc559692a3cf7ae52642b5226dc8d5ef496d88b2797a 38366 libasound2-plugin-smixer-dbgsym_1.2.11-1ubuntu0.3_amd64.ddeb
+ 21834eda3372988a4d70fb266ea4dccd3355044cc907b09da16c14636080f6d7 11660 libasound2-plugin-smixer_1.2.11-1ubuntu0.3_amd64.deb
+ 76b708c5caf074502e7dbfe32669261ab70836f1a00f8c98386e628db7145a57 1261404 libasound2t64-dbgsym_1.2.11-1ubuntu0.3_amd64.ddeb
+ 5d17bfb5683eb99f1be951fe48e1be5bf3c52391913b6b74a8aecf9b4f5e779f 397772 libasound2t64_1.2.11-1ubuntu0.3_amd64.deb
+ 104326faa8bdd920608255aab5f3a6e040468e3ee7a273d1c41b5fcf03537617 11066 libatopology-dev_1.2.11-1ubuntu0.3_amd64.deb
+ fb5454a3c134465842635e1c12e820792022960910cfee43520d802da00a25f6 132864 libatopology2t64-dbgsym_1.2.11-1ubuntu0.3_amd64.ddeb
+ 20614fa6b0cf0b79154ca0b139bcf9c2deb4137461fbbe5110b45eb9bf4acd98 49772 libatopology2t64_1.2.11-1ubuntu0.3_amd64.deb
+Files:
+ 11121cd40dcfe8d0d2b8225067b6de7e 12126 libs optional alsa-lib_1.2.11-1ubuntu0.3_amd64.buildinfo
+ c929d92a85c309531e62c7f0c9dc0408 21350 libs optional libasound2-data_1.2.11-1ubuntu0.3_all.deb
+ 8a5ce6c95702a0e96a0782f27aa79ed9 115386 libdevel optional libasound2-dev_1.2.11-1ubuntu0.3_amd64.deb
+ e344d49ab1f0087fc8705315a53337f0 2845048 doc optional libasound2-doc_1.2.11-1ubuntu0.3_all.deb
+ 83a7d002e5c7924445e82490e0bccd59 38366 debug optional libasound2-plugin-smixer-dbgsym_1.2.11-1ubuntu0.3_amd64.ddeb
+ b5b94187c7ec1234bfdd27dc9d395e84 11660 libs optional libasound2-plugin-smixer_1.2.11-1ubuntu0.3_amd64.deb
+ 1d8d79864fc66c5687420d3018b067f6 1261404 debug optional libasound2t64-dbgsym_1.2.11-1ubuntu0.3_amd64.ddeb
+ 5b7e43b0bb196d203bbd927993f2a046 397772 libs optional libasound2t64_1.2.11-1ubuntu0.3_amd64.deb
+ 9662d3ed79b5aa04f0394a3dbe4b66d0 11066 libdevel optional libatopology-dev_1.2.11-1ubuntu0.3_amd64.deb
+ e2e1d8aaa1cdd6de8d0d00da1f7aa523 132864 debug optional libatopology2t64-dbgsym_1.2.11-1ubuntu0.3_amd64.ddeb
+ 844ca6868595550a8ce22f51f9fcaaff 49772 libs optional libatopology2t64_1.2.11-1ubuntu0.3_amd64.deb
+Original-Maintainer: Debian ALSA Maintainers <pkg-alsa-devel@lists.alioth.debian.org>

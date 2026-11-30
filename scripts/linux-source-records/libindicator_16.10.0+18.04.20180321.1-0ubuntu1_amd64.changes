@@ -1,0 +1,58 @@
+Format: 1.8
+Date: Wed, 21 Mar 2018 17:40:06 +0000
+Source: libindicator
+Binary: libindicator7 libindicator-dev libindicator3-7 libindicator3-dev libindicator3-tools indicator-common
+Architecture: all amd64
+Version: 16.10.0+18.04.20180321.1-0ubuntu1
+Distribution: bionic
+Urgency: medium
+Maintainer: Launchpad Build Daemon <buildd@lcy01-amd64-028.buildd>
+Changed-By: Marco Trevisan (Treviño) <mail@3v1n0.net>
+Description:
+ indicator-common - indicator shared files
+ libindicator-dev - panel indicator applet - library development files
+ libindicator3-7 - panel indicator applet - shared library
+ libindicator3-dev - panel indicator applet - library development files
+ libindicator3-tools - Tools for libindicator
+ libindicator7 - panel indicator applet - shared library
+Launchpad-Bugs-Fixed: 1757261
+Changes:
+ libindicator (16.10.0+18.04.20180321.1-0ubuntu1) bionic; urgency=medium
+ .
+   [ Olivier Tilloy ]
+   * Cast GtkWidget to the expected widget type to fix build failures on bionic
+     [-Werror=incompatible-pointer-types] (LP: #1757261)
+Checksums-Sha1:
+ 86f43107e8852ad6faba691b4372ddaed805200d 3068 indicator-common_16.10.0+18.04.20180321.1-0ubuntu1_all.deb
+ f86612c1963adbd0b1efcf0ae08fce8abb15fb44 25768 libindicator-dev_16.10.0+18.04.20180321.1-0ubuntu1_amd64.deb
+ d5e20267622eeb84bca65bc529a6bdfd02817caa 79340 libindicator3-7-dbgsym_16.10.0+18.04.20180321.1-0ubuntu1_amd64.ddeb
+ 344404b7942c878d1ae4d9126dc5cf39b711c359 26144 libindicator3-7_16.10.0+18.04.20180321.1-0ubuntu1_amd64.deb
+ deeb5e0a202202640872d54bb2e6cfc652fa0c3b 31028 libindicator3-dev_16.10.0+18.04.20180321.1-0ubuntu1_amd64.deb
+ 3a5467f7112b54bc8d70ce6135454af6a20c0d6d 16212 libindicator3-tools-dbgsym_16.10.0+18.04.20180321.1-0ubuntu1_amd64.ddeb
+ 8d11b55450e7e0ce544eb574f6199a8396a02edb 7084 libindicator3-tools_16.10.0+18.04.20180321.1-0ubuntu1_amd64.deb
+ a1f491e0420d3f9a3348ba18082619159dd9e205 71172 libindicator7-dbgsym_16.10.0+18.04.20180321.1-0ubuntu1_amd64.ddeb
+ 99a8f13b67223497bbb038ad89564c3baf40783f 21668 libindicator7_16.10.0+18.04.20180321.1-0ubuntu1_amd64.deb
+ 37e267b034d6ec3f8af7600c031a731f33ae4528 19545 libindicator_16.10.0+18.04.20180321.1-0ubuntu1_amd64.buildinfo
+Checksums-Sha256:
+ fc51f0c435c6047f443dc9769c40776582e403ad4efb6c78b5dd621fe54598a7 3068 indicator-common_16.10.0+18.04.20180321.1-0ubuntu1_all.deb
+ 476485a978d25e4e802d07a72ee1e62976fbbe0db76c661665a9e833554687b0 25768 libindicator-dev_16.10.0+18.04.20180321.1-0ubuntu1_amd64.deb
+ 09e480a27b4fa6edcbd6b3f15734b3187eb5422c737bfa64b016fcf62ef21a98 79340 libindicator3-7-dbgsym_16.10.0+18.04.20180321.1-0ubuntu1_amd64.ddeb
+ 47c854d0bb51df956f61f722b2c124f192bdde0b18404d42f77deb12626e657b 26144 libindicator3-7_16.10.0+18.04.20180321.1-0ubuntu1_amd64.deb
+ 1afd160b613594e99148966adc9bea6a1824eb719f88c2b1aa31543b32cba27d 31028 libindicator3-dev_16.10.0+18.04.20180321.1-0ubuntu1_amd64.deb
+ ff908b6b5c069f0b80fffee4b76877a9fa382da86f7c95d38a0cac5543b7aa74 16212 libindicator3-tools-dbgsym_16.10.0+18.04.20180321.1-0ubuntu1_amd64.ddeb
+ 7fb89e22fd27ce51ed998620218c049e08ae98c220b8e9b1a048a3d1f1d3e542 7084 libindicator3-tools_16.10.0+18.04.20180321.1-0ubuntu1_amd64.deb
+ b89b66fed7fa9e5043fb42c513a1ef9c45ed3104738d8dcafe613c669f53ebf2 71172 libindicator7-dbgsym_16.10.0+18.04.20180321.1-0ubuntu1_amd64.ddeb
+ 1b77162e3e1c870dd7e0da46d15a2634fb14f2b608af2d1b0ac3fb04d38bc552 21668 libindicator7_16.10.0+18.04.20180321.1-0ubuntu1_amd64.deb
+ 60fd3159962e1709dbf57a177383ad25355fc26d84fd2918a9605dc7ad26d8e6 19545 libindicator_16.10.0+18.04.20180321.1-0ubuntu1_amd64.buildinfo
+Files:
+ 334745ace6ebf4a019f425edcfdec38a 3068 libs optional indicator-common_16.10.0+18.04.20180321.1-0ubuntu1_all.deb
+ 4e0eea4bbe5eb76c4eedda42667b5cb8 25768 libdevel optional libindicator-dev_16.10.0+18.04.20180321.1-0ubuntu1_amd64.deb
+ 7d8c96639d538677bc86a5948be0ca88 79340 debug optional libindicator3-7-dbgsym_16.10.0+18.04.20180321.1-0ubuntu1_amd64.ddeb
+ cc19a2b52423e917151aad02eeac6cfa 26144 libs optional libindicator3-7_16.10.0+18.04.20180321.1-0ubuntu1_amd64.deb
+ 688645f44d179a655ffa198be9762a5d 31028 libdevel optional libindicator3-dev_16.10.0+18.04.20180321.1-0ubuntu1_amd64.deb
+ 82c8ebf7790d870352100e9e16402dab 16212 debug optional libindicator3-tools-dbgsym_16.10.0+18.04.20180321.1-0ubuntu1_amd64.ddeb
+ 6eabebd0967c16d95bb68977d6242c84 7084 devel optional libindicator3-tools_16.10.0+18.04.20180321.1-0ubuntu1_amd64.deb
+ 6a0070c8be78958ddc610c348b190d12 71172 debug optional libindicator7-dbgsym_16.10.0+18.04.20180321.1-0ubuntu1_amd64.ddeb
+ 59fe13ccbf0c8edb0bf3f7fb2f4a07ed 21668 libs optional libindicator7_16.10.0+18.04.20180321.1-0ubuntu1_amd64.deb
+ 9023b383243f2cd1d5ee623106f0a863 19545 libs optional libindicator_16.10.0+18.04.20180321.1-0ubuntu1_amd64.buildinfo
+Original-Maintainer: The Ayatana Packagers <pkg-ayatana-devel@lists.alioth.debian.org>

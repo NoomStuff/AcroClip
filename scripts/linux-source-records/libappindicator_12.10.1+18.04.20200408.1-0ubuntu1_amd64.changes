@@ -1,0 +1,77 @@
+Format: 1.8
+Date: Wed, 08 Apr 2020 18:59:25 +0000
+Source: libappindicator
+Binary: python-appindicator libappindicator1 gir1.2-appindicator-0.1 libappindicator-dev libappindicator-doc libappindicator3-1 libappindicator3-dev gir1.2-appindicator3-0.1 libappindicator0.1-cil libappindicator0.1-cil-dev
+Architecture: amd64 all
+Version: 12.10.1+18.04.20200408.1-0ubuntu1
+Distribution: bionic
+Urgency: medium
+Maintainer: Launchpad Build Daemon <buildd@lgw01-amd64-049.buildd>
+Changed-By: Marco Trevisan (Treviño) <mail@3v1n0.net>
+Description:
+ gir1.2-appindicator-0.1 - Typelib files for libappindicator1.
+ gir1.2-appindicator3-0.1 - Typelib files for libappindicator3-1.
+ libappindicator-dev - Application Indicators
+ libappindicator-doc - Application Indicators
+ libappindicator0.1-cil - CLI bindings for libappindicator
+ libappindicator0.1-cil-dev - Application Indicators
+ libappindicator1 - Application Indicators
+ libappindicator3-1 - Application Indicators
+ libappindicator3-dev - Application Indicators
+ python-appindicator - Python bindings for libappindicator
+Launchpad-Bugs-Fixed: 1867996
+Changes:
+ libappindicator (12.10.1+18.04.20200408.1-0ubuntu1) bionic; urgency=medium
+ .
+   [ Paul G ]
+   * app-indicator: Don't pass unexpected parameter to
+     ::new-icon-theme-path signal (LP: #1867996)
+ .
+   [ Ash Holland ]
+   * app-indicator: Only check for item numbers when iterating array
+     (LP: #1867996)
+Checksums-Sha1:
+ b843043c55139f019bf645559a34083c802b3a15 3440 gir1.2-appindicator-0.1_12.10.1+18.04.20200408.1-0ubuntu1_amd64.deb
+ db7a19aceeb9834155b024beb587964a99ad531b 3448 gir1.2-appindicator3-0.1_12.10.1+18.04.20200408.1-0ubuntu1_amd64.deb
+ 1dc3aebad1830b7f39705dca8e5066b4f1a858d2 10992 libappindicator-dev_12.10.1+18.04.20200408.1-0ubuntu1_amd64.deb
+ 4f0752ce20c364a64ef75f49c470d9b49469d1b5 19316 libappindicator-doc_12.10.1+18.04.20200408.1-0ubuntu1_all.deb
+ 0d45f2c254e86a523be5b19dbb361a9510a8c1c8 1692 libappindicator0.1-cil-dev_12.10.1+18.04.20200408.1-0ubuntu1_all.deb
+ a621a9f9869dfffff257c1ce8f34707ffbf6baaa 9740 libappindicator0.1-cil_12.10.1+18.04.20200408.1-0ubuntu1_all.deb
+ d1df2b483150b446446a134e23897dd5e8899eca 53480 libappindicator1-dbgsym_12.10.1+18.04.20200408.1-0ubuntu1_amd64.ddeb
+ 97d9f4de27515713981d165b7099d56014044114 19328 libappindicator1_12.10.1+18.04.20200408.1-0ubuntu1_amd64.deb
+ c7d2a243f4602309a43927e15d00b18105aefa5a 49668 libappindicator3-1-dbgsym_12.10.1+18.04.20200408.1-0ubuntu1_amd64.ddeb
+ 3b0efe3eeca076e3323707a4b8207b3ee5b9346b 19352 libappindicator3-1_12.10.1+18.04.20200408.1-0ubuntu1_amd64.deb
+ 286b90cd5a9cfa0b7ab6affed0515f5545e5aa75 11000 libappindicator3-dev_12.10.1+18.04.20200408.1-0ubuntu1_amd64.deb
+ d383391015a89926207f37dd852cc59340e58878 32972 libappindicator_12.10.1+18.04.20200408.1-0ubuntu1_amd64.buildinfo
+ 0df7c57ca7b684cafc5b2f0a7445495013acdcee 29488 python-appindicator-dbgsym_12.10.1+18.04.20200408.1-0ubuntu1_amd64.ddeb
+ b3f1df052a051c11aa1d0fd0b47746cee94000e6 7824 python-appindicator_12.10.1+18.04.20200408.1-0ubuntu1_amd64.deb
+Checksums-Sha256:
+ 05c5c5c517c4ac9f8481deea349c029175d777fae4bc82346ef1ac3b0909bd46 3440 gir1.2-appindicator-0.1_12.10.1+18.04.20200408.1-0ubuntu1_amd64.deb
+ 779add128e3628d04237844977676ffa66f02253007ad0b963903fee50dde82e 3448 gir1.2-appindicator3-0.1_12.10.1+18.04.20200408.1-0ubuntu1_amd64.deb
+ f9db9780d008432964678e4d27b67cbaa290e7cd87c4358c2a9cbb9917940066 10992 libappindicator-dev_12.10.1+18.04.20200408.1-0ubuntu1_amd64.deb
+ 6835b0000ab0ec5f6dbf2eb2accca3596e7dc949007e57668d4a3ce4ddba559b 19316 libappindicator-doc_12.10.1+18.04.20200408.1-0ubuntu1_all.deb
+ 98a86e9a2b3b63087d7c084baafa9bb98edf2958b5abdb1b56e3ef387e3fa0c5 1692 libappindicator0.1-cil-dev_12.10.1+18.04.20200408.1-0ubuntu1_all.deb
+ f407c0693f716855a4d07f7f07543f2aebded7e7dd7e5e1afe31767c359750dd 9740 libappindicator0.1-cil_12.10.1+18.04.20200408.1-0ubuntu1_all.deb
+ 5cdaaa345d3aa1d404de4cf4f8a906fbb23fc22f99cf088f4b0d40eb826c6e00 53480 libappindicator1-dbgsym_12.10.1+18.04.20200408.1-0ubuntu1_amd64.ddeb
+ ac988c3e3d14667f5556f8e3e528a636f75b40d877b4218f5dc218603345a6eb 19328 libappindicator1_12.10.1+18.04.20200408.1-0ubuntu1_amd64.deb
+ 6207c257a78ce6cc18c0f1d4d51e078d49f240d6670970c223096b469f49d7fe 49668 libappindicator3-1-dbgsym_12.10.1+18.04.20200408.1-0ubuntu1_amd64.ddeb
+ 9f83ddb862cc7afb50f15ec963abb7c1c9f6d6aeac138fb3c48f40af4e2f467d 19352 libappindicator3-1_12.10.1+18.04.20200408.1-0ubuntu1_amd64.deb
+ 3926ff75bd10cfdd11744f8f243248973d100ad3dbaefcdd4185d26bc840b71c 11000 libappindicator3-dev_12.10.1+18.04.20200408.1-0ubuntu1_amd64.deb
+ 4175d98770533021a640faafc5f0f218ed83416c7f8bd63cdd094130070114eb 32972 libappindicator_12.10.1+18.04.20200408.1-0ubuntu1_amd64.buildinfo
+ da28bb45841ff84ad114a959948219d59c6540f4665334c12990aed35ea33656 29488 python-appindicator-dbgsym_12.10.1+18.04.20200408.1-0ubuntu1_amd64.ddeb
+ 21bb55f515ac6526b04ea14c7aa5210fe8fbc8911d332693881c805922ee0315 7824 python-appindicator_12.10.1+18.04.20200408.1-0ubuntu1_amd64.deb
+Files:
+ b89dc6bebc87ef6d1d5e548840ff9f48 3440 introspection optional gir1.2-appindicator-0.1_12.10.1+18.04.20200408.1-0ubuntu1_amd64.deb
+ 4fe2f1df52747091933c803aefab295b 3448 introspection optional gir1.2-appindicator3-0.1_12.10.1+18.04.20200408.1-0ubuntu1_amd64.deb
+ 9ff31c7f313398ca7c43098b5f5f260c 10992 libdevel optional libappindicator-dev_12.10.1+18.04.20200408.1-0ubuntu1_amd64.deb
+ 6fe513a9dec137f6c5b6e145102e1f49 19316 doc optional libappindicator-doc_12.10.1+18.04.20200408.1-0ubuntu1_all.deb
+ 1ce31ccac487e238d33c266f9f08f8b0 1692 libdevel optional libappindicator0.1-cil-dev_12.10.1+18.04.20200408.1-0ubuntu1_all.deb
+ 2268eed5ae19eba30d8327129d229717 9740 cli-mono optional libappindicator0.1-cil_12.10.1+18.04.20200408.1-0ubuntu1_all.deb
+ 6c4266c7543734fe5fa827f54b1b574a 53480 debug optional libappindicator1-dbgsym_12.10.1+18.04.20200408.1-0ubuntu1_amd64.ddeb
+ a3d7af7f8a3a6b95495ff6f2133a8b43 19328 libs optional libappindicator1_12.10.1+18.04.20200408.1-0ubuntu1_amd64.deb
+ b962ca24d361a3f7266c264ac7c9dc83 49668 debug optional libappindicator3-1-dbgsym_12.10.1+18.04.20200408.1-0ubuntu1_amd64.ddeb
+ bd832f5e7c7005d078200c5db9431dc1 19352 libs optional libappindicator3-1_12.10.1+18.04.20200408.1-0ubuntu1_amd64.deb
+ 60e141a2947b068134440d224836213e 11000 libdevel optional libappindicator3-dev_12.10.1+18.04.20200408.1-0ubuntu1_amd64.deb
+ dcfd6f25700d8683bb76749e272a9d54 32972 gnome optional libappindicator_12.10.1+18.04.20200408.1-0ubuntu1_amd64.buildinfo
+ 666e217643d7a12d5e9b155257b25564 29488 debug optional python-appindicator-dbgsym_12.10.1+18.04.20200408.1-0ubuntu1_amd64.ddeb
+ e8b44ed2394da78d2ff096a9e3ced1cc 7824 python optional python-appindicator_12.10.1+18.04.20200408.1-0ubuntu1_amd64.deb

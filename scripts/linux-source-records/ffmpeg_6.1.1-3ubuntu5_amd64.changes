@@ -1,0 +1,155 @@
+Format: 1.8
+Date: Fri, 05 Apr 2024 19:28:52 +0200
+Source: ffmpeg
+Binary: ffmpeg ffmpeg-doc libavcodec-dev libavcodec-extra libavcodec-extra60 libavcodec60 libavdevice-dev libavdevice60 libavfilter-dev libavfilter-extra libavfilter-extra9 libavfilter9 libavformat-dev libavformat-extra libavformat-extra60 libavformat60 libavutil-dev libavutil58 libpostproc-dev libpostproc57 libswresample-dev libswresample4 libswscale-dev libswscale7
+Built-For-Profiles: noudeb
+Architecture: amd64 all
+Version: 7:6.1.1-3ubuntu5
+Distribution: noble-proposed
+Urgency: medium
+Maintainer: Launchpad Build Daemon <buildd@lcy02-amd64-002.buildd>
+Changed-By: Gianfranco Costamagna <locutusofborg@debian.org>
+Description:
+ ffmpeg     - Tools for transcoding, streaming and playing of multimedia files
+ ffmpeg-doc - Documentation of the FFmpeg multimedia framework
+ libavcodec-dev - FFmpeg library with de/encoders for audio/video codecs - developm
+ libavcodec-extra - FFmpeg library with extra codecs (metapackage)
+ libavcodec-extra60 - FFmpeg library with additional de/encoders for audio/video codecs
+ libavcodec60 - FFmpeg library with de/encoders for audio/video codecs - runtime
+ libavdevice-dev - FFmpeg library for handling input and output devices - developmen
+ libavdevice60 - FFmpeg library for handling input and output devices - runtime fi
+ libavfilter-dev - FFmpeg library containing media filters - development files
+ libavfilter-extra - FFmpeg library with extra filters (metapackage)
+ libavfilter-extra9 - FFmpeg library with extra media filters - runtime files
+ libavfilter9 - FFmpeg library containing media filters - runtime files
+ libavformat-dev - FFmpeg library with (de)muxers for multimedia containers - develo
+ libavformat-extra - FFmpeg library with extra (de)muxers (metapackage)
+ libavformat-extra60 - FFmpeg library with additional (de)muxers for multimedia containe
+ libavformat60 - FFmpeg library with (de)muxers for multimedia containers - runtim
+ libavutil-dev - FFmpeg library with functions for simplifying programming - devel
+ libavutil58 - FFmpeg library with functions for simplifying programming - runti
+ libpostproc-dev - FFmpeg library for post processing - development files
+ libpostproc57 - FFmpeg library for post processing - runtime files
+ libswresample-dev - FFmpeg library for audio resampling, rematrixing etc. - developme
+ libswresample4 - FFmpeg library for audio resampling, rematrixing etc. - runtime f
+ libswscale-dev - FFmpeg library for image scaling and various conversions - develo
+ libswscale7 - FFmpeg library for image scaling and various conversions - runtim
+Changes:
+ ffmpeg (7:6.1.1-3ubuntu5) noble; urgency=medium
+ .
+   * Rebuild against new librist.
+Checksums-Sha1:
+ 06edd172cf4d4e1f73e095c64c9ea557d691b9ef 712984 ffmpeg-dbgsym_6.1.1-3ubuntu5_amd64.ddeb
+ cc0620e62b1386fed76b33e2af90d28baa554626 2104948 ffmpeg-doc_6.1.1-3ubuntu5_all.deb
+ 26331779443f71d420779daed37b2e3589ea6075 35800 ffmpeg_6.1.1-3ubuntu5_amd64.buildinfo
+ adc2b0e6a5d7c954173b59b3bc848fdacbb11a4a 1878920 ffmpeg_6.1.1-3ubuntu5_amd64.deb
+ 75f3d9e87c08fbc609705d83c22e29a050a06d4c 6504074 libavcodec-dev_6.1.1-3ubuntu5_amd64.deb
+ 996213a43701966d5c1cb9673ab4841a31b408e5 21535844 libavcodec-extra60-dbgsym_6.1.1-3ubuntu5_amd64.ddeb
+ feb2cfcc78411381f0e07327a43df4e9bc4f3b8d 5860742 libavcodec-extra60_6.1.1-3ubuntu5_amd64.deb
+ 22cd2251e3935e37c613f0334f8d85bd21d6420d 15382 libavcodec-extra_6.1.1-3ubuntu5_amd64.deb
+ d60af45f7557c6750588c20f93c7354e5c54bee9 21515688 libavcodec60-dbgsym_6.1.1-3ubuntu5_amd64.ddeb
+ 8adfac0c9c63f2668df78950edcbd1fb783b19b1 5851220 libavcodec60_6.1.1-3ubuntu5_amd64.deb
+ 10c19f6b8f65e43189dcdc2098f81df91a45fdbd 94614 libavdevice-dev_6.1.1-3ubuntu5_amd64.deb
+ 581c3cbd77f7b848c957677e69fddc071bc17eea 223888 libavdevice60-dbgsym_6.1.1-3ubuntu5_amd64.ddeb
+ 1a37070978e8a18cf2eec1925b4cd2510b0794ee 82320 libavdevice60_6.1.1-3ubuntu5_amd64.deb
+ 3ba7cc1b52be1d1c64c457baad2db93b7ccf5668 2265384 libavfilter-dev_6.1.1-3ubuntu5_amd64.deb
+ c6cd686116cfc88a605a3c407fe00c5edf41a11d 7374354 libavfilter-extra9-dbgsym_6.1.1-3ubuntu5_amd64.ddeb
+ 8fe70ebd83ab7d9c7bba9bb05e0a73f45acd56c4 4235872 libavfilter-extra9_6.1.1-3ubuntu5_amd64.deb
+ f54107e7d255203098f1fbe7fdaef5bdab28f577 15380 libavfilter-extra_6.1.1-3ubuntu5_amd64.deb
+ 2bd4b00d4b430c1d4cc7e61c20d4284a85bc2bc8 7369306 libavfilter9-dbgsym_6.1.1-3ubuntu5_amd64.ddeb
+ afc41950f524025885cf4b673f2b2ee6c80ef7a3 4235172 libavfilter9_6.1.1-3ubuntu5_amd64.deb
+ e3b18cf190af9220c2e60fcf2dee700fd0f1ff2d 1397670 libavformat-dev_6.1.1-3ubuntu5_amd64.deb
+ 8c22b05c2548fe882d51c07fd65f023d430698ca 3398778 libavformat-extra60-dbgsym_6.1.1-3ubuntu5_amd64.ddeb
+ 4a9f5da0fdffa1a367f0646e70d94161a9353385 1158120 libavformat-extra60_6.1.1-3ubuntu5_amd64.deb
+ c2b60c40bce9e99cda9c64da059319290d4d29a7 15386 libavformat-extra_6.1.1-3ubuntu5_amd64.deb
+ 086f8034081ca97456487c072efe3707c1b867da 3388670 libavformat60-dbgsym_6.1.1-3ubuntu5_amd64.ddeb
+ eba739c7cda2791e379b97b9eefa9f4f17671012 1153444 libavformat60_6.1.1-3ubuntu5_amd64.deb
+ 13fc7afd47f7a5c447eafaa676d7ed1eda7a6885 547468 libavutil-dev_6.1.1-3ubuntu5_amd64.deb
+ 7f2b45bdf67581bd3d05fd3d634c3fb728d8ba5f 1063830 libavutil58-dbgsym_6.1.1-3ubuntu5_amd64.ddeb
+ 9e168a3dabb4ea24e8ea27fb2649ab80f0bf99fb 401184 libavutil58_6.1.1-3ubuntu5_amd64.deb
+ 658718b574f34b17293b76494b7833ef06525a13 50272 libpostproc-dev_6.1.1-3ubuntu5_amd64.deb
+ 4e2888cae95e46805115537326a8c229c1615a59 67060 libpostproc57-dbgsym_6.1.1-3ubuntu5_amd64.ddeb
+ 6a6b796310e4f0bb3e45e0ec3329a7494311c73b 49884 libpostproc57_6.1.1-3ubuntu5_amd64.deb
+ d631aaad8893a3c8144a41e191d59fe68d1fbe30 79726 libswresample-dev_6.1.1-3ubuntu5_amd64.deb
+ 92c017f1a7ac8e1866281168b22085d8d329ec85 111396 libswresample4-dbgsym_6.1.1-3ubuntu5_amd64.ddeb
+ 4d7187fd7e7db83b16688f4f600be8e1d3b500ff 63782 libswresample4_6.1.1-3ubuntu5_amd64.deb
+ cd37eca775fb479fa678f3f68ed7ba447d269bfc 224022 libswscale-dev_6.1.1-3ubuntu5_amd64.deb
+ 75d9c5a4d68f230479f0ce2f52b91f684c9eec5b 686916 libswscale7-dbgsym_6.1.1-3ubuntu5_amd64.ddeb
+ 708f6c6c9b6ca6e93a608f8fcd442bb9efc4d257 192938 libswscale7_6.1.1-3ubuntu5_amd64.deb
+Checksums-Sha256:
+ aaaff58bd65e3c53b2e342b0bb0e9ca40b1ce3a8e0b7126e537cc06a8cd4448c 712984 ffmpeg-dbgsym_6.1.1-3ubuntu5_amd64.ddeb
+ 7f5f0ed49880be05860b8ba82b49e1fdd9423b6a88a8b436f686f82995ceb4e1 2104948 ffmpeg-doc_6.1.1-3ubuntu5_all.deb
+ 6563c1d8efe989277221d4192e997ad67e9741a96d01a3acf1d287f1c767a81f 35800 ffmpeg_6.1.1-3ubuntu5_amd64.buildinfo
+ 1a23baace5f2688a47e28119aedae6993cd638e6279a7227dfc52d9a337a1c17 1878920 ffmpeg_6.1.1-3ubuntu5_amd64.deb
+ 4b54c484f58793f7b223763f764a01d558a3707d16ac6dd804c754f430eff369 6504074 libavcodec-dev_6.1.1-3ubuntu5_amd64.deb
+ b6d25a83a6c2a820dfd621c1d1d445cf8bc333e55e78957ec58eee1f3758fe50 21535844 libavcodec-extra60-dbgsym_6.1.1-3ubuntu5_amd64.ddeb
+ 71c606eac416e6a907c27893f129583d59a7aafba6a9d724c39a27ed95f9b654 5860742 libavcodec-extra60_6.1.1-3ubuntu5_amd64.deb
+ 3d972108510173e3fd2545c8cd2dd80922ffb9fbf46a726faec90175df88d8d4 15382 libavcodec-extra_6.1.1-3ubuntu5_amd64.deb
+ 553fad2bba265b24e4dd99e2834a5a44ff5e28e3f61a3fb862c99b906a454cf5 21515688 libavcodec60-dbgsym_6.1.1-3ubuntu5_amd64.ddeb
+ 970d92c1697f762235af439d72df8c6cb492be45050a1a00bbe0d0842a137f93 5851220 libavcodec60_6.1.1-3ubuntu5_amd64.deb
+ 5551b3bd3a516db837d3e663d80eb725ce5de25aec652638fe4c11365e64ae9b 94614 libavdevice-dev_6.1.1-3ubuntu5_amd64.deb
+ 0d837814241b64228e857ccdce34bd3f9d79df761b45265e4df6752a06de8b86 223888 libavdevice60-dbgsym_6.1.1-3ubuntu5_amd64.ddeb
+ 62c55a1209332142eb01488894b3443060e59b44940189469ac7f8fbe03406ca 82320 libavdevice60_6.1.1-3ubuntu5_amd64.deb
+ 903faecfb1ba2bfa3717fa0c71b046691d11db9b6f8646dd1c6953d007e51540 2265384 libavfilter-dev_6.1.1-3ubuntu5_amd64.deb
+ 7b114d39ead6e2e59869b75906e44c120f0c557fbab99886462b0a4d13852d2e 7374354 libavfilter-extra9-dbgsym_6.1.1-3ubuntu5_amd64.ddeb
+ 0753d1401d8d7f0c72e334dfa49565a202ec17197a0128e353663797b7169293 4235872 libavfilter-extra9_6.1.1-3ubuntu5_amd64.deb
+ 4960b9ea5e0ab28dd1df043297c81ef97694e185322b9186cc4efc7853a50081 15380 libavfilter-extra_6.1.1-3ubuntu5_amd64.deb
+ 6a66e026e843efc811aa796683a9b8a55a927be26701b2d73807bfd744904f99 7369306 libavfilter9-dbgsym_6.1.1-3ubuntu5_amd64.ddeb
+ 083b800aaf4fd1de817fb8dc12995e6a277c3500159c4a0fa21d36a76b6208ea 4235172 libavfilter9_6.1.1-3ubuntu5_amd64.deb
+ 073317ed5657bb937a55bbdba6a6e651448396b985efa97382d1363294a57777 1397670 libavformat-dev_6.1.1-3ubuntu5_amd64.deb
+ a64f7ddbf8704611327f277181b69a5fc803601026915eb2d2d8735c38e7e731 3398778 libavformat-extra60-dbgsym_6.1.1-3ubuntu5_amd64.ddeb
+ aff8c44977790a43767da450414781deb7d327f95658a5f4ceaefc532f019fdd 1158120 libavformat-extra60_6.1.1-3ubuntu5_amd64.deb
+ 6e4b24f3f0a0e188ac9e5fa54517e57f51f4ec700f41dcb9c062646eccb5b789 15386 libavformat-extra_6.1.1-3ubuntu5_amd64.deb
+ 34f8cab0c748106dd24f0f9fba2d2ed205443193a7a1e0642d58e9382b985c77 3388670 libavformat60-dbgsym_6.1.1-3ubuntu5_amd64.ddeb
+ 3a855488d50b4ebe04425e5f690e00ebd65d70e60f85c9765d5823a2f82b4969 1153444 libavformat60_6.1.1-3ubuntu5_amd64.deb
+ 3f43e8fd0353fda23ab1051ad2c99e137025f6b4bed9a4c0226139d5b6a871c8 547468 libavutil-dev_6.1.1-3ubuntu5_amd64.deb
+ 3b9384a0fffbf35ab1dfbb202173bf7b1cbb1e04284729a395518c155958f959 1063830 libavutil58-dbgsym_6.1.1-3ubuntu5_amd64.ddeb
+ e57f8cc358f4b1b2af721ca6242723dc12290df543a142811ce7747e2d5b30cc 401184 libavutil58_6.1.1-3ubuntu5_amd64.deb
+ 1fb8aba6f51e4f03f0266bd2c0209fce11dbb98ba885d664c5f2df38b71abfb5 50272 libpostproc-dev_6.1.1-3ubuntu5_amd64.deb
+ 2c0b7bf66bc9870f9ed9515a1e65b77455efe5074d34dad17e4a6f55ca8f2478 67060 libpostproc57-dbgsym_6.1.1-3ubuntu5_amd64.ddeb
+ f0984bf6bff85dc29a44f650841b01a0594775f628b7a4bf5dd45d85d82cb2a7 49884 libpostproc57_6.1.1-3ubuntu5_amd64.deb
+ 2b18caaed190199fd336aa2eacd01c73a5ba28b2e8839f4731c6c2920fe11a0e 79726 libswresample-dev_6.1.1-3ubuntu5_amd64.deb
+ f52f3aff4495bceee38146c1de1421524eb4e53623d14c203399602316fe776e 111396 libswresample4-dbgsym_6.1.1-3ubuntu5_amd64.ddeb
+ d55afe23e07b02b2def1647181a727dfad996001f72b5172da8a99691c3fa208 63782 libswresample4_6.1.1-3ubuntu5_amd64.deb
+ 34397042ccaf8ffcfd5ae09b66671dc74582d955b162783de5466a9deefc683b 224022 libswscale-dev_6.1.1-3ubuntu5_amd64.deb
+ 84e333b302ace9d85ba486d49529bbadcbecbd9ed7506033264af12a88a5eef9 686916 libswscale7-dbgsym_6.1.1-3ubuntu5_amd64.ddeb
+ 2c17ae58b35112aace5179d7deea51faa20e82e04847b257f339376b11744e22 192938 libswscale7_6.1.1-3ubuntu5_amd64.deb
+Files:
+ df5fc34b2754de8cfee40932154e60d4 712984 debug optional ffmpeg-dbgsym_6.1.1-3ubuntu5_amd64.ddeb
+ ad989d29c1acb4d3e64f9be664f74a69 2104948 doc optional ffmpeg-doc_6.1.1-3ubuntu5_all.deb
+ 133b0cd2a9191678a0545b84f8142a54 35800 video optional ffmpeg_6.1.1-3ubuntu5_amd64.buildinfo
+ 23cef8672f20ec06f50ee12eea9d99a2 1878920 video optional ffmpeg_6.1.1-3ubuntu5_amd64.deb
+ 07b790c70538caea9be9d10aba3dc411 6504074 libdevel optional libavcodec-dev_6.1.1-3ubuntu5_amd64.deb
+ 2549b7059e7b2b9ecf08a49996f97acb 21535844 debug optional libavcodec-extra60-dbgsym_6.1.1-3ubuntu5_amd64.ddeb
+ 5f2f10496a00cb58f8b388e9a35fa7a1 5860742 libs optional libavcodec-extra60_6.1.1-3ubuntu5_amd64.deb
+ ff0878e6d379a6d343ef50b63fcd0498 15382 metapackages optional libavcodec-extra_6.1.1-3ubuntu5_amd64.deb
+ 0cbc744e999cc6e79ad91d0273b7eff0 21515688 debug optional libavcodec60-dbgsym_6.1.1-3ubuntu5_amd64.ddeb
+ 80ce898ffe13ad4d1e581db9a5ca96b2 5851220 libs optional libavcodec60_6.1.1-3ubuntu5_amd64.deb
+ fbc552f157c1c1d4e6f73bad56e73078 94614 libdevel optional libavdevice-dev_6.1.1-3ubuntu5_amd64.deb
+ cd9afdcd3b1bed1e35577d73fcee726e 223888 debug optional libavdevice60-dbgsym_6.1.1-3ubuntu5_amd64.ddeb
+ 78dacd5131501438aef798cc425b71b7 82320 libs optional libavdevice60_6.1.1-3ubuntu5_amd64.deb
+ aedb50395077cba463fa8015e1abc2a6 2265384 libdevel optional libavfilter-dev_6.1.1-3ubuntu5_amd64.deb
+ db6bb993e7deffc0a1a4ce368f4d5575 7374354 debug optional libavfilter-extra9-dbgsym_6.1.1-3ubuntu5_amd64.ddeb
+ 7c72187f328a777c2adeae7f2256fa91 4235872 libs optional libavfilter-extra9_6.1.1-3ubuntu5_amd64.deb
+ 45db44dc4f0ec55cb581383b4f8b57f3 15380 metapackages optional libavfilter-extra_6.1.1-3ubuntu5_amd64.deb
+ 9be59d9e259ab25adcdf3ea921846f64 7369306 debug optional libavfilter9-dbgsym_6.1.1-3ubuntu5_amd64.ddeb
+ 11b7e05883874e0c25cd3a34480f13fa 4235172 libs optional libavfilter9_6.1.1-3ubuntu5_amd64.deb
+ 99e2d2c8159a6e61df76ff85295ea084 1397670 libdevel optional libavformat-dev_6.1.1-3ubuntu5_amd64.deb
+ 7854cff2f11ca77721bc8051756c79ab 3398778 debug optional libavformat-extra60-dbgsym_6.1.1-3ubuntu5_amd64.ddeb
+ a3297e1176820c500a79d6fc965d2e65 1158120 libs optional libavformat-extra60_6.1.1-3ubuntu5_amd64.deb
+ 5dff2e55b9d4b3c15528270217ec87f5 15386 metapackages optional libavformat-extra_6.1.1-3ubuntu5_amd64.deb
+ d24546d765fa8c58944be99ac951de04 3388670 debug optional libavformat60-dbgsym_6.1.1-3ubuntu5_amd64.ddeb
+ fd85d5dccdc3554fe995ea42b3b7e902 1153444 libs optional libavformat60_6.1.1-3ubuntu5_amd64.deb
+ ec6baba3cacc35cce8c846a4b0b788be 547468 libdevel optional libavutil-dev_6.1.1-3ubuntu5_amd64.deb
+ 0eb71cf220f7e20f3b1ea03c8cb4ff45 1063830 debug optional libavutil58-dbgsym_6.1.1-3ubuntu5_amd64.ddeb
+ 79687d08c5f9b813dd559debd17b724d 401184 libs optional libavutil58_6.1.1-3ubuntu5_amd64.deb
+ ab60a68c1b22361322e48544a3ef4ca3 50272 libdevel optional libpostproc-dev_6.1.1-3ubuntu5_amd64.deb
+ ba16db4c7c67340ef618bca67f3832d7 67060 debug optional libpostproc57-dbgsym_6.1.1-3ubuntu5_amd64.ddeb
+ 3aadb0549e3266157668243296181c6a 49884 libs optional libpostproc57_6.1.1-3ubuntu5_amd64.deb
+ 59a9257d3eec7260403a1e1e756a4105 79726 libdevel optional libswresample-dev_6.1.1-3ubuntu5_amd64.deb
+ 17149a55da5574ddf38d4e7b3c7c9a18 111396 debug optional libswresample4-dbgsym_6.1.1-3ubuntu5_amd64.ddeb
+ 8867d9b0b1b4487d9bdc3b2e4e3720d6 63782 libs optional libswresample4_6.1.1-3ubuntu5_amd64.deb
+ 6109008ef38a11b2806100e4f862856d 224022 libdevel optional libswscale-dev_6.1.1-3ubuntu5_amd64.deb
+ 42952072e5b97d7507386f25aba818e1 686916 debug optional libswscale7-dbgsym_6.1.1-3ubuntu5_amd64.ddeb
+ 242ae768ff5787926427efb9bd88ef26 192938 libs optional libswscale7_6.1.1-3ubuntu5_amd64.deb
+Original-Maintainer: Debian Multimedia Maintainers <debian-multimedia@lists.debian.org>

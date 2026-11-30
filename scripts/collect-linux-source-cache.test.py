@@ -122,6 +122,26 @@ class VerifiedDownloadCacheTest(unittest.TestCase):
         collector.source_pins.cache_clear()
         self.assertGreater(len(collector.source_pins()), 0)
 
+    def test_every_pinned_file_is_kept_in_the_repository(self):
+        collector.source_pins.cache_clear()
+        records = {collector.source_record(url): pin for url, pin in collector.source_pins().items()}
+        self.assertEqual(len(records), len(collector.source_pins()))
+        self.assertEqual(set(records), set(Path(__file__).with_name("linux-source-records").iterdir()))
+        with tempfile.TemporaryDirectory() as directory, patch.object(collector, "download", side_effect=AssertionError("asked Launchpad")):
+            for number, url in enumerate(collector.source_pins()):
+                target = Path(directory) / str(number)
+                collector.download_pinned(url, target)
+                self.assertEqual(hashlib.sha256(target.read_bytes()).hexdigest(), collector.source_pins()[url]["sha256"])
+
+    def test_a_changed_record_is_never_used(self):
+        url = "https://launchpad.net/demo/demo_1.dsc"
+        with tempfile.TemporaryDirectory() as directory, patch.object(collector, "source_pins", return_value={url: {"sha256": "a" * 64, "size": 5}}):
+            record = Path(directory) / "record"
+            record.write_bytes(b"other")
+            with patch.object(collector, "source_record", return_value=record), patch.object(collector, "download") as download:
+                collector.download_pinned(url, Path(directory) / "target")
+            download.assert_called_once_with(url, Path(directory) / "target", "a" * 64, 5)
+
     def test_pins_never_change_and_agree_with_their_changes_file(self):
         base = "https://launchpad.net/ubuntu/+source/demo/1/+build/1/+files/"
         info = b"build record"

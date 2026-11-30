@@ -1,0 +1,62 @@
+Format: 1.8
+Date: Tue, 06 Dec 2016 01:38:08 +0100
+Source: libxtst
+Binary: libxtst6 libxtst6-udeb libxtst-dev libxtst-doc
+Architecture: amd64 all
+Version: 2:1.2.3-1
+Distribution: zesty-proposed
+Urgency: low
+Maintainer: Launchpad Build Daemon <buildd@lgw01-30.buildd>
+Changed-By: Emilio Pozuelo Monfort <pochu@debian.org>
+Description:
+ libxtst-dev - X11 Record extension library (development headers)
+ libxtst-doc - X11 Record extension library (documentation)
+ libxtst6   - X11 Testing -- Record extension library
+ libxtst6-udeb - X11 Testing -- Record extension library (udeb)
+Closes: 840444
+Changes:
+ libxtst (2:1.2.3-1) unstable; urgency=low
+ .
+   [ Andreas Boll ]
+   * New upstream release.
+     - Fixes CVE-2016-7951 and CVE-2016-7952 (Closes: #840444).
+   * Bump libx11-dev build-dep to 2:1.6.0 per configure.ac.
+   * Let uscan verify tarball signatures.
+   * Remove Cyril from Uploaders.
+   * Update a bunch of URLs in packaging to https.
+   * Fix lintian error: pre-depends-directly-on-multiarch-support.
+ .
+   [ Julien Cristau ]
+   * Bump debhelper build-dep to 8.1.3 for ${misc:Pre-Depends}.
+ .
+   [ Emilio Pozuelo Monfort ]
+   * Bump debhelper compat to 10.
+   * Switch from xsfbs to dh.
+   * Switch to -dbgsym packages.
+   * Bump Standards-Version to 3.9.8, no changes.
+   * Drop automake and libtool build-dependencies, debhelper takes care
+     of that now.
+   * Drop unneeded override for dh_installchangelogs, it already installs
+     the upstream ChangeLog automatically.
+Checksums-Sha1:
+ f94e21b4a89080ef253de0df27f0d61cc5cd9f89 15222 libxtst-dev_1.2.3-1_amd64.deb
+ 6ccd019593fc517d026b939786133b9ff58091cb 50688 libxtst-doc_1.2.3-1_all.deb
+ 9b1a42b804e377dba853ffe40aa2c2843f114174 32070 libxtst6-dbgsym_1.2.3-1_amd64.ddeb
+ 0bc7c02042cccb0edb8083bb1dcca3b888877ec9 31888 libxtst6-udeb-dbgsym_1.2.3-1_amd64.ddeb
+ 7796d30da5c9b7c28f3a9e8cb138c4a013920a64 9034 libxtst6-udeb_1.2.3-1_amd64.udeb
+ 7b72c455a780ed50253bd3d66c9f9c7cdf16eb1a 12818 libxtst6_1.2.3-1_amd64.deb
+Checksums-Sha256:
+ a8cd2bc580f456f072a2bf7d7bef387fd49debcb9ffe3277067eed4ac0fb71c0 15222 libxtst-dev_1.2.3-1_amd64.deb
+ 4f0058ada086684d9fc6a48ecd651e3c9139228f8181df5b41d6b2bbb601ad7a 50688 libxtst-doc_1.2.3-1_all.deb
+ 96ae2d7cab9409f20bf71e3477fa7aff4ca571332ac441f2e65f7511d0b785bf 32070 libxtst6-dbgsym_1.2.3-1_amd64.ddeb
+ f7e145c2cb1d96acccbcdf2299cb7865bf7b32679af1955cb2cd96ab23a5b1f5 31888 libxtst6-udeb-dbgsym_1.2.3-1_amd64.ddeb
+ 50baab99da846753b677b025b27911c69de775a28f58274bd0d40302e7b7ee71 9034 libxtst6-udeb_1.2.3-1_amd64.udeb
+ 0e74134a90e54827e14324ae8e44abd057f0b0dd3d3bc15ac616a9b0215f3be9 12818 libxtst6_1.2.3-1_amd64.deb
+Files:
+ 34f50675c7e76821f371b0be34f844f8 15222 libdevel optional libxtst-dev_1.2.3-1_amd64.deb
+ ad63a61911467b137b5ff3557eb49041 50688 doc optional libxtst-doc_1.2.3-1_all.deb
+ 207083ac079d6662c67b6da401599d44 32070 libs extra libxtst6-dbgsym_1.2.3-1_amd64.ddeb
+ 258bc8e2d710477deb0dfbd6a6b801da 31888 debian-installer extra libxtst6-udeb-dbgsym_1.2.3-1_amd64.ddeb
+ 3f989116f2eca87cbb8e5f3dec169a3a 9034 debian-installer optional libxtst6-udeb_1.2.3-1_amd64.udeb
+ 4e23d404c7a5f8923536342681902331 12818 libs optional libxtst6_1.2.3-1_amd64.deb
+Package-Type: udeb

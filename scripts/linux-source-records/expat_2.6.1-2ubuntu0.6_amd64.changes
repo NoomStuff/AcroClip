@@ -1,0 +1,108 @@
+Format: 1.8
+Date: Mon, 21 Sep 2026 16:05:43 -0400
+Source: expat
+Binary: expat libexpat1 libexpat1-dev
+Built-For-Profiles: noudeb derivative.ubuntu
+Architecture: amd64
+Version: 2.6.1-2ubuntu0.6
+Distribution: noble
+Urgency: medium
+Maintainer: Launchpad Build Daemon <buildd@lcy02-amd64-116.buildd>
+Changed-By: Isabel Garcia Contreras <isabel.garcia@canonical.com>
+Description:
+ expat      - XML parsing C library - example application
+ libexpat1  - XML parsing C library - runtime library
+ libexpat1-dev - XML parsing C library - development kit
+Changes:
+ expat (2.6.1-2ubuntu0.6) noble-security; urgency=medium
+ .
+   * SECURITY UPDATE: integer overflow
+     - debian/patches/CVE-2026-56410-1.patch: xmlwf: protect resolveSystemId from
+       integer overflow in expat/xmlwf/xmlfile.c.
+     - debian/patches/CVE-2026-56410-2.patch: xmlwf: guard each operator in
+       resolveSystemId length sum in expat/xmlwf/xmlfile.c.
+     - CVE-2026-56410
+   * SECURITY UPDATE: integer overflow
+     - debian/patches/CVE-2026-56406.patch: lib: Copy overflow check from
+       `XML_Parse` to `XML_ParseBuffer` in expat/lib/xmlparse.c.
+     - CVE-2026-56406
+   * SECURITY UPDATE: integer overflow
+     - debian/patches/CVE-2026-56409.patch: xmlwf: protect output path join from
+       integer overflow in expat/xmlwf/xmlwf.c.
+     - CVE-2026-56409
+   * SECURITY UPDATE: integer overflow
+     - debian/patches/CVE-2026-56407.patch: cap entity textLen against signed
+       integer overflow in expat/lib/xmlparse.c.
+     - CVE-2026-56407
+   * SECURITY UPDATE: integer overflow
+     - debian/patches/CVE-2026-56411.patch: xmlwf: protect notation list
+       allocation from integer overflow in expat/xmlwf/xmlwf.c.
+     - CVE-2026-56411
+   * SECURITY UPDATE: use after free
+     - debian/patches/CVE-2026-56131.patch: lib: protect XML_ResumeParser from
+       being called from a handler in expat/lib/xmlparse.c,
+       expat/tests/handlers.c, expat/tests/handlers.h, expat/tests/misc_tests.c.
+     - CVE-2026-56131
+   * SECURITY UPDATE: heap-based buffer overflow
+     - debian/patches/CVE-2026-56132-pre1.patch: lib: swap '(size_t)(-1)' for C99
+       equivalent, 'SIZE_MAX' in expat/lib/xmlparse.c.
+     - debian/patches/CVE-2026-56132-pre2.patch: lib: use a `size_t` for group
+       sizes in expat/lib/xmlparse.c.
+     - debian/patches/CVE-2026-56132-1.patch: lib: Remove reuse of `m_groupSize`
+       to count `m_scaffIndex` allocation in expat/lib/xmlparse.c.
+     - debian/patches/CVE-2026-56132-2.patch: lib: doProlog: Fix out-of-bound
+       scaffolding index store in expat/lib/xmlparse.c.
+     - debian/patches/CVE-2026-56132-3.patch: tests: Add a test case for
+       scaffolding array limits in shared DTDs in expat/tests/basic_tests.c.
+     - debian/patches/CVE-2026-56132-4.patch: lib: Remove unnecessary
+       `scaffIndex` expansion in expat/lib/xmlparse.c.
+     - debian/patches/CVE-2026-56132-5.patch: lib: Remove indented scoping of
+       `new_connector` local in expat/lib/xmlparse.c.
+     - CVE-2026-56132
+   * SECURITY UPDATE: out-of-bounds read
+     - debian/patches/CVE-2026-72522-1.patch: lib: Improve in-code comment for
+       functions *toUtf16 in expat/lib/xmltok.c.
+     - debian/patches/CVE-2026-72522-2.patch: lib: Stop functions *_toUtf16 from
+       mis-classifying low surrogates as high surrogates in expat/lib/xmltok.c.
+     - debian/patches/CVE-2026-72522-3.patch: tests/misc_tests.c: Cover Unicode
+       surrogate mix-up in expat/tests/misc_tests.c.
+     - debian/patches/CVE-2026-72522-4.patch: lib: Make an exit condition in
+       `storeAttributeValue` more defensive in expat/lib/xmlparse.c.
+     - CVE-2026-72522
+   * SECURITY UPDATE: denial of service (algorithmic complexity of storeAtts())
+     - debian/patches/CVE-2026-66046.patch: lib: Rename hash table
+       `defaultAttsNames` to `defaultAttForName` in expat/lib/xmlparse.c.
+     - CVE-2026-66046
+   * SECURITY UPDATE: out-of-bounds read
+     - debian/patches/CVE-2026-76641.patch: lib: Fix out-of-bounds read from hash
+       table entries created by dtdCopy in expat/lib/xmlparse.c,
+       expat/tests/basic_tests.c.
+     - CVE-2026-76641
+   * SECURITY UPDATE: use after free
+     - debian/patches/CVE-2026-76957-1.patch: Protect custom encoding callbacks
+       from parser reentry in expat/lib/xmlparse.c.
+     - debian/patches/CVE-2026-76957-2.patch: Test custom encoding callback
+       reentry protection in expat/tests/misc_tests.c.
+     - CVE-2026-76957
+Checksums-Sha1:
+ bb2eaa89bc9b8d3125f0b001fbdad810be1b422a 33682 expat-dbgsym_2.6.1-2ubuntu0.6_amd64.ddeb
+ c4accaa5151448db589b537a8879810ad3d5fff2 8837 expat_2.6.1-2ubuntu0.6_amd64.buildinfo
+ 863fc79f1e8482401603704b0ce4f4c2d88bc7dd 18706 expat_2.6.1-2ubuntu0.6_amd64.deb
+ f72579e3302712464e4c2950cfd956eae8e8630e 357636 libexpat1-dbgsym_2.6.1-2ubuntu0.6_amd64.ddeb
+ 5c9fee6310dee1fd98eead2834dcfdfee9712845 146542 libexpat1-dev_2.6.1-2ubuntu0.6_amd64.deb
+ e419233fe772dc5da94ee5e05f7c66c5cdbbbdda 98940 libexpat1_2.6.1-2ubuntu0.6_amd64.deb
+Checksums-Sha256:
+ 6b1ad0043dee9b24295db87c8eff67b8d9f5879109748faa3478e2b8ec228427 33682 expat-dbgsym_2.6.1-2ubuntu0.6_amd64.ddeb
+ e0a242eaf7d6fbc26199c2cc762a45d73b37bb0961b54342cf9b0b0310d2e2cf 8837 expat_2.6.1-2ubuntu0.6_amd64.buildinfo
+ f77c8dab98b6e5941f39c2d4ce906b1a4db1fd48801579cfef06c5e03d35a088 18706 expat_2.6.1-2ubuntu0.6_amd64.deb
+ fa93c8e203609fcb6fba9a815c4d910568ece1d84127e3f6faed782c68723eae 357636 libexpat1-dbgsym_2.6.1-2ubuntu0.6_amd64.ddeb
+ 87281ce46d74f261caff4ac404fe5af7b07f185d305246fef81797ddc20fa9f8 146542 libexpat1-dev_2.6.1-2ubuntu0.6_amd64.deb
+ 494b8e672f722130c6bca6a7bc4cc31a43ca891a31d60d868bfdd699a3c20b13 98940 libexpat1_2.6.1-2ubuntu0.6_amd64.deb
+Files:
+ f39bf085abf4a76fe40565953b4663ca 33682 debug optional expat-dbgsym_2.6.1-2ubuntu0.6_amd64.ddeb
+ c515d25c78f338d57c64a5668a21d129 8837 text optional expat_2.6.1-2ubuntu0.6_amd64.buildinfo
+ c9e47501ba5abde8419a63a89edb770a 18706 text optional expat_2.6.1-2ubuntu0.6_amd64.deb
+ 75a78c0fd843f27897ae96009e32c4d8 357636 debug optional libexpat1-dbgsym_2.6.1-2ubuntu0.6_amd64.ddeb
+ 0fca29604d25433d18567ebb9172c2b6 146542 libdevel optional libexpat1-dev_2.6.1-2ubuntu0.6_amd64.deb
+ c1f55f353e53a75e56029c8abe1c0268 98940 libs optional libexpat1_2.6.1-2ubuntu0.6_amd64.deb
+Original-Maintainer: Laszlo Boszormenyi (GCS) <gcs@debian.org>

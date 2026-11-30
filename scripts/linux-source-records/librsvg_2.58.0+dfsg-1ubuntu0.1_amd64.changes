@@ -1,0 +1,68 @@
+Format: 1.8
+Date: Mon, 05 Oct 2026 16:30:51 -0400
+Source: librsvg
+Binary: gir1.2-rsvg-2.0 librsvg2-2 librsvg2-bin librsvg2-common librsvg2-dev librsvg2-doc librsvg2-tests
+Built-For-Profiles: noudeb derivative.ubuntu
+Architecture: amd64 all
+Version: 2.58.0+dfsg-1ubuntu0.1
+Distribution: noble
+Urgency: medium
+Maintainer: Launchpad Build Daemon <buildd@lcy02-amd64-041.buildd>
+Changed-By: Isabel Garcia Contreras <isabel.garcia@canonical.com>
+Description:
+ gir1.2-rsvg-2.0 - gir files for renderer library for SVG files
+ librsvg2-2 - SAX-based renderer library for SVG files (runtime)
+ librsvg2-bin - command-line utility to convert SVG files
+ librsvg2-common - SAX-based renderer library for SVG files (extra runtime)
+ librsvg2-dev - SAX-based renderer library for SVG files (development)
+ librsvg2-doc - SAX-based renderer library for SVG files (documentation)
+ librsvg2-tests - automated tests for RSVG library
+Changes:
+ librsvg (2.58.0+dfsg-1ubuntu0.1) noble-security; urgency=medium
+ .
+   * SECURITY UPDATE: use-after-free
+     - debian/patches/CVE-2026-96889-pre.patch: (#1087): Don't leak XML entities
+       when the XML document fails to parse in rsvg/src/xml/mod.rs.
+     - debian/patches/CVE-2026-96889.patch: (#1241): Fix use-after-free with
+       duplicate XML entities in rsvg/src/xml/mod.rs, rsvg/src/xml/xml2_load.rs.
+     - CVE-2026-96889
+Checksums-Sha1:
+ 515317a9f6387167270b055edbdd9d3ebdde1ffe 11108 gir1.2-rsvg-2.0_2.58.0+dfsg-1ubuntu0.1_amd64.deb
+ ff2872ec99bd5b8b15eac1859f9a1e6ae42b0742 2642432 librsvg2-2-dbgsym_2.58.0+dfsg-1ubuntu0.1_amd64.ddeb
+ a7141b16e0fc2b5a272db20b1cb6bd6d77db9318 2140940 librsvg2-2_2.58.0+dfsg-1ubuntu0.1_amd64.deb
+ 8792d5cf3465aa06a3be62d5a70b5808d2105bab 2533688 librsvg2-bin-dbgsym_2.58.0+dfsg-1ubuntu0.1_amd64.ddeb
+ a15c595ee71c9b3e4af26f572fe00431c57b5db9 2300742 librsvg2-bin_2.58.0+dfsg-1ubuntu0.1_amd64.deb
+ 7dffeb5afa49c43fa28f7daf35adfdf063ae6525 9198 librsvg2-common-dbgsym_2.58.0+dfsg-1ubuntu0.1_amd64.ddeb
+ 0b0ce9c5cbe8b40f5faa902ab3c7185456b0277b 11788 librsvg2-common_2.58.0+dfsg-1ubuntu0.1_amd64.deb
+ 8b4f10516f7260e78a3046b3d78cbadc02f2635b 37968 librsvg2-dev_2.58.0+dfsg-1ubuntu0.1_amd64.deb
+ adef60d4d008a39ad48e9a386db8c1772f977d16 72068 librsvg2-doc_2.58.0+dfsg-1ubuntu0.1_all.deb
+ cabbe358fa4e8961661a97ea40230a92edd09709 3197642 librsvg2-tests-dbgsym_2.58.0+dfsg-1ubuntu0.1_amd64.ddeb
+ f33d7d82110479551c9a98c039e7df65d5b3eaf0 7288032 librsvg2-tests_2.58.0+dfsg-1ubuntu0.1_amd64.deb
+ 1abbdfd7fdfb153bc62f5f7a91401ab80352ce0c 16980 librsvg_2.58.0+dfsg-1ubuntu0.1_amd64.buildinfo
+Checksums-Sha256:
+ 3fdd86808e14382f57de473e08042557dbcde4ab45ae07de6e22484c3a90a5fc 11108 gir1.2-rsvg-2.0_2.58.0+dfsg-1ubuntu0.1_amd64.deb
+ b247f398bfd0d24d6f57ffd39c10098ff27b96e6632615d92f59481fffaf1b65 2642432 librsvg2-2-dbgsym_2.58.0+dfsg-1ubuntu0.1_amd64.ddeb
+ 47aa51a12ecc102b6dc867fe34319fcf6fa590c44bd8a3e22a2c473f3b8dd875 2140940 librsvg2-2_2.58.0+dfsg-1ubuntu0.1_amd64.deb
+ 73fdc4b7a3988040e61b1e16f24253c5c19f3254a5a46b86ea10ec4037719992 2533688 librsvg2-bin-dbgsym_2.58.0+dfsg-1ubuntu0.1_amd64.ddeb
+ 96ca56d3b30309b594242a58094abc9adafde89456bbac64e0728553aba5769c 2300742 librsvg2-bin_2.58.0+dfsg-1ubuntu0.1_amd64.deb
+ 66457d2ce6e5816f34080ba5c38401334f9da4c7c6d05fbe7c4ed8eb5cef179d 9198 librsvg2-common-dbgsym_2.58.0+dfsg-1ubuntu0.1_amd64.ddeb
+ e9d3f20d5113d4b4cbeb2834d15d2bdc4b5bacb0767b743380e7afcd91ec7415 11788 librsvg2-common_2.58.0+dfsg-1ubuntu0.1_amd64.deb
+ f43b8598d25457adeef204a1c7027fb9b33413bf9b8a7ddec10a35482fd8690e 37968 librsvg2-dev_2.58.0+dfsg-1ubuntu0.1_amd64.deb
+ 36771baa254a7f0afdba92cef43c9c822e3a668f036519aa0b985bb4ba4bfe27 72068 librsvg2-doc_2.58.0+dfsg-1ubuntu0.1_all.deb
+ 78bc4a48bae934b192c74016d298ca49ba3762d4c26dec76cd6a206fd671cd79 3197642 librsvg2-tests-dbgsym_2.58.0+dfsg-1ubuntu0.1_amd64.ddeb
+ 133558f5223d637d569840508a841d0034046d50a0bb2ce7cb9d7ed34b1376d6 7288032 librsvg2-tests_2.58.0+dfsg-1ubuntu0.1_amd64.deb
+ ddd92783df7bb8610b54506ab867e69abe94d4d63c1deae79c6b4ac7331ba1a2 16980 librsvg_2.58.0+dfsg-1ubuntu0.1_amd64.buildinfo
+Files:
+ d00bb3a5da2e9d0cd298dfe06717c0f4 11108 introspection optional gir1.2-rsvg-2.0_2.58.0+dfsg-1ubuntu0.1_amd64.deb
+ d1214f8171d3246bb8f15ab503ec135b 2642432 debug optional librsvg2-2-dbgsym_2.58.0+dfsg-1ubuntu0.1_amd64.ddeb
+ 4dbd0a243f7cfe428d0f647aa133d76c 2140940 libs optional librsvg2-2_2.58.0+dfsg-1ubuntu0.1_amd64.deb
+ efd1026d5ab8a6cc8f1248eeb2198bb8 2533688 debug optional librsvg2-bin-dbgsym_2.58.0+dfsg-1ubuntu0.1_amd64.ddeb
+ fe72f1b8a6159180fc33bdce6c253c02 2300742 graphics optional librsvg2-bin_2.58.0+dfsg-1ubuntu0.1_amd64.deb
+ 6c9a7d4dbcddfe85f3f80457f0bdb247 9198 debug optional librsvg2-common-dbgsym_2.58.0+dfsg-1ubuntu0.1_amd64.ddeb
+ 636727acdf74d9371699c47198815cc4 11788 libs optional librsvg2-common_2.58.0+dfsg-1ubuntu0.1_amd64.deb
+ e5d24d3ab9ea36d8d5d996381ef677f4 37968 libdevel optional librsvg2-dev_2.58.0+dfsg-1ubuntu0.1_amd64.deb
+ 774162c92d67c1a0ba34c228c5fe878c 72068 doc optional librsvg2-doc_2.58.0+dfsg-1ubuntu0.1_all.deb
+ 82335dca7cd7fe3ad5fb48c4aa6fcf9a 3197642 debug optional librsvg2-tests-dbgsym_2.58.0+dfsg-1ubuntu0.1_amd64.ddeb
+ 9acce03af494951baeb4330ec4f03ac0 7288032 misc optional librsvg2-tests_2.58.0+dfsg-1ubuntu0.1_amd64.deb
+ 2470c3af866b8db4e600ed7f50b1c0d9 16980 libs optional librsvg_2.58.0+dfsg-1ubuntu0.1_amd64.buildinfo
+Original-Maintainer: Debian GNOME Maintainers <pkg-gnome-maintainers@lists.alioth.debian.org>
