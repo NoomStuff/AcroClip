@@ -3570,8 +3570,10 @@ int main(int argc, char **argv) {
       // The desktop's own capture first. Its source list needs no system dialog.
       if (!std::getenv("ACROCLIP_NATIVE_TEST_PORTAL")) {
         direct = acroclip::wayland::connectImageCopy();
-        if (!direct)
-          direct = acroclip::wayland::connectPlasma();
+        // A desktop that offers both gets the one that can also capture windows.
+        if (!direct || !direct->capturesWindows())
+          if (auto plasma = acroclip::wayland::connectPlasma())
+            direct = std::move(plasma);
       }
       if (direct)
         blog(LOG_INFO, "Direct capture through %s, %s", direct->name(),

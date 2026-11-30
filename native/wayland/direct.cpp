@@ -10,6 +10,4 @@ uint64_t directHandle(const std::string &identifier) {
   hash &= (1ULL << 53) - 1;
   return hash ? hash : 1;
 }
-// Replaced by plasma.cpp.
-std::unique_ptr<DirectProvider> connectPlasma() { return nullptr; }
 } // namespace acroclip::wayland

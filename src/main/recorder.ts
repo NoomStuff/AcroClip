@@ -30,6 +30,7 @@ import { missingAudioIssues, resolveAudioSources } from "./audio-sources";
 import { resolveReplayMemoryMB } from "../shared/replay-memory";
 import { POLL_TICK_MS, pollDue, type PollState } from "./poll-plan";
 import { PreviewFrameReader } from "./preview-frames";
+import { allowPlasmaCapture } from "./plasma-capture";
 
 export type RecorderErrorContext = "capture" | "save" | "saved-clip";
 /** The helper never answered. Unlike a refusal, the request may still complete. */
@@ -673,6 +674,8 @@ export class Recorder {
          }
       });
    }
+   /** Plasma learns which program may capture before the recorder asks it. */
+   private preparing: Promise<boolean> | null = null;
    private async initialize(): Promise<void> {
       if (this.ready) return this.ready;
       let executable = this.executable;
@@ -684,6 +687,12 @@ export class Recorder {
       if (process.platform === "linux") {
          const problem = glibcProblem(root);
          if (problem) throw new Error(problem);
+         this.preparing ??= allowPlasmaCapture(executable).finally(() => {
+            this.preparing = null;
+         });
+         await this.preparing;
+         // Whoever waited for the same preparation has started the recorder by now.
+         if (this.ready) return this.ready;
       }
       this.expectedExit = false;
       // Linux recorders send preview frames on a fourth descriptor, away from the JSON channel.

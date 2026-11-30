@@ -69,12 +69,14 @@ else()
   pkg_check_modules(WAYLAND REQUIRED IMPORTED_TARGET wayland-client)
   pkg_check_modules(GIO REQUIRED IMPORTED_TARGET gio-2.0)
   target_sources(acroclip-recorder PRIVATE x11-compat.cpp linux-app-audio.cpp linux-device-audio.cpp linux-process.cpp linux-preview.cpp wayland/platform.cpp
-    wayland/direct.cpp wayland/image-copy.cpp wayland/compositor-windows.cpp)
-  # Protocol XML is vendored from wayland-protocols 1.50, so every build host generates the same code.
+    wayland/direct.cpp wayland/image-copy.cpp wayland/compositor-windows.cpp wayland/plasma.cpp)
+  # Protocol XML is vendored, so every build host generates the same code: KWin's from plasma-wayland-protocols
+  # cd65734c without the deprecated-since attribute that wayland-scanner 1.22 warns about, the rest from
+  # wayland-protocols 1.50.
   find_program(WAYLAND_SCANNER wayland-scanner REQUIRED)
   set(ACROCLIP_CAPTURE_PROTOCOLS "${CMAKE_CURRENT_BINARY_DIR}/capture-protocols")
   file(MAKE_DIRECTORY "${ACROCLIP_CAPTURE_PROTOCOLS}")
-  foreach(protocol ext-foreign-toplevel-list-v1 ext-image-capture-source-v1 ext-image-copy-capture-v1 linux-dmabuf-v1 xdg-output-unstable-v1)
+  foreach(protocol ext-foreign-toplevel-list-v1 ext-image-capture-source-v1 ext-image-copy-capture-v1 linux-dmabuf-v1 plasma-window-management xdg-output-unstable-v1 zkde-screencast-unstable-v1)
     set(xml "${CMAKE_CURRENT_SOURCE_DIR}/wayland/protocols/${protocol}.xml")
     set(header "${ACROCLIP_CAPTURE_PROTOCOLS}/${protocol}-client-protocol.h")
     set(code "${ACROCLIP_CAPTURE_PROTOCOLS}/${protocol}-protocol.c")
