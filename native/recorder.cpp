@@ -406,7 +406,13 @@ const char *desktopType() {
   return "pulse_output_capture";
 #endif
 }
-void idleVideo(uint32_t fps = 1) {
+#ifdef __linux__
+// New video settings wait out the current frame, which the idle preview's start and end would show.
+constexpr uint32_t idleRate = 10;
+#else
+constexpr uint32_t idleRate = 1;
+#endif
+void idleVideo(uint32_t fps = idleRate) {
   obs_video_info info{};
   info.graphics_module = graphicsModule();
   info.fps_num = fps;
@@ -635,14 +641,15 @@ private:
       parkedPortal = std::move(choosingPortal);
     }
   }
-  void endIdlePreview() {
+  // A start replaces the video settings itself, so it skips the wait for the idle ones.
+  void endIdlePreview(bool starting = false) {
     if (!previewPortal && !previewCapture)
       return;
     previewPortal = false;
     acroclip::preview::hide();
     previewCapture.reset();
     obs_wait_for_destroy_queue();
-    if (!scene)
+    if (!scene && !starting)
       idleVideo();
   }
   void syncPreview() {
@@ -785,7 +792,9 @@ private:
     capturePendingPeak = 0;
     microphonePendingPeak = 0;
 #ifdef __linux__
-    acroclip::preview::hide();
+    // Audio monitoring releases sources too, and the idle preview outlives that.
+    if (scene || !previewWanted)
+      acroclip::preview::hide();
 #endif
     releaseEncoders();
     obs_set_output_source(0, nullptr);
@@ -889,6 +898,8 @@ public:
       recoveryBoundary = 0;
     }
 #ifdef __linux__
+    if (shuttingDown)
+      endIdlePreview(true);
     // Audio monitoring also releases sources, so only a stop ends a screen share nothing records.
     parkedPortal.reset();
     choosingPortal.reset();
@@ -2964,7 +2975,7 @@ private:
   }
   void initializeSession(const json &c) {
 #ifdef __linux__
-    endIdlePreview();
+    endIdlePreview(true);
     // A start while the picker is open waits for that same answer.
     if (choosingPortal)
       parkedPortal = std::move(choosingPortal);
@@ -3568,7 +3579,9 @@ int main(int argc, char **argv) {
           (root / "obs-plugins/linux-pipewire.so").string(),
           (root / "data/obs-plugins/linux-pipewire").string());
       // The desktop's own capture first. Its source list needs no system dialog.
-      if (!std::getenv("ACROCLIP_NATIVE_TEST_PORTAL")) {
+      // A desktop without a working picker has nothing to fall back to.
+      const bool preferPicker = std::getenv("ACROCLIP_SYSTEM_PICKER") && (acroclip::wayland::sharedTypes() & 1);
+      if (!preferPicker && !std::getenv("ACROCLIP_NATIVE_TEST_PORTAL")) {
         direct = acroclip::wayland::connectImageCopy();
         // A desktop that offers both gets the one that can also capture windows.
         if (!direct || !direct->capturesWindows())

@@ -24,8 +24,17 @@ export type PickerState = NonNullable<CaptureSource["picker"]>;
 /** What people call each screen: the model when there is one, the connector when two would read the same. */
 export function screenNames(screens: WaylandScreen[]): string[] {
    const builtIn = (screen: WaylandScreen) => /^(eDP|LVDS|DSI)/i.test(screen.id);
-   // Virtual and unidentified screens report placeholders such as "0x0000".
-   const model = (screen: WaylandScreen) => (/[a-z]/i.test(screen.name) && !/^(0x|unknown)/i.test(screen.name.trim()) ? screen.name.trim() : "");
+   const model = (screen: WaylandScreen) => {
+      // "Dell Inc. DELL U2720Q" and "Samsung Electric Company LS27A600U" read as "DELL U2720Q" and "Samsung LS27A600U".
+      const words = screen.name.trim().split(/\s+/);
+      const company = words.findLastIndex((word) => /^(inc|corp|corporation|co|company|ltd|llc|gmbh|electronics|technologies|computer)[.,]*$/i.test(word));
+      const name = company > 0 && company < words.length - 1 ? words.slice(company + 1) : words;
+      const brand = words[0]!;
+      if (name !== words && name[0]!.toLowerCase() !== brand.toLowerCase()) name.unshift(brand);
+      const label = name.join(" ");
+      // Virtual and unidentified screens report placeholders such as "0x0000".
+      return /[a-z]/i.test(label) && !/^(0x|unknown)/i.test(name.at(-1)!) && !/^(0x|unknown)/i.test(label) ? label : "";
+   };
    if (screens.length === 1) return [builtIn(screens[0]!) ? "Built-in screen" : model(screens[0]!) || "Desktop"];
    const plain = screens.map((screen, index) => (builtIn(screen) ? "Built-in screen" : model(screen) || `Screen ${index + 1}`));
    return plain.map((name, index) => (plain.filter((other) => other === name).length > 1 ? `${name} (${screens[index]!.id})` : name));

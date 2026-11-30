@@ -586,7 +586,7 @@ public:
     bool available = false;
     connection->run([&] {
       const auto *window = connection->lost ? nullptr : find(handle);
-      available = window && window->pid == pid;
+      available = window && (!pid || window->pid == pid);
     });
     return available;
   }

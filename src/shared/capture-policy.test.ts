@@ -110,6 +110,13 @@ describe("the desktop's own screens and windows", () => {
       expect(screenNames([screen("HEADLESS-1")])).toEqual(["Desktop"]);
       expect(screenNames([screen("DP-1", "0x0000")])).toEqual(["Desktop"]);
       expect(screenNames([screen("eDP-1", "0x1234")])).toEqual(["Built-in screen"]);
+      const named = (name: string) => screenNames([screen("DP-1", name)])[0];
+      expect(named("Dell Inc. DELL U2720Q")).toBe("DELL U2720Q");
+      expect(named("Samsung Electric Company LS27A600U")).toBe("Samsung LS27A600U");
+      expect(named("LG Electronics LG ULTRAGEAR")).toBe("LG ULTRAGEAR");
+      expect(named("ASUSTek COMPUTER INC VG27A")).toBe("ASUSTek VG27A");
+      expect(named("AOC 24G2W1G4")).toBe("AOC 24G2W1G4");
+      expect(named("Unknown 0x1234")).toBe("Desktop");
       expect(screenNames([screen("DP-1", "LG ULTRAGEAR"), screen("DP-2", "LG ULTRAGEAR"), screen("HDMI-A-1")])).toEqual([
          "LG ULTRAGEAR (DP-1)",
          "LG ULTRAGEAR (DP-2)",

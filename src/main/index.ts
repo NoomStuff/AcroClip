@@ -502,6 +502,7 @@ const recorder = new Recorder({
    nativePath: helperPath("acroclip-recorder"),
    portalToken,
    portalWindowToken,
+   systemPicker: () => preferences.systemPicker,
    onPortalPicks: () => {
       captureSources.invalidate();
       void captureSources
@@ -1738,6 +1739,11 @@ function registerIPC() {
             }
             const changed = (Object.keys(next) as Array<keyof Preferences>).filter((key) => JSON.stringify(next[key]) !== JSON.stringify(preferences[key]));
             preferences = next;
+            if (changed.includes("systemPicker")) {
+               // The recorder decides how to capture when it starts. Capture is off, or this change would still be waiting.
+               await recorder.close();
+               captureSources.invalidate();
+            }
             feedbackUpdates = feedbackUpdates.then(refreshNotificationVisibility).catch(() => undefined);
             if (changed.length) stats.record({ type: "settings", keys: changed.slice(0, 80) });
             recorder.updatePreferences(next);

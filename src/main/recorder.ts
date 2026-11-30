@@ -70,6 +70,8 @@ interface RecorderOptions {
    portalToken?: PortalToken;
    /** The same for a single shared window. */
    portalWindowToken?: PortalToken;
+   /** Whether a Wayland session should use the desktop's picker where it could do without. Read when the recorder starts. */
+   systemPicker?: () => boolean;
    /** A screen or window the desktop's picker shares became available or went away. */
    onPortalPicks?: () => void;
    /** The helper started or ended, for the app log. */
@@ -701,7 +703,9 @@ export class Recorder {
          cwd: root,
          windowsHide: true,
          stdio: linux ? ["pipe", "pipe", "pipe", "pipe"] : "pipe",
-         env: linux ? { ...linuxRecorderEnvironment(root), ACROCLIP_PREVIEW_FD: "3" } : process.env,
+         env: linux
+            ? { ...linuxRecorderEnvironment(root), ACROCLIP_PREVIEW_FD: "3", ...(this.options.systemPicker?.() ? { ACROCLIP_SYSTEM_PICKER: "1" } : {}) }
+            : process.env,
       });
       this.process = child;
       const previewStream = linux ? child.stdio[3] : null;

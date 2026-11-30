@@ -154,6 +154,13 @@ try:
     until(lambda: len(preview_frames) > 20, "idle preview frames")
     shown = preview_frames[-10:]
     assert {frame[:2] for frame in shown} == {(640, 360)} and len({frame[2] for frame in shown}) > 4, shown
+    # Meters start and stop on the same page, and must leave the preview running.
+    command(dict(action="monitor-audio", enabled=True, audioSources=[], applicationPid=os.getpid()))
+    count = len(preview_frames)
+    until(lambda: len(preview_frames) > count + 10, "the preview while audio is monitored")
+    command(dict(action="monitor-audio", enabled=False))
+    count = len(preview_frames)
+    until(lambda: len(preview_frames) > count + 10, "the preview after audio was monitored")
     command(dict(action="preview", shown=True, target=screen))
     count = len(preview_frames)
     until(lambda: len(preview_frames) > count + 10, "the preview of another source")

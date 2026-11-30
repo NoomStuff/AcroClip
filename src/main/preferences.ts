@@ -180,6 +180,7 @@ export function requiresCaptureRestart(a: Preferences, b: Preferences): boolean 
       a.customFPS !== b.customFPS ||
       a.customCQ !== b.customCQ ||
       a.allowSoftwareEncoder !== b.allowSoftwareEncoder ||
+      a.systemPicker !== b.systemPicker ||
       a.replayMemoryMB !== b.replayMemoryMB ||
       a.microphoneDevice !== b.microphoneDevice ||
       a.captureAudio !== b.captureAudio ||

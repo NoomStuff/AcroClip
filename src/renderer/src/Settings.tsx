@@ -23,6 +23,7 @@ import {
    RefreshCw,
    RotateCcw,
    Scissors,
+   ScreenShare,
    SearchX,
    Trash2,
 } from "lucide-react";
@@ -50,7 +51,17 @@ import { customQualityError, QualityPresets, RecordingPresets } from "./Recordin
 import { clipLengthWarning, useInstalledMemory } from "./replay-estimate";
 import { SelectionIndicator } from "./SelectionIndicator";
 import type { SettingGroup, SettingId, SettingSection } from "./settings-catalog";
-import { searchableText, searchSettings, searchWords, sectionLabel, settingCopy, settingGroups, settingSections, startWithOSDetail } from "./settings-catalog";
+import {
+   searchableText,
+   searchSettings,
+   searchWords,
+   sectionLabel,
+   settingCopy,
+   settingAvailable,
+   settingGroups,
+   settingSections,
+   startWithOSDetail,
+} from "./settings-catalog";
 import { Field, Lock, Toggle } from "./SettingsControls";
 import { ShortcutInput } from "./ShortcutInput";
 import { SidebarTab } from "./SidebarTab";
@@ -168,7 +179,7 @@ export interface SettingsTarget {
    request: number;
 }
 const sectionOrder = settingSections.map((item) => item.id);
-const captureLockedSettings: ReadonlySet<SettingId> = new Set(["clip", "overlap", "quality", "qualityPreset"]);
+const captureLockedSettings: ReadonlySet<SettingId> = new Set(["clip", "overlap", "quality", "qualityPreset", "systemPicker"]);
 const fileLockedSettings: ReadonlySet<SettingId> = new Set(["folder", "grouping", "filename"]);
 export function Settings({
    state,
@@ -194,7 +205,29 @@ export function Settings({
       direction: null,
    }));
    const [query, setQuery] = useState("");
-   const results = useMemo(() => searchSettings(query), [query]);
+   // Only a Wayland desktop that lets AcroClip list its screens can do without its own picker.
+   const [directDesktop, setDirectDesktop] = useState(false);
+   useEffect(() => {
+      if (state.platform !== "linux") return;
+      let gone = false;
+      void api
+         .recordingCapabilities()
+         .then((result) => {
+            if (!gone) setDirectDesktop(result.captureBackend === "wayland-direct");
+         })
+         .catch(() => undefined);
+      return () => {
+         gone = true;
+      };
+   }, [state.platform]);
+   const directCapture = directDesktop || state.preferences.systemPicker;
+   const results = useMemo(
+      () =>
+         searchSettings(query)
+            .map((result) => ({ ...result, items: result.items.filter((id) => settingAvailable(id, { directCapture })) }))
+            .filter((result) => result.items.length > 0),
+      [query, directCapture]
+   );
    const searching = query.trim() !== "";
    const setSection = useCallback((next: SettingSection) => {
       setQuery("");
@@ -258,7 +291,7 @@ export function Settings({
       : null;
    const shown: { id: string; group: SettingGroup; items: readonly SettingId[] }[] = (
       searching ? results.map(({ group }) => group) : settingGroups.filter((group) => group.section === section)
-   ).map((group) => ({ id: group.id, group, items: group.items }));
+   ).map((group) => ({ id: group.id, group, items: group.items.filter((id) => settingAvailable(id, { directCapture })) }));
    const lockedShown = shown.some(({ items }) => items.some(locked));
    const collectionFolder = useRef<HTMLDivElement>(null);
    const gameSearch = useRef<HTMLInputElement>(null);
@@ -495,6 +528,18 @@ export function Settings({
                      <ChevronRight size={15} aria-hidden="true" />
                   </Button>
                </Field>
+            );
+         case "systemPicker":
+            return (
+               <Lock locked={recording}>
+                  <Toggle
+                     icon={ScreenShare}
+                     label={settingCopy.systemPicker.label}
+                     detail={settingCopy.systemPicker.detail}
+                     checked={draft.systemPicker}
+                     onChange={(value) => change("systemPicker", value)}
+                  />
+               </Lock>
             );
          case "autoRecord":
             return (

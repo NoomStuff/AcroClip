@@ -55,6 +55,7 @@ export const recordingSetupKeys = [
    "customFPS",
    "customCQ",
    "allowSoftwareEncoder",
+   "systemPicker",
    "replayMemoryMB",
    "microphone",
    "microphoneDevice",

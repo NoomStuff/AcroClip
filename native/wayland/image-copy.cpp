@@ -146,7 +146,7 @@ public:
       const bool sideways = output->transform & 1;
       DirectScreen screen;
       screen.id = output->name;
-      screen.name = output->model;
+      screen.name = output->make.empty() || output->model.empty() ? output->model : output->make + " " + output->model;
       screen.x = output->x;
       screen.y = output->y;
       screen.width = sideways ? output->height : output->width;

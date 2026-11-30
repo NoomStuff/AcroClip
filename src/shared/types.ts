@@ -124,6 +124,8 @@ export interface Preferences {
    customFPS: number;
    customCQ: number;
    allowSoftwareEncoder: boolean;
+   /** Wayland: ask the desktop's own picker even where AcroClip could list the screens itself. */
+   systemPicker: boolean;
    // Megabytes of encoded footage held in memory. 0 sizes it from installed memory.
    replayMemoryMB: number;
    sourceKind: SourceKind;
