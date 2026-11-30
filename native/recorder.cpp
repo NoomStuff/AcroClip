@@ -220,8 +220,17 @@ nlohmann::json captureCandidates() {
       free(position);
       auto candidate = linuxCandidate(window, name, pid, foreground == window,
                                       fullscreen);
-      if (!candidate.is_null())
-        result.push_back(std::move(candidate));
+      if (candidate.is_null())
+        continue;
+      // WM_CLASS is an instance name and a class. The class names the desktop entry.
+      const auto klass = property(window, "WM_CLASS");
+      const auto split = std::find(klass.begin(), klass.end(), uint8_t(0));
+      if (split != klass.end()) {
+        const std::string value(split + 1, std::find(split + 1, klass.end(), uint8_t(0)));
+        if (std::all_of(value.begin(), value.end(), [](char c) { return c > 0x20 && c < 0x7f; }))
+          candidate["desktopId"] = value;
+      }
+      result.push_back(std::move(candidate));
     }
   }
   return result;
@@ -576,11 +585,24 @@ private:
   // it without asking the user to pick the screen again. Out of the scene, OBS
   // hides the source, which pauses its stream.
   std::shared_ptr<acroclip::wayland::Capture> parkedPortal;
+  // A portal request made while nothing records, until the user answers it.
+  std::shared_ptr<acroclip::wayland::Capture> choosingPortal;
+  // A window the portal shares has no known process, so it records like a screen.
+  std::atomic<bool> portalWindow{false};
   /** The app's Capture page shows the preview. */
   bool previewWanted = false;
   // While nothing records, the preview shows the chosen screen or window on its own.
   json previewTarget;
   std::shared_ptr<acroclip::wayland::DirectCapture> previewCapture;
+  bool previewPortal = false;
+  /** The portal source the user just chose, while nothing records. Never one that would ask. */
+  obs_source_t *parkedPreview() const {
+    const std::string id = previewTarget.is_object() ? previewTarget.value("sourceId", "") : "";
+    return parkedPortal && !direct && id == (parkedPortal->window() ? "portal:window" : "portal:screen") &&
+                   parkedPortal->health().working()
+               ? parkedPortal->source()
+               : nullptr;
+  }
   uint64_t foregroundChecked = 0;
   bool foregroundFullscreen = false;
   std::shared_ptr<acroclip::wayland::DirectCapture> openDirect(const std::string &kind, const json &c) {
@@ -597,9 +619,26 @@ private:
       throw std::runtime_error("The selected application is unavailable or changed");
     return direct->openWindow(handle, fps);
   }
-  void endIdlePreview() {
-    if (!previewCapture)
+  void followPortalChoice() {
+    if (!choosingPortal)
       return;
+    const auto health = choosingPortal->health();
+    if (health.failed || health.closed) {
+      emit({{"event", "portal-choice"}, {"window", choosingPortal->window()}, {"chosen", false}});
+      choosingPortal.reset();
+    } else if (health.working()) {
+      emit({{"event", "portal-choice"},
+            {"window", choosingPortal->window()},
+            {"chosen", true},
+            {"portalRestoreToken", choosingPortal->restoreToken()}});
+      // Held for the preview and the next start, which then need not ask again.
+      parkedPortal = std::move(choosingPortal);
+    }
+  }
+  void endIdlePreview() {
+    if (!previewPortal && !previewCapture)
+      return;
+    previewPortal = false;
     acroclip::preview::hide();
     previewCapture.reset();
     obs_wait_for_destroy_queue();
@@ -608,7 +647,8 @@ private:
   }
   void syncPreview() {
     const bool recording = scene != nullptr;
-    const bool idle = previewWanted && !recording && direct && previewTarget.is_object();
+    auto *parked = previewWanted && !recording ? parkedPreview() : nullptr;
+    const bool idle = parked || (previewWanted && !recording && direct && previewTarget.is_object());
     if (!idle)
       endIdlePreview();
     // The temporary profile before the source reports its size is not worth showing.
@@ -616,15 +656,28 @@ private:
       acroclip::preview::show();
     else if (!idle)
       acroclip::preview::hide();
-    if (!idle || previewCapture)
+    if (!idle || previewCapture || previewPortal)
       return;
-    previewCapture = openDirect(previewTarget.value("sourceKind", "screen"), previewTarget);
+    if (parked)
+      previewPortal = true;
+    else
+      previewCapture = openDirect(previewTarget.value("sourceKind", "screen"), previewTarget);
     idleVideo(15);
-    acroclip::preview::show(previewCapture->source());
+    acroclip::preview::show(parked ? parked : previewCapture->source());
   }
 #endif
 public:
 #ifdef __linux__
+  // Asks the portal while nothing records. The answer arrives through status.
+  void choosePortal(const json &c) {
+    if (!acroclip::wayland::enabled() || direct)
+      throw std::runtime_error("This desktop has no system picker");
+    if (scene)
+      throw std::runtime_error("Choose while capture is off, or switch the source");
+    endIdlePreview();
+    parkedPortal.reset();
+    choosingPortal = acroclip::wayland::createPortal(c.value("window", false), std::string());
+  }
   void preview(const json &c) {
     previewWanted = c.value("shown", false);
     const json target = c.contains("target") ? c["target"] : json();
@@ -632,6 +685,13 @@ public:
       endIdlePreview();
     previewTarget = target;
     syncPreview();
+  }
+  // Nothing shows or records the shared screen anymore. Its token brings it back.
+  void releasePortal() {
+    if (scene)
+      return;
+    endIdlePreview();
+    parkedPortal.reset();
   }
 #endif
   Recorder() {
@@ -788,7 +848,6 @@ private:
 #ifdef __linux__
     std::atomic_store(&portalCapture,
                       std::shared_ptr<acroclip::wayland::Capture>{});
-    parkedPortal.reset();
     std::atomic_store(&directCapture,
                       std::shared_ptr<acroclip::wayland::DirectCapture>{});
 #endif
@@ -829,6 +888,11 @@ public:
       lastVideoClock = 0;
       recoveryBoundary = 0;
     }
+#ifdef __linux__
+    // Audio monitoring also releases sources, so only a stop ends a screen share nothing records.
+    parkedPortal.reset();
+    choosingPortal.reset();
+#endif
     release();
     // A normal stop keeps OBS ready for monitoring and another recording.
     // Process shutdown must not initialize a fresh graphics pipeline.
@@ -2123,7 +2187,7 @@ public:
     if (p->type == OBS_ENCODER_VIDEO && bufferedSourceName.empty()) {
       bufferedSourceName = sourceName;
       bufferedSourceId = selectedSourceId;
-      bufferedScreen = screenCapture;
+      bufferedScreen = screenCapture && !portalWindow;
     }
     ring.emplace_back(*p);
     bytes += p->size;
@@ -2361,8 +2425,12 @@ public:
     if (kind == "auto")
       kind = c.value("resolvedKind", "waiting");
 #ifdef __linux__
+    const bool sharedWindow = acroclip::wayland::enabled() && !direct && kind == "app" &&
+                              c.value("sourceId", "") == "portal:window";
+    if (sharedWindow)
+      kind = "screen";
     if (acroclip::wayland::enabled() && !direct) {
-      if (kind == "screen" && c.value("sourceId", "") != "portal:screen")
+      if (kind == "screen" && !sharedWindow && c.value("sourceId", "") != "portal:screen")
         throw std::runtime_error(
             "Wayland screen recording requires the system screen picker");
       if (kind != "screen" && (!candidateConnection ||
@@ -2553,18 +2621,19 @@ public:
       // Choosing another screen asks the portal again, without the old token.
       const bool choose = c.value("portalChoose", false);
       auto reusable = choose ? nullptr : std::atomic_load(&portalCapture);
-      if (!reusable && !choose)
+      if ((!reusable || reusable->window() != sharedWindow) && !choose)
         reusable = parkedPortal;
-      if (reusable) {
+      if (reusable && reusable->window() == sharedWindow) {
         const auto health = reusable->health();
         if (!health.closed && !health.failed)
           nextPortal = reusable;
       }
       parkedPortal.reset();
       if (!nextPortal)
-        nextPortal = acroclip::wayland::createScreen(
+        nextPortal = acroclip::wayland::createPortal(
+            sharedWindow,
             choose ? std::string()
-                   : c.value("portalRestoreToken", std::string()));
+                   : c.value(sharedWindow ? "portalWindowToken" : "portalRestoreToken", std::string()));
       next = obs_source_get_ref(nextPortal->source());
     } else if (kind == "app") {
       std::string id = c.value("sourceId", "");
@@ -2689,7 +2758,9 @@ public:
 #endif
 #ifdef __linux__
     if (target && nextDirect) {
-      targetPid = c.value("pid", uint32_t(0));
+      for (const auto &window : direct->windows())
+        if (window.handle == target)
+          targetPid = window.pid;
     } else if (target) {
       std::lock_guard<std::mutex> lock(xcbMutex);
       targetPid = cardinal(uint32_t(target), "_NET_WM_PID");
@@ -2766,6 +2837,9 @@ public:
     gameStarted = os_gettime_ns();
     gameConfig = c;
     screenCapture = kind == "screen";
+#ifdef __linux__
+    portalWindow = sharedWindow;
+#endif
     captureAudioEnabled = c.value("captureAudio", sessionConfiguration.value("captureAudio",true));
 #ifdef __APPLE__
     obs_source_set_audio_mixers(next, screenCapture ? 0 : 3);
@@ -2791,7 +2865,7 @@ public:
     placeItem();
     {
       std::lock_guard<std::mutex> lock(mutex);
-      sourceName = screenCapture ? "Desktop" : c.value("sourceName", "Application");
+      sourceName = screenCapture && !portalWindow ? "Desktop" : c.value("sourceName", "Application");
       selectedSourceId = c.value("sourceId", "");
       if (active) recoveryBoundary = int64_t(os_gettime_ns() / 1000);
     }
@@ -2891,6 +2965,9 @@ private:
   void initializeSession(const json &c) {
 #ifdef __linux__
     endIdlePreview();
+    // A start while the picker is open waits for that same answer.
+    if (choosingPortal)
+      parkedPortal = std::move(choosingPortal);
 #endif
     release();
     sessionConfiguration = c;
@@ -3160,6 +3237,7 @@ public:
     std::string portalToken;
     bool portalPicking = false;
 #ifdef __linux__
+    followPortalChoice();
     if (direct) {
       const auto now = os_gettime_ns();
       if (directWindows() && now - foregroundChecked > 1000000000ULL) {
@@ -3175,7 +3253,7 @@ public:
       auto portal = std::atomic_load(&portalCapture);
       if (portal) {
         const auto health = portal->health();
-        captureError = health.message();
+        captureError = health.message(portal->window());
         portalPicking = !health.authorized && !health.failed && !health.closed;
         portalToken = portal->restoreToken();
       }
@@ -3237,7 +3315,7 @@ public:
       captureError = "Waiting for an image from the selected source";
     if (captureError.empty() && active && screenCapture &&
         !targetAvailable())
-      captureError = "The selected screen is unavailable";
+      captureError = portalWindow ? "The selected window is unavailable" : "The selected screen is unavailable";
 #ifdef __APPLE__
     if (std::getenv("ACROCLIP_NATIVE_TEST_AUDIO_TIMING"))
       emit({{"event","audio-timing"},{"phase","status"},{"reportedNs",os_gettime_ns()},{"firstVideoUs",firstVideo},{"lastVideoUs",lastVideo},{"sources",acroclip::macos::audioTiming()}});
@@ -3257,7 +3335,7 @@ public:
           {"audioIssues", trackIssues},
           {"sourceId", selectedSourceId},
           {"sourceKind", captureEnabled
-                             ? (screenCapture ? "screen" : "app")
+                             ? (screenCapture && !portalWindow ? "screen" : "app")
                              : "waiting"},
           {"captureMethod", windowCompatibility ? "compatibility"
                             : gameCapture       ? "game"
@@ -3267,6 +3345,7 @@ public:
           {"availableSeconds", std::min(double(seconds), available)},
           {"pendingSaves", clipWriter->pending()},
           {"portalRestoreToken", portalToken},
+          {"portalWindow", portalWindow.load()},
           {"portalPicking", portalPicking}};
   }
   bool beginEncodedOutput() {
@@ -3497,7 +3576,7 @@ int main(int argc, char **argv) {
       if (direct)
         blog(LOG_INFO, "Direct capture through %s, %s", direct->name(),
              direct->capturesWindows() ? "screens and windows" : "screens only");
-      else if (!acroclip::wayland::screenAvailable())
+      else if (!(acroclip::wayland::sharedTypes() & 1))
         throw std::runtime_error("The system portal cannot share a screen");
     }
 #endif
@@ -3565,6 +3644,11 @@ int main(int argc, char **argv) {
           ready["applicationBackend"] = directWindows() ? "wayland" : "xwayland";
         }
         ready["portalPicker"] = !direct;
+        if (!direct && (acroclip::wayland::sharedTypes() & 2)) {
+          ready["portalWindows"] = true;
+          if (ready["sourceKinds"].size() == 1)
+            ready["sourceKinds"].push_back("app");
+        }
       }
       ready["preview"] = previewAvailable;
 #endif
@@ -3597,6 +3681,10 @@ int main(int argc, char **argv) {
 #ifdef __linux__
           else if (action == "preview")
             r.preview(c);
+          else if (action == "portal-choose")
+            r.choosePortal(c);
+          else if (action == "portal-release")
+            r.releasePortal();
 #endif
 #ifdef __linux__
           else if (action == "test-close-portal" &&

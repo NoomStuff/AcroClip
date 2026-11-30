@@ -16,18 +16,20 @@ public:
   Platform &operator=(const Platform &) = delete;
 };
 void loadModule(const std::string &file, const std::string &data);
-bool screenAvailable();
+/** What the portal can share: 1 for screens, 2 for windows. */
+uint32_t sharedTypes();
 struct Health {
   bool authorized = false, closed = false, failed = false, valid = false;
   int state = 0;
   bool working() const;
-  std::string message() const;
+  std::string message(bool window) const;
 };
 class Capture {
 public:
-  explicit Capture(obs_source_t *source);
+  Capture(obs_source_t *source, bool window);
   ~Capture();
   obs_source_t *source() const;
+  bool window() const { return ofWindow; }
   Health health() const;
   // The portal's latest restore token, empty until the user has chosen.
   std::string restoreToken() const;
@@ -35,7 +37,8 @@ public:
 
 private:
   obs_source_t *value;
+  const bool ofWindow;
 };
 // A restore token from an earlier session lets the portal skip its picker.
-std::shared_ptr<Capture> createScreen(const std::string &restoreToken);
+std::shared_ptr<Capture> createPortal(bool window, const std::string &restoreToken);
 } // namespace acroclip::wayland

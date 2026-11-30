@@ -1,5 +1,5 @@
 import { glibcProblem, linuxRecorderEnvironment } from "./linux-runtime";
-import { captureSourceFor } from "../shared/capture-policy";
+import { captureSourceFor, portalScreenId, portalWindowId, selectedCaptureSource, type PickerState, type WaylandScreen } from "../shared/capture-policy";
 import { applicationId } from "./application-identity";
 import { promisify } from "node:util";
 import { execFile, spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
@@ -66,12 +66,30 @@ interface RecorderOptions {
     * The Wayland screen portal's restore token. With one, the system picker can reuse the last
     * choice instead of asking every time capture starts. Each use returns a new token.
     */
-   portalToken?: { read: () => string; write: (token: string) => void; clear: () => Promise<void> };
+   portalToken?: PortalToken;
+   /** The same for a single shared window. */
+   portalWindowToken?: PortalToken;
+   /** A screen or window the desktop's picker shares became available or went away. */
+   onPortalPicks?: () => void;
    /** The helper started or ended, for the app log. */
    /** The shared poll clock's turn to sample which game fills a desktop capture. */
    onDesktopGameTick?: () => void;
    onLifecycle?: (event: { kind: "started"; executable: string } | { kind: "closed"; code: number | null; signal: string | null; expected: boolean }) => void;
 }
+interface PortalToken {
+   read: () => string;
+   write: (token: string) => void;
+   clear: () => Promise<void>;
+}
+type PortalKind = "screen" | "app";
+/** What the recorder previews while nothing captures. */
+export interface PreviewTarget {
+   sourceKind: "screen" | "app";
+   sourceId: string;
+   pid?: number;
+}
+/** How long a screen shared only for the preview stays shared after the Capture page is out of sight. */
+const PORTAL_IDLE_MS = 60_000;
 interface NativeMessage {
    event: string;
    id?: string;
@@ -100,6 +118,13 @@ interface NativeMessage {
    applicationBackend?: string;
    sourceKinds?: unknown;
    portalPicker?: boolean;
+   portalWindows?: boolean;
+   /** The source being captured is a window the desktop's picker shares. */
+   portalWindow?: boolean;
+   /** A portal-choice event: which picker answered, and whether something was chosen. */
+   window?: boolean;
+   chosen?: boolean;
+   screens?: unknown;
    preview?: boolean;
    audioMonitor?: boolean;
    audioListen?: boolean;
@@ -173,10 +198,18 @@ export class Recorder {
    /** The game in front and since when, so capture waits before following a quick alt-tab. */
    private foregroundSince: { id: string; at: number } | undefined;
    private encoders: string[] = [];
-   private captureBackend: "wayland-portal" | undefined;
-   private applicationBackend: "xwayland" | undefined;
+   private captureBackend: "wayland-direct" | "wayland-portal" | undefined;
+   private applicationBackend: "wayland" | "xwayland" | undefined;
    private sourceKinds: SourceKind[] = ["screen", "app", "auto"];
    private portalPicker = false;
+   private portalWindows = false;
+   /** The picker is open before capture, and this answers whoever opened it. */
+   private portalChoice: { kind: PortalKind; resolve: (chosen: boolean) => void } | null = null;
+   /** What the picker shares while nothing captures, for the preview and the next start. */
+   private portalHeld: PortalKind | null = null;
+   private portalRelease: NodeJS.Timeout | null = null;
+   private screensResolve: ((screens: WaylandScreen[]) => void) | null = null;
+   private screensPending: Promise<WaylandScreen[]> | null = null;
    /** The recorder streams its own preview frames (Linux). */
    private nativePreview = false;
    private audioMonitor = false;
@@ -257,6 +290,7 @@ export class Recorder {
             message: hardwareEncoders.length ? "" : "No supported hardware encoder was found. Software encoding uses your CPU.",
             sourceKinds: [...this.sourceKinds],
             portalPicker: this.portalPicker,
+            ...(this.portalWindows ? { portalWindows: true } : {}),
             ...(this.nativePreview ? { nativePreview: true } : {}),
             memoryBytes: totalmem(),
             ...(this.captureBackend ? { captureBackend: this.captureBackend } : {}),
@@ -383,19 +417,59 @@ export class Recorder {
    }
    private previewWanted = false;
    private previewSent = false;
+   private previewTarget: PreviewTarget | null = null;
+   private previewTargetSent = "";
    /**
     * Asks the recorder for its own preview frames, or stops them. The recorder renders nothing for
     * the preview until asked, and drops frames the app reads too slowly.
     */
-   setPreview(shown: boolean): void {
+   setPreview(shown: boolean, target: PreviewTarget | null = null): void {
       this.previewWanted = shown;
+      this.previewTarget = target;
       this.sendPreview();
+      if (this.portalRelease) clearTimeout(this.portalRelease);
+      this.portalRelease = null;
+      if (!shown && this.portalHeld)
+         this.portalRelease = setTimeout(() => {
+            this.portalRelease = null;
+            if (!this.portalHeld || ["starting", "recording", "waiting"].includes(this.current.state)) return;
+            this.portalHeld = null;
+            if (this.process?.stdin.writable) this.send({ action: "portal-release" });
+            this.options.onPortalPicks?.();
+         }, PORTAL_IDLE_MS);
    }
    private sendPreview(): void {
       const wanted = this.previewWanted && this.nativePreview;
-      if (!this.process?.stdin.writable || this.readyResolve || this.previewSent === wanted) return;
+      const target = wanted && this.previewTarget ? JSON.stringify(this.previewTarget) : "";
+      if (!this.process?.stdin.writable || this.readyResolve || (this.previewSent === wanted && this.previewTargetSent === target)) return;
       this.previewSent = wanted;
-      this.send({ action: "preview", shown: wanted });
+      this.previewTargetSent = target;
+      this.send({ action: "preview", shown: wanted, ...(target ? { target: this.previewTarget } : {}) });
+   }
+   /** The screens of a Wayland desktop that lets AcroClip capture them itself. */
+   async waylandScreens(): Promise<WaylandScreen[]> {
+      await this.initialize();
+      this.screensPending ??= new Promise<WaylandScreen[]>((resolve, reject) => {
+         const timeout = setTimeout(() => {
+            this.screensResolve = null;
+            reject(new Error("Finding screens took too long. Refresh the source list."));
+         }, 3000);
+         this.screensResolve = (screens) => {
+            clearTimeout(timeout);
+            resolve(screens);
+         };
+         this.send({ action: "screens" });
+      }).finally(() => {
+         this.screensPending = null;
+      });
+      return this.screensPending;
+   }
+   /** What the desktop's picker has to offer: nothing yet, its last pick, or one it shares right now. */
+   portalPicks(): { screen: PickerState; app: PickerState } {
+      const capturing = ["recording", "waiting"].includes(this.current.state) && !this.current.portalPicking ? this.current.sourceId : undefined;
+      const state = (kind: PortalKind, id: string, token: PortalToken | undefined): PickerState =>
+         this.portalHeld === kind || capturing === id ? "shared" : token?.read() ? "remembered" : "choose";
+      return { screen: state("screen", portalScreenId, this.options.portalToken), app: state("app", portalWindowId, this.options.portalWindowToken) };
    }
    /** The recorder is running, ready, and has no command in flight that discovery could wait behind. */
    private recorderIdle(): boolean {
@@ -442,9 +516,7 @@ export class Recorder {
             preferGameCapture: true,
          };
       if (preferences.desktopFallback) {
-         const screen =
-            sources.find((item) => item.kind === "screen" && item.id === preferences.sourceId) ??
-            (!preferences.sourceId ? sources.find((item) => item.kind === "screen") : undefined);
+         const screen = selectedCaptureSource(sources, { sourceKind: "screen", sourceId: preferences.sourceId });
          if (screen)
             return {
                ...nativeAudioPreferences(preferences),
@@ -588,7 +660,10 @@ export class Recorder {
          }, 20_000);
          this.commands.set(id, { resolve, reject, timeout, onNotAccepted });
          try {
-            const portal = value["action"] === "start" || value["action"] === "source" ? { portalRestoreToken: this.options.portalToken?.read() ?? "" } : {};
+            const portal =
+               value["action"] === "start" || value["action"] === "source"
+                  ? { portalRestoreToken: this.options.portalToken?.read() ?? "", portalWindowToken: this.options.portalWindowToken?.read() ?? "" }
+                  : {};
             this.send({ ...value, ...portal, id });
          } catch (error) {
             clearTimeout(timeout);
@@ -683,6 +758,11 @@ export class Recorder {
             this.candidatesResolve = null;
             this.devicesResolve?.([]);
             this.devicesResolve = null;
+            this.screensResolve?.([]);
+            this.screensResolve = null;
+            this.portalChoice?.resolve(false);
+            this.portalChoice = null;
+            this.portalHeld = null;
             this.windowsResolve?.();
             this.windowsResolve = null;
             this.windows = [];
@@ -759,14 +839,17 @@ export class Recorder {
          this.audioListen = value.audioListen === true;
          this.current.supported = true;
          this.encoders = Array.isArray(value.encoders) ? value.encoders.filter((value) => typeof value === "string" && value.length < 200) : [];
-         this.captureBackend = value.captureBackend === "wayland-portal" ? "wayland-portal" : undefined;
-         this.applicationBackend = this.captureBackend && value.applicationBackend === "xwayland" ? "xwayland" : undefined;
+         this.captureBackend = value.captureBackend === "wayland-portal" || value.captureBackend === "wayland-direct" ? value.captureBackend : undefined;
+         this.applicationBackend =
+            this.captureBackend && (value.applicationBackend === "xwayland" || value.applicationBackend === "wayland") ? value.applicationBackend : undefined;
          this.sourceKinds = Array.isArray(value.sourceKinds)
             ? value.sourceKinds.filter((kind): kind is SourceKind => kind === "screen" || kind === "app" || kind === "auto")
             : this.captureBackend
               ? ["screen"]
               : ["screen", "app", "auto"];
-         if (this.captureBackend && !this.applicationBackend) this.sourceKinds = this.sourceKinds.filter((kind) => kind === "screen");
+         this.portalWindows = this.captureBackend === "wayland-portal" && value.portalWindows === true;
+         if (this.captureBackend && !this.applicationBackend)
+            this.sourceKinds = this.sourceKinds.filter((kind) => kind === "screen" || (kind === "app" && this.portalWindows));
          this.portalPicker = value.portalPicker === true;
          this.readyResolve?.();
          this.readyResolve = null;
@@ -777,7 +860,36 @@ export class Recorder {
          this.sendMeters();
          // ...and sends no preview until asked.
          this.previewSent = false;
+         this.previewTargetSent = "";
          this.sendPreview();
+      }
+      if (value.event === "screens" && Array.isArray(value.screens)) {
+         const number = (input: unknown) => (typeof input === "number" && Number.isFinite(input) ? input : 0);
+         this.screensResolve?.(
+            value.screens
+               .filter((item): item is Record<string, unknown> => !!item && typeof item === "object")
+               .filter((item) => typeof item["id"] === "string" && !!item["id"])
+               .map((item) => ({
+                  id: String(item["id"]),
+                  name: typeof item["name"] === "string" ? item["name"] : "",
+                  x: number(item["x"]),
+                  y: number(item["y"]),
+                  width: number(item["width"]),
+                  height: number(item["height"]),
+               }))
+         );
+         this.screensResolve = null;
+      }
+      if (value.event === "portal-choice") {
+         const kind: PortalKind = value.window ? "app" : "screen";
+         if (value.chosen) {
+            this.portalHeld = kind;
+            if (value.portalRestoreToken) this.portalTokenOf(kind)?.write(value.portalRestoreToken);
+         }
+         const choice = this.portalChoice;
+         this.portalChoice = null;
+         choice?.resolve(value.chosen === true && choice.kind === kind);
+         this.options.onPortalPicks?.();
       }
       if (value.event === "windows" && Array.isArray(value.windows)) {
          this.windows = value.windows;
@@ -872,7 +984,8 @@ export class Recorder {
       if (value.event === "status") {
          // A forgotten choice's token can still arrive from a status sent before the switch.
          const token = value.portalRestoreToken;
-         if (token && token !== this.forgottenPortalToken && token !== this.options.portalToken?.read()) this.options.portalToken?.write(token);
+         const store = this.portalTokenOf(value.portalWindow ? "app" : "screen");
+         if (token && token !== this.forgottenPortalToken && token !== store?.read()) store?.write(token);
          if (typeof value.monitorMessage === "string") this.options.onAudioMonitorError?.(value.monitorMessage, value.listeningMessage ?? "");
          this.fullscreen = value.fullscreen === true;
          this.update({
@@ -966,8 +1079,7 @@ export class Recorder {
    }
    private async configuration(preferences: Preferences, sources: CaptureSource[]): Promise<Record<string, unknown>> {
       this.sourceAudioId = preferences.audioSources.find((source) => source.kind === "source")?.id ?? null;
-      if (!this.sourceKinds.includes(preferences.sourceKind))
-         throw new Error("Application and Auto capture are unavailable in this Wayland session. Choose Screen to use the system picker.");
+      if (!this.sourceKinds.includes(preferences.sourceKind)) throw new Error("This desktop can only share whole screens. Choose Screen instead.");
       if (preferences.sourceKind === "auto") return this.autoConfiguration(preferences, sources);
       const selected = captureSourceFor(sources, preferences);
       // A closed app is something to wait for, not an error. A choice saved without its app can't be
@@ -980,11 +1092,11 @@ export class Recorder {
             sourceName: `Waiting for ${(preferences.sourceApplicationId && preferences.sourceApplicationName) || "the app"}`,
          };
       if (!selected) throw new Error("The selected source is gone. Choose another one.");
-      this.source = selected.kind === "screen" ? "Desktop" : (selected.applicationName ?? selected.name);
+      this.source = selected.kind === "screen" ? "Desktop" : selected.id === portalWindowId ? "Shared window" : (selected.applicationName ?? selected.name);
       const screenIndex = sources.filter((s) => s.kind === "screen").findIndex((s) => s.id === selected.id);
       // Match OBS's available window list rather than inventing an executable identity.
       const window = this.windows.find((w) => w.value.split(":")[0] === selected.name || w.name.endsWith(`: ${selected.name}`));
-      if (preferences.sourceKind === "app" && !selected.id.startsWith("window:"))
+      if (preferences.sourceKind === "app" && !selected.id.startsWith("window:") && selected.id !== portalWindowId)
          throw new Error("This app can't be captured on its own. Choose Screen instead.");
       return {
          ...nativeAudioPreferences(preferences),
@@ -1066,7 +1178,11 @@ export class Recorder {
                   muted: audio.captureMuted,
                   filters: audio.captureFilters,
                });
-            else if (preferences.sourceKind === "screen" || (preferences.sourceKind === "auto" && preferences.desktopFallback))
+            else if (
+               preferences.sourceKind === "screen" ||
+               preferences.sourceId === portalWindowId ||
+               (preferences.sourceKind === "auto" && preferences.desktopFallback)
+            )
                sources.push({
                   id: "monitor-capture",
                   name: "Source audio",
@@ -1147,6 +1263,7 @@ export class Recorder {
       }
    }
    async stop(): Promise<void> {
+      this.portalHeld = null;
       this.autoFailure = "";
       this.autoPreferences = null;
       this.waitingApp = null;
@@ -1158,18 +1275,51 @@ export class Recorder {
       if (!Number.isFinite(value.volume) || value.volume < 0 || value.volume > 4) throw new Error("Audio volume must be between 0 and 400 percent");
       if (this.process) await this.command({ action: "audio", ...value });
    }
+   private portalTokenOf(kind: PortalKind): PortalToken | undefined {
+      return kind === "app" ? this.options.portalWindowToken : this.options.portalToken;
+   }
    /**
-    * Asks the screen portal again while capturing a portal screen. Without capture, the next start
-    * asks anyway once the remembered choice is gone.
+    * Opens the desktop's picker. While that kind of source is capturing, capture itself waits for the
+    * answer. Otherwise this does, so something can be chosen and previewed before capture starts.
     */
-   async choosePortalScreen(preferences: Preferences, sources: CaptureSource[]): Promise<void> {
-      this.forgottenPortalToken = this.options.portalToken?.read() ?? "";
-      await this.options.portalToken?.clear();
-      if (!this.process || !["recording", "waiting"].includes(this.current.state) || this.current.sourceKind !== "screen") return;
-      if (preferences.sourceKind === "app") return;
-      const configuration = await this.configuration(preferences.sourceKind === "auto" ? { ...preferences, sourceKind: "screen" } : preferences, sources);
-      this.fastStatusUntil = Date.now() + 8000;
-      await this.command({ action: "source", ...configuration, ...(preferences.sourceKind === "auto" ? { resolvedKind: "screen" } : {}), portalChoose: true });
+   async choosePortal(kind: PortalKind, preferences: Preferences, sources: CaptureSource[]): Promise<boolean> {
+      await this.initialize();
+      const id = kind === "app" ? portalWindowId : portalScreenId;
+      this.forgottenPortalToken = this.portalTokenOf(kind)?.read() ?? "";
+      if (["recording", "waiting"].includes(this.current.state)) {
+         const uses = this.current.sourceId === id;
+         await this.portalTokenOf(kind)?.clear();
+         // Another source records. The caller selects this one next, and that asks.
+         if (!uses) return true;
+         const configuration = await this.configuration(
+            preferences.sourceKind === "auto" ? { ...preferences, sourceKind: "screen", sourceId: portalScreenId } : preferences,
+            sources
+         );
+         this.fastStatusUntil = Date.now() + 8000;
+         await this.command({
+            action: "source",
+            ...configuration,
+            ...(preferences.sourceKind === "auto" ? { resolvedKind: "screen" } : {}),
+            portalChoose: true,
+         });
+         return true;
+      }
+      // A second request replaces the first one's picker.
+      this.portalChoice?.resolve(false);
+      const answer = new Promise<boolean>((resolve) => (this.portalChoice = { kind, resolve }));
+      this.portalHeld = null;
+      try {
+         await this.command({ action: "portal-choose", window: kind === "app" });
+      } catch (error) {
+         this.portalChoice?.resolve(false);
+         this.portalChoice = null;
+         throw error;
+      }
+      // The recorder reports the answer with its status.
+      this.fastStatusUntil = Date.now() + 10 * 60_000;
+      const chosen = await answer;
+      this.fastStatusUntil = Date.now() + 2000;
+      return chosen;
    }
    async switchSource(preferences: Preferences, sources: CaptureSource[] = []): Promise<void> {
       this.autoFailure = "";

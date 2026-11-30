@@ -81,8 +81,8 @@ void loadModule(const std::string &file, const std::string &data) {
           "The Wayland screen capture module could not be loaded");
   });
 }
-bool screenAvailable() {
-  bool available = false;
+uint32_t sharedTypes() {
+  uint32_t available = 0;
   invoke([&] {
     GError *error = nullptr;
     auto *proxy = g_dbus_proxy_new_for_bus_sync(
@@ -92,8 +92,8 @@ bool screenAvailable() {
     if (proxy) {
       auto *types =
           g_dbus_proxy_get_cached_property(proxy, "AvailableSourceTypes");
-      available = types && g_variant_is_of_type(types, G_VARIANT_TYPE_UINT32) &&
-                  (g_variant_get_uint32(types) & 1);
+      if (types && g_variant_is_of_type(types, G_VARIANT_TYPE_UINT32))
+        available = g_variant_get_uint32(types);
       if (types)
         g_variant_unref(types);
       g_object_unref(proxy);
@@ -106,7 +106,7 @@ bool screenAvailable() {
 bool Health::working() const {
   return authorized && valid && state == 3 && !closed && !failed;
 }
-std::string Health::message() const {
+std::string Health::message(bool window) const {
   if (failed && !authorized)
     return "Screen capture permission was declined";
   if (closed)
@@ -114,12 +114,14 @@ std::string Health::message() const {
   if (failed)
     return "Screen capture stopped";
   if (!authorized)
-    return "Choose a screen in the system picker";
+    return window ? "Choose a window in the system picker"
+                  : "Choose a screen in the system picker";
   if (!working())
     return "Waiting for screen capture";
   return {};
 }
-Capture::Capture(obs_source_t *source) : value(source) {}
+Capture::Capture(obs_source_t *source, bool window)
+    : value(source), ofWindow(window) {}
 Capture::~Capture() {
   invoke([source = value] { obs_source_release(source); });
 }
@@ -135,7 +137,7 @@ Health Capture::health() const {
   result.failed = !called || calldata_bool(&data, "failed");
   result.valid = calldata_bool(&data, "valid_frame");
   result.state = int(calldata_int(&data, "stream_state"));
-  if (calldata_int(&data, "source_type") != 1)
+  if (calldata_int(&data, "source_type") != (ofWindow ? 2 : 1))
     result.failed = true;
   calldata_free(&data);
   return result;
@@ -158,7 +160,8 @@ std::string Capture::restoreToken() const {
   obs_data_release(settings);
   return token;
 }
-std::shared_ptr<Capture> createScreen(const std::string &restoreToken) {
+std::shared_ptr<Capture> createPortal(bool window,
+                                      const std::string &restoreToken) {
   obs_source_t *source = nullptr;
   invoke([&] {
     auto *settings = obs_data_create();
@@ -166,15 +169,18 @@ std::shared_ptr<Capture> createScreen(const std::string &restoreToken) {
     if (!restoreToken.empty())
       obs_data_set_string(settings, "RestoreToken", restoreToken.c_str());
     blog(LOG_INFO, restoreToken.empty()
-                       ? "[acroclip] Asking the portal which screen to capture"
-                       : "[acroclip] Restoring the remembered portal screen");
-    source = obs_source_create_private("pipewire-desktop-capture-source",
-                                       "Portal-selected screen", settings);
+                       ? "[acroclip] Asking the portal which %s to capture"
+                       : "[acroclip] Restoring the remembered portal %s",
+         window ? "window" : "screen");
+    source = obs_source_create_private(window
+                                           ? "pipewire-window-capture-source"
+                                           : "pipewire-desktop-capture-source",
+                                       "Portal-selected source", settings);
     obs_data_release(settings);
   });
   if (!source)
     throw std::runtime_error("The system screen picker could not be opened");
-  auto capture = std::make_shared<Capture>(source);
+  auto capture = std::make_shared<Capture>(source, window);
   // The module's health bridge is required. Stale dimensions cannot establish
   // that permission was granted or that its stream remains usable.
   calldata_t data{};

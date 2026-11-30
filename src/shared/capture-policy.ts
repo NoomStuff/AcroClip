@@ -8,23 +8,84 @@ export function bufferedCaptureSource(recorder: RecorderState) {
 }
 
 export const portalScreenId = "portal:screen";
-export function portalSources(capabilities: RecordingCapabilities, candidates: GameCandidate[] = []): CaptureSource[] | null {
-   if (capabilities.captureBackend !== "wayland-portal") return null;
-   if (!capabilities.supported || !capabilities.portalPicker || !capabilities.sourceKinds?.includes("screen")) return [];
-   const sources: CaptureSource[] = [{ id: portalScreenId, name: "Screen from the system picker", kind: "screen", thumbnail: "" }];
-   if (capabilities.applicationBackend === "xwayland" && capabilities.sourceKinds.includes("app"))
+export const portalWindowId = "portal:window";
+/** A screen the Wayland desktop named itself. */
+export interface WaylandScreen {
+   /** Its connector, such as "DP-1". */
+   id: string;
+   /** Its model, or empty. */
+   name: string;
+   x: number;
+   y: number;
+   width: number;
+   height: number;
+}
+export type PickerState = NonNullable<CaptureSource["picker"]>;
+/** What people call each screen: the model when there is one, the connector when two would read the same. */
+export function screenNames(screens: WaylandScreen[]): string[] {
+   const builtIn = (screen: WaylandScreen) => /^(eDP|LVDS|DSI)/i.test(screen.id);
+   // Virtual and unidentified screens report placeholders such as "0x0000".
+   const model = (screen: WaylandScreen) => (/[a-z]/i.test(screen.name) && !/^(0x|unknown)/i.test(screen.name.trim()) ? screen.name.trim() : "");
+   if (screens.length === 1) return [builtIn(screens[0]!) ? "Built-in screen" : model(screens[0]!) || "Desktop"];
+   const plain = screens.map((screen, index) => (builtIn(screen) ? "Built-in screen" : model(screen) || `Screen ${index + 1}`));
+   return plain.map((name, index) => (plain.filter((other) => other === name).length > 1 ? `${name} (${screens[index]!.id})` : name));
+}
+/** The sources of a Wayland session, or null when this isn't one. Icons and application names come later. */
+export function waylandSources(
+   capabilities: RecordingCapabilities,
+   candidates: GameCandidate[] = [],
+   screens: WaylandScreen[] = [],
+   picked: { screen: PickerState; app: PickerState } = { screen: "choose", app: "choose" }
+): CaptureSource[] | null {
+   if (!capabilities.captureBackend) return null;
+   if (!capabilities.supported || !capabilities.sourceKinds?.includes("screen")) return [];
+   const direct = capabilities.captureBackend === "wayland-direct";
+   if (!direct && !capabilities.portalPicker) return [];
+   const names = screenNames(screens);
+   const sources: CaptureSource[] = direct
+      ? screens.map((screen, index) => ({
+           id: `screen:${screen.id}`,
+           name: names[index]!,
+           kind: "screen",
+           thumbnail: "",
+           pixelSize: { width: screen.width, height: screen.height },
+        }))
+      : [{ id: portalScreenId, name: picked.screen === "choose" ? "Choose a screen" : "Shared screen", kind: "screen", thumbnail: "", picker: picked.screen }];
+   if (!capabilities.sourceKinds.includes("app")) return sources;
+   if (capabilities.applicationBackend)
       for (const candidate of candidates)
          if (/^window:[1-9]\d*:0$/.test(candidate.id) && candidate.pid > 0 && candidate.name.trim())
-            sources.push({ id: candidate.id, name: candidate.name, kind: "app", thumbnail: "", processId: candidate.pid });
+            sources.push({
+               id: candidate.id,
+               name: candidate.name,
+               kind: "app",
+               thumbnail: "",
+               processId: candidate.pid,
+               ...(candidate.gameName ? { gameName: candidate.gameName } : {}),
+               ...(candidate.pixelSize ? { pixelSize: candidate.pixelSize } : {}),
+            });
+   if (!direct && capabilities.portalWindows)
+      sources.push({
+         id: portalWindowId,
+         name: picked.app === "choose" ? (sources.length > 1 ? "Choose another window" : "Choose a window") : "Shared window",
+         kind: "app",
+         thumbnail: "",
+         picker: picked.app,
+      });
    return sources;
 }
 export function sourceChoices(
    sources: CaptureSource[],
    capabilities?: RecordingCapabilities | null
 ): { value: SourceKind; label: string; disabled?: boolean }[] {
-   const portal = capabilities?.captureBackend === "wayland-portal" || sources.some((source) => source.id === portalScreenId);
+   const wayland = !!capabilities?.captureBackend || sources.some((source) => source.picker);
    const unavailable = (kind: SourceKind) =>
-      portal && !(capabilities?.supported && capabilities.applicationBackend === "xwayland" && capabilities.sourceKinds?.includes(kind));
+      wayland &&
+      !(
+         capabilities?.supported &&
+         capabilities.sourceKinds?.includes(kind) &&
+         (capabilities.applicationBackend || (kind === "app" && capabilities.portalWindows))
+      );
    return [
       { value: "screen", label: "Screen" },
       { value: "app", label: "App", disabled: unavailable("app") },
@@ -32,12 +93,15 @@ export function sourceChoices(
    ];
 }
 
+/** X11, direct Wayland and picker sessions name screens differently. */
+const screenScheme = (id: string) => (id.startsWith("portal:") ? "portal" : /^screen:-?\d+:-?\d+$/.test(id) ? "numbered" : "named");
 export function selectedCaptureSource(sources: CaptureSource[], preferences: Pick<Preferences, "sourceKind" | "sourceId">): CaptureSource | undefined {
    if (preferences.sourceKind === "auto") return undefined;
-   return (
-      sources.find((source) => source.kind === preferences.sourceKind && source.id === preferences.sourceId) ??
-      (!preferences.sourceId && preferences.sourceKind === "screen" ? sources.find((source) => source.kind === "screen") : undefined)
-   );
+   const exact = sources.find((source) => source.kind === preferences.sourceKind && source.id === preferences.sourceId);
+   if (exact || preferences.sourceKind !== "screen") return exact;
+   const first = sources.find((source) => source.kind === "screen");
+   // A choice saved in another kind of session names nothing here, so it counts as no choice.
+   return first && (!preferences.sourceId || screenScheme(preferences.sourceId) !== screenScheme(first.id)) ? first : undefined;
 }
 
 /**

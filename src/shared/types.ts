@@ -27,6 +27,11 @@ export interface CaptureSource {
    processId?: number;
    displayId?: string;
    bounds?: { x: number; y: number; width: number; height: number };
+   /**
+    * Set on what the desktop's own picker shares, since AcroClip can't list it. "choose" has nothing
+    * picked yet, "remembered" restores the last pick when capture starts, and "shared" is being shared now.
+    */
+   picker?: "choose" | "remembered" | "shared";
 }
 export interface GameCandidate {
    id: string;
@@ -46,6 +51,8 @@ export interface GameCandidate {
    gameName?: string;
    /** The short name the library uses for this app, like "Discord" rather than its window title. */
    applicationName?: string;
+   /** The application id or window class the Linux desktop reports, which names its desktop entry. */
+   desktopId?: string;
    /** The app's icon as a data URL, when one of its windows has one. */
    appIcon?: string;
 }
@@ -62,10 +69,14 @@ export interface RecordingCapabilities {
    hardwareEncoders: string[];
    recommended: "low" | "standard";
    message: string;
-   captureBackend?: "wayland-portal";
-   applicationBackend?: "xwayland";
+   /** How a Wayland session captures: AcroClip lists the screens itself, or the desktop's picker shares them. */
+   captureBackend?: "wayland-direct" | "wayland-portal";
+   /** Which apps a Wayland session can list: every window, or only those that run through XWayland. */
+   applicationBackend?: "wayland" | "xwayland";
    sourceKinds?: SourceKind[];
    portalPicker?: boolean;
+   /** The desktop's picker can share single windows too. */
+   portalWindows?: boolean;
    /** The recorder sends its own preview frames while it captures. Wayland sessions use it in place of a second screen share. */
    nativePreview?: boolean;
    memoryBytes?: number;
@@ -346,8 +357,11 @@ export interface DesktopAPI {
    captureShortcut(enabled: boolean): Promise<void>;
    chooseFolder(): Promise<string | null>;
    startRecording(): Promise<void>;
-   /** Forgets the screen the system picker remembered, and asks again now if a portal screen is capturing. */
-   choosePortalScreen(): Promise<void>;
+   /**
+    * Opens the desktop's picker for a screen or a window. True once something was chosen. While that
+    * kind of source is capturing, it returns at once and capture waits for the answer.
+    */
+   choosePortal(kind: "screen" | "app"): Promise<boolean>;
    stopRecording(): Promise<void>;
    saveClip(): Promise<void>;
    createShareable(clipId: string, targetMB?: number): Promise<void>;

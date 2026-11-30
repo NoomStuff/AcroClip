@@ -474,6 +474,46 @@
    font-size: 12px;
 }
 
+/* Opens the desktop's picker, so it reads as a button among the sources rather than as one of them. */
+.source-row.source-picker {
+   background: var(--raised);
+   color: var(--text);
+}
+.source-row.source-picker:hover {
+   background: var(--hover, #ffffff12);
+}
+.source-row.source-picker:disabled {
+   color: var(--muted);
+}
+.source-chosen {
+   position: relative;
+}
+.source-chosen > .source-row {
+   padding-right: 72px;
+}
+.source-change {
+   position: absolute;
+   top: 50%;
+   right: 8px;
+   translate: 0 calc(-50% - 2px);
+   padding: 6px 8px;
+   border-radius: 10px;
+   corner-shape: squircle;
+   font-size: 12px;
+   color: var(--muted);
+   transition:
+      background-color 180ms var(--ease),
+      color 180ms var(--ease),
+      scale 280ms var(--spring);
+}
+.source-change:hover {
+   background: #ffffff12;
+   color: var(--text);
+}
+.source-change:active {
+   scale: 0.94;
+}
+
 .source-empty {
    color: var(--muted);
    font-size: 12px;
@@ -524,6 +564,14 @@
    color: var(--accent);
    font-size: 12px;
    padding: 5px 0;
+}
+.auto-game-help p {
+   flex-basis: 100%;
+   margin: 0;
+   line-height: 18px;
+}
+.auto-game-help p button {
+   padding: 0;
 }
 .auto-game-help button:hover {
    color: var(--text);

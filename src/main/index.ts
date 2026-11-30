@@ -137,7 +137,11 @@ let previewFromRecorder = false;
 let previewFramePending = false;
 /** The recorder renders preview frames only while the Capture page shows them. */
 function syncRecorderPreview(): void {
-   recorder.setPreview(previewFromRecorder && !!previewSourceId && windowShown() && !closingRequested);
+   const source = captureSources.cached.find((item) => item.id === previewSourceId);
+   recorder.setPreview(
+      previewFromRecorder && !!previewSourceId && windowShown() && !closingRequested,
+      source ? { sourceKind: source.kind, sourceId: source.id, ...(source.processId ? { pid: source.processId } : {}) } : null
+   );
 }
 let playbackRequest: { id: string; controller: AbortController } | undefined;
 function currentPreferenceCapture(): PreferenceCapture {
@@ -468,6 +472,7 @@ const storage = new StorageMonitor({
    onUnreadable: () => log(`storage: couldn't read free space for ${collections.root}`, "warn"),
 });
 const portalToken = portalTokenStore(join(app.getPath("userData"), "portal-restore-token"), (message) => log(message, "warn"));
+const portalWindowToken = portalTokenStore(join(app.getPath("userData"), "portal-window-token"), (message) => log(message, "warn"));
 const recorder = new Recorder({
    gameCatalogPath: join(app.getPath("userData"), "game-catalog.json"),
    onDesktopGameTick: () => void watchDesktopGame().catch(() => undefined),
@@ -496,6 +501,14 @@ const recorder = new Recorder({
    },
    nativePath: helperPath("acroclip-recorder"),
    portalToken,
+   portalWindowToken,
+   onPortalPicks: () => {
+      captureSources.invalidate();
+      void captureSources
+         .list()
+         .then((sources) => send({ type: "capture-sources", sources }))
+         .catch(() => undefined);
+   },
    onOutput: (text) => diagnostics.recorderOutput(text),
    onLifecycle: (event) => {
       if (event.kind === "started") {
@@ -1384,7 +1397,7 @@ const collectionIndependent = new Set([
    "record-start",
    "record-stop",
    "record-save",
-   "portal-choose-screen",
+   "portal-choose",
    "recording-capabilities",
    "capture-shortcut",
    "preview-source",
@@ -1581,7 +1594,7 @@ function registerIPC() {
       }
       // Wayland sessions show the recorder's own frames. A second screen share would open another picker.
       const capabilities = process.platform === "linux" ? await recorder.capabilities() : null;
-      const fromRecorder = capabilities?.captureBackend === "wayland-portal";
+      const fromRecorder = !!capabilities?.captureBackend;
       if (fromRecorder && !capabilities?.nativePreview) throw new Error("Live preview is unavailable in this Wayland session.");
       if (requested === portalScreenId && !fromRecorder) throw new Error("System-selected capture doesn't have a separate live preview.");
       if (!windowShown() || !preferences.setupComplete) throw new Error("Open Capture to preview the capture source.");
@@ -1749,8 +1762,11 @@ function registerIPC() {
       });
    });
    handle("record-start", () => startRecording());
-   handle("portal-choose-screen", async () => {
-      await recorder.choosePortalScreen(preferences, await captureSources.list());
+   handle("portal-choose", async (value) => {
+      const kind = z.enum(["screen", "app"]).parse(value);
+      const chosen = await recorder.choosePortal(kind, preferences, await captureSources.list());
+      captureSources.invalidate();
+      return chosen;
    });
    handle("record-stop", () => stopRecording());
    handle("record-save", () => saveClip("app"));

@@ -5,7 +5,7 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import { Recorder } from "../src/main/recorder";
 import { defaultPreferences } from "../src/shared/defaults";
-import { portalSources, sourceChoices } from "../src/shared/capture-policy";
+import { waylandSources, sourceChoices } from "../src/shared/capture-policy";
 
 const [runtime, evidence, targetId] = process.argv.slice(2);
 assert(runtime && evidence && targetId, "Supply the recorder runtime, private evidence directory and live target ID");
@@ -63,7 +63,7 @@ try {
    const candidates = await recorder.applicationCandidates();
    const target = candidates.find((candidate) => candidate.id === targetId);
    assert(target && target.pid > 0 && target.executable, "The exact live fixture candidate must be available");
-   const sources = portalSources(capabilities, candidates)!;
+   const sources = waylandSources(capabilities, candidates)!;
    assert(sources.some((source) => source.id === targetId && source.kind === "app"));
    assert(sourceChoices(sources, capabilities).every((choice) => !choice.disabled));
    const preferences = {
