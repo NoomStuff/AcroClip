@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { copyFile, link, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { defaultPreferences } from "../shared/defaults";
 import { portalWindowId } from "../shared/capture-policy";
+import { applicationId } from "./application-identity";
 import { Recorder } from "./recorder";
 
 const roots: string[] = [];
@@ -36,13 +38,14 @@ async function fixture(ready: Record<string, unknown>, answer: "share" | "declin
       `
 const fs = require('node:fs');
 const emit = x => process.stdout.write(JSON.stringify(x)+'\\n');
-let active = false, source = '', asked = null;
+let active = false, source = '', asked = null, closed = null;
+process.on('SIGUSR2',()=>{ closed = source; });
 emit(${JSON.stringify({ event: "ready", encoders: [], preview: true, ...ready })});
 require('node:readline').createInterface({input:process.stdin}).on('line',line=>{
  const v = JSON.parse(line);
  fs.appendFileSync('commands.jsonl',JSON.stringify(v)+'\\n');
  if(v.action==='windows') emit({event:'windows',windows:[]});
- if(v.action==='candidates') emit({event:'candidates',windows:[]});
+ if(v.action==='candidates') emit({event:'candidates',windows:fs.existsSync('windows.json')?JSON.parse(fs.readFileSync('windows.json','utf8')):[]});
  if(v.action==='screens') emit({event:'screens',screens:[{id:'DP-1',name:'LG',x:0,y:0,width:2560,height:1440},{id:''},null,{name:'no id'}]});
  if(v.action==='portal-choose') asked = v.window;
  if(v.action==='start'||v.action==='source'){ active = true; source = v.sourceId; }
@@ -53,7 +56,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line',line=>
    emit({event:'portal-choice',window:asked,chosen:answer==='share',...(answer==='share'?{portalRestoreToken:asked?'window-token':'screen-token'}:{})});
    asked = null;
   }
-  emit({event:'status',active,sourceId:source,sourceKind:source==='portal:window'?'app':'screen',portalWindow:source==='portal:window',portalRestoreToken:active?source+'-live':''});
+  emit({event:'status',active,waiting:active&&source===closed,sourceId:source,sourceKind:source==='portal:window'?'app':'screen',portalWindow:source==='portal:window',portalRestoreToken:active?source+'-live':''});
  }
  if(v.action==='exit') process.exit(0);
  if(v.id) emit({event:'response',id:v.id});
@@ -80,7 +83,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line',line=>
          .split("\n")
          .map((line) => JSON.parse(line) as Command)
          .filter((command) => command.action === action);
-   return { child, capabilities, commands, screen, window, picks, preferences: { ...defaultPreferences, collection: root, captureAudio: false } };
+   return { root, child, capabilities, commands, screen, window, picks, preferences: { ...defaultPreferences, collection: root, captureAudio: false } };
 }
 const direct = { captureBackend: "wayland-direct", applicationBackend: "wayland", sourceKinds: ["screen", "app", "auto"], portalPicker: false };
 const portal = {
@@ -113,6 +116,27 @@ describe.skipIf(process.platform !== "linux")("direct Wayland capture", () => {
       await Promise.all([child.capabilities(), child.waylandScreens(), child.applicationCandidates()]);
       expect(await commands("windows")).toHaveLength(1);
    });
+});
+describe.skipIf(process.platform !== "linux")("a chosen application", () => {
+   it("is found again in its next process after it closed", async () => {
+      const { child, commands, root, preferences } = await fixture(direct);
+      const game = spawn("sleep", ["60"]);
+      const id = applicationId("/games/starfall/starfall");
+      const chosen = { ...preferences, sourceKind: "app" as const, sourceId: "window:7:0", sourceApplicationId: id, sourceApplicationName: "Starfall" };
+      await child.start(chosen, [{ id: "window:7:0", kind: "app", name: "Starfall", thumbnail: "", applicationId: id, processId: game.pid! }]);
+      const window = { id: "window:8:0", name: "Starfall", executable: "/games/starfall/starfall", pid: process.pid + 1, foreground: true, fullscreen: false };
+      await writeFile(join(root, "windows.json"), JSON.stringify([window]));
+      const recorder = (child as unknown as { process: { pid: number } }).process.pid;
+      // A hidden window also stops delivering images. Its process is still there, so nothing else may take its place.
+      process.kill(recorder, "SIGUSR2");
+      await vi.waitFor(() => expect(child.status.state).toBe("waiting"), 4000);
+      await new Promise((resolve) => setTimeout(resolve, 2500));
+      expect(await commands("source")).toEqual([]);
+      const ended = new Promise((resolve) => game.once("exit", resolve));
+      game.kill();
+      await ended;
+      await vi.waitFor(async () => expect(await commands("source")).toMatchObject([{ sourceId: "window:8:0", sourceName: "Starfall" }]), 6000);
+   }, 20_000);
 });
 describe.skipIf(process.platform !== "linux")("the desktop's picker", () => {
    it("shares a screen before capture and keeps its token apart from a window's", async () => {

@@ -192,6 +192,8 @@ export class Recorder {
    private forgottenPortalToken = "";
    /** An app source whose app isn't open yet. Capture waits and starts once it opens. */
    private waitingApp: Preferences | null = null;
+   /** Linux: the chosen application and its process. Its window goes with that process, so a new one has to be found. */
+   private chosenApp: { preferences: Preferences; pid: number } | null = null;
    private autoSources: CaptureSource[] = [];
    private autoKey = "";
    private autoBusy = false;
@@ -554,6 +556,19 @@ export class Recorder {
          this.autoBusy = false;
       }
    }
+   private chooseApp(preferences: Preferences, sources: CaptureSource[]): void {
+      const pid = preferences.sourceKind === "app" ? captureSourceFor(sources, preferences)?.processId : undefined;
+      this.chosenApp = process.platform === "linux" && pid && preferences.sourceApplicationId ? { preferences, pid } : null;
+   }
+   /** Looks for the chosen application again once its process has ended. */
+   private awaitClosedApp(): void {
+      if (!this.chosenApp || this.waitingApp || this.current.state !== "waiting") return;
+      try {
+         process.kill(this.chosenApp.pid, 0);
+      } catch (error) {
+         if ((error as NodeJS.ErrnoException).code === "ESRCH") this.waitingApp = this.chosenApp.preferences;
+      }
+   }
    /** Starts an app source's capture once its app opens, the way Auto capture finds a game. */
    private async followApplication(): Promise<void> {
       const preferences = this.waitingApp;
@@ -582,6 +597,7 @@ export class Recorder {
          await this.command({ action: "source", ...configuration });
          if (generation === this.autoGeneration) {
             this.waitingApp = null;
+            this.chooseApp({ ...preferences, sourceId: found.id }, [{ ...source, processId: found.pid }]);
             this.autoKey = this.configurationKey(configuration);
          }
       } catch (error) {
@@ -1030,6 +1046,7 @@ export class Recorder {
             ...(value.bufferedSourceKind !== undefined ? { bufferedSourceKind: value.bufferedSourceKind } : {}),
             portalPicking: value.portalPicking === true,
          });
+         this.awaitClosedApp();
       }
       if (value.event === "saved" && value.path) {
          const savedPath = value.path;
@@ -1271,12 +1288,14 @@ export class Recorder {
             configuration["resolvedKind"] === "waiting" && preferences.sourceKind === "app" && preferences.sourceApplicationId ? preferences : null;
          this.autoSources = sources;
          this.autoKey = this.configurationKey(configuration);
+         this.chooseApp(preferences, sources);
       } catch (error) {
          this.update({ state: "error", message: error instanceof Error ? error.message : "Capture couldn't start" });
          throw error;
       }
    }
    async stop(): Promise<void> {
+      this.chosenApp = null;
       this.portalHeld = null;
       this.endPortalChoice();
       this.autoFailure = "";
@@ -1346,6 +1365,7 @@ export class Recorder {
       if (this.process) {
          this.autoPreferences = null;
          this.waitingApp = null;
+         this.chosenApp = null;
          this.autoGeneration++;
          await this.refreshWindows();
          const configuration = await this.configuration(preferences, sources);
@@ -1356,6 +1376,7 @@ export class Recorder {
             configuration["resolvedKind"] === "waiting" && preferences.sourceKind === "app" && preferences.sourceApplicationId ? preferences : null;
          this.autoSources = sources;
          this.autoKey = this.configurationKey(configuration);
+         this.chooseApp(preferences, sources);
       }
    }
    get pendingSavePaths(): readonly string[] {

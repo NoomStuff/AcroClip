@@ -12,6 +12,8 @@ export interface DesktopEntry {
 }
 /** Rereading every entry takes a few milliseconds, and apps are rarely installed while AcroClip runs. */
 const INDEX_MS = 60_000;
+/** Draws an SVG data URL as a PNG one, or gives nothing while no window is open to draw it. */
+export type RasterizeIcon = (svg: string) => Promise<string | undefined>;
 const ICON_LIMIT = 45_000;
 const sizes = ["64x64", "48x48", "96x96", "128x128", "256x256", "512x512", "32x32"];
 const themes = ["hicolor", "breeze", "Adwaita", "Papirus", "Yaru"];
@@ -67,7 +69,9 @@ export class DesktopEntries {
    private index: { at: number; entries: Promise<Map<string, DesktopEntry>> } | null = null;
    private readonly icons = new Map<string, Promise<string | undefined>>();
    private readonly directories: string[];
-   constructor(directories = dataDirectories()) {
+   private readonly rasterize: RasterizeIcon;
+   constructor(rasterize: RasterizeIcon, directories = dataDirectories()) {
+      this.rasterize = rasterize;
       this.directories = directories;
    }
    async find(desktopId: string): Promise<DesktopEntry | undefined> {
@@ -81,10 +85,13 @@ export class DesktopEntries {
    icon(desktopId: string): Promise<string | undefined> {
       let icon = this.icons.get(desktopId);
       if (!icon) {
-         icon = this.find(desktopId).then((entry) => {
+         icon = this.find(desktopId).then(async (entry) => {
             const steam = /^steam_app_(\d+)$/.exec(desktopId)?.[1];
             const name = entry?.icon || (steam ? `steam_icon_${steam}` : desktopId);
-            return this.loadIcon(name);
+            const found = await this.loadIcon(name);
+            // Drawn again later, once there's a window to draw it.
+            if (found?.startsWith("data:image/svg")) this.icons.delete(desktopId);
+            return found;
          });
          this.icons.set(desktopId, icon);
          while (this.icons.size > 256) this.icons.delete(this.icons.keys().next().value!);
@@ -140,7 +147,7 @@ export class DesktopEntries {
    private async readIcon(file: string): Promise<string | undefined> {
       if (file.endsWith(".svg")) {
          const value = `data:image/svg+xml;base64,${(await readFile(file)).toString("base64")}`;
-         return value.length <= ICON_LIMIT ? value : undefined;
+         return (await this.rasterize(value)) ?? (value.length <= ICON_LIMIT ? value : undefined);
       }
       const image = nativeImage.createFromBuffer(await readFile(file));
       if (image.isEmpty()) return undefined;

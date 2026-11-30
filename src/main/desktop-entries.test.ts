@@ -13,7 +13,9 @@ vi.mock("electron", () => ({
    },
 }));
 const roots: string[] = [];
+let drawn: (svg: string) => string | undefined = () => undefined;
 afterEach(async () => {
+   drawn = () => undefined;
    for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
 });
 async function fixture(files: Record<string, string>) {
@@ -23,7 +25,7 @@ async function fixture(files: Record<string, string>) {
       await mkdir(dirname(join(root, name)), { recursive: true });
       await writeFile(join(root, name), content);
    }
-   return { root, entries: new DesktopEntries([join(root, "user"), join(root, "system")]) };
+   return { root, entries: new DesktopEntries(async (svg) => drawn(svg), [join(root, "user"), join(root, "system")]) };
 }
 const entry = (name: string, rest = "") => `[Desktop Entry]\nType=Application\nName=${name}\nName[nl]=Anders\n${rest}\n[Desktop Action x]\nName=Other\n`;
 const png = (value: string) => `data:image/png;base64,${Buffer.from(value).toString("base64")}`;
@@ -67,6 +69,8 @@ describe("desktop entries", () => {
       await writeFile(join(root, "system/applications/path.desktop"), entry("Path", `Icon=${join(root, "system/icons/hicolor/48x48/apps/both.png")}`));
       expect(await entries.icon("both")).toBe(png("png"));
       expect(await entries.icon("vector")).toBe(`data:image/svg+xml;base64,${Buffer.from("<svg/>").toString("base64")}`);
+      drawn = (value) => value.replace("svg+xml", "png");
+      expect(await entries.icon("vector")).toBe(png("<svg/>"));
       expect(await entries.icon("path")).toBe(png("png"));
       expect(await entries.icon("none")).toBeUndefined();
       // A game started from Steam without a menu entry still has Steam's icon for it.

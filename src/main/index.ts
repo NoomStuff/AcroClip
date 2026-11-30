@@ -436,9 +436,9 @@ function capturedArtwork(kind: RecordingNoticeKind): FeedbackDetails {
    const icon = kind === "game-found" || kind === "recording-resumed" ? lastRecordingArtwork?.application.icon : undefined;
    return icon ? { artwork: icon, artworkIcon: true } : { recordingStatus: recordingStatus[kind] };
 }
-/** Linux capture follows the chosen window's process, which cannot come back once it exits. */
+/** Linux capture follows the chosen window's process. Only an application AcroClip can name is found again after that exits. */
 function chosenApplicationClosed(): boolean {
-   if (process.platform !== "linux" || preferences.sourceKind !== "app") return false;
+   if (process.platform !== "linux" || preferences.sourceKind !== "app" || preferences.sourceApplicationId) return false;
    const pid = captureSources.processOf(preferences.sourceId);
    if (!pid) return false;
    try {
@@ -600,8 +600,26 @@ const captureSources = new CaptureSources(
    (sources) => {
       send({ type: "capture-sources", sources });
       void collections.enrichApplications(applicationArtwork(sources)).catch(() => undefined);
-   }
+   },
+   rasterizeIcon
 );
+/** Electron decodes no SVG outside a page, and clips and banners keep icons as PNG. */
+async function rasterizeIcon(svg: string): Promise<string | undefined> {
+   const value: unknown = await mainContents()?.executeJavaScript(
+      `new Promise((resolve) => {
+         const image = new Image();
+         image.onload = () => {
+            const canvas = document.createElement("canvas");
+            canvas.width = canvas.height = 32;
+            canvas.getContext("2d").drawImage(image, 0, 0, 32, 32);
+            resolve(canvas.toDataURL("image/png"));
+         };
+         image.onerror = () => resolve("");
+         image.src = ${JSON.stringify(svg)};
+      })`
+   );
+   return typeof value === "string" && value.startsWith("data:image/png;base64,") ? value : undefined;
+}
 function errorMessage(error: unknown): string {
    return typeof error === "string"
       ? error

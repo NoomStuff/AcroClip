@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { CaptureSource, GameCandidate, RecordingCapabilities } from "../shared/types";
 import { waylandSources } from "../shared/capture-policy";
-import { DesktopEntries } from "./desktop-entries";
+import { DesktopEntries, type RasterizeIcon } from "./desktop-entries";
 import type { Recorder } from "./recorder";
 import { applicationId as stableApplicationId, applicationLabel, executableLabel, previousApplicationIds } from "./application-identity";
 type SourceRecorder = Pick<Recorder, "capabilities" | "applicationCandidates" | "capturableApplications"> &
@@ -49,11 +49,17 @@ export class CaptureSources {
    private readonly stableWindowIcons = new Map<string, string>();
    private readonly icons = new Map<string, Promise<string | undefined>>();
    private genericIcon: Promise<string | undefined> | undefined;
-   private readonly entries = new DesktopEntries();
+   private readonly entries: DesktopEntries;
    private readonly recorder: SourceRecorder;
    private readonly ownWindow: () => string;
    private readonly onChange: (sources: CaptureSource[]) => void;
-   constructor(recorder: SourceRecorder, ownWindow: () => string, onChange: (sources: CaptureSource[]) => void = () => undefined) {
+   constructor(
+      recorder: SourceRecorder,
+      ownWindow: () => string,
+      onChange: (sources: CaptureSource[]) => void = () => undefined,
+      rasterizeIcon: RasterizeIcon = async () => undefined
+   ) {
+      this.entries = new DesktopEntries(rasterizeIcon);
       this.recorder = recorder;
       this.ownWindow = ownWindow;
       this.onChange = onChange;
