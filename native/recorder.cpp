@@ -2667,8 +2667,9 @@ public:
           std::to_string(window) + "\r\n" + name + "\r\n" + klass;
       obs_data_set_string(s, "capture_window", identity.c_str());
       obs_data_set_bool(s, "show_cursor", true);
-      // OBS's XComposite texture import uses GLX. A Wayland output uses EGL,
-      // so read this application's own pixmap through the CPU source instead.
+      // OBS's XComposite texture import needs an X11 graphics context. A Wayland
+      // output uses EGL on Wayland, so read this application's own pixmap with
+      // our source, which imports it when it can and copies it otherwise.
       captureTextureFailure = acroclip::wayland::enabled();
       next = captureTextureFailure ? nullptr
                                    : createCaptureSource("xcomposite_input", s);
@@ -2694,7 +2695,7 @@ public:
               {"method", "compatibility"},
               {"reason",
                acroclip::wayland::enabled()
-                   ? "XWayland application capture uses CPU compatibility mode"
+                   ? "XWayland application capture uses compatibility mode"
                    : "Application capture uses CPU compatibility mode because "
                      "this graphics driver cannot import its window texture"}});
       }

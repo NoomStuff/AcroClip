@@ -215,8 +215,8 @@ await writeFile(
             )
          ),
          limitations: [
-            "Native Wayland application capture unavailable; XWayland applications use exact-window CPU compatibility capture",
-            "Exact-window CPU compatibility capture can increase recording cost",
+            "Native Wayland application capture unavailable; XWayland applications use exact-window compatibility capture",
+            "Exact-window capture falls back to CPU copies when the window cannot be imported, which increases recording cost",
             "Corresponding Ubuntu dependency sources must be collected before public binary distribution",
          ],
       },

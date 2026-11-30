@@ -23,6 +23,13 @@ private.chmod(0o700)
 env = dict(os.environ, ACROCLIP_ISOLATED_TEST_RUNNER="private-linux", XDG_RUNTIME_DIR=str(private), XDG_CONFIG_HOME=str(private / "config"), XDG_DATA_HOME=str(private / "data"), XDG_CACHE_HOME=str(private / "cache"), XDG_CURRENT_DESKTOP="sway", XDG_SESSION_TYPE="wayland", WLR_BACKENDS="headless", WLR_LIBINPUT_NO_DEVICES="1", WLR_RENDERER="pixman", WLR_RENDERER_ALLOW_SOFTWARE="1", LIBGL_ALWAYS_SOFTWARE="1", GALLIUM_DRIVER="llvmpipe", ACROCLIP_NATIVE_TEST_SOFTWARE="1", ACROCLIP_NATIVE_TEST_PORTAL="1", PULSE_SERVER="unix:" + str(private / "audio.sock"))
 for key in ["DISPLAY", "WAYLAND_DISPLAY", "SWAYSOCK", "DBUS_SESSION_BUS_ADDRESS"]:
     env.pop(key, None)
+# Names a render node to prove the DMA-BUF path too. Hosted runners have none, so
+# XWayland there never flips and the recorder reads pixels over the X connection.
+gpu = os.environ.get("ACROCLIP_XWAYLAND_GPU")
+if gpu:
+    env.update(WLR_RENDERER="gles2", WLR_RENDER_DRM_DEVICE=gpu)
+    for key in ["LIBGL_ALWAYS_SOFTWARE", "GALLIUM_DRIVER"]:
+        env.pop(key)
 env["LD_LIBRARY_PATH"] = str(runtime / "lib")
 processes, logs, events = [], [], []
 helper = None
@@ -250,6 +257,33 @@ try:
     lost,lostevent,lostdistinct=save('closed')
     assert lostevent.get('previousFootage'),lostevent
     command(dict(action='stop'))
+    # A game's window gets a new pixmap with every presented frame. The recording
+    # must follow them, forwards, and never stay on a buffer it once read.
+    def flipping(mode):
+        title='AcroClip flipping '+mode
+        client=launch([str(root/'.cache/native-tests-linux/acroclip-x11-flip-fixture'),title,mode],'flip-'+mode)
+        target=candidate(title)
+        assert target['pid']==client.pid,target
+        command(dict(settings,action='start',sourceId=target['id'],pid=target['pid'],sourceName=target['name'],captureAudio=False))
+        state(lambda v:not v['waiting'] and v['availableSeconds']>=1.8)
+        time.sleep(2)
+        file=folder/('flip-'+mode+'.mkv')
+        command(dict(action='save',path=str(file),requestId='flip-'+mode,requestedAt=int(time.time()*1000)))
+        wait(lambda e:e['event']=='saved' and e.get('requestId')=='flip-'+mode)
+        command(dict(action='stop'))
+        assert client.poll() is None
+        client.terminate();assert client.wait(timeout=5)==0
+        counts=json.loads((folder/('flip-'+mode+'.log')).read_text())
+        assert not gpu or mode!='present' or counts['flips']>counts['frames']/2,('The fixture did not flip',counts)
+        raw=subprocess.check_output(['ffmpeg','-v','error','-i',str(file),'-map','0:v:0','-vf','scale=8:1:flags=area,format=gray','-fps_mode','passthrough','-f','rawvideo','-'])
+        counters=[sum((raw[offset+bit]>128)<<bit for bit in range(8)) for offset in range(0,len(raw),8)]
+        steps=[(after-before)%256 for before,after in zip(counters,counters[1:])]
+        moved=sum(step>0 for step in steps)
+        assert len(steps)>=24 and all(step<128 for step in steps),('Frames went backwards',counters)
+        assert moved>len(steps)*.75,('Flipped frames did not advance',counters)
+        print('Flipping',mode,'frames',len(counters),'advanced',moved,counts,flush=True)
+        return dict(counts,recorded=len(counters),advanced=moved)
+    flips={mode:flipping(mode) for mode in ['present','gl']}
     env['WINEPREFIX']=str(private/'wine-prefix');env['WINEARCH']='win64';env['WINEDEBUG']='-all';env['WINEDLLOVERRIDES']='winemenubuilder.exe=d'
     image=folder/'My Game/AcroClipWineGame.exe';image.parent.mkdir()
     shutil.copyfile(root/'.cache/native-tests-linux/AcroClipWineGame.exe',image)
@@ -282,7 +316,7 @@ try:
     time.sleep(4)
     _,wineloss,_=save('wine-closed');assert wineloss.get('previousFootage'),wineloss
     command(dict(action='stop'));helper.stdin.write('{"action":"exit"}\n');helper.stdin.flush();assert helper.wait(timeout=10)==0
-    proof=dict(appFrames=distinct,closedFrames=lostdistinct,wineFrames=wineframes,audio=levels,wineAudio=winelevels,portal=portal_media,binaryHashes={name:hashlib.sha256((runtime/name).read_bytes()).hexdigest() for name in ["acroclip-recorder","obs-plugins/linux-pipewire.so"]},checks=["exact-window-moving-pixels","native-and-Wine-PID","application-and-descendant-audio","unrelated-desktop-audio-excluded","Wine-PE-leading-identity","required-process-argument","auto-waiting-without-desktop","explicit-auto-portal-fallback","queued-save-survives-app-to-portal","portal-to-app-switch","last-valid-history-after-app-and-Wine-loss","full-decode","clean-exit"])
+    proof=dict(appFrames=distinct,closedFrames=lostdistinct,wineFrames=wineframes,flips=flips,audio=levels,wineAudio=winelevels,portal=portal_media,binaryHashes={name:hashlib.sha256((runtime/name).read_bytes()).hexdigest() for name in ["acroclip-recorder","obs-plugins/linux-pipewire.so"]},checks=["exact-window-moving-pixels","flipped-frames-advance","native-and-Wine-PID","application-and-descendant-audio","unrelated-desktop-audio-excluded","Wine-PE-leading-identity","required-process-argument","auto-waiting-without-desktop","explicit-auto-portal-fallback","queued-save-survives-app-to-portal","portal-to-app-switch","last-valid-history-after-app-and-Wine-loss","full-decode","clean-exit"])
     (folder/'xwayland-proof.json').write_text(json.dumps(proof,indent=2)+'\n')
     print('Actual XWayland app/Wine proof passed',folder,flush=True)
 finally:
