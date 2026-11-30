@@ -1329,6 +1329,8 @@ export class Recorder {
          this.endPortalChoice();
          throw error;
       }
+      // A start that came in between owns the picker now.
+      if (["starting", "recording", "waiting"].includes(this.current.state)) this.endPortalChoice();
       // The recorder reports the answer with its status.
       this.fastStatusUntil = Date.now() + 10 * 60_000;
       const chosen = await answer;

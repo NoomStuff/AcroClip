@@ -64,7 +64,7 @@ export function RecordingStatus({ state, audioMessage = "" }: { state: AppState 
            : recorder?.state === "starting" || recorder?.startingDetail !== undefined
              ? "Starting capture"
              : picking
-               ? "Choosing a screen"
+               ? `Choosing a ${recorder.sourceKind === "app" ? "window" : "screen"}`
                : paused
                  ? "Capture paused"
                  : recorder?.state === "error"

@@ -1,0 +1,163 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { copyFile, link, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { defaultPreferences } from "../shared/defaults";
+import { portalWindowId } from "../shared/capture-policy";
+import { Recorder } from "./recorder";
+
+const roots: string[] = [];
+const children: Recorder[] = [];
+afterEach(async () => {
+   for (const child of children.splice(0)) await child.close({ cancel: true });
+   for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
+});
+function token() {
+   let value = "";
+   return {
+      read: () => value,
+      write: (next: string) => {
+         value = next;
+      },
+      clear: async () => {
+         value = "";
+      },
+   };
+}
+type Command = Record<string, unknown> & { action: string };
+/** A stand-in recorder. `answer` is what the desktop's picker does: share, decline, or stay open. */
+async function fixture(ready: Record<string, unknown>, answer: "share" | "decline" | "open" = "share") {
+   const root = await mkdtemp(join(tmpdir(), "acroclip-wayland-protocol-"));
+   roots.push(root);
+   const executable = join(root, "node");
+   await link(process.execPath, executable).catch(() => copyFile(process.execPath, executable));
+   await writeFile(
+      join(root, "index.js"),
+      `
+const fs = require('node:fs');
+const emit = x => process.stdout.write(JSON.stringify(x)+'\\n');
+let active = false, source = '', asked = null;
+emit(${JSON.stringify({ event: "ready", encoders: [], preview: true, ...ready })});
+require('node:readline').createInterface({input:process.stdin}).on('line',line=>{
+ const v = JSON.parse(line);
+ fs.appendFileSync('commands.jsonl',JSON.stringify(v)+'\\n');
+ if(v.action==='windows') emit({event:'windows',windows:[]});
+ if(v.action==='candidates') emit({event:'candidates',windows:[]});
+ if(v.action==='screens') emit({event:'screens',screens:[{id:'DP-1',name:'LG',x:0,y:0,width:2560,height:1440},{id:''},null,{name:'no id'}]});
+ if(v.action==='portal-choose') asked = v.window;
+ if(v.action==='start'||v.action==='source'){ active = true; source = v.sourceId; }
+ if(v.action==='stop'){ active = false; emit({event:'stopped'}); }
+ if(v.action==='status'){
+  const answer = ${JSON.stringify(answer)};
+  if(asked!==null&&answer!=='open'){
+   emit({event:'portal-choice',window:asked,chosen:answer==='share',...(answer==='share'?{portalRestoreToken:asked?'window-token':'screen-token'}:{})});
+   asked = null;
+  }
+  emit({event:'status',active,sourceId:source,sourceKind:source==='portal:window'?'app':'screen',portalWindow:source==='portal:window',portalRestoreToken:active?source+'-live':''});
+ }
+ if(v.action==='exit') process.exit(0);
+ if(v.id) emit({event:'response',id:v.id});
+});`
+   );
+   const screen = token(),
+      window = token(),
+      picks = vi.fn();
+   const child = new Recorder({
+      nativePath: executable,
+      gameCatalogPath: join(root, "catalog.json"),
+      onState: () => undefined,
+      onError: () => undefined,
+      onSaved: () => undefined,
+      portalToken: screen,
+      portalWindowToken: window,
+      onPortalPicks: picks,
+   });
+   children.push(child);
+   const capabilities = await child.capabilities();
+   const commands = async (action: string) =>
+      (await readFile(join(root, "commands.jsonl"), "utf8"))
+         .trim()
+         .split("\n")
+         .map((line) => JSON.parse(line) as Command)
+         .filter((command) => command.action === action);
+   return { child, capabilities, commands, screen, window, picks, preferences: { ...defaultPreferences, collection: root, captureAudio: false } };
+}
+const direct = { captureBackend: "wayland-direct", applicationBackend: "wayland", sourceKinds: ["screen", "app", "auto"], portalPicker: false };
+const portal = {
+   captureBackend: "wayland-portal",
+   applicationBackend: "xwayland",
+   sourceKinds: ["screen", "app", "auto"],
+   portalPicker: true,
+   portalWindows: true,
+};
+
+describe.skipIf(process.platform !== "linux")("direct Wayland capture", () => {
+   it("lists the desktop's screens and previews one before capture starts", async () => {
+      const { child, capabilities, commands } = await fixture(direct);
+      expect(capabilities).toMatchObject({ captureBackend: "wayland-direct", applicationBackend: "wayland", portalPicker: false });
+      expect(await child.waylandScreens()).toEqual([{ id: "DP-1", name: "LG", x: 0, y: 0, width: 2560, height: 1440 }]);
+      const target = { sourceKind: "screen" as const, sourceId: "screen:DP-1" };
+      child.setPreview(true, target);
+      child.setPreview(true, target);
+      child.setPreview(true, { ...target, sourceId: "screen:DP-2" });
+      child.setPreview(false);
+      await vi.waitFor(async () => expect(await commands("preview")).toHaveLength(3));
+      expect((await commands("preview")).map(({ shown, target }) => ({ shown, target }))).toEqual([
+         { shown: true, target },
+         { shown: true, target: { ...target, sourceId: "screen:DP-2" } },
+         { shown: false, target: undefined },
+      ]);
+   });
+   it("starts one recorder for several requests at once", async () => {
+      const { child, commands } = await fixture(direct);
+      await Promise.all([child.capabilities(), child.waylandScreens(), child.applicationCandidates()]);
+      expect(await commands("windows")).toHaveLength(1);
+   });
+});
+describe.skipIf(process.platform !== "linux")("the desktop's picker", () => {
+   it("shares a screen before capture and keeps its token apart from a window's", async () => {
+      const { child, capabilities, commands, screen, window, picks, preferences } = await fixture(portal);
+      expect(capabilities).toMatchObject({ portalWindows: true, applicationBackend: "xwayland" });
+      expect(child.portalPicks()).toEqual({ screen: "choose", app: "choose" });
+      expect(await child.choosePortal("screen", preferences, [])).toBe(true);
+      expect([screen.read(), window.read()]).toEqual(["screen-token", ""]);
+      expect(child.portalPicks()).toEqual({ screen: "shared", app: "choose" });
+      expect(picks).toHaveBeenCalled();
+      expect(await child.choosePortal("app", preferences, [])).toBe(true);
+      expect([screen.read(), window.read()]).toEqual(["screen-token", "window-token"]);
+      // Only the latest pick is shared. The other comes back from its token.
+      expect(child.portalPicks()).toEqual({ screen: "remembered", app: "shared" });
+      expect((await commands("portal-choose")).map((command) => command["window"])).toEqual([false, true]);
+   });
+   it("reports a declined picker as no choice", async () => {
+      const { child, screen, preferences } = await fixture(portal, "decline");
+      expect(await child.choosePortal("screen", preferences, [])).toBe(false);
+      expect(screen.read()).toBe("");
+      expect(child.portalPicks().screen).toBe("choose");
+   });
+   it("lets a start take over an open picker", async () => {
+      const { child, preferences } = await fixture(portal, "open");
+      const sources = [{ id: "portal:screen", kind: "screen" as const, name: "Choose a screen", thumbnail: "", picker: "choose" as const }];
+      const choice = child.choosePortal("screen", preferences, sources);
+      await child.start({ ...preferences, sourceKind: "screen", sourceId: "portal:screen" }, sources);
+      expect(await choice).toBe(false);
+   });
+   it("captures a shared window as one, with its own token", async () => {
+      const { child, commands, screen, window, preferences } = await fixture(portal);
+      const sources = [{ id: portalWindowId, kind: "app" as const, name: "Choose a window", thumbnail: "", picker: "remembered" as const }];
+      window.write("remembered");
+      await child.start({ ...preferences, sourceKind: "app", sourceId: portalWindowId }, sources);
+      expect((await commands("start"))[0]).toMatchObject({
+         sourceId: portalWindowId,
+         sourceName: "Shared window",
+         portalWindowToken: "remembered",
+         portalRestoreToken: "",
+      });
+      await vi.waitFor(() => expect(child.portalPicks().app).toBe("shared"), 4000);
+      await vi.waitFor(() => expect(window.read()).toBe("portal:window-live"), 4000);
+      expect(screen.read()).toBe("");
+      // Choosing another one while it captures asks again, without the old choice.
+      expect(await child.choosePortal("app", { ...preferences, sourceKind: "app", sourceId: portalWindowId }, sources)).toBe(true);
+      expect((await commands("source"))[0]).toMatchObject({ sourceId: portalWindowId, portalChoose: true, portalWindowToken: "" });
+   });
+});

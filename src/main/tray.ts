@@ -17,7 +17,7 @@ export function trayStatus(tray: Pick<Tray, "setToolTip" | "setContextMenu">, ac
    return (status, starting) => {
       const active = status.state === "recording" || status.state === "waiting";
       const detail = status.portalPicking
-         ? "Choosing a screen in the system picker"
+         ? `Choosing a ${status.sourceKind === "app" ? "window" : "screen"} in the system picker`
          : status.state === "waiting"
            ? `Capture paused${status.message ? ` · ${status.message}` : ""}`
            : status.state === "error"
