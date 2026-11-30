@@ -3323,7 +3323,7 @@ public:
 #endif
     // The canvas settles on the first frames' size before footage starts. That is still startup,
     // not a lost screen.
-    if (captureError.empty() && active && waitingForPresetSize)
+    if (captureError.empty() && active && captureEnabled && waitingForPresetSize)
       captureError = "Waiting for an image from the selected source";
     if (captureError.empty() && active && screenCapture &&
         !targetAvailable())
