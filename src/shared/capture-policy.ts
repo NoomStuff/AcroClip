@@ -102,15 +102,21 @@ export function sourceChoices(
    ];
 }
 
-/** X11, direct Wayland and picker sessions name screens differently. */
-const screenScheme = (id: string) => (id.startsWith("portal:") ? "portal" : /^screen:-?\d+:-?\d+$/.test(id) ? "numbered" : "named");
+/** X11, direct Wayland and picker sessions name screens differently: "screen:5:0", "screen:DP-1" and "portal:screen". */
+function screenScheme(id: string): "picker" | "numbered" | "connector" | null {
+   if (id === portalScreenId) return "picker";
+   if (/^screen:-?\d+:-?\d+$/.test(id)) return "numbered";
+   return /^screen:[A-Za-z]+[A-Za-z0-9]*(-[A-Z])?-\d+$/.test(id) ? "connector" : null;
+}
 export function selectedCaptureSource(sources: CaptureSource[], preferences: Pick<Preferences, "sourceKind" | "sourceId">): CaptureSource | undefined {
    if (preferences.sourceKind === "auto") return undefined;
    const exact = sources.find((source) => source.kind === preferences.sourceKind && source.id === preferences.sourceId);
    if (exact || preferences.sourceKind !== "screen") return exact;
    const first = sources.find((source) => source.kind === "screen");
    // A choice saved in another kind of session names nothing here, so it counts as no choice.
-   return first && (!preferences.sourceId || screenScheme(preferences.sourceId) !== screenScheme(first.id)) ? first : undefined;
+   const saved = screenScheme(preferences.sourceId),
+      offered = first && screenScheme(first.id);
+   return !preferences.sourceId || (saved && offered && saved !== offered) ? first : undefined;
 }
 
 /**
