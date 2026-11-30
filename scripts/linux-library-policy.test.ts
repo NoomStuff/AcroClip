@@ -32,6 +32,7 @@ describe("Linux recorder library policy", () => {
          "libpulse.so.0",
          "libwayland-client.so.0",
          "libxcb-dri3.so.0",
+         "libxcb-damage.so.0",
          "libgio-2.0.so.0",
          "libstdc++.so.6",
          "libgcc_s.so.1",

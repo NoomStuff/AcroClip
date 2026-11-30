@@ -35,7 +35,7 @@ runs:
            fi
            # Installing the kept files resolves only their dependencies from the Ubuntu archive.
            retry sudo apt-get install -y ./.cache/apt-pins/*.deb gcc-mingw-w64-x86-64 wine64
-           retry sudo apt-get install -y cmake g++ make pkg-config patch python3 libx11-dev libxcb-composite0-dev libxext-dev libxrandr-dev libcairo2-dev libpango1.0-dev libpulse-dev libsimde-dev libwayland-dev libglib2.0-dev libpipewire-0.3-dev libdrm-dev xvfb openbox x11-apps x11-utils x11-xserver-utils ffmpeg pulseaudio pulseaudio-utils sway xwayland pipewire wireplumber xdg-desktop-portal xdg-desktop-portal-wlr meson ninja-build libsystemd-dev libinih-dev wayland-protocols p7zip-full unzip
+           retry sudo apt-get install -y cmake g++ make pkg-config patch python3 libx11-dev libxcb-composite0-dev libxcb-damage0-dev libxcb-dri3-dev libxcb-present-dev libxext-dev libxrandr-dev libcairo2-dev libpango1.0-dev libpulse-dev libsimde-dev libwayland-dev libglib2.0-dev libpipewire-0.3-dev libdrm-dev xvfb openbox x11-apps x11-utils x11-xserver-utils ffmpeg pulseaudio pulseaudio-utils sway xwayland pipewire wireplumber xdg-desktop-portal xdg-desktop-portal-wlr meson ninja-build libsystemd-dev libinih-dev wayland-protocols p7zip-full unzip
         shell: bash
       - name: Keep pinned OBS packages
         if: steps.pins.outputs.cache-hit != 'true'

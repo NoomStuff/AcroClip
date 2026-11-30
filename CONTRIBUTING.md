@@ -39,11 +39,11 @@ Tests run in an isolated profile automatically. For manual runs, set `ACROCLIP_P
 
 ## Building the recorder
 
-| Platform | Command                               | Requirements                                                                                                                                                                                                                                |
-| -------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Windows  | `bun run build:native`                | CMake and Visual Studio Build Tools (Desktop development with C++). Downloads the pinned OBS runtime.                                                                                                                                       |
-| Linux    | `bun scripts/build-native-linux.ts`   | x64 with the OBS PPA package `obs-studio=32.2.0-0obsproject1~noble`, plus `cmake g++ make pkg-config patch python3 libx11-dev libxcb-composite0-dev libpulse-dev libsimde-dev libwayland-dev libglib2.0-dev libpipewire-0.3-dev libdrm-dev` |
-| macOS    | `bun scripts/build-recorder-macos.ts` | Xcode command line tools                                                                                                                                                                                                                    |
+| Platform | Command                               | Requirements                                                                                                                                                                                                                                                                   |
+| -------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Windows  | `bun run build:native`                | CMake and Visual Studio Build Tools (Desktop development with C++). Downloads the pinned OBS runtime.                                                                                                                                                                          |
+| Linux    | `bun scripts/build-native-linux.ts`   | x64 with the OBS PPA package `obs-studio=32.2.0-0obsproject1~noble`, plus `cmake g++ make pkg-config patch python3 libx11-dev libxcb-composite0-dev libxcb-damage0-dev libxcb-dri3-dev libpulse-dev libsimde-dev libwayland-dev libglib2.0-dev libpipewire-0.3-dev libdrm-dev` |
+| macOS    | `bun scripts/build-recorder-macos.ts` | Xcode command line tools                                                                                                                                                                                                                                                       |
 
 ## FFmpeg
 
