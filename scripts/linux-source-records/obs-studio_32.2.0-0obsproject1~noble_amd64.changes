@@ -1,0 +1,29 @@
+Format: 1.8
+Date: Wed, 22 Jul 2026 12:06:57 +0200
+Source: obs-studio
+Binary: obs-studio
+Built-For-Profiles: noudeb
+Architecture: amd64
+Version: 32.2.0-0obsproject1~noble
+Distribution: noble
+Urgency: low
+Maintainer: Launchpad Build Daemon <buildd@lcy02-amd64-094.buildd>
+Changed-By: Kevin Henkel <obs.goldace@gmail.com>
+Description:
+ obs-studio - OBS Studio for Ubuntu
+Changes:
+ obs-studio (32.2.0-0obsproject1~noble) noble; urgency=low
+ .
+   OBS Studio 32.2.0
+Checksums-Sha1:
+ fddff540101888aac974b909a95c11094feb6398 91368798 obs-studio-dbgsym_32.2.0-0obsproject1~noble_amd64.ddeb
+ f993518c6b097adae5a6bd52cfdc4f931573263c 26314 obs-studio_32.2.0-0obsproject1~noble_amd64.buildinfo
+ cd728261cba209678cb649fc1ecac5589d9bf46b 105017400 obs-studio_32.2.0-0obsproject1~noble_amd64.deb
+Checksums-Sha256:
+ 4d4978279cd2a44a1d41052736c471efe65f267046b90d4e366f0a9dbdb0d6fe 91368798 obs-studio-dbgsym_32.2.0-0obsproject1~noble_amd64.ddeb
+ 082cc7090131681128cc0c14085881ec60c86f44051a5e02510f29ad5532ec6b 26314 obs-studio_32.2.0-0obsproject1~noble_amd64.buildinfo
+ 629de31a94385c82037fd4932a1678210a2cedfb65fd1c0cb36f308acf99f53f 105017400 obs-studio_32.2.0-0obsproject1~noble_amd64.deb
+Files:
+ 8419862b00f29146afd518735a4b8a3b 91368798 debug optional obs-studio-dbgsym_32.2.0-0obsproject1~noble_amd64.ddeb
+ 0ddfea1197cf72a1fd5ee93b5bfba7d4 26314 video optional obs-studio_32.2.0-0obsproject1~noble_amd64.buildinfo
+ 6a60c38ba9e7b50d3d39865f3f856248 105017400 video optional obs-studio_32.2.0-0obsproject1~noble_amd64.deb

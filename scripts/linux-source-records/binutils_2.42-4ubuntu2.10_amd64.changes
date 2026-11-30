@@ -1,0 +1,303 @@
+Format: 1.8
+Date: Tue, 10 Feb 2026 10:03:28 +1300
+Source: binutils
+Binary: binutils binutils-aarch64-linux-gnu binutils-aarch64-linux-gnu-dbg binutils-alpha-linux-gnu binutils-alpha-linux-gnu-dbg binutils-arc-linux-gnu binutils-arc-linux-gnu-dbg binutils-arm-linux-gnueabi binutils-arm-linux-gnueabi-dbg binutils-arm-linux-gnueabihf binutils-arm-linux-gnueabihf-dbg binutils-common binutils-dev binutils-doc binutils-for-build binutils-for-host binutils-hppa-linux-gnu binutils-hppa-linux-gnu-dbg binutils-hppa64-linux-gnu binutils-hppa64-linux-gnu-dbg binutils-i686-gnu binutils-i686-gnu-dbg binutils-i686-kfreebsd-gnu binutils-i686-kfreebsd-gnu-dbg binutils-i686-linux-gnu binutils-i686-linux-gnu-dbg binutils-ia64-linux-gnu binutils-ia64-linux-gnu-dbg binutils-loongarch64-linux-gnu binutils-loongarch64-linux-gnu-dbg binutils-m68k-linux-gnu binutils-m68k-linux-gnu-dbg binutils-multiarch binutils-multiarch-dbg binutils-multiarch-dev binutils-powerpc-linux-gnu binutils-powerpc-linux-gnu-dbg binutils-powerpc64-linux-gnu
+ binutils-powerpc64-linux-gnu-dbg binutils-powerpc64le-linux-gnu binutils-powerpc64le-linux-gnu-dbg binutils-riscv64-linux-gnu binutils-riscv64-linux-gnu-dbg binutils-s390x-linux-gnu binutils-s390x-linux-gnu-dbg binutils-sh4-linux-gnu binutils-sh4-linux-gnu-dbg binutils-source binutils-sparc64-linux-gnu binutils-sparc64-linux-gnu-dbg binutils-x86-64-gnu binutils-x86-64-gnu-dbg binutils-x86-64-kfreebsd-gnu binutils-x86-64-kfreebsd-gnu-dbg binutils-x86-64-linux-gnu binutils-x86-64-linux-gnu-dbg binutils-x86-64-linux-gnux32 binutils-x86-64-linux-gnux32-dbg libbinutils libbinutils-dbg libctf-nobfd0 libctf-nobfd0-dbg libctf0 libctf0-dbg libgprofng0 libgprofng0-dbg libsframe1
+ libsframe1-dbg
+Built-For-Profiles: noudeb
+Architecture: amd64 all amd64_translations
+Version: 2.42-4ubuntu2.10
+Distribution: noble-proposed
+Urgency: medium
+Maintainer: Launchpad Build Daemon <buildd@lcy02-amd64-017.buildd>
+Changed-By: Vladimir Petko <vladimir.petko@canonical.com>
+Description:
+ binutils   - GNU assembler, linker and binary utilities
+ binutils-aarch64-linux-gnu - GNU binary utilities, for aarch64-linux-gnu target
+ binutils-aarch64-linux-gnu-dbg - GNU binary utilities, for aarch64-linux-gnu target (debug symbols
+ binutils-alpha-linux-gnu - GNU binary utilities, for alpha-linux-gnu target
+ binutils-alpha-linux-gnu-dbg - GNU binary utilities, for alpha-linux-gnu target (debug symbols)
+ binutils-arc-linux-gnu - GNU binary utilities, for arc-linux-gnu target
+ binutils-arc-linux-gnu-dbg - GNU binary utilities, for arc-linux-gnu target (debug symbols)
+ binutils-arm-linux-gnueabi - GNU binary utilities, for arm-linux-gnueabi target
+ binutils-arm-linux-gnueabi-dbg - GNU binary utilities, for arm-linux-gnueabi target (debug symbols
+ binutils-arm-linux-gnueabihf - GNU binary utilities, for arm-linux-gnueabihf target
+ binutils-arm-linux-gnueabihf-dbg - GNU binary utilities, for arm-linux-gnueabihf target (debug symbo
+ binutils-common - Common files for the GNU assembler, linker and binary utilities
+ binutils-dev - GNU binary utilities (BFD development files)
+ binutils-doc - Documentation for the GNU assembler, linker and binary utilities
+ binutils-for-build - GNU assembler, linker and binary utilities for the build architec
+ binutils-for-host - GNU assembler, linker and binary utilities for the host architect
+ binutils-hppa-linux-gnu - GNU binary utilities, for hppa-linux-gnu target
+ binutils-hppa-linux-gnu-dbg - GNU binary utilities, for hppa-linux-gnu target (debug symbols)
+ binutils-hppa64-linux-gnu - GNU assembler, linker and binary utilities targeted for hppa64-li
+ binutils-hppa64-linux-gnu-dbg - GNU binutils targeted for hppa64-linux (debug symbols)
+ binutils-i686-gnu - GNU binary utilities, for i686-gnu target
+ binutils-i686-gnu-dbg - GNU binary utilities, for i686-gnu target (debug symbols)
+ binutils-i686-kfreebsd-gnu - GNU binary utilities, for i686-kfreebsd-gnu target
+ binutils-i686-kfreebsd-gnu-dbg - GNU binary utilities, for i686-kfreebsd-gnu target (debug symbols
+ binutils-i686-linux-gnu - GNU binary utilities, for i686-linux-gnu target
+ binutils-i686-linux-gnu-dbg - GNU binary utilities, for i686-linux-gnu target (debug symbols)
+ binutils-ia64-linux-gnu - GNU binary utilities, for ia64-linux-gnu target
+ binutils-ia64-linux-gnu-dbg - GNU binary utilities, for ia64-linux-gnu target (debug symbols)
+ binutils-loongarch64-linux-gnu - GNU binary utilities, for loongarch64-linux-gnu target
+ binutils-loongarch64-linux-gnu-dbg - GNU binary utilities, for loongarch64-linux-gnu target (debug sym
+ binutils-m68k-linux-gnu - GNU binary utilities, for m68k-linux-gnu target
+ binutils-m68k-linux-gnu-dbg - GNU binary utilities, for m68k-linux-gnu target (debug symbols)
+ binutils-multiarch - Binary utilities that support multi-arch targets
+ binutils-multiarch-dbg - Binary utilities that support multi-arch targets (debug symbols)
+ binutils-multiarch-dev - GNU binary utilities that support multi-arch targets (BFD develop
+ binutils-powerpc-linux-gnu - GNU binary utilities, for powerpc-linux-gnu target
+ binutils-powerpc-linux-gnu-dbg - GNU binary utilities, for powerpc-linux-gnu target (debug symbols
+ binutils-powerpc64-linux-gnu - GNU binary utilities, for powerpc64-linux-gnu target
+ binutils-powerpc64-linux-gnu-dbg - GNU binary utilities, for powerpc64-linux-gnu target (debug symbo
+ binutils-powerpc64le-linux-gnu - GNU binary utilities, for powerpc64le-linux-gnu target
+ binutils-powerpc64le-linux-gnu-dbg - GNU binary utilities, for powerpc64le-linux-gnu target (debug sym
+ binutils-riscv64-linux-gnu - GNU binary utilities, for riscv64-linux-gnu target
+ binutils-riscv64-linux-gnu-dbg - GNU binary utilities, for riscv64-linux-gnu target (debug symbols
+ binutils-s390x-linux-gnu - GNU binary utilities, for s390x-linux-gnu target
+ binutils-s390x-linux-gnu-dbg - GNU binary utilities, for s390x-linux-gnu target (debug symbols)
+ binutils-sh4-linux-gnu - GNU binary utilities, for sh4-linux-gnu target
+ binutils-sh4-linux-gnu-dbg - GNU binary utilities, for sh4-linux-gnu target (debug symbols)
+ binutils-source - GNU assembler, linker and binary utilities (source)
+ binutils-sparc64-linux-gnu - GNU binary utilities, for sparc64-linux-gnu target
+ binutils-sparc64-linux-gnu-dbg - GNU binary utilities, for sparc64-linux-gnu target (debug symbols
+ binutils-x86-64-gnu - GNU binary utilities, for x86-64-gnu target
+ binutils-x86-64-gnu-dbg - GNU binary utilities, for x86-64-gnu target (debug symbols)
+ binutils-x86-64-kfreebsd-gnu - GNU binary utilities, for x86-64-kfreebsd-gnu target
+ binutils-x86-64-kfreebsd-gnu-dbg - GNU binary utilities, for x86-64-kfreebsd-gnu target (debug symbo
+ binutils-x86-64-linux-gnu - GNU binary utilities, for x86-64-linux-gnu target
+ binutils-x86-64-linux-gnu-dbg - GNU binary utilities, for x86-64-linux-gnu target (debug symbols)
+ binutils-x86-64-linux-gnux32 - GNU binary utilities, for x86-64-linux-gnux32 target
+ binutils-x86-64-linux-gnux32-dbg - GNU binary utilities, for x86-64-linux-gnux32 target (debug symbo
+ libbinutils - GNU binary utilities (private shared library)
+ libbinutils-dbg - GNU binary utilities (private shared library, debug symbols)
+ libctf-nobfd0 - Compact C Type Format library (runtime, no BFD dependency)
+ libctf-nobfd0-dbg - Compact C Type Format library (debug symbols, no BFD dependency)
+ libctf0    - Compact C Type Format library (runtime, BFD dependency)
+ libctf0-dbg - Compact C Type Format library (debug symbols, BFD dependency)
+ libgprofng0 - GNU Next Generation profiler (runtime library)
+ libgprofng0-dbg - GNU Next Generation profiler (debug symbols)
+ libsframe1 - Library to handle the SFrame format (runtime library)
+ libsframe1-dbg - Library to handle the SFrame format (debug symbols)
+Launchpad-Bugs-Fixed: 2108997
+Changes:
+ binutils (2.42-4ubuntu2.10) noble; urgency=medium
+ .
+   * Add missing arch15 instruction patches (LP: #2108997):
+     - d/p/lp-2108997-s390-Add-arch15-instruction-names.patch
+     - d/p/lp-2108997-s390-Add-arch15-Concurrent-Functions-Facility-insns.patch
+Checksums-Sha1:
+ 439b09c2fef98948f04a65bd549f05aa4e5513b8 62605248 binutils-aarch64-linux-gnu-dbg_2.42-4ubuntu2.10_amd64.deb
+ e1773c27530b1463ee9f92ac1a953dec3f44b9b2 3710688 binutils-aarch64-linux-gnu_2.42-4ubuntu2.10_amd64.deb
+ a76035e5150b89396613f08f092091d40c9d2a2f 5315308 binutils-alpha-linux-gnu-dbg_2.42-4ubuntu2.10_amd64.deb
+ c6a037a36355afde39093b9d3c9a5a2f1bc416dc 1330844 binutils-alpha-linux-gnu_2.42-4ubuntu2.10_amd64.deb
+ 4c3be0d57334c49c530c3793631e06cb03acb840 5183104 binutils-arc-linux-gnu-dbg_2.42-4ubuntu2.10_amd64.deb
+ 85d0b8f523eb0e4ed01bc3691e6ea859738a0abb 1323606 binutils-arc-linux-gnu_2.42-4ubuntu2.10_amd64.deb
+ bf3a13ccd384d5a1de4a1c1e5891dcdcb23a6239 60577444 binutils-arm-linux-gnueabi-dbg_2.42-4ubuntu2.10_amd64.deb
+ 1e0ff37c8c6eb2fac93e178519f8c628839b005a 3552144 binutils-arm-linux-gnueabi_2.42-4ubuntu2.10_amd64.deb
+ e57061854ffe35ad90d786881605ad6fc8912840 60685186 binutils-arm-linux-gnueabihf-dbg_2.42-4ubuntu2.10_amd64.deb
+ 4ec75af147b6bf2ba764d8c79c5dd62e0ee302c7 3552010 binutils-arm-linux-gnueabihf_2.42-4ubuntu2.10_amd64.deb
+ 8bee51954ef7b62052374f1ac56a9d0fd34a6b4d 240286 binutils-common_2.42-4ubuntu2.10_amd64.deb
+ b6b90e3f8dc041a7d98dd4216c559224580b4094 11529670 binutils-dev_2.42-4ubuntu2.10_amd64.deb
+ 156556f9f54db6dc38384b9e40746ea6b19d5036 788064 binutils-doc_2.42-4ubuntu2.10_all.deb
+ 02b45ddf88df2d272a5f4722f789ff42b629b8bb 924 binutils-for-build_2.42-4ubuntu2.10_all.deb
+ 047880f6eae65b0ce75f7186c9b62ed9ba078979 950 binutils-for-host_2.42-4ubuntu2.10_amd64.deb
+ 9f40a40404e1ca6f95d0e419b0f81e82967e4a36 5175806 binutils-hppa-linux-gnu-dbg_2.42-4ubuntu2.10_amd64.deb
+ d219c6f09787a702be46696d261111ecb6e34fef 1302228 binutils-hppa-linux-gnu_2.42-4ubuntu2.10_amd64.deb
+ 9dbb7ef3a933aca1018f6137d193bca25eb77d0c 5092502 binutils-hppa64-linux-gnu-dbg_2.42-4ubuntu2.10_amd64.deb
+ 21433ab1b890df321d72330ffe89b2baa80f65c2 1278136 binutils-hppa64-linux-gnu_2.42-4ubuntu2.10_amd64.deb
+ 7439937eeafdb1f339f6b00fb68ccb1db51b3278 60543066 binutils-i686-gnu-dbg_2.42-4ubuntu2.10_amd64.deb
+ ee379dc88892f6e50071657ab988d351998a1199 3448894 binutils-i686-gnu_2.42-4ubuntu2.10_amd64.deb
+ bae0f48c9e8040eb98bb7f241eeab5cab705903e 46303188 binutils-i686-kfreebsd-gnu-dbg_2.42-4ubuntu2.10_amd64.deb
+ 9bba5f6e025445a3d43c304dfdacc9d3c0f904b2 2823178 binutils-i686-kfreebsd-gnu_2.42-4ubuntu2.10_amd64.deb
+ afc0e7c67f25927452d70a9db051a148f4f57e0f 48100544 binutils-i686-linux-gnu-dbg_2.42-4ubuntu2.10_amd64.deb
+ 41a7e98e7fcc4facd46c8d7b829570abf9f53c0d 2894380 binutils-i686-linux-gnu_2.42-4ubuntu2.10_amd64.deb
+ 0f377ddaf9ad2c6f3c311f4a110b9709c5d57931 5381728 binutils-ia64-linux-gnu-dbg_2.42-4ubuntu2.10_amd64.deb
+ 63695e32e5ee7c4568fb4637970ec4e5fd7b74ec 1385968 binutils-ia64-linux-gnu_2.42-4ubuntu2.10_amd64.deb
+ 5109398c736cd7c516d1a773a03c5f2ed90f74f4 5365764 binutils-loongarch64-linux-gnu-dbg_2.42-4ubuntu2.10_amd64.deb
+ 3a32186325f1cd04f1c4f5c0ac2a470b08ce02bd 1352026 binutils-loongarch64-linux-gnu_2.42-4ubuntu2.10_amd64.deb
+ 0a66a876d24d70bdd2a4704667af3994a5789a14 5141326 binutils-m68k-linux-gnu-dbg_2.42-4ubuntu2.10_amd64.deb
+ bd17f73e4517bd2eed999ff724cafb93a8e1e081 1307824 binutils-m68k-linux-gnu_2.42-4ubuntu2.10_amd64.deb
+ bae8c99c8a91cb0d6b303f8f35d23f150e4dc498 7706452 binutils-multiarch-dbg_2.42-4ubuntu2.10_amd64.deb
+ f51743650d0c368a53f8e95450d695a77b4052a5 1326 binutils-multiarch-dev_2.42-4ubuntu2.10_amd64.deb
+ 67fc92fa176492ad6de4165cdd8ebecfc5da9f5e 2613404 binutils-multiarch_2.42-4ubuntu2.10_amd64.deb
+ dd108152703494b2ed2138d3f5000c1f56f4e647 50551740 binutils-powerpc-linux-gnu-dbg_2.42-4ubuntu2.10_amd64.deb
+ cc6355e99cedf0617ea694876d857515743592d3 3030308 binutils-powerpc-linux-gnu_2.42-4ubuntu2.10_amd64.deb
+ 9d64b46d407c702188743b07745e29fb6a373d0e 50509466 binutils-powerpc64-linux-gnu-dbg_2.42-4ubuntu2.10_amd64.deb
+ 148ea3866db3d18fc96f14368758a8b54f698c2f 3030640 binutils-powerpc64-linux-gnu_2.42-4ubuntu2.10_amd64.deb
+ 0f7f4136ea7fb910b3cd6460b8062fcd18ff2ed6 50545416 binutils-powerpc64le-linux-gnu-dbg_2.42-4ubuntu2.10_amd64.deb
+ 99599bc10f114cc70923b8a278ce2fb6b7326e9c 3029660 binutils-powerpc64le-linux-gnu_2.42-4ubuntu2.10_amd64.deb
+ b070a6be097490d7ee7dad30da79330e9f839207 5423118 binutils-riscv64-linux-gnu-dbg_2.42-4ubuntu2.10_amd64.deb
+ 7be8875f4165050cc2e46160a7739babc1d84285 1425246 binutils-riscv64-linux-gnu_2.42-4ubuntu2.10_amd64.deb
+ 133c5fc88b28f6c2be573f5174bb040ce75cf600 47992234 binutils-s390x-linux-gnu-dbg_2.42-4ubuntu2.10_amd64.deb
+ 7bf333234cada3ec9b092ee145e3b3a6f02340ce 2687666 binutils-s390x-linux-gnu_2.42-4ubuntu2.10_amd64.deb
+ c543edf4e632d155237edc2ab072b452775a0b93 5209836 binutils-sh4-linux-gnu-dbg_2.42-4ubuntu2.10_amd64.deb
+ da0954c4be579e4a1788ab5430704d2eba4814d9 1315702 binutils-sh4-linux-gnu_2.42-4ubuntu2.10_amd64.deb
+ d58b584d1ba0feca32cac7d782a5fc3c891ebec9 26358658 binutils-source_2.42-4ubuntu2.10_all.deb
+ 10c0fe1d4c383169a5d73d928b661ad4cf9aca3e 47876230 binutils-sparc64-linux-gnu-dbg_2.42-4ubuntu2.10_amd64.deb
+ 59728fcf51ab85107002f4a81bb5d3c7e713fd9e 2681844 binutils-sparc64-linux-gnu_2.42-4ubuntu2.10_amd64.deb
+ 599909486cdbdc4d0a32d6d649136650e06fa4e3 60470212 binutils-x86-64-gnu-dbg_2.42-4ubuntu2.10_amd64.deb
+ 13f0af2b43621b507f3fb32fd8a8770fc18f013f 3497936 binutils-x86-64-gnu_2.42-4ubuntu2.10_amd64.deb
+ 3ddd391269b9427efc17dfe162888a11c9af9af5 60966340 binutils-x86-64-kfreebsd-gnu-dbg_2.42-4ubuntu2.10_amd64.deb
+ 23c7fc9c91663d7c443ca8441a63776e1c44a314 3585348 binutils-x86-64-kfreebsd-gnu_2.42-4ubuntu2.10_amd64.deb
+ 94c9616640ce7ff3bb9e9d1c6c141eb75df8ad78 40358198 binutils-x86-64-linux-gnu-dbg_2.42-4ubuntu2.10_amd64.deb
+ df555608f84d85258a8c7cbc6b56e9b73dd440e8 2462744 binutils-x86-64-linux-gnu_2.42-4ubuntu2.10_amd64.deb
+ f3215d54618189d6f7baeac5a19f6a10ad120a20 47990778 binutils-x86-64-linux-gnux32-dbg_2.42-4ubuntu2.10_amd64.deb
+ 17da01da36be6267e79ed54a5f80b486cf267735 2897130 binutils-x86-64-linux-gnux32_2.42-4ubuntu2.10_amd64.deb
+ 23fc0d5083f9389b022b21671fa150933425dd38 46687 binutils_2.42-4ubuntu2.10_amd64.buildinfo
+ 0b1c1de693c14cd4ab5ec0508610df92262959b9 18154 binutils_2.42-4ubuntu2.10_amd64.deb
+ c48983a85ca7880af1b9915a44b90eae68fb2c85 10561728 binutils_2.42-4ubuntu2.10_amd64_translations.tar.gz
+ 44c071710d6743d1f91e8ce387a88b168bc6fe90 1712146 libbinutils-dbg_2.42-4ubuntu2.10_amd64.deb
+ 90d8c1f63e6857f1a52e10d6d3f8b65e1b150ed6 576834 libbinutils_2.42-4ubuntu2.10_amd64.deb
+ 4d0a6ef36fdd8f4a6fa873c3b737a14b91d08efd 376262 libctf-nobfd0-dbg_2.42-4ubuntu2.10_amd64.deb
+ 82d98fbf84b527ccde7a769b92db8a00f8d420bc 98012 libctf-nobfd0_2.42-4ubuntu2.10_amd64.deb
+ 84fca9c47d45d44fb8549ea5353949cd912cc57b 374858 libctf0-dbg_2.42-4ubuntu2.10_amd64.deb
+ 6a3b576ad8e301a07e7bcce7e22446e62e5a64f6 94474 libctf0_2.42-4ubuntu2.10_amd64.deb
+ b8c09984e5fbc98e07aad945f9d89b1ed65d0e78 3183008 libgprofng0-dbg_2.42-4ubuntu2.10_amd64.deb
+ 98762377914236b232ad227b12e1e49403c35602 848684 libgprofng0_2.42-4ubuntu2.10_amd64.deb
+ 4f33f6615358418a2626a8ec050056dbc395165d 36982 libsframe1-dbg_2.42-4ubuntu2.10_amd64.deb
+ d658b4c2c0cf2f53afbf987a77fdbe53fe4ce2eb 15724 libsframe1_2.42-4ubuntu2.10_amd64.deb
+Checksums-Sha256:
+ 9ffb26fb6bb8aaebb75980b6fbf0aab26eb8b09ba2b82f7b40cd8b0d353b4a19 62605248 binutils-aarch64-linux-gnu-dbg_2.42-4ubuntu2.10_amd64.deb
+ 6bb25a05c50681e240b453f6572d8066f2358dee984d0ff1dbcd08852642adf2 3710688 binutils-aarch64-linux-gnu_2.42-4ubuntu2.10_amd64.deb
+ 20779eb62fe63b30728f706e21c26f005faed9a144928717bb60c7009e75ad68 5315308 binutils-alpha-linux-gnu-dbg_2.42-4ubuntu2.10_amd64.deb
+ beebf2b5c5c9ab5bbf9e3fb7e57127a6f63d5760563a07e08181900073bc724b 1330844 binutils-alpha-linux-gnu_2.42-4ubuntu2.10_amd64.deb
+ 3b5b2c24aab7c933949c04ae736ec76bdd57b9d82e28acd5c93118ec7e0fb5e8 5183104 binutils-arc-linux-gnu-dbg_2.42-4ubuntu2.10_amd64.deb
+ 5651a30bfd5820ae8913dbfca521b6c4e547372c35460efff5d4f24437d71e3c 1323606 binutils-arc-linux-gnu_2.42-4ubuntu2.10_amd64.deb
+ 874872a68562319a92cec31cb91266d5341de3091e69cff4f59c7b3eed50a6ef 60577444 binutils-arm-linux-gnueabi-dbg_2.42-4ubuntu2.10_amd64.deb
+ 72051caaa3821afcc72a57c17dbd993ac5158cd85b7aa37070a3dabd58b4685e 3552144 binutils-arm-linux-gnueabi_2.42-4ubuntu2.10_amd64.deb
+ f9cff36563abb515c1b58455320bf7588d9503c09962bf46eb0fc014004795bb 60685186 binutils-arm-linux-gnueabihf-dbg_2.42-4ubuntu2.10_amd64.deb
+ 698eb4afbb292d5c3e58d2193f0bf5f53682c3ac42dfb8510e3450d992faaec9 3552010 binutils-arm-linux-gnueabihf_2.42-4ubuntu2.10_amd64.deb
+ d136073f5e2153f3df11c1d08d66727b9466b28ff483f50085f14bbe3464b5ee 240286 binutils-common_2.42-4ubuntu2.10_amd64.deb
+ 250968ef31125accdcabf639c07b202e0326652fb218cc7d5e77164c09abdec6 11529670 binutils-dev_2.42-4ubuntu2.10_amd64.deb
+ f35b8874e888025fd1e3e122df5ffec6d1e5015c145cd015cbb09026f1c0d88c 788064 binutils-doc_2.42-4ubuntu2.10_all.deb
+ c856f443795e100e33c9c247f16d32f6aa03036dd1d75bb9b37bf8076d9d43d9 924 binutils-for-build_2.42-4ubuntu2.10_all.deb
+ e49d103eb6a482ba615117cdfe726e1b88b8de7e26cd091a6de8ac6945d78cac 950 binutils-for-host_2.42-4ubuntu2.10_amd64.deb
+ 3cad594320e82ef5eeafdfa36c809b5222131418d3e55fe7f28460374feff5cc 5175806 binutils-hppa-linux-gnu-dbg_2.42-4ubuntu2.10_amd64.deb
+ 597e03d92b898fc79e1d22537f8b82102b36f59200ca7d9bfd51358862f11eb0 1302228 binutils-hppa-linux-gnu_2.42-4ubuntu2.10_amd64.deb
+ 889aafeb56663c6935b54661d061b86a8f5d13052f64e55a0fc37acea40d3265 5092502 binutils-hppa64-linux-gnu-dbg_2.42-4ubuntu2.10_amd64.deb
+ 3ff2655e9d06c7c0c1c3b3c9429370dd2fe711ec76fc0602853257bcf603eb29 1278136 binutils-hppa64-linux-gnu_2.42-4ubuntu2.10_amd64.deb
+ fe25931903f23ce5f1bc7a32b45fbb088a95f33e8532b8850663c3238d804eb0 60543066 binutils-i686-gnu-dbg_2.42-4ubuntu2.10_amd64.deb
+ 7ae665eb61d0dc07124baf175571cdaf2d4f1921b66235de4b7d2d238bbb9095 3448894 binutils-i686-gnu_2.42-4ubuntu2.10_amd64.deb
+ 7a3c2d7848c65b28d018f74c3a42dc5138919442a78d72d10b2f27e187544290 46303188 binutils-i686-kfreebsd-gnu-dbg_2.42-4ubuntu2.10_amd64.deb
+ ab04fe903a7933853eb185ec5506af50f919d47648d661edf052aa242dba9a10 2823178 binutils-i686-kfreebsd-gnu_2.42-4ubuntu2.10_amd64.deb
+ 26a3b9622a1cebdf1d135cda9cb2ea83ed44ff507ecb47e0da102784ac99e48d 48100544 binutils-i686-linux-gnu-dbg_2.42-4ubuntu2.10_amd64.deb
+ cc6a5b4065faa1d6b2f9e6e53e65a62e8ce12ed2a25f3bf60e970fceb2c2cd3e 2894380 binutils-i686-linux-gnu_2.42-4ubuntu2.10_amd64.deb
+ c8978108658edc6638c4245412fee281b2e0540516fb261f8073d7cb51a19a0c 5381728 binutils-ia64-linux-gnu-dbg_2.42-4ubuntu2.10_amd64.deb
+ b5bad7ee1e9c86726b9f2b352a8c6eb392b26a7c03c12d7598107c7292d0bd3e 1385968 binutils-ia64-linux-gnu_2.42-4ubuntu2.10_amd64.deb
+ 1ead4faf0695bb7163bb1a8bfd42e03f7dd305e11793382d200577f32ee56e98 5365764 binutils-loongarch64-linux-gnu-dbg_2.42-4ubuntu2.10_amd64.deb
+ 9fdc62c59803242a38888e9df84ab23bf59c30296a3f37bccd4f2ef10ab3d0ef 1352026 binutils-loongarch64-linux-gnu_2.42-4ubuntu2.10_amd64.deb
+ 4c6a9d7d66612d43268225fcc19f04547ed05689651ebb95bba359d8d53f0e0c 5141326 binutils-m68k-linux-gnu-dbg_2.42-4ubuntu2.10_amd64.deb
+ e12c81d8d7ecd645f0e6da4f536d91b3d465d2f775e914c90415108cb72b5784 1307824 binutils-m68k-linux-gnu_2.42-4ubuntu2.10_amd64.deb
+ 601c2ff9778ff7f3822f9eb187f060d6bcb79cd270df3517c740d963363f25b4 7706452 binutils-multiarch-dbg_2.42-4ubuntu2.10_amd64.deb
+ aa9102a69364cab2f49545ac49e540aa277881c34b7e40781c12c1bbeca5f93e 1326 binutils-multiarch-dev_2.42-4ubuntu2.10_amd64.deb
+ 3c9ff880f50a77e45e11d8043afc26d53abe1b5e40a129436246112357b119f6 2613404 binutils-multiarch_2.42-4ubuntu2.10_amd64.deb
+ 6b01aae1c2eeb07f12276dc8015adac2517522f3a512ab7f08a1f3c2209bfd9b 50551740 binutils-powerpc-linux-gnu-dbg_2.42-4ubuntu2.10_amd64.deb
+ 549d0fd6431442cf51d6e9221a78b4787f385a2f3a8d14226fb7d35c6e0c3562 3030308 binutils-powerpc-linux-gnu_2.42-4ubuntu2.10_amd64.deb
+ bfeaa193a5c4f2dfb5ff0855e722be17952f6175ab9ae98ebe0bc74e70f5cddf 50509466 binutils-powerpc64-linux-gnu-dbg_2.42-4ubuntu2.10_amd64.deb
+ 5a50b83793d5222682f05042a774b69572e8b1bb4f5b8ecd11e561e76f6cfbae 3030640 binutils-powerpc64-linux-gnu_2.42-4ubuntu2.10_amd64.deb
+ 7caefca2966bb085ea625d1cac2b60e54c4cccfa8305f291caa68b662fb18388 50545416 binutils-powerpc64le-linux-gnu-dbg_2.42-4ubuntu2.10_amd64.deb
+ 177e4ad3ce73cf7a5dc63c8826068416bcdfec4205c5abaafce762330d6ca25f 3029660 binutils-powerpc64le-linux-gnu_2.42-4ubuntu2.10_amd64.deb
+ 5a1b8fde3806303713127c2cb5e913afc69a6641a3b99f84b800bdad4e203730 5423118 binutils-riscv64-linux-gnu-dbg_2.42-4ubuntu2.10_amd64.deb
+ 91a73e7b44662a072605a1973d2b43d608d12e16d599c1422f39b949d3214930 1425246 binutils-riscv64-linux-gnu_2.42-4ubuntu2.10_amd64.deb
+ 2be73b1569daa30ece2ce0438e7000b635b3c888a0aa7aff9f0212e0bda204a1 47992234 binutils-s390x-linux-gnu-dbg_2.42-4ubuntu2.10_amd64.deb
+ 1e33a203abdc7957032949d0796fb82bc2fb19fb77fb931f6157088002b7b2ad 2687666 binutils-s390x-linux-gnu_2.42-4ubuntu2.10_amd64.deb
+ 2614fa103a5af6f90daddbbd17924a2bbc1709dd6382bdf36b367610cf6cdeca 5209836 binutils-sh4-linux-gnu-dbg_2.42-4ubuntu2.10_amd64.deb
+ b88c9ea788e07da9ae3b423beb0d640eb01f8864c5a20fe5d9c106c7555d5366 1315702 binutils-sh4-linux-gnu_2.42-4ubuntu2.10_amd64.deb
+ 34b5988c09e7ad438c72e6d76b57f489b670eb096677330d1e3b4bfa8c2b54c8 26358658 binutils-source_2.42-4ubuntu2.10_all.deb
+ bdcd2055e718b321cafff37cdcfc636716415fc370f230ec3551022521580ab6 47876230 binutils-sparc64-linux-gnu-dbg_2.42-4ubuntu2.10_amd64.deb
+ eae20ad9c327f65a9980b5228f769e63923e0df3a6661b513c46fd55e1bea8b2 2681844 binutils-sparc64-linux-gnu_2.42-4ubuntu2.10_amd64.deb
+ a28ae110b74107fb5fc53cb5f8881518852ca46651c07752318468ba16d4db30 60470212 binutils-x86-64-gnu-dbg_2.42-4ubuntu2.10_amd64.deb
+ 58059799cd8d1c4d0e0662ca4e776794925466f930522dfa6862bc03739640b2 3497936 binutils-x86-64-gnu_2.42-4ubuntu2.10_amd64.deb
+ 5053e58a961300d42abf9d741d86fe38ff8dd4963fa22cc9bb55b99cd3f32af1 60966340 binutils-x86-64-kfreebsd-gnu-dbg_2.42-4ubuntu2.10_amd64.deb
+ 123096a83ce82aa4d50e25ec99d978abb10342fc659b6ccd434b6316325e2189 3585348 binutils-x86-64-kfreebsd-gnu_2.42-4ubuntu2.10_amd64.deb
+ b26826fd32c0753bd855954c6570bdcfc1462e80fbe0e02482d68c3f69f4a03b 40358198 binutils-x86-64-linux-gnu-dbg_2.42-4ubuntu2.10_amd64.deb
+ 1e510a15f30208d39edcd840e48f26a77bbca7c417805eeccb1e3f7de198ef29 2462744 binutils-x86-64-linux-gnu_2.42-4ubuntu2.10_amd64.deb
+ a40005582af715f617be53aa274d6c77d3fc00e71ff69b118f9c632e8b8143a6 47990778 binutils-x86-64-linux-gnux32-dbg_2.42-4ubuntu2.10_amd64.deb
+ 27e211adb3d7561d549d8bce31249a5a65f97c77b6a673a40aa7e2ccb14659b8 2897130 binutils-x86-64-linux-gnux32_2.42-4ubuntu2.10_amd64.deb
+ 8dcaeb49a787f3f57fd57804d790655618a68dd36b2b214c47df4bdcd4c5fc02 46687 binutils_2.42-4ubuntu2.10_amd64.buildinfo
+ b3b5a84181a38fd191820b2cdcc1a3eeb1cd6333ad472f2092f96e81047e9c74 18154 binutils_2.42-4ubuntu2.10_amd64.deb
+ 0a01eeb69538d006a455df199bd379bec028e9e928f10fc45d28928953196d7c 10561728 binutils_2.42-4ubuntu2.10_amd64_translations.tar.gz
+ 203e0787281945273d8c98cc775ab41c574730aa6d1416054623f8e2736b3b13 1712146 libbinutils-dbg_2.42-4ubuntu2.10_amd64.deb
+ 064dce00ce94e1fc2d33779cb0071088f4c8aac79e85345f2e78a020f7d14699 576834 libbinutils_2.42-4ubuntu2.10_amd64.deb
+ cb41b27bee9d87a4c6ed6323756d28d7e6b493fc4da22e7f3b162979fc9d7e6c 376262 libctf-nobfd0-dbg_2.42-4ubuntu2.10_amd64.deb
+ da352eb7fa6c4369d2a6c1e5e680f574eda2e38576563326b18d9e47e61c4078 98012 libctf-nobfd0_2.42-4ubuntu2.10_amd64.deb
+ 8e1949009b0e3c43daf27b5d5363e8b9c26950e88ad38f24fe0e239faf71ea90 374858 libctf0-dbg_2.42-4ubuntu2.10_amd64.deb
+ 7ec86d697c3668503c85f308a6832f092075b5880ad002f22185264da0bd4645 94474 libctf0_2.42-4ubuntu2.10_amd64.deb
+ cfeed278ce1f0709f0691fb519927a58737e3752811024b5145130787d96852d 3183008 libgprofng0-dbg_2.42-4ubuntu2.10_amd64.deb
+ 1b7e3c2fc162e8358ca6e5a3fffdb4d0d632f790630323215841bb36a63c0ab8 848684 libgprofng0_2.42-4ubuntu2.10_amd64.deb
+ f91820222246ba46238be2f54fe42f8ac55786bd3ee458fc7bcb07b3b406a3df 36982 libsframe1-dbg_2.42-4ubuntu2.10_amd64.deb
+ 72093fb456864db55f1352bfa5e952a94f7abaff64e71dff1fbf001db1984564 15724 libsframe1_2.42-4ubuntu2.10_amd64.deb
+Files:
+ 65a60e7b3582152604d4e2354fb307c6 62605248 debug optional binutils-aarch64-linux-gnu-dbg_2.42-4ubuntu2.10_amd64.deb
+ 8a636d3ced1bb761e1b7798e6e56b879 3710688 devel optional binutils-aarch64-linux-gnu_2.42-4ubuntu2.10_amd64.deb
+ 7a1f37976b4ac09370dc4fcfc4a2e3cd 5315308 debug optional binutils-alpha-linux-gnu-dbg_2.42-4ubuntu2.10_amd64.deb
+ cc96034542d5b81f47ae5c7f34582c77 1330844 devel optional binutils-alpha-linux-gnu_2.42-4ubuntu2.10_amd64.deb
+ 7151763764c1021f3c4041b164c83a13 5183104 debug optional binutils-arc-linux-gnu-dbg_2.42-4ubuntu2.10_amd64.deb
+ 0b0e1de8aaa2b757ce0b3bd669297956 1323606 devel optional binutils-arc-linux-gnu_2.42-4ubuntu2.10_amd64.deb
+ 54616bffaec510c03e3ae1b7d4bf7de6 60577444 debug optional binutils-arm-linux-gnueabi-dbg_2.42-4ubuntu2.10_amd64.deb
+ e85a9cbe9ea83ba0fdeb1fbec6d9311c 3552144 devel optional binutils-arm-linux-gnueabi_2.42-4ubuntu2.10_amd64.deb
+ 71d6cd4412346ea374da360521090646 60685186 debug optional binutils-arm-linux-gnueabihf-dbg_2.42-4ubuntu2.10_amd64.deb
+ 76c6c7991a4679aa32724de8fb7377f3 3552010 devel optional binutils-arm-linux-gnueabihf_2.42-4ubuntu2.10_amd64.deb
+ bb27e41e050e2f16ce4520702b48c7b3 240286 devel optional binutils-common_2.42-4ubuntu2.10_amd64.deb
+ c3ccf2e92fa7782c07f9dcdded506956 11529670 devel optional binutils-dev_2.42-4ubuntu2.10_amd64.deb
+ 690b404845082351c74fed2c20f9f99d 788064 doc optional binutils-doc_2.42-4ubuntu2.10_all.deb
+ 27ffa506ea0568c530d224d0180a6279 924 devel optional binutils-for-build_2.42-4ubuntu2.10_all.deb
+ dd68465f0e187325e22c4fa6b3bd3b71 950 devel optional binutils-for-host_2.42-4ubuntu2.10_amd64.deb
+ 1d28cc86a6ffb33f2f8483eccca835b3 5175806 debug optional binutils-hppa-linux-gnu-dbg_2.42-4ubuntu2.10_amd64.deb
+ 0b7c29a64dcc7d46b2cdb5503c9d6cbc 1302228 devel optional binutils-hppa-linux-gnu_2.42-4ubuntu2.10_amd64.deb
+ 852b8836a2fd7f5b4476c7aab88ddb95 5092502 debug optional binutils-hppa64-linux-gnu-dbg_2.42-4ubuntu2.10_amd64.deb
+ 40a51403c88be5d44de7ed40279168a7 1278136 devel optional binutils-hppa64-linux-gnu_2.42-4ubuntu2.10_amd64.deb
+ eb3e0ce38f5795d81e3918c4c74e5887 60543066 debug optional binutils-i686-gnu-dbg_2.42-4ubuntu2.10_amd64.deb
+ 70afb228371a579825c774e04c4dad4e 3448894 devel optional binutils-i686-gnu_2.42-4ubuntu2.10_amd64.deb
+ a951e735cc50a1bf5973095c86d91cdb 46303188 debug optional binutils-i686-kfreebsd-gnu-dbg_2.42-4ubuntu2.10_amd64.deb
+ 5fdc177ecaa2f0ca65143cd626071b52 2823178 devel optional binutils-i686-kfreebsd-gnu_2.42-4ubuntu2.10_amd64.deb
+ 12920bbb1a4f49274a643b6f33f1c192 48100544 debug optional binutils-i686-linux-gnu-dbg_2.42-4ubuntu2.10_amd64.deb
+ c53f2f29e2e769d3fb79d107f6ae6adb 2894380 devel optional binutils-i686-linux-gnu_2.42-4ubuntu2.10_amd64.deb
+ de8967a93e7f43d4723f2d895ca9e4de 5381728 debug optional binutils-ia64-linux-gnu-dbg_2.42-4ubuntu2.10_amd64.deb
+ 8d2b476d1f7018a5c50a380e3fb2b000 1385968 devel optional binutils-ia64-linux-gnu_2.42-4ubuntu2.10_amd64.deb
+ 84bd1367f86fd78df5814eb6a2604c16 5365764 debug optional binutils-loongarch64-linux-gnu-dbg_2.42-4ubuntu2.10_amd64.deb
+ 323c3bd1a91421e4ed593d102d9defe0 1352026 devel optional binutils-loongarch64-linux-gnu_2.42-4ubuntu2.10_amd64.deb
+ 40b292e3b6d9224edfc469aa686566ff 5141326 debug optional binutils-m68k-linux-gnu-dbg_2.42-4ubuntu2.10_amd64.deb
+ 526b9fe82e56cce90632bbb4fd8ca6dd 1307824 devel optional binutils-m68k-linux-gnu_2.42-4ubuntu2.10_amd64.deb
+ 96894f82e01c6744e4827ddc5448d46a 7706452 debug optional binutils-multiarch-dbg_2.42-4ubuntu2.10_amd64.deb
+ 45f1a45f1b1cb49dc74a8fbc8a9f2e98 1326 devel optional binutils-multiarch-dev_2.42-4ubuntu2.10_amd64.deb
+ e4dca6cc96f7a6b25665dd326f09a02a 2613404 devel optional binutils-multiarch_2.42-4ubuntu2.10_amd64.deb
+ 67af7c1c5eb93133ad02de3e389fe0d0 50551740 debug optional binutils-powerpc-linux-gnu-dbg_2.42-4ubuntu2.10_amd64.deb
+ 70d03ecf3c759c64dce03fc566a47ea8 3030308 devel optional binutils-powerpc-linux-gnu_2.42-4ubuntu2.10_amd64.deb
+ 333b0e83a2454cae21b99238935299a5 50509466 debug optional binutils-powerpc64-linux-gnu-dbg_2.42-4ubuntu2.10_amd64.deb
+ bdb3fc29ee16a7bddd460f2a83d26c9d 3030640 devel optional binutils-powerpc64-linux-gnu_2.42-4ubuntu2.10_amd64.deb
+ ce22216fce7b9f23273aa24eb0707b3c 50545416 debug optional binutils-powerpc64le-linux-gnu-dbg_2.42-4ubuntu2.10_amd64.deb
+ 61f93df599501385e37bbbc540de2aed 3029660 devel optional binutils-powerpc64le-linux-gnu_2.42-4ubuntu2.10_amd64.deb
+ bc727803637a653a10f0e56f78e4e4c1 5423118 debug optional binutils-riscv64-linux-gnu-dbg_2.42-4ubuntu2.10_amd64.deb
+ a28f3bc490220cfde2af76f1c717ea1f 1425246 devel optional binutils-riscv64-linux-gnu_2.42-4ubuntu2.10_amd64.deb
+ 42f471d0a1867636a24961577d9cc881 47992234 debug optional binutils-s390x-linux-gnu-dbg_2.42-4ubuntu2.10_amd64.deb
+ 6e292301780cf5328f12e9552961ab67 2687666 devel optional binutils-s390x-linux-gnu_2.42-4ubuntu2.10_amd64.deb
+ ba772c7657ce0e2c088f8217f2fca09f 5209836 debug optional binutils-sh4-linux-gnu-dbg_2.42-4ubuntu2.10_amd64.deb
+ 88f0bf467414716668eb5e1eb79d61a4 1315702 devel optional binutils-sh4-linux-gnu_2.42-4ubuntu2.10_amd64.deb
+ b4305fcce292c2f161ea16ce03b5040d 26358658 devel optional binutils-source_2.42-4ubuntu2.10_all.deb
+ 3db03d6262e795298c5ffbab15a51b22 47876230 debug optional binutils-sparc64-linux-gnu-dbg_2.42-4ubuntu2.10_amd64.deb
+ bbb4c78951bf8fde711811702ab46553 2681844 devel optional binutils-sparc64-linux-gnu_2.42-4ubuntu2.10_amd64.deb
+ e6e4edbf497da91fc9fa6a799ffd6c30 60470212 debug optional binutils-x86-64-gnu-dbg_2.42-4ubuntu2.10_amd64.deb
+ d76ef191a00ff75d328c8f8a7920ae19 3497936 devel optional binutils-x86-64-gnu_2.42-4ubuntu2.10_amd64.deb
+ 1171a70b435f538cb7d51ae062c55a2a 60966340 debug optional binutils-x86-64-kfreebsd-gnu-dbg_2.42-4ubuntu2.10_amd64.deb
+ c8fc7abfaa4121710f9018a1f8ca52a0 3585348 devel optional binutils-x86-64-kfreebsd-gnu_2.42-4ubuntu2.10_amd64.deb
+ 8b104cf38e80b675f83f56fbc9951040 40358198 debug optional binutils-x86-64-linux-gnu-dbg_2.42-4ubuntu2.10_amd64.deb
+ e00d40a696c15cf23bd6385557c930cd 2462744 devel optional binutils-x86-64-linux-gnu_2.42-4ubuntu2.10_amd64.deb
+ 0fad9a89ba693826d2fd9d675cb24d7d 47990778 debug optional binutils-x86-64-linux-gnux32-dbg_2.42-4ubuntu2.10_amd64.deb
+ 37023966df6a9a0d2c1fa846510241b5 2897130 devel optional binutils-x86-64-linux-gnux32_2.42-4ubuntu2.10_amd64.deb
+ 93afc2c3c0a6f0654f5610306cd5f21c 46687 devel optional binutils_2.42-4ubuntu2.10_amd64.buildinfo
+ d6c70dc843f08998c6011789ac1e6370 18154 devel optional binutils_2.42-4ubuntu2.10_amd64.deb
+ a3dbf15d0b94d105430089f19fc70942 10561728 raw-translations - binutils_2.42-4ubuntu2.10_amd64_translations.tar.gz
+ 56455a87e1d44035ebffc166c98fc9f9 1712146 debug optional libbinutils-dbg_2.42-4ubuntu2.10_amd64.deb
+ 62149e831a2fe569a5131b1f7bfa0d86 576834 devel optional libbinutils_2.42-4ubuntu2.10_amd64.deb
+ 0854e11409dc8a08211248bb9d45688a 376262 debug optional libctf-nobfd0-dbg_2.42-4ubuntu2.10_amd64.deb
+ 0e94148b146d745835b0403a908b72d8 98012 devel optional libctf-nobfd0_2.42-4ubuntu2.10_amd64.deb
+ 5822e903b4f75c7bb9b6363274a8fa7c 374858 debug optional libctf0-dbg_2.42-4ubuntu2.10_amd64.deb
+ d11998445333e9aa4ccbae99fa418b3d 94474 devel optional libctf0_2.42-4ubuntu2.10_amd64.deb
+ c6522c91558090bca77b6d543fee4548 3183008 debug optional libgprofng0-dbg_2.42-4ubuntu2.10_amd64.deb
+ a5de13b4d185e63a1e719f789377f084 848684 devel optional libgprofng0_2.42-4ubuntu2.10_amd64.deb
+ 2432ae409c8c676c99ecc56f51481b18 36982 debug optional libsframe1-dbg_2.42-4ubuntu2.10_amd64.deb
+ b34b955f029e13e981056706c8fb8417 15724 devel optional libsframe1_2.42-4ubuntu2.10_amd64.deb
+Original-Maintainer: Matthias Klose <doko@debian.org>

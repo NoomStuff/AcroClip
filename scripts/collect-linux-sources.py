@@ -110,9 +110,9 @@ def source_identity(record):
 def source_pins():
     """Reviewed digests of Launchpad files that nothing else authenticates: .changes, .dsc and .buildinfo.
 
-    A pin makes such a file content-addressed, so the verified download cache can hold it and a later
-    run survives a Launchpad outage. Bytes that differ from a pin are refused. A file without a pin is
-    fetched from Launchpad on every run. See scripts/pin-linux-sources.py.
+    A pinned file is also kept in scripts/linux-source-records, so a build doesn't depend on Launchpad
+    being up. Bytes that differ from a pin are refused. A file without a pin is fetched from Launchpad
+    on every run. See scripts/pin-linux-sources.py.
     """
     pins = json.loads(Path(__file__).with_name("linux-source-pins.json").read_text())
     for url, pin in pins.items():
@@ -121,10 +121,18 @@ def source_pins():
     return pins
 
 
+def source_record(url):
+    return Path(__file__).with_name("linux-source-records") / urllib.parse.unquote(url.rsplit("/", 1)[1])
+
+
 def download_pinned(url, target):
     pin = source_pins().get(url)
     if pin is None:
         print(f"Unpinned source metadata: {url}", flush=True)
+    elif (record := source_record(url)).is_file() and record.stat().st_size == pin["size"] and digest(record) == pin["sha256"]:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(record, target)
+        return
     download(url, target, pin and pin["sha256"], pin and pin["size"])
 
 

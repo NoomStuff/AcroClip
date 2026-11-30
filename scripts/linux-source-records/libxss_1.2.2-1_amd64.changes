@@ -1,0 +1,32 @@
+Format: 1.8
+Date: Sun, 22 Apr 2012 09:35:50 +0200
+Source: libxss
+Binary: libxss1 libxss1-dbg libxss-dev
+Architecture: amd64
+Version: 1:1.2.2-1
+Distribution: quantal
+Urgency: low
+Maintainer: Ubuntu/amd64 Build Daemon <buildd@allspice.buildd>
+Changed-By: Julien Cristau <jcristau@debian.org>
+Description: 
+ libxss-dev - X11 Screen Saver extension library (development headers)
+ libxss1    - X11 Screen Saver extension library
+ libxss1-dbg - X11 Screen Saver extension library (debug package)
+Changes: 
+ libxss (1:1.2.2-1) unstable; urgency=low
+ .
+   * New upstream release.
+   * Don't require (fake)root for debian/rules clean.
+   * Remove David Nusinow from Uploaders.
+Checksums-Sha1: 
+ 26288ae32ad40ea48d511d8a061cd7c39e2d1f9e 8582 libxss1_1.2.2-1_amd64.deb
+ b77aabc0843e337becf8917e736aedcec196f6dd 23532 libxss1-dbg_1.2.2-1_amd64.deb
+ adb7a7f2152654ee2c771ce7c11cc0390b0cbd08 12716 libxss-dev_1.2.2-1_amd64.deb
+Checksums-Sha256: 
+ 759a4a9e185c76172efc48184398d377279e870a57e1ae17fe97a21067dda479 8582 libxss1_1.2.2-1_amd64.deb
+ f99957f3f9afee2ee4379c043ee09658262522af355d9ad14f756ef61758a8d9 23532 libxss1-dbg_1.2.2-1_amd64.deb
+ 9b306f42341ed9150dcf2a5e037295c7cc32da4643615a88cc4ce257b332edfb 12716 libxss-dev_1.2.2-1_amd64.deb
+Files: 
+ 220597ceedea46bfd994639c481b2304 8582 libs optional libxss1_1.2.2-1_amd64.deb
+ 394ffc932d85a57430824cc6edc782e5 23532 debug extra libxss1-dbg_1.2.2-1_amd64.deb
+ ae71d2080c76d575e8841fe09fba29b7 12716 libdevel optional libxss-dev_1.2.2-1_amd64.deb
