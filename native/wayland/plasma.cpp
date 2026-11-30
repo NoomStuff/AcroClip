@@ -545,7 +545,8 @@ public:
           continue;
         DirectScreen screen;
         screen.id = output.id(global);
-        screen.name = output.description.empty() ? screen.id : output.description;
+        // A virtual screen's make and model can both be blank.
+        screen.name = output.description.find_first_not_of(' ') == std::string::npos ? screen.id : output.description;
         screen.x = output.logical ? output.logicalX : output.x;
         screen.y = output.logical ? output.logicalY : output.y;
         screen.width = output.pixelWidth();
