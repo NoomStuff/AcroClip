@@ -314,3 +314,24 @@ it("shows the banner's title and detail in a system notification, without repost
       { title: "Capture stopped unexpectedly", body: "The recorder exited with code 3." },
    ]);
 });
+it.skipIf(process.platform !== "linux")("plays sounds with whichever player the desktop has", () => {
+   const { feedback, warn } = helper();
+   const players: Array<{ name: string; process: ReturnType<typeof helperProcess> }> = [];
+   mocks.spawn.mockImplementation((name: string) => {
+      const child = helperProcess();
+      if (name !== "notifier") players.push({ name, process: child });
+      return child;
+   });
+   const missing = () => players.at(-1)!.process.emit("error", Object.assign(new Error("spawn ENOENT"), { code: "ENOENT" }));
+   const played = () => players.map((player) => player.name);
+   feedback.show("Clip saved", false, false, { visual: false, sound: "saved.wav" });
+   missing();
+   expect(played()).toEqual(["paplay", "pw-play"]);
+   feedback.show("Clip saved", false, false, { visual: false, sound: "saved.wav" });
+   expect(played()).toEqual(["paplay", "pw-play", "pw-play"]);
+   missing();
+   missing();
+   expect(warn).toHaveBeenCalledExactlyOnceWith("Feedback sound failed: no sound player is installed");
+   feedback.show("Clip saved", false, false, { visual: false, sound: "saved.wav" });
+   expect(played()).toEqual(["paplay", "pw-play", "pw-play", "aplay"]);
+});

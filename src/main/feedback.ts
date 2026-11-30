@@ -71,11 +71,23 @@ export class Feedback {
          this.startFailed(failure);
       }
    }
+   /** Desktops ship different players. Ubuntu's PipeWire has no paplay, and a PulseAudio system has no pw-play. */
+   private readonly players = ["paplay", "pw-play", "aplay"];
+   private playSound(file: string): void {
+      const name = this.players[0];
+      if (!name) return;
+      const player = spawn(name, [file], { windowsHide: true, stdio: "ignore" });
+      player.once("error", (failure) => {
+         if ((failure as NodeJS.ErrnoException).code !== "ENOENT") return this.onWarning(`Feedback sound failed: ${failure.message}`);
+         if (this.players[0] === name) this.players.shift();
+         if (this.players.length) this.playSound(file);
+         else this.onWarning("Feedback sound failed: no sound player is installed");
+      });
+   }
    show(message: string, error = false, saving = false, details: FeedbackDetails = {}): void {
       if (details.visual === false && !details.sound && !this.child) return;
       if (details.sound && process.platform === "linux") {
-         const player = spawn("paplay", [details.sound], { windowsHide: true, stdio: "ignore" });
-         player.once("error", (failure) => this.onWarning(`Feedback sound failed: ${failure.message}`));
+         this.playSound(details.sound);
       }
       if (this.helperAvailable) {
          try {
