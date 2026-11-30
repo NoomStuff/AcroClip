@@ -1453,12 +1453,15 @@ function handle(channel: string, fn: (...args: unknown[]) => unknown) {
 }
 let hotkeysSuspended = false;
 const hyprlandShortcuts = HyprlandShortcuts.detect(process.env, (message) => log(message, "warn"));
-const shortcutsRefused = (labels: string[]) => `Your desktop gave ${labels.join(" and ")} no key. Set one in your desktop's keyboard settings, under AcroClip.`;
 const portalShortcuts =
    portalDesktop && process.env["ACROCLIP_TEST"] !== "1"
       ? new PortalShortcuts(() => PortalShortcuts.spawn(helperPath("acroclip-notifier")), {
            asking: () => notice("Your desktop is asking about AcroClip's shortcuts. Allow them to save clips from any window.", false, "info", "action"),
-           refused: (labels) => notice(shortcutsRefused(labels), true),
+           refused: (labels) => {
+              log(`shortcuts: the desktop set no key for ${labels.join(", ")}`, "warn");
+              // Desktops remember a cleared key, so a missing start and stop key is a choice. Without this one, saving needs the window.
+              if (labels.includes(shortcutLabel("saveClip"))) notice("Save clip has no key. Set one in your desktop's shortcut settings.", true);
+           },
            unavailable: (reason) => {
               log(`shortcuts: unavailable: ${reason}`, "error");
               notice(

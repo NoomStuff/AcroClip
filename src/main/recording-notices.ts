@@ -188,6 +188,9 @@ export class RecordingNotices {
                ? "It isn't open yet. Capture starts when it opens."
                : "The window you chose has closed. Choose the app again on the Capture page.";
             this.publish({ kind: this.quiet ? "recording-paused" : "recording-started", message: reason, detail, error: false });
+         } else if (current.sourceKind === "screen") {
+            // A screen has nothing to wait for, so one without an image is a problem, not an armed capture.
+            this.emit("recording-paused", "Capture paused", reason);
          } else this.emit("recording-started", "Capture started", reason);
          return;
       }

@@ -122,11 +122,6 @@ export class PortalShortcuts {
          this.fail(error instanceof Error ? error.message : String(error));
          return;
       }
-      if (this.asking) clearTimeout(this.asking);
-      this.asking = setTimeout(() => {
-         this.asking = null;
-         this.events.asking();
-      }, PORTAL_ASKING_MS);
    }
 
    private launch(): ShortcutChild {
@@ -172,6 +167,14 @@ export class PortalShortcuts {
       if (!event || typeof event !== "object" || !("event" in event)) return;
       if (event.event === "activated" && "id" in event) {
          for (const binding of this.bindings.values()) if (binding.id === event.id) binding.callback();
+         return;
+      }
+      if (event.event === "requested") {
+         if (this.asking) clearTimeout(this.asking);
+         this.asking = setTimeout(() => {
+            this.asking = null;
+            this.events.asking();
+         }, PORTAL_ASKING_MS);
          return;
       }
       if (event.event === "lost") {

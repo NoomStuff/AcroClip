@@ -376,3 +376,15 @@ it("treats choosing another screen in the system picker as a move, not a loss", 
    after(PAUSE_AFTER_MS * 2, { ...screen, sourceName: "Desktop 2" });
    expect(notices).toHaveLength(before);
 });
+
+it("never says capture started for a screen that gives no image", () => {
+   const { notices, after, kinds, start } = fixture();
+   start("Screen from the system picker", "screen");
+   const silent = { state: "waiting", sourceKind: "screen", sourceName: "Desktop", message: "Waiting for screen capture" } as const;
+   after(1000, silent);
+   after(SOURCE_READY_MS, silent);
+   expect(kinds()).not.toContain("recording-started");
+   expect(notices.at(-1)).toMatchObject({ kind: "recording-paused", message: "Capture paused", detail: "Waiting for screen capture" });
+   after(1000, screen);
+   expect(notices.at(-1)).toMatchObject({ kind: "recording-resumed", message: "Now capturing", detail: "Desktop" });
+});

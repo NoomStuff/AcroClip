@@ -73,6 +73,10 @@ it("says so when the desktop is asking the user, and when a shortcut got no key"
    shortcuts.register("Alt+C", () => undefined, "Save clip");
    shortcuts.register("Alt+X", () => undefined, "Start / stop capture");
    settle();
+   // A slow portal isn't asking anyone anything yet.
+   vi.advanceTimersByTime(PORTAL_ASKING_MS * 2);
+   expect(events).toEqual([]);
+   await say({ event: "requested" });
    vi.advanceTimersByTime(PORTAL_ASKING_MS);
    expect(events).toEqual(["asking"]);
    await say({ event: "bound", ids: ["Start / stop capture:Alt+X"] });

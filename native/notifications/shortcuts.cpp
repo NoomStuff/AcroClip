@@ -44,7 +44,7 @@ public:
     // The portal learns which app this is from the connection's first call. Older portals have no
     // registry and read the app from its systemd scope instead, so a failure here is fine.
     if (GVariant *reply = g_dbus_connection_call_sync(connection, desktop, desktopPath, "org.freedesktop.host.portal.Registry", "Register",
-                                                      g_variant_new("(sa{sv})", "dev.acroclip.app", nullptr), nullptr, G_DBUS_CALL_FLAGS_NONE, 3000, nullptr, &error))
+                                                      g_variant_new("(sa{sv})", "dev.acroclip.app", nullptr), nullptr, G_DBUS_CALL_FLAGS_NONE, -1, nullptr, &error))
       g_variant_unref(reply);
     else {
       fprintf(stderr, "Shortcut portal registration: %s\n", error->message);
@@ -249,6 +249,8 @@ private:
           closeSession();
           unavailable(message);
         });
+    // A desktop that already knows the shortcuts answers at once. Until then it may be asking the user.
+    emit({{"event", "requested"}});
   }
 
   void activated(GVariant *parameters) {
