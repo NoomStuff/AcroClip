@@ -30,7 +30,7 @@ async function fixture(files: Record<string, string>) {
 const entry = (name: string, rest = "") => `[Desktop Entry]\nType=Application\nName=${name}\nName[nl]=Anders\n${rest}\n[Desktop Action x]\nName=Other\n`;
 const png = (value: string) => `data:image/png;base64,${Buffer.from(value).toString("base64")}`;
 
-describe("desktop entries", () => {
+describe.skipIf(process.platform === "win32")("desktop entries", () => {
    it("finds an app by its id, its window class, the end of a reverse-DNS id or its Steam game", async () => {
       const { entries } = await fixture({
          "system/applications/org.kde.konsole.desktop": entry("Konsole", "Icon=utilities-terminal"),

@@ -41,7 +41,7 @@ async function desktop(name = "acroclip-plasma-") {
    return { root, data, runtime, recorder, environment, entry: join(data, "applications", plasmaEntryName), link: join(runtime, "acroclip", "recorder") };
 }
 
-describe("Plasma capture permission", () => {
+describe.skipIf(process.platform === "win32")("Plasma capture permission", () => {
    it("writes an Exec line that KWin reads back as the same path", () => {
       for (const path of [
          "/opt/AcroClip/resources/recorder/acroclip-recorder",
