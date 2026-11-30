@@ -130,6 +130,14 @@ let collectionReady: Promise<void> = Promise.resolve();
 let startingCapture: Promise<void> | null = null;
 let previewSourceId: string | null = null;
 let previewOwner: string | null = null;
+/** The preview comes from the recorder's own frames, not a second screen share. */
+let previewFromRecorder = false;
+/** The window hasn't handled the last preview frame. Newer ones are dropped, so a stalled window can't pile them up. */
+let previewFramePending = false;
+/** The recorder renders preview frames only while the Capture page shows them. */
+function syncRecorderPreview(): void {
+   recorder.setPreview(previewFromRecorder && !!previewSourceId && windowShown() && !closingRequested);
+}
 let playbackRequest: { id: string; controller: AbortController } | undefined;
 function currentPreferenceCapture(): PreferenceCapture {
    return {
@@ -466,6 +474,13 @@ const recorder = new Recorder({
    onWarning: (message) => log(`recorder: ${message}`, "warn"),
    onAudioMonitorError: (monitorError, listeningError) =>
       send({ type: "audio-monitor", monitorError, ...(listeningError !== undefined ? { listeningError } : {}) }),
+   onPreviewFrame: (frame) => {
+      if (!previewFromRecorder || !previewSourceId || !windowShown()) return;
+      const contents = mainContents();
+      if (!contents || previewFramePending) return;
+      previewFramePending = true;
+      contents.send("preview-frame", frame);
+   },
    onAudioLevels: (levels) => {
       if (!metersShown || !windowShown()) return;
       // Every source reports about 30 times a second. They share one event per frame.
@@ -840,6 +855,9 @@ function createWindow() {
       metersShown = false;
       pageHidden = false;
       recorder.setMeters(false);
+      previewSourceId = null;
+      previewFramePending = false;
+      syncRecorderPreview();
    });
    visibilityChanged = () => {
       const visible = windowShown();
@@ -850,6 +868,7 @@ function createWindow() {
       if (!visible) {
          suspendShortcuts(false);
          previewSourceId = null;
+         syncRecorderPreview();
          void recorder.monitorAudio(null).catch(() => undefined);
          void recorder.listenAudio(null).catch(() => undefined);
       }
@@ -873,6 +892,9 @@ function createWindow() {
    mainWindow.webContents.on("render-process-gone", (_event, details) => {
       log(`renderer: gone (${details.reason}, exit code ${details.exitCode})`, details.reason === "clean-exit" ? "info" : "error");
       playbackRequest?.controller.abort();
+      previewSourceId = null;
+      previewFramePending = false;
+      syncRecorderPreview();
       suspendShortcuts(false);
       void recorder.listenAudio(null).catch(() => undefined);
    });
@@ -1513,16 +1535,21 @@ function registerIPC() {
          if (owner && owner !== previewOwner) return;
          previewOwner = null;
          previewSourceId = null;
+         syncRecorderPreview();
          return;
       }
-      if (requested === portalScreenId) throw new Error("System-selected capture doesn't have a separate live preview.");
-      if (process.platform === "linux" && (await recorder.capabilities()).captureBackend === "wayland-portal")
-         throw new Error("Live preview is unavailable in this Wayland session. Capture uses the selected application directly.");
+      // Wayland sessions show the recorder's own frames. A second screen share would open another picker.
+      const capabilities = process.platform === "linux" ? await recorder.capabilities() : null;
+      const fromRecorder = capabilities?.captureBackend === "wayland-portal";
+      if (fromRecorder && !capabilities?.nativePreview) throw new Error("Live preview is unavailable in this Wayland session.");
+      if (requested === portalScreenId && !fromRecorder) throw new Error("System-selected capture doesn't have a separate live preview.");
       if (!windowShown() || !preferences.setupComplete) throw new Error("Open Capture to preview the capture source.");
       const selected = previewCaptureSource(captureSources.cached, preferences, recorder.status);
       if (!selected || selected.id !== requested) throw new Error("The selected preview source is unavailable.");
       previewSourceId = requested;
       previewOwner = owner ?? null;
+      previewFromRecorder = fromRecorder;
+      syncRecorderPreview();
    });
    handle("listen-audio", async (source) => {
       const id = z.string().max(200).nullable().parse(source);
@@ -1651,7 +1678,10 @@ function registerIPC() {
                      await recorder.setAudio({ source: source.id, volume: source.volume, muted: source.muted, filters: source.filters }).catch(() => undefined);
                throw e;
             }
-            if (next.sourceId !== preferences.sourceId || next.sourceKind !== preferences.sourceKind) previewSourceId = null;
+            if (next.sourceId !== preferences.sourceId || next.sourceKind !== preferences.sourceKind) {
+               previewSourceId = null;
+               syncRecorderPreview();
+            }
             const changed = (Object.keys(next) as Array<keyof Preferences>).filter((key) => JSON.stringify(next[key]) !== JSON.stringify(preferences[key]));
             preferences = next;
             feedbackUpdates = feedbackUpdates.then(refreshNotificationVisibility).catch(() => undefined);
@@ -2050,6 +2080,9 @@ function registerIPC() {
       if (event.sender !== mainContents() || typeof hidden !== "boolean" || hidden === pageHidden) return;
       pageHidden = hidden;
       visibilityChanged();
+   });
+   ipcMain.on("preview-frame-done", (event) => {
+      if (event.sender === mainContents()) previewFramePending = false;
    });
    ipcMain.on("meters", (event, shown) => {
       if (event.sender !== mainContents()) return;

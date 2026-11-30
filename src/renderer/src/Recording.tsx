@@ -132,15 +132,19 @@ export function Recording({
    const captureAvailable = state.preferences.sourceKind === "auto" || !!source;
    const recordShortcut = bindingFor(state.preferences, active ? "stopRecording" : "startRecording") || bindingFor(state.preferences, "toggleRecording");
    const portal = sources.some((item) => item.id === portalScreenId);
-   const previewUnavailable = capabilities?.captureBackend === "wayland-portal" || source?.id === portalScreenId;
+   // Wayland sessions preview the recorder's own frames, so the preview needs capture running.
+   const recorderPreview = capabilities?.captureBackend === "wayland-portal" && capabilities.nativePreview === true;
+   const previewUnavailable = (capabilities?.captureBackend === "wayland-portal" || source?.id === portalScreenId) && !recorderPreview;
+   const previewWaiting = recorderPreview && state.recorder.state !== "recording";
    const nativeScreenPreview = state.platform === "win32" && source?.kind === "screen";
-   const previewPaused = visible && background && !!source && !previewUnavailable && state.preferences.setupComplete;
+   const previewPaused = visible && background && !!source && !previewUnavailable && !previewWaiting && state.preferences.setupComplete;
    const preview = useSourcePreview(
-      previewUnavailable ? undefined : source?.id,
+      previewUnavailable || previewWaiting ? undefined : source?.id,
       live && state.preferences.setupComplete,
       nativeScreenPreview,
       state.preferences.collection,
-      String(source?.processId ?? "")
+      String(source?.processId ?? ""),
+      recorderPreview
    );
    useEffect(() => {
       if (!live || state.preferences.sourceKind !== "auto" || !state.recorder.supported) return;
@@ -317,14 +321,18 @@ export function Recording({
                >
                   <DockGrip dock={dock} panel="preview" label="Preview" />
                   <canvas ref={preview.outgoing} className="preview-outgoing" aria-hidden="true" />
-                  {source && previewUnavailable ? (
+                  {source && (previewUnavailable || previewWaiting) ? (
                      <Empty
                         icon={<Monitor size={38} />}
                         title={source.kind === "screen" ? "Screen capture" : source.name}
                         detail={
-                           source.kind === "screen"
-                              ? "The system picker chooses the screen. Live preview isn't available in Wayland sessions."
-                              : "This application is captured directly. Live preview is unavailable in this Wayland session."
+                           previewUnavailable
+                              ? "Live preview isn't available in this Wayland session."
+                              : !active
+                                ? "Start capture to see the preview."
+                                : source.kind === "screen"
+                                  ? "The preview starts once you share a screen."
+                                  : "The preview starts once capture finds the app."
                         }
                      />
                   ) : source ? (
@@ -340,7 +348,7 @@ export function Recording({
                         />
                         <canvas
                            ref={preview.canvas}
-                           className={`preview-canvas ${nativeScreenPreview && preview.status === "live" ? "ready" : ""}`}
+                           className={`preview-canvas ${(nativeScreenPreview || recorderPreview) && preview.status === "live" ? "ready" : ""}`}
                            aria-label={`Live preview of ${source.name}`}
                         />
                         {(preview.status === "connecting" || (preview.status === "live" && !preview.revealed)) && (
@@ -359,7 +367,7 @@ export function Recording({
                         )}
                         {/* Background mode stops the preview and meters. Without this the last frame just sits there.
                             It stays mounted so it can fade out as well as in. */}
-                        {!previewUnavailable && (
+                        {!previewUnavailable && !previewWaiting && (
                            <div
                               className="preview-paused"
                               data-shown={previewPaused || undefined}

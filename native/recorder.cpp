@@ -38,6 +38,7 @@
 #ifdef __linux__
 #include "linux-app-audio.hpp"
 #include "linux-device-audio.hpp"
+#include "linux-preview.hpp"
 #include "linux-process.hpp"
 #include "wayland/platform.hpp"
 #include "x11-compat.hpp"
@@ -540,8 +541,23 @@ private:
   // it without asking the user to pick the screen again. Out of the scene, OBS
   // hides the source, which pauses its stream.
   std::shared_ptr<acroclip::wayland::Capture> parkedPortal;
+  /** The app's Capture page shows the preview. */
+  bool previewWanted = false;
+  void syncPreview() {
+    // The temporary profile before the source reports its size is not worth showing.
+    if (previewWanted && scene && !waitingForPresetSize)
+      acroclip::preview::show();
+    else
+      acroclip::preview::hide();
+  }
 #endif
 public:
+#ifdef __linux__
+  void preview(bool wanted) {
+    previewWanted = wanted;
+    syncPreview();
+  }
+#endif
   Recorder() {
     captureMeter = obs_volmeter_create(OBS_FADER_LOG);
     microphoneMeter = obs_volmeter_create(OBS_FADER_LOG);
@@ -632,6 +648,9 @@ private:
     microphoneLevel = 0;
     capturePendingPeak = 0;
     microphonePendingPeak = 0;
+#ifdef __linux__
+    acroclip::preview::hide();
+#endif
     releaseEncoders();
     obs_set_output_source(0, nullptr);
     obs_set_output_source(1, nullptr);
@@ -2854,6 +2873,9 @@ private:
               {"volume", microphoneVolume},
               {"muted", microphoneMuted}});
     startEncoding(c, cq);
+#ifdef __linux__
+    syncPreview();
+#endif
   }
   // Quality-targeted encoders still need a ceiling: an incompressible scene
   // must not push the configured clip length out of the memory history.
@@ -2973,6 +2995,10 @@ public:
     try {
       refreshCapture();
       refreshFailure.clear();
+#ifdef __linux__
+      // Starts the preview once the source reports its size.
+      syncPreview();
+#endif
     } catch (const std::exception &error) {
       if (refreshFailure != error.what())
         blog(LOG_WARNING, "Capture refresh failed: %s", error.what());
@@ -3346,6 +3372,9 @@ int main(int argc, char **argv) {
     }
 #endif
     obs_post_load_modules();
+#ifdef __linux__
+    const bool previewAvailable = acroclip::preview::initialize();
+#endif
     acroclip::filters::registerAudioFilters();
 #ifdef _WIN32
     acroclip::windows::registerDesktopAudio();
@@ -3406,6 +3435,7 @@ int main(int argc, char **argv) {
         }
         ready["portalPicker"] = true;
       }
+      ready["preview"] = previewAvailable;
 #endif
       emit(ready);
       std::string line;
@@ -3433,6 +3463,10 @@ int main(int argc, char **argv) {
             r.attachAudio(c);
           else if (action == "meters")
             r.showMeters(c.value("shown", true));
+#ifdef __linux__
+          else if (action == "preview")
+            r.preview(c.value("shown", false));
+#endif
 #ifdef __linux__
           else if (action == "test-close-portal" &&
                    std::getenv("ACROCLIP_NATIVE_TEST_PORTAL")) {

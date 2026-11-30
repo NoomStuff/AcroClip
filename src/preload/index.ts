@@ -1,5 +1,14 @@
 import { contextBridge, ipcRenderer } from "electron";
-import type { AppEvent, DesktopAPI } from "../shared/types";
+import type { AppEvent, DesktopAPI, PreviewFrame } from "../shared/types";
+const previewListeners = new Set<(frame: PreviewFrame) => void>();
+// Every frame is answered, even with nobody listening. The app sends the next one only after that.
+ipcRenderer.on("preview-frame", (_, frame: PreviewFrame) => {
+   try {
+      for (const listener of previewListeners) listener(frame);
+   } finally {
+      ipcRenderer.send("preview-frame-done");
+   }
+});
 const api: DesktopAPI = {
    state: () => ipcRenderer.invoke("state"),
    sources: (options) => ipcRenderer.invoke("sources", options),
@@ -66,6 +75,12 @@ const api: DesktopAPI = {
       ipcRenderer.on("app-event", handler);
       return () => {
          ipcRenderer.removeListener("app-event", handler);
+      };
+   },
+   onPreviewFrame: (listener) => {
+      previewListeners.add(listener);
+      return () => {
+         previewListeners.delete(listener);
       };
    },
 };
