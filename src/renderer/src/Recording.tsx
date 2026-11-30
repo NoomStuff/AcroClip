@@ -17,7 +17,7 @@ import { ApplicationIcon } from "./ApplicationIcon";
 import { AudioListening } from "./AudioListening";
 import { AdditionalAudio } from "./AdditionalAudio";
 import { useVerticalMixer } from "./useVerticalMixer";
-import { selectedCaptureSource, sourceChoices, previewCaptureSource } from "../../shared/capture-policy";
+import { portalWindowId, selectedCaptureSource, sourceChoices, previewCaptureSource } from "../../shared/capture-policy";
 import { autoCapturePresentation } from "./auto-capture-presentation";
 
 // The source list loads once per session. Its skeleton has as many rows as the list had last time, so the
@@ -155,7 +155,10 @@ export function Recording({
               : state.preferences.desktopFallback
                 ? "screen"
                 : "waiting"
-         : state.preferences.sourceKind;
+         : // The desktop shares a window without saying whose it is, so it records with all desktop audio.
+           state.preferences.sourceId === portalWindowId && state.preferences.sourceKind === "app"
+           ? "screen"
+           : state.preferences.sourceKind;
    const source =
       state.preferences.sourceKind === "auto" && (findingGames || (state.recorder.sourceKind === "app" && !auto.previewApplication))
          ? undefined
