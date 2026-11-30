@@ -106,6 +106,28 @@ def source_identity(record):
     return match[1], match[2] or record["Version"]
 
 
+@lru_cache(maxsize=1)
+def source_pins():
+    """Reviewed digests of Launchpad files that nothing else authenticates: .changes, .dsc and .buildinfo.
+
+    A pin makes such a file content-addressed, so the verified download cache can hold it and a later
+    run survives a Launchpad outage. Bytes that differ from a pin are refused. A file without a pin is
+    fetched from Launchpad on every run. See scripts/pin-linux-sources.py.
+    """
+    pins = json.loads(Path(__file__).with_name("linux-source-pins.json").read_text())
+    for url, pin in pins.items():
+        if not url.startswith("https://launchpad.net/") or set(pin) != {"sha256", "size"} or not re.fullmatch(r"[a-f0-9]{64}", pin["sha256"]) or type(pin["size"]) is not int or pin["size"] < 1:
+            raise ValueError(f"Invalid source pin for {url}")
+    return pins
+
+
+def download_pinned(url, target):
+    pin = source_pins().get(url)
+    if pin is None:
+        print(f"Unpinned source metadata: {url}", flush=True)
+    download(url, target, pin and pin["sha256"], pin and pin["size"])
+
+
 _download_locks = {}
 _download_guard = threading.Lock()
 
@@ -213,7 +235,7 @@ def historical_inputs(root, owner, version, series="noble"):
     if build["source_package_name"] != source or build["source_package_version"] != source_version:
         raise ValueError("Official build identity disagrees with package publication")
     (folder / "build.json").write_text(json.dumps(build, indent=2) + "\n")
-    download(build["changesfile_url"], folder / "binary.changes", None)
+    download_pinned(build["changesfile_url"], folder / "binary.changes")
     changes = next(record for record in paragraphs((folder / "binary.changes").read_text()) if "Checksums-Sha256" in record)
     binary_name = owner.split(":", 1)[0]
     binary_files = [line.split() for line in changes["Checksums-Sha256"].splitlines() if line.strip() and line.split()[-1].startswith(binary_name + "_") and re.search(r"_(?:" + ubuntu_architecture() + r"|all)\.deb$", line.split()[-1])]
@@ -230,13 +252,13 @@ def historical_inputs(root, owner, version, series="noble"):
     urls = {urllib.parse.unquote(url.rsplit("/", 1)[1]): url for url in urls_list}
     dsc_url = next(url for url in urls_list if url.endswith(".dsc"))
     dsc_file = folder / archive_name(urllib.parse.unquote(dsc_url.rsplit("/", 1)[1]))
-    download(dsc_url, dsc_file, None)
+    download_pinned(dsc_url, dsc_file)
     source_record = next(record for record in paragraphs(dsc_file.read_text()) if "Checksums-Sha256" in record)
     if source_record["Source"] != source or source_record["Version"] != source_version:
         raise ValueError("Official source .dsc identifies a different source version")
     source_record["Checksums-Sha256"] += f"\n{digest(dsc_file)} {dsc_file.stat().st_size} {dsc_file.name}"
     if build.get("buildinfo_url"):
-        download(build["buildinfo_url"], folder / "binary.buildinfo", None)
+        download_pinned(build["buildinfo_url"], folder / "binary.buildinfo")
     binary = {"Package": binary_name, "Version": version, "Source": f"{source} ({source_version})", "Filename": binary_file, "SHA256": binary_sha, "Size": int(binary_size)}
     return binary, source_record, binary_url, urls
 

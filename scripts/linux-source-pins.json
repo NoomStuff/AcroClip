@@ -1,0 +1,174 @@
+{
+   "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/alsa-lib/1.2.11-1ubuntu0.3/alsa-lib_1.2.11-1ubuntu0.3.dsc": {
+      "sha256": "0d259dcaefe6a5579e60da930d665480cfdb026278dc7440dfea9bbd4a8f8645",
+      "size": 3034
+   },
+   "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/binutils/2.42-4ubuntu2.10/binutils_2.42-4ubuntu2.10.dsc": {
+      "sha256": "a14a8e2efdb3566955476bccd2248cebed5cf2a2f5d28e223d08200ec1a18d75",
+      "size": 10152
+   },
+   "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/expat/2.6.1-2ubuntu0.6/expat_2.6.1-2ubuntu0.6.dsc": {
+      "sha256": "d1a0cb48d939de61f2121669c941664b844d9a1adf9d8db28e000489df665070",
+      "size": 1474
+   },
+   "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/ffmpeg/7:6.1.1-3ubuntu5/ffmpeg_6.1.1-3ubuntu5.dsc": {
+      "sha256": "a10fbc05d525244502b2e66634ce1c0d8dd7e5d042a69ec4548dfa661f149774",
+      "size": 6459
+   },
+   "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/gconf/3.2.6-4ubuntu1/gconf_3.2.6-4ubuntu1.dsc": {
+      "sha256": "4b6c4632c430e1e4c904b604487efe9bf485fca93dcd249fbdf9d55b63d45b75",
+      "size": 2538
+   },
+   "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/krb5/1.20.1-6ubuntu2.10/krb5_1.20.1-6ubuntu2.10.dsc": {
+      "sha256": "58839693f92867ecb31e253dc61198a94166f17da3afb1f9b740dc112f511a4b",
+      "size": 3890
+   },
+   "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libappindicator/12.10.1+18.04.20200408.1-0ubuntu1/libappindicator_12.10.1+18.04.20200408.1-0ubuntu1.dsc": {
+      "sha256": "067b7f80dc97708390ee335b49b98d969122ca324be847d6814d9ca3bdd59326",
+      "size": 3492
+   },
+   "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libindicator/16.10.0+18.04.20180321.1-0ubuntu1/libindicator_16.10.0+18.04.20180321.1-0ubuntu1.dsc": {
+      "sha256": "27b0725d489bcea5420399896821a4d61b74562acc6554014a9332c8b176b917",
+      "size": 2780
+   },
+   "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libnotify/0.7.7-3ubuntu0.18.04.1/libnotify_0.7.7-3ubuntu0.18.04.1.dsc": {
+      "sha256": "660792a687f93da02e4dbdd7312313ecc8dba46778cc2415f42885d98bf4e1b5",
+      "size": 2893
+   },
+   "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libplacebo/6.338.2-2build1/libplacebo_6.338.2-2build1.dsc": {
+      "sha256": "0dcf296eccbde692802d16cb51fcbd3bc386e76a069609fd36f319b399492796",
+      "size": 2433
+   },
+   "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/librsvg/2.58.0+dfsg-1ubuntu0.1/librsvg_2.58.0+dfsg-1ubuntu0.1.dsc": {
+      "sha256": "dc959df4d45544f4ea91594d239d0e66dcc9592a905a9db753a16c45c201bf3f",
+      "size": 2578
+   },
+   "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libxss/1:1.2.2-1/libxss_1.2.2-1.dsc": {
+      "sha256": "22379490d80d7661c793f0f016a5e12255fdb53a0b2b58b6fe14afa805fcac3f",
+      "size": 2042
+   },
+   "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libxtst/2:1.2.3-1/libxtst_1.2.3-1.dsc": {
+      "sha256": "979f05e505ea319c3f75955e10345338f77a512f5a6a0a887d6f4633d6bd4633",
+      "size": 2243
+   },
+   "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/rust-rav1e/0.7.1-2/rust-rav1e_0.7.1-2.dsc": {
+      "sha256": "6ba1ef133e54029260dfd2290155167d47b51bd7819f13f7d1540d987fd861d5",
+      "size": 4309
+   },
+   "https://launchpad.net/ubuntu/+source/binutils/2.42-4ubuntu2.10/+build/32324448/+files/binutils_2.42-4ubuntu2.10_amd64.buildinfo": {
+      "sha256": "8dcaeb49a787f3f57fd57804d790655618a68dd36b2b214c47df4bdcd4c5fc02",
+      "size": 46687
+   },
+   "https://launchpad.net/ubuntu/+source/binutils/2.42-4ubuntu2.10/+build/32324448/+files/binutils_2.42-4ubuntu2.10_amd64.changes": {
+      "sha256": "cb8f80d004b2f938b6bc7d96f181e9089f670259c4c2e59bc480bd9d88e21fab",
+      "size": 31466
+   },
+   "https://launchpad.net/ubuntu/+source/ffmpeg/7:6.1.1-3ubuntu5/+build/28027648/+files/ffmpeg_6.1.1-3ubuntu5_amd64.buildinfo": {
+      "sha256": "6563c1d8efe989277221d4192e997ad67e9741a96d01a3acf1d287f1c767a81f",
+      "size": 35800
+   },
+   "https://launchpad.net/ubuntu/+source/ffmpeg/7:6.1.1-3ubuntu5/+build/28027648/+files/ffmpeg_6.1.1-3ubuntu5_amd64.changes": {
+      "sha256": "8a12736663283567adde9c7ba11a8976064332c6896c04cf1bc470559ae7df48",
+      "size": 14164
+   },
+   "https://launchpad.net/ubuntu/+source/gconf/3.2.6-4ubuntu1/+build/12737115/+files/gconf_3.2.6-4ubuntu1_amd64.buildinfo": {
+      "sha256": "2a11a3a03bf909d491bf58d6edd7c8e3bfed63cd85794b8c5aadef8d0600903b",
+      "size": 19473
+   },
+   "https://launchpad.net/ubuntu/+source/gconf/3.2.6-4ubuntu1/+build/12737115/+files/gconf_3.2.6-4ubuntu1_amd64.changes": {
+      "sha256": "22adafe83277c95b42048ca6d7f916987ca753a854c66f42935849bda7b1ba9f",
+      "size": 8173
+   },
+   "https://launchpad.net/ubuntu/+source/krb5/1.20.1-6ubuntu2.10/+build/33544820/+files/krb5_1.20.1-6ubuntu2.10_amd64.buildinfo": {
+      "sha256": "26fad3973c3f8e801130818da2348ce127e0331457719cd80862a98e0c162715",
+      "size": 23549
+   },
+   "https://launchpad.net/ubuntu/+source/krb5/1.20.1-6ubuntu2.10/+build/33544820/+files/krb5_1.20.1-6ubuntu2.10_amd64.changes": {
+      "sha256": "192ce56d1fe1f10db50a46e613884ecc3f0552c817959469f8e0993299607ab1",
+      "size": 13267
+   },
+   "https://launchpad.net/ubuntu/+source/libnotify/0.7.7-3ubuntu0.18.04.1/+build/23783525/+files/libnotify_0.7.7-3ubuntu0.18.04.1_amd64.buildinfo": {
+      "sha256": "dafffaf7e6c14740c73582f19fe4aba6af27f743ffbb12a080331d110614ee36",
+      "size": 18519
+   },
+   "https://launchpad.net/ubuntu/+source/libnotify/0.7.7-3ubuntu0.18.04.1/+build/23783525/+files/libnotify_0.7.7-3ubuntu0.18.04.1_amd64.changes": {
+      "sha256": "60a068cd339cb92c37fde4ccaf988d5a24f427f05c54ebfbf142722e9a37c093",
+      "size": 3755
+   },
+   "https://launchpad.net/ubuntu/+source/libplacebo/6.338.2-2build1/+build/27981378/+files/libplacebo_6.338.2-2build1_amd64.buildinfo": {
+      "sha256": "ab08404e9a1680a32b3df748df9754bb68780c901e29e15c1c2ef03c8ccca768",
+      "size": 11154
+   },
+   "https://launchpad.net/ubuntu/+source/libplacebo/6.338.2-2build1/+build/27981378/+files/libplacebo_6.338.2-2build1_amd64.changes": {
+      "sha256": "bf2c76b58e53dc73d9108f3f2a08b35849d370726de4f46fc8f2e99cd389a4ee",
+      "size": 1991
+   },
+   "https://launchpad.net/ubuntu/+source/libxss/1:1.2.2-1/+build/3475592/+files/libxss_1.2.2-1_amd64.changes": {
+      "sha256": "db1c501a9f7bcf7bcc7db41e6171fa8adc8bf4289d78c4a2cca3a214cbae640c",
+      "size": 1488
+   },
+   "https://launchpad.net/ubuntu/+source/libxtst/2:1.2.3-1/+build/11525872/+files/libxtst_1.2.3-1_amd64.changes": {
+      "sha256": "838fdbfe2aaf1cf56c301584304cb11125c604222a54a79ced7a87ffe4346c2e",
+      "size": 3189
+   },
+   "https://launchpad.net/ubuntu/+source/rust-rav1e/0.7.1-2/+build/27788419/+files/rust-rav1e_0.7.1-2_amd64.buildinfo": {
+      "sha256": "3c1a8fa2f17fe310a2bfdc8ad871d8b8eca0e31b4fc371db933b65aaedad863e",
+      "size": 20978
+   },
+   "https://launchpad.net/ubuntu/+source/rust-rav1e/0.7.1-2/+build/27788419/+files/rust-rav1e_0.7.1-2_amd64.changes": {
+      "sha256": "de5a5299db9fd08e75526f63c1ae59795c4dfb1b96381c2ee6e1e3a5fb5f8621",
+      "size": 2833
+   },
+   "https://launchpad.net/~ci-train-ppa-service/+archive/ubuntu/3205-deletedppa/+build/14480899/+files/libindicator_16.10.0+18.04.20180321.1-0ubuntu1_amd64.buildinfo": {
+      "sha256": "60fd3159962e1709dbf57a177383ad25355fc26d84fd2918a9605dc7ad26d8e6",
+      "size": 19545
+   },
+   "https://launchpad.net/~ci-train-ppa-service/+archive/ubuntu/3205-deletedppa/+build/14480899/+files/libindicator_16.10.0+18.04.20180321.1-0ubuntu1_amd64.changes": {
+      "sha256": "24db5ca59fe9721bfc3dfce74969837dd677998543b966bc47937c952bb0e3c3",
+      "size": 4815
+   },
+   "https://launchpad.net/~ci-train-ppa-service/+archive/ubuntu/4009-deletedppa1/+build/19141420/+files/libappindicator_12.10.1+18.04.20200408.1-0ubuntu1_amd64.buildinfo": {
+      "sha256": "4175d98770533021a640faafc5f0f218ed83416c7f8bd63cdd094130070114eb",
+      "size": 32972
+   },
+   "https://launchpad.net/~ci-train-ppa-service/+archive/ubuntu/4009-deletedppa1/+build/19141420/+files/libappindicator_12.10.1+18.04.20200408.1-0ubuntu1_amd64.changes": {
+      "sha256": "ed22053834fb85550193678536868e1da59f05fc331bb97bd1b3f23ceabe1df4",
+      "size": 6696
+   },
+   "https://launchpad.net/~gol-d-ace/+archive/ubuntu/obsstudio/+build/33424245/+files/obs-studio_32.2.0-0obsproject1~noble_amd64.buildinfo": {
+      "sha256": "082cc7090131681128cc0c14085881ec60c86f44051a5e02510f29ad5532ec6b",
+      "size": 26314
+   },
+   "https://launchpad.net/~gol-d-ace/+archive/ubuntu/obsstudio/+build/33424245/+files/obs-studio_32.2.0-0obsproject1~noble_amd64.changes": {
+      "sha256": "df7f29ce9a91a5907f0ae1898cdcfbcd92f6c549d8bff2f8267a685cadbcbb01",
+      "size": 1512
+   },
+   "https://launchpad.net/~obsproject/+archive/ubuntu/obs-studio/+sourcefiles/obs-studio/32.2.0-0obsproject1~noble/obs-studio_32.2.0-0obsproject1~noble.dsc": {
+      "sha256": "98d49e2e1232b4be3c6787d692230612352f2138af99dacc5d6c0b81414d4a0e",
+      "size": 2583
+   },
+   "https://launchpad.net/~ubuntu-security-proposed/+archive/ubuntu/ppa/+build/33385554/+files/alsa-lib_1.2.11-1ubuntu0.3_amd64.buildinfo": {
+      "sha256": "ce8d115ceb7dd659ccf31812aa8279a48f0be6db0172a19d46e44244c0704a72",
+      "size": 12126
+   },
+   "https://launchpad.net/~ubuntu-security-proposed/+archive/ubuntu/ppa/+build/33385554/+files/alsa-lib_1.2.11-1ubuntu0.3_amd64.changes": {
+      "sha256": "1befb7c606dabdd891ee2166bcc7fad316f84e22d430d2ad6f9c451a148609bf",
+      "size": 4847
+   },
+   "https://launchpad.net/~ubuntu-security-proposed/+archive/ubuntu/ppa/+build/33618862/+files/expat_2.6.1-2ubuntu0.6_amd64.buildinfo": {
+      "sha256": "e0a242eaf7d6fbc26199c2cc762a45d73b37bb0961b54342cf9b0b0310d2e2cf",
+      "size": 8837
+   },
+   "https://launchpad.net/~ubuntu-security-proposed/+archive/ubuntu/ppa/+build/33618862/+files/expat_2.6.1-2ubuntu0.6_amd64.changes": {
+      "sha256": "9df90a110c0b505a5a109e5e34544d9fe2ded7c4e1569344f4ff1495be0636b9",
+      "size": 6316
+   },
+   "https://launchpad.net/~ubuntu-security-proposed/+archive/ubuntu/ppa/+build/33815280/+files/librsvg_2.58.0+dfsg-1ubuntu0.1_amd64.buildinfo": {
+      "sha256": "ddd92783df7bb8610b54506ab867e69abe94d4d63c1deae79c6b4ac7331ba1a2",
+      "size": 16980
+   },
+   "https://launchpad.net/~ubuntu-security-proposed/+archive/ubuntu/ppa/+build/33815280/+files/librsvg_2.58.0+dfsg-1ubuntu0.1_amd64.changes": {
+      "sha256": "28fc86b8ba6d1bf456bf79e43ab9eb53cf2f463b4f6067f05dd0c93f483af807",
+      "size": 5407
+   }
+}
