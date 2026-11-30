@@ -68,7 +68,25 @@ else()
   pkg_check_modules(PULSE REQUIRED IMPORTED_TARGET libpulse)
   pkg_check_modules(WAYLAND REQUIRED IMPORTED_TARGET wayland-client)
   pkg_check_modules(GIO REQUIRED IMPORTED_TARGET gio-2.0)
-  target_sources(acroclip-recorder PRIVATE x11-compat.cpp linux-app-audio.cpp linux-device-audio.cpp linux-process.cpp linux-preview.cpp wayland/platform.cpp)
+  target_sources(acroclip-recorder PRIVATE x11-compat.cpp linux-app-audio.cpp linux-device-audio.cpp linux-process.cpp linux-preview.cpp wayland/platform.cpp
+    wayland/direct.cpp wayland/image-copy.cpp wayland/compositor-windows.cpp)
+  # Protocol XML is vendored from wayland-protocols 1.50, so every build host generates the same code.
+  find_program(WAYLAND_SCANNER wayland-scanner REQUIRED)
+  set(ACROCLIP_CAPTURE_PROTOCOLS "${CMAKE_CURRENT_BINARY_DIR}/capture-protocols")
+  file(MAKE_DIRECTORY "${ACROCLIP_CAPTURE_PROTOCOLS}")
+  foreach(protocol ext-foreign-toplevel-list-v1 ext-image-capture-source-v1 ext-image-copy-capture-v1 linux-dmabuf-v1 xdg-output-unstable-v1)
+    set(xml "${CMAKE_CURRENT_SOURCE_DIR}/wayland/protocols/${protocol}.xml")
+    set(header "${ACROCLIP_CAPTURE_PROTOCOLS}/${protocol}-client-protocol.h")
+    set(code "${ACROCLIP_CAPTURE_PROTOCOLS}/${protocol}-protocol.c")
+    add_custom_command(
+      OUTPUT "${header}" "${code}"
+      COMMAND "${WAYLAND_SCANNER}" client-header "${xml}" "${header}"
+      COMMAND "${WAYLAND_SCANNER}" private-code "${xml}" "${code}"
+      DEPENDS "${xml}"
+      VERBATIM)
+    target_sources(acroclip-recorder PRIVATE "${header}" "${code}")
+  endforeach()
+  target_include_directories(acroclip-recorder PRIVATE "${ACROCLIP_CAPTURE_PROTOCOLS}")
   target_link_libraries(acroclip-recorder PRIVATE OBS::libobs X11::X11 PkgConfig::XCB PkgConfig::PULSE PkgConfig::WAYLAND PkgConfig::GIO)
   set_target_properties(acroclip-recorder PROPERTIES BUILD_RPATH "$ORIGIN/lib" INSTALL_RPATH "$ORIGIN/lib")
   add_subdirectory(notifications)

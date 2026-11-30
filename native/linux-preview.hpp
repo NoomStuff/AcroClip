@@ -1,4 +1,5 @@
 #pragma once
+#include <obs.h>
 
 namespace acroclip::preview {
 /**
@@ -18,6 +19,7 @@ namespace acroclip::preview {
  */
 /** Opens the preview descriptor. False when the app gave none. */
 bool initialize();
-void show();
+/** Shows the recording canvas, or `source` on its own while nothing records. */
+void show(obs_source_t *source = nullptr);
 void hide();
 } // namespace acroclip::preview

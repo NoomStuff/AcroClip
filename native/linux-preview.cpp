@@ -49,6 +49,8 @@ struct Renderer {
   uint64_t stagedFrame = 0, frame = 0, lastStage = 0;
 } renderer;
 std::atomic<bool> shown{false};
+// Set before the callback is added and cleared after it's gone.
+obs_source_t *alone = nullptr;
 
 void releaseRenderer() {
   gs_stagesurface_destroy(renderer.stage);
@@ -133,6 +135,31 @@ void collect() {
   }
 }
 
+void drawCanvas(gs_texture_t *source, uint32_t width, uint32_t height, double scale) {
+  const uint32_t baseWidth = gs_texture_get_width(source), baseHeight = gs_texture_get_height(source);
+  // The same area downscale and sRGB handling libOBS uses for a scaled output.
+  gs_effect_t *effect = obs_get_base_effect(scale < 1.0 ? OBS_EFFECT_AREA : OBS_EFFECT_DEFAULT);
+  if (gs_eparam_t *base = gs_effect_get_param_by_name(effect, "base_dimension")) {
+    vec2 value;
+    vec2_set(&value, float(baseWidth), float(baseHeight));
+    gs_effect_set_vec2(base, &value);
+  }
+  if (gs_eparam_t *inverse = gs_effect_get_param_by_name(effect, "base_dimension_i")) {
+    vec2 value;
+    vec2_set(&value, 1.f / float(baseWidth), 1.f / float(baseHeight));
+    gs_effect_set_vec2(inverse, &value);
+  }
+  gs_ortho(0.f, float(width), 0.f, float(height), -100.f, 100.f);
+  gs_effect_set_texture_srgb(gs_effect_get_param_by_name(effect, "image"), source);
+  const bool previousSrgb = gs_framebuffer_srgb_enabled();
+  gs_enable_framebuffer_srgb(true);
+  gs_enable_blending(false);
+  while (gs_effect_loop(effect, "Draw"))
+    gs_draw_sprite(source, 0, width, height);
+  gs_enable_blending(true);
+  gs_enable_framebuffer_srgb(previousSrgb);
+}
+
 // Draws the main texture, which libOBS has just rendered for the encoder, into
 // a small texture and stages it for readback. It runs on every frame but works
 // on about 15 a second; the encoder's frames are untouched.
@@ -145,10 +172,11 @@ void rendered(void *) {
   const uint64_t now = os_gettime_ns();
   if (renderer.staged || channel.broken || (renderer.lastStage && now - renderer.lastStage < frameIntervalNs))
     return;
-  gs_texture_t *source = obs_get_main_texture();
-  if (!source)
+  gs_texture_t *source = alone ? nullptr : obs_get_main_texture();
+  if (!source && !alone)
     return;
-  const uint32_t baseWidth = gs_texture_get_width(source), baseHeight = gs_texture_get_height(source);
+  const uint32_t baseWidth = alone ? obs_source_get_width(alone) : gs_texture_get_width(source);
+  const uint32_t baseHeight = alone ? obs_source_get_height(alone) : gs_texture_get_height(source);
   if (baseWidth < 16 || baseHeight < 16)
     return;
   const double scale = std::min({1.0, double(maximumWidth) / baseWidth, double(maximumHeight) / baseHeight});
@@ -171,27 +199,19 @@ void rendered(void *) {
   gs_texrender_reset(renderer.texrender);
   if (!gs_texrender_begin(renderer.texrender, width, height))
     return;
-  // The same area downscale and sRGB handling libOBS uses for a scaled output.
-  gs_effect_t *effect = obs_get_base_effect(scale < 1.0 ? OBS_EFFECT_AREA : OBS_EFFECT_DEFAULT);
-  if (gs_eparam_t *base = gs_effect_get_param_by_name(effect, "base_dimension")) {
-    vec2 value;
-    vec2_set(&value, float(baseWidth), float(baseHeight));
-    gs_effect_set_vec2(base, &value);
-  }
-  if (gs_eparam_t *inverse = gs_effect_get_param_by_name(effect, "base_dimension_i")) {
-    vec2 value;
-    vec2_set(&value, 1.f / float(baseWidth), 1.f / float(baseHeight));
-    gs_effect_set_vec2(inverse, &value);
-  }
-  gs_ortho(0.f, float(width), 0.f, float(height), -100.f, 100.f);
-  gs_effect_set_texture_srgb(gs_effect_get_param_by_name(effect, "image"), source);
-  const bool previousSrgb = gs_framebuffer_srgb_enabled();
-  gs_enable_framebuffer_srgb(true);
-  gs_enable_blending(false);
-  while (gs_effect_loop(effect, "Draw"))
-    gs_draw_sprite(source, 0, width, height);
-  gs_enable_blending(true);
-  gs_enable_framebuffer_srgb(previousSrgb);
+  if (alone) {
+    vec4 black;
+    vec4_set(&black, 0.f, 0.f, 0.f, 1.f);
+    gs_clear(GS_CLEAR_COLOR, &black, 0.f, 0);
+    gs_ortho(0.f, float(baseWidth), 0.f, float(baseHeight), -100.f, 100.f);
+    const bool previousLinear = gs_set_linear_srgb(false);
+    gs_blend_state_push();
+    gs_blend_function(GS_BLEND_ONE, GS_BLEND_ZERO);
+    obs_source_video_render(alone);
+    gs_blend_state_pop();
+    gs_set_linear_srgb(previousLinear);
+  } else
+    drawCanvas(source, width, height, scale);
   gs_texrender_end(renderer.texrender);
   gs_stage_texture(renderer.stage, gs_texrender_get_texture(renderer.texrender));
   renderer.staged = true;
@@ -225,11 +245,19 @@ void hide() {
   obs_enter_graphics();
   releaseRenderer();
   obs_leave_graphics();
+  if (alone) {
+    obs_source_dec_showing(alone);
+    obs_source_release(alone);
+  }
+  alone = nullptr;
 }
 
-void show() {
+void show(obs_source_t *source) {
   if (channel.fd < 0 || channel.broken || shown.exchange(true))
     return;
+  alone = source ? obs_source_get_ref(source) : nullptr;
+  if (alone)
+    obs_source_inc_showing(alone);
   obs_add_main_rendered_callback(rendered, nullptr);
 }
 } // namespace acroclip::preview

@@ -41,6 +41,7 @@
 #include "linux-preview.hpp"
 #include "linux-process.hpp"
 #include "wayland/platform.hpp"
+#include "wayland/direct.hpp"
 #include "x11-compat.hpp"
 #include <X11/Xlib.h>
 #include <obs-nix-platform.h>
@@ -108,7 +109,63 @@ bool x11Available(uintptr_t window, uint32_t pid, bool requireVisible = true) {
   free(reply);
   return available;
 }
+// Null when the window's process cannot be identified.
+nlohmann::json linuxCandidate(uint64_t window, const std::string &name,
+                              uint32_t pid, bool foreground, bool fullscreen) {
+  std::error_code error;
+  auto executable = std::filesystem::read_symlink(
+      "/proc/" + std::to_string(pid) + "/exe", error);
+  if (error)
+    return nullptr;
+  nlohmann::json candidate = {
+      {"id", "window:" + std::to_string(window) + ":0"},
+      {"name", name},
+      {"executable", executable.string()},
+      {"pid", pid},
+      {"foreground", foreground},
+      {"fullscreen", fullscreen}};
+  auto arguments = linuxProcessArguments(pid, executable);
+  if (!arguments.empty()) {
+    try {
+      // Linux argv is byte-oriented. Invalid UTF-8 must not break the
+      // JSON command channel or create a guessed catalog match.
+      nlohmann::json(arguments).dump();
+      candidate["arguments"] = arguments;
+    } catch (const nlohmann::json::exception &) {
+    }
+  }
+  if (auto image = wineProcessImage(pid, executable)) {
+    candidate["executable"] = image->executable.string();
+    candidate["runtime"] = "wine";
+    candidate["runtimeExecutable"] = image->runtimeExecutable.string();
+  }
+  return candidate;
+}
+// Set while this desktop lets AcroClip list and capture its screens itself.
+std::unique_ptr<acroclip::wayland::DirectProvider> direct;
+bool directWindows() { return direct && direct->capturesWindows(); }
+bool windowAvailable(uintptr_t window, uint32_t pid,
+                     bool requireVisible = true) {
+  if (window && directWindows())
+    return direct->windowAvailable(window, pid);
+  return x11Available(window, pid, requireVisible);
+}
 nlohmann::json captureCandidates() {
+  if (directWindows()) {
+    nlohmann::json result = nlohmann::json::array();
+    for (const auto &window : direct->windows()) {
+      auto candidate = linuxCandidate(window.handle, window.title, window.pid,
+                                      window.foreground, window.fullscreen);
+      if (candidate.is_null())
+        continue;
+      candidate["desktopId"] = window.appId;
+      if (window.width > 0 && window.height > 0)
+        candidate["pixelSize"] = {{"width", window.width},
+                                  {"height", window.height}};
+      result.push_back(std::move(candidate));
+    }
+    return result;
+  }
   std::lock_guard<std::mutex> lock(xcbMutex);
   nlohmann::json result = nlohmann::json::array();
   if (!candidateConnection || xcb_connection_has_error(candidateConnection) ||
@@ -147,11 +204,6 @@ nlohmann::json captureCandidates() {
       auto pid = cardinal(window, "_NET_WM_PID");
       if (!pid || name.empty())
         continue;
-      std::error_code error;
-      auto executable = std::filesystem::read_symlink(
-          "/proc/" + std::to_string(pid) + "/exe", error);
-      if (error)
-        continue;
       auto *geometry = xcb_get_geometry_reply(
           candidateConnection, xcb_get_geometry(candidateConnection, window),
           nullptr);
@@ -166,29 +218,10 @@ nlohmann::json captureCandidates() {
                         geometry->height >= screen->height_in_pixels;
       free(geometry);
       free(position);
-      nlohmann::json candidate = {
-          {"id", "window:" + std::to_string(window) + ":0"},
-          {"name", name},
-          {"executable", executable.string()},
-          {"pid", pid},
-          {"foreground", foreground == window},
-          {"fullscreen", fullscreen}};
-      auto arguments = linuxProcessArguments(pid, executable);
-      if (!arguments.empty()) {
-        try {
-          // Linux argv is byte-oriented. Invalid UTF-8 must not break the
-          // JSON command channel or create a guessed catalog match.
-          nlohmann::json(arguments).dump();
-          candidate["arguments"] = arguments;
-        } catch (const nlohmann::json::exception &) {
-        }
-      }
-      if (auto image = wineProcessImage(pid, executable)) {
-        candidate["executable"] = image->executable.string();
-        candidate["runtime"] = "wine";
-        candidate["runtimeExecutable"] = image->runtimeExecutable.string();
-      }
-      result.push_back(std::move(candidate));
+      auto candidate = linuxCandidate(window, name, pid, foreground == window,
+                                      fullscreen);
+      if (!candidate.is_null())
+        result.push_back(std::move(candidate));
     }
   }
   return result;
@@ -364,10 +397,10 @@ const char *desktopType() {
   return "pulse_output_capture";
 #endif
 }
-void idleVideo() {
+void idleVideo(uint32_t fps = 1) {
   obs_video_info info{};
   info.graphics_module = graphicsModule();
-  info.fps_num = 1;
+  info.fps_num = fps;
   info.fps_den = 1;
   info.base_width = 16;
   info.base_height = 16;
@@ -537,24 +570,67 @@ private:
   bool bufferedScreen = false;
 #ifdef __linux__
   std::shared_ptr<acroclip::wayland::Capture> portalCapture;
+  // Set instead of portalCapture while the desktop's own capture records.
+  std::shared_ptr<acroclip::wayland::DirectCapture> directCapture;
   // The last portal screen while another source records. Auto switches back to
   // it without asking the user to pick the screen again. Out of the scene, OBS
   // hides the source, which pauses its stream.
   std::shared_ptr<acroclip::wayland::Capture> parkedPortal;
   /** The app's Capture page shows the preview. */
   bool previewWanted = false;
+  // While nothing records, the preview shows the chosen screen or window on its own.
+  json previewTarget;
+  std::shared_ptr<acroclip::wayland::DirectCapture> previewCapture;
+  uint64_t foregroundChecked = 0;
+  bool foregroundFullscreen = false;
+  std::shared_ptr<acroclip::wayland::DirectCapture> openDirect(const std::string &kind, const json &c) {
+    const std::string id = c.value("sourceId", "");
+    if (kind == "screen") {
+      if (id.rfind("screen:", 0) != 0)
+        throw std::runtime_error("The selected screen is unavailable");
+      return direct->openScreen(id.substr(7), fps);
+    }
+    if (id.rfind("window:", 0) != 0)
+      throw std::runtime_error("The selected application is unavailable");
+    const uint64_t handle = std::stoull(id.substr(7));
+    if (!direct->windowAvailable(handle, c.value("pid", uint32_t(0))))
+      throw std::runtime_error("The selected application is unavailable or changed");
+    return direct->openWindow(handle, fps);
+  }
+  void endIdlePreview() {
+    if (!previewCapture)
+      return;
+    acroclip::preview::hide();
+    previewCapture.reset();
+    obs_wait_for_destroy_queue();
+    if (!scene)
+      idleVideo();
+  }
   void syncPreview() {
+    const bool recording = scene != nullptr;
+    const bool idle = previewWanted && !recording && direct && previewTarget.is_object();
+    if (!idle)
+      endIdlePreview();
     // The temporary profile before the source reports its size is not worth showing.
-    if (previewWanted && scene && !waitingForPresetSize)
+    if (previewWanted && recording && !waitingForPresetSize)
       acroclip::preview::show();
-    else
+    else if (!idle)
       acroclip::preview::hide();
+    if (!idle || previewCapture)
+      return;
+    previewCapture = openDirect(previewTarget.value("sourceKind", "screen"), previewTarget);
+    idleVideo(15);
+    acroclip::preview::show(previewCapture->source());
   }
 #endif
 public:
 #ifdef __linux__
-  void preview(bool wanted) {
-    previewWanted = wanted;
+  void preview(const json &c) {
+    previewWanted = c.value("shown", false);
+    const json target = c.contains("target") ? c["target"] : json();
+    if (target != previewTarget)
+      endIdlePreview();
+    previewTarget = target;
     syncPreview();
   }
 #endif
@@ -713,6 +789,8 @@ private:
     std::atomic_store(&portalCapture,
                       std::shared_ptr<acroclip::wayland::Capture>{});
     parkedPortal.reset();
+    std::atomic_store(&directCapture,
+                      std::shared_ptr<acroclip::wayland::DirectCapture>{});
 #endif
     item = nullptr;
     obs_wait_for_destroy_queue();
@@ -754,8 +832,16 @@ public:
     release();
     // A normal stop keeps OBS ready for monitoring and another recording.
     // Process shutdown must not initialize a fresh graphics pipeline.
-    if (!shuttingDown)
+    if (!shuttingDown) {
       idleVideo();
+#ifdef __linux__
+      try {
+        syncPreview();
+      } catch (const std::exception &error) {
+        blog(LOG_INFO, "Preview: %s", error.what());
+      }
+#endif
+    }
   }
 private:
   bool targetAvailable() {
@@ -828,6 +914,10 @@ private:
     return acroclip::macos::targetAvailable(targetWindow.load());
 #endif
 #ifdef __linux__
+    if (const auto opened = std::atomic_load(&directCapture))
+      return opened->working() &&
+             (screenCapture ||
+              direct->windowAvailable(targetWindow.load(), targetProcess.load()));
     if (acroclip::wayland::enabled() && screenCapture) {
       auto portal = std::atomic_load(&portalCapture);
       return portal && portal->health().working();
@@ -860,7 +950,9 @@ private:
 #endif
       if (imageReady) try {
 #ifdef __linux__
-        if (acroclip::wayland::enabled() && screenCapture) {
+        if (const auto opened = std::atomic_load(&directCapture)) {
+          if (!opened->working()) return;
+        } else if (acroclip::wayland::enabled() && screenCapture) {
           auto portal=std::atomic_load(&portalCapture);
           if (!portal || !portal->health().working()) return;
         }
@@ -1410,7 +1502,7 @@ private:
     if (extra.application) {
       auto error = applicationAudioError(extra.application);
       if (!error.empty()) return error;
-      if (!x11Available(extra.window, extra.pid, false)) return extra.name + " is unavailable";
+      if (!windowAvailable(extra.window, extra.pid, false)) return extra.name + " is unavailable";
     }
 #elif defined(__APPLE__)
     auto error = acroclip::macos::audioError(extra.source, extra.window, extra.pid);
@@ -1721,7 +1813,7 @@ private:
           type = "wasapi_process_output_capture";
 #elif defined(__linux__)
           data.reset();
-          if (!x11Available(extra.window, extra.pid, false))
+          if (!windowAvailable(extra.window, extra.pid, false))
             throw std::runtime_error("The application audio target changed");
           extra.application = createApplicationAudio(extra.pid, mask);
           extra.source = applicationAudioSource(extra.application);
@@ -2269,7 +2361,7 @@ public:
     if (kind == "auto")
       kind = c.value("resolvedKind", "waiting");
 #ifdef __linux__
-    if (acroclip::wayland::enabled()) {
+    if (acroclip::wayland::enabled() && !direct) {
       if (kind == "screen" && c.value("sourceId", "") != "portal:screen")
         throw std::runtime_error(
             "Wayland screen recording requires the system screen picker");
@@ -2296,6 +2388,10 @@ public:
           obs_source_release(capture);
         capture = nullptr;
       }
+#ifdef __linux__
+      std::atomic_store(&directCapture,
+                        std::shared_ptr<acroclip::wayland::DirectCapture>{});
+#endif
       {
         std::lock_guard<std::mutex> audioLock(audioSourcesMutex);
 #ifdef __linux__
@@ -2328,6 +2424,7 @@ public:
     std::string nextDisplayIdentity;
 #ifdef __linux__
     std::shared_ptr<acroclip::wayland::Capture> nextPortal;
+    std::shared_ptr<acroclip::wayland::DirectCapture> nextDirect;
 #endif
 #ifdef _WIN32
     if (kind == "screen") {
@@ -2449,7 +2546,10 @@ public:
 #elif defined(__APPLE__)
     next = acroclip::macos::createCapture(c);
 #elif defined(__linux__)
-    if (acroclip::wayland::enabled() && kind == "screen") {
+    if (direct && (kind == "screen" || (kind == "app" && directWindows()))) {
+      nextDirect = openDirect(kind, c);
+      next = obs_source_get_ref(nextDirect->source());
+    } else if (acroclip::wayland::enabled() && kind == "screen") {
       // Choosing another screen asks the portal again, without the old token.
       const bool choose = c.value("portalChoose", false);
       auto reusable = choose ? nullptr : std::atomic_load(&portalCapture);
@@ -2588,7 +2688,9 @@ public:
     }
 #endif
 #ifdef __linux__
-    if (target) {
+    if (target && nextDirect) {
+      targetPid = c.value("pid", uint32_t(0));
+    } else if (target) {
       std::lock_guard<std::mutex> lock(xcbMutex);
       targetPid = cardinal(uint32_t(target), "_NET_WM_PID");
     }
@@ -2683,6 +2785,7 @@ public:
       if (auto previous = std::atomic_load(&portalCapture))
         parkedPortal = std::move(previous);
     std::atomic_store(&portalCapture, std::move(nextPortal));
+    std::atomic_store(&directCapture, std::move(nextDirect));
 #endif
     item = obs_scene_add(scene, capture);
     placeItem();
@@ -2786,6 +2889,9 @@ private:
           "The graphics driver could not initialize recording");
   }
   void initializeSession(const json &c) {
+#ifdef __linux__
+    endIdlePreview();
+#endif
     release();
     sessionConfiguration = c;
     configureDesktopExclusions(c);
@@ -3054,7 +3160,18 @@ public:
     std::string portalToken;
     bool portalPicking = false;
 #ifdef __linux__
-    if (acroclip::wayland::enabled() && screenCapture) {
+    if (direct) {
+      const auto now = os_gettime_ns();
+      if (directWindows() && now - foregroundChecked > 1000000000ULL) {
+        foregroundChecked = now;
+        foregroundFullscreen = false;
+        for (const auto &window : direct->windows())
+          foregroundFullscreen = foregroundFullscreen || (window.foreground && window.fullscreen);
+      }
+      fullscreen = foregroundFullscreen;
+      if (const auto opened = std::atomic_load(&directCapture))
+        captureError = opened->message();
+    } else if (acroclip::wayland::enabled() && screenCapture) {
       auto portal = std::atomic_load(&portalCapture);
       if (portal) {
         const auto health = portal->health();
@@ -3371,7 +3488,16 @@ int main(int argc, char **argv) {
       acroclip::wayland::loadModule(
           (root / "obs-plugins/linux-pipewire.so").string(),
           (root / "data/obs-plugins/linux-pipewire").string());
-      if (!acroclip::wayland::screenAvailable())
+      // The desktop's own capture first. Its source list needs no system dialog.
+      if (!std::getenv("ACROCLIP_NATIVE_TEST_PORTAL")) {
+        direct = acroclip::wayland::connectImageCopy();
+        if (!direct)
+          direct = acroclip::wayland::connectPlasma();
+      }
+      if (direct)
+        blog(LOG_INFO, "Direct capture through %s, %s", direct->name(),
+             direct->capturesWindows() ? "screens and windows" : "screens only");
+      else if (!acroclip::wayland::screenAvailable())
         throw std::runtime_error("The system portal cannot share a screen");
     }
 #endif
@@ -3429,15 +3555,16 @@ int main(int argc, char **argv) {
                     {"encoders", hardwareEncoders()}};
 #ifdef __linux__
       if (acroclip::wayland::enabled()) {
-        ready["captureBackend"] = "wayland-portal";
+        ready["captureBackend"] = direct ? "wayland-direct" : "wayland-portal";
         ready["sourceKinds"] = json::array({"screen"});
-        if (candidateConnection &&
-            !xcb_connection_has_error(candidateConnection)) {
+        if (directWindows() ||
+            (candidateConnection &&
+             !xcb_connection_has_error(candidateConnection))) {
           ready["sourceKinds"].push_back("app");
           ready["sourceKinds"].push_back("auto");
-          ready["applicationBackend"] = "xwayland";
+          ready["applicationBackend"] = directWindows() ? "wayland" : "xwayland";
         }
-        ready["portalPicker"] = true;
+        ready["portalPicker"] = !direct;
       }
       ready["preview"] = previewAvailable;
 #endif
@@ -3469,7 +3596,7 @@ int main(int argc, char **argv) {
             r.showMeters(c.value("shown", true));
 #ifdef __linux__
           else if (action == "preview")
-            r.preview(c.value("shown", false));
+            r.preview(c);
 #endif
 #ifdef __linux__
           else if (action == "test-close-portal" &&
@@ -3487,6 +3614,16 @@ int main(int argc, char **argv) {
             std::fflush(stderr);
             std::_Exit(0);
           }
+#ifdef __linux__
+          else if (action == "screens") {
+            json screens = json::array();
+            if (direct)
+              for (const auto &screen : direct->screens())
+                screens.push_back({{"id", screen.id}, {"name", screen.name}, {"x", screen.x}, {"y", screen.y},
+                                   {"width", screen.width}, {"height", screen.height}});
+            emit({{"event", "screens"}, {"screens", screens}});
+          }
+#endif
           else if (action == "candidates") {
 #if defined(_WIN32) || defined(__linux__)
             emit({{"event", "candidates"}, {"windows", captureCandidates()}});
@@ -3571,6 +3708,9 @@ int main(int argc, char **argv) {
         }
       }
     }
+#ifdef __linux__
+    direct.reset();
+#endif
     obs_shutdown();
 #ifdef __linux__
     obsShutdown.initialized = false;
