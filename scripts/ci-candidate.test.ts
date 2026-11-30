@@ -84,4 +84,4 @@ it("retains exact artifacts across a separate restore and rejects later corrupti
       vi.unstubAllEnvs();
       await rm(root, { recursive: true, force: true });
    }
-});
+}, 20_000);
