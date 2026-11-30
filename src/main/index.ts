@@ -41,6 +41,7 @@ import { mergePreferenceChanges, readPreferences, requiresCaptureRestart, splitH
 import type { PreferenceCapture } from "./preferences";
 import { CollectionService, withinRoot } from "./collection";
 import { isValidShortcut, recordingDestination, recordingSourceLabel, samePath } from "./safety";
+import { functionKeyNames, x11Reachable } from "./x11-shortcuts";
 import { bindingFor, globalShortcutProblem, shortcutRegistry, shortcutConflict } from "../shared/shortcuts";
 import type { ShortcutAction } from "../shared/shortcuts";
 import { CaptureClosed, CaptureTimeout, Recorder } from "./recorder";
@@ -1494,6 +1495,10 @@ const portalShortcuts =
               // Desktops remember a cleared key, so a missing start and stop key is a choice. Without this one, saving needs the window.
               if (labels.includes(shortcutLabel("saveClip"))) notice("Save clip has no key. Set one in your desktop's shortcut settings.", true);
            },
+           missing: (labels) => {
+              for (const label of labels)
+                 notice(`${label}: your keyboard layout doesn't offer that key to apps. Choose another in Settings.`, true, "info", "action");
+           },
            unavailable: (reason) => {
               log(`shortcuts: unavailable: ${reason}`, "error");
               notice(
@@ -1511,7 +1516,9 @@ interface GlobalKeys {
 }
 const globalKeys: GlobalKeys = hyprlandShortcuts ??
    portalShortcuts ?? {
-      register: (accelerator, callback) => globalShortcut.register(accelerator, callback),
+      register: (accelerator, callback) =>
+         (process.platform !== "linux" || x11Reachable(accelerator, () => functionKeyNames(helperPath("acroclip-notifier")))) &&
+         globalShortcut.register(accelerator, callback),
       unregister: (accelerator) => globalShortcut.unregister(accelerator),
       unregisterAll: () => globalShortcut.unregisterAll(),
    };

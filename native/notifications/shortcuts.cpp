@@ -1,10 +1,12 @@
 #include "shortcuts.hpp"
+#include "function-keys.hpp"
 #include <gio/gio.h>
 #include <gio/gunixinputstream.h>
 #include <json.hpp>
 #include <unistd.h>
 #include <cstdio>
 #include <functional>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -91,6 +93,8 @@ private:
   GDBusConnection *connection = nullptr;
   GDataInputStream *lines = nullptr;
   std::string session;
+  /** The app's ID for each one sent to the desktop. */
+  std::map<std::string, std::string> requestedIds;
   unsigned sequence = 0;
   /** Only the newest bind's answers count. */
   unsigned generation = 0;
@@ -113,11 +117,38 @@ private:
             std::vector<Shortcut> shortcuts;
             for (const auto &item : command["shortcuts"])
               if (item.is_object()) shortcuts.push_back({item.value("id", ""), item.value("description", ""), item.value("trigger", "")});
+            shortcuts = self->reachable(std::move(shortcuts));
             self->bind(std::move(shortcuts));
           }
           self->readLine();
         },
         this);
+  }
+
+  /** The shortcuts this keyboard layout has a key for, in its own names. The rest are reported. */
+  std::vector<Shortcut> reachable(std::vector<Shortcut> shortcuts) {
+    std::vector<Shortcut> usable;
+    json missing = json::array();
+    requestedIds.clear();
+    for (auto &shortcut : shortcuts) {
+      const std::string trigger = sessionTrigger(shortcut.trigger), requested = shortcut.id;
+      if (trigger.empty()) {
+        missing.push_back(requested);
+        continue;
+      }
+      // The desktop remembers a key by ID, so one it stored under a name no key has needs a new ID.
+      if (trigger != shortcut.trigger) shortcut.id += "@" + trigger;
+      shortcut.trigger = trigger;
+      requestedIds[shortcut.id] = requested;
+      usable.push_back(std::move(shortcut));
+    }
+    if (!missing.empty()) emit({{"event", "missing"}, {"ids", missing}});
+    return usable;
+  }
+
+  std::string requestedId(const char *id) const {
+    const auto found = requestedIds.find(id);
+    return found == requestedIds.end() ? id : found->second;
   }
 
   void closeSession() {
@@ -238,7 +269,7 @@ private:
             while (g_variant_iter_next(&iterator, "(&s@a{sv})", &id, &details)) {
               // GNOME and KDE keep a shortcut whose key the user removed, with an empty trigger.
               const char *trigger = nullptr;
-              if (!g_variant_lookup(details, "trigger_description", "&s", &trigger) || *trigger) ids.push_back(id);
+              if (!g_variant_lookup(details, "trigger_description", "&s", &trigger) || *trigger) ids.push_back(requestedId(id));
               g_variant_unref(details);
             }
             g_variant_unref(bound);
@@ -258,7 +289,7 @@ private:
     const char *handle = nullptr, *id = nullptr;
     g_variant_get_child(parameters, 0, "&o", &handle);
     g_variant_get_child(parameters, 1, "&s", &id);
-    if (session == handle) emit({{"event", "activated"}, {"id", id}});
+    if (session == handle) emit({{"event", "activated"}, {"id", requestedId(id)}});
   }
 };
 } // namespace

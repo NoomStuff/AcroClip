@@ -21,6 +21,8 @@ export interface PortalShortcutEvents {
    asking: () => void;
    /** Shortcuts the desktop left without a key, by label. */
    refused: (labels: string[]) => void;
+   /** Shortcuts on keys the keyboard layout leaves out, by label. Nothing can press those. */
+   missing: (labels: string[]) => void;
    /** The desktop has no shortcut portal, or it failed. */
    unavailable: (reason: string) => void;
    warning: (message: string) => void;
@@ -52,6 +54,7 @@ export class PortalShortcuts {
    private readonly bindings = new Map<string, Binding>();
    /** What the helper last requested. Only a shortcut missing from it needs a new request. */
    private requested = new Set<string>();
+   private missing = new Set<unknown>();
    private child: ShortcutChild | null = null;
    private settle: ReturnType<typeof setTimeout> | null = null;
    private asking: ReturnType<typeof setTimeout> | null = null;
@@ -117,6 +120,7 @@ export class PortalShortcuts {
       try {
          const child = (this.child ??= this.launch());
          this.requested = new Set(wanted.map((binding) => binding.id));
+         this.missing.clear();
          child.stdin.write(`${JSON.stringify({ action: "bind", shortcuts: wanted.map(({ id, description, trigger }) => ({ id, description, trigger })) })}\n`);
       } catch (error) {
          this.fail(error instanceof Error ? error.message : String(error));
@@ -169,6 +173,12 @@ export class PortalShortcuts {
          for (const binding of this.bindings.values()) if (binding.id === event.id) binding.callback();
          return;
       }
+      if (event.event === "missing" && "ids" in event && Array.isArray(event.ids)) {
+         this.missing = new Set<unknown>(event.ids);
+         const labels = [...this.bindings.values()].filter((binding) => this.missing.has(binding.id)).map((binding) => binding.description);
+         if (labels.length) this.events.missing(labels);
+         return;
+      }
       if (event.event === "requested") {
          if (this.asking) clearTimeout(this.asking);
          this.asking = setTimeout(() => {
@@ -194,6 +204,7 @@ export class PortalShortcuts {
    }
 
    private refuse(bindings: Binding[]): void {
-      if (bindings.length) this.events.refused(bindings.map((binding) => binding.description));
+      const refused = bindings.filter((binding) => !this.missing.has(binding.id));
+      if (refused.length) this.events.refused(refused.map((binding) => binding.description));
    }
 }

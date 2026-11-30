@@ -129,6 +129,8 @@ const acceleratorKeys: Record<string, string> = {
 function bindingKey(event: Pick<KeyboardEvent, "code" | "key">): string {
    if (event.code.startsWith("Key")) return event.code.slice(3);
    if (event.code.startsWith("Digit")) return event.code.slice(5);
+   // Linux layouts name F13 to F24 after other functions, and the browser can't read all of those.
+   if (/^F(?:1[3-9]|2[0-4])$/.test(event.code)) return event.code;
    const numpad = numpadKeys[event.code];
    if (numpad && /^[\d.,+\-*/]$/.test(event.key)) return numpad;
    if (!event.key || ["Unidentified", "Dead", "Process"].includes(event.key)) return "";

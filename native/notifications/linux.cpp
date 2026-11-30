@@ -8,6 +8,7 @@
 // compositor without layer-shell, draws on an override-redirect ARGB window. When
 // neither works the helper prints {"event":"unavailable"} and exits, and the app
 // shows system notifications instead.
+#include "function-keys.hpp"
 #include "shortcuts.hpp"
 #include <json.hpp>
 
@@ -1516,6 +1517,7 @@ int main(int argc, char **argv) {
   signal(SIGPIPE, SIG_IGN);
   g_log_set_writer_func(quietGLib, nullptr, nullptr);
   if (argc == 2 && std::string(argv[1]) == "--global-shortcuts") return runShortcuts();
+  if (argc == 2 && std::string(argv[1]) == "--function-keys") return printFunctionKeys();
   loadFonts();
   for (int index = 1; index < argc; index++)
     if (std::string(argv[index]) == "--render-proof") return renderProofs();

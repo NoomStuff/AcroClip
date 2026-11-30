@@ -16,21 +16,24 @@ interface Binding {
    modmask: number;
    event: string;
    callback: () => void;
+   fired: number;
 }
+/** A layout that gives F16 its own name fires both of its binds for one press. */
+const SAME_PRESS_MS = 30;
 
-const modifiers: Record<string, { name: string; mask: number }> = {
-   commandorcontrol: { name: "CTRL", mask: 4 },
-   cmdorctrl: { name: "CTRL", mask: 4 },
-   control: { name: "CTRL", mask: 4 },
-   ctrl: { name: "CTRL", mask: 4 },
-   alt: { name: "ALT", mask: 8 },
-   option: { name: "ALT", mask: 8 },
-   altgr: { name: "MOD5", mask: 128 },
-   shift: { name: "SHIFT", mask: 1 },
-   super: { name: "SUPER", mask: 64 },
-   meta: { name: "SUPER", mask: 64 },
-   command: { name: "SUPER", mask: 64 },
-   cmd: { name: "SUPER", mask: 64 },
+const modifiers: Record<string, number> = {
+   commandorcontrol: 4,
+   cmdorctrl: 4,
+   control: 4,
+   ctrl: 4,
+   alt: 8,
+   option: 8,
+   altgr: 128,
+   shift: 1,
+   super: 64,
+   meta: 64,
+   command: 64,
+   cmd: 64,
 };
 // Electron accelerator keys by their XKB keysym names, which Hyprland binds by.
 const keysyms: Record<string, string> = {
@@ -81,20 +84,40 @@ const keysyms: Record<string, string> = {
    "`": "grave",
 };
 
+// Most layouts give F13 to F24 other names, or none. Their key codes are the kernel's plus 8.
+const functionKeySymbols: Record<string, string> = {
+   F13: "XF86Tools",
+   F14: "XF86Launch5",
+   F15: "XF86Launch6",
+   F16: "XF86Launch7",
+   F17: "XF86Launch8",
+   F18: "XF86Launch9",
+   F20: "XF86AudioMicMute",
+   F21: "XF86TouchpadToggle",
+   F22: "XF86TouchpadOn",
+   F23: "XF86TouchpadOff",
+};
+function functionKeyCode(key: string): number | null {
+   const number = Number(/^F(1[3-9]|2[0-4])$/.exec(key)?.[1]);
+   return number ? number + 178 : null;
+}
+/** The keys to bind for one shortcut. A layout may put F16 itself on another key, which its code wouldn't catch. */
+function boundKeys(key: string): string[] {
+   const code = functionKeyCode(key);
+   return code === null ? [key] : [key, `code:${code}`];
+}
+
 /** The Hyprland bind for an Electron accelerator, or null when Hyprland can't name the key. */
-export function hyprlandBinding(accelerator: string): { key: string; modmask: number; text: string } | null {
+export function hyprlandBinding(accelerator: string): { key: string; modmask: number } | null {
    const parts = accelerator.split("+");
    // "Plus" is the key name for +, so a binding never ends in an empty part.
    const key = parts.pop();
    if (!key) return null;
-   const names: string[] = [];
    let modmask = 0;
    for (const part of parts) {
       const modifier = modifiers[part.toLowerCase()];
       if (!modifier) return null;
-      if (modmask & modifier.mask) continue;
-      modmask |= modifier.mask;
-      names.push(modifier.name);
+      modmask |= modifier;
    }
    const lower = key.toLowerCase();
    let name = keysyms[lower] ?? keysyms[key];
@@ -102,7 +125,7 @@ export function hyprlandBinding(accelerator: string): { key: string; modmask: nu
    if (!name && /^f([1-9]|1\d|2[0-4])$/i.test(key)) name = key.toUpperCase();
    if (!name && /^num\d$/.test(lower)) name = `KP_${lower.slice(3)}`;
    if (!name) return null;
-   return { key: name, modmask, text: [...names, name].join(" + ") };
+   return { key: name, modmask };
 }
 
 const lua = (value: string) => JSON.stringify(value);
@@ -121,6 +144,7 @@ function bindText(modmask: number, key: string): string {
 interface HyprlandBind {
    modmask?: number;
    key?: string;
+   keycode?: number;
    submap?: string;
    description?: string;
 }
@@ -141,7 +165,10 @@ export class HyprlandShortcuts {
       this.run = run;
       this.onWarning = onWarning;
       // A run that ended without cleaning up, like a crash, leaves its binds behind.
-      for (const bind of this.binds()) if (bind.description === description && bind.key) this.unbind(bindText(bind.modmask ?? 0, bind.key));
+      for (const bind of this.binds()) {
+         const key = bind.key || (bind.keycode ? `code:${bind.keycode}` : "");
+         if (bind.description === description && key) this.unbind(bindText(bind.modmask ?? 0, key));
+      }
       this.listen();
    }
 
@@ -168,8 +195,8 @@ export class HyprlandShortcuts {
       const binding = hyprlandBinding(accelerator);
       if (!binding || this.bindings.has(accelerator) || this.taken(binding)) return false;
       const event = `acroclip:shortcut:${++this.nextEvent}`;
-      if (!this.bind(binding.text, event)) return false;
-      this.bindings.set(accelerator, { key: binding.key, modmask: binding.modmask, event, callback });
+      if (!this.bindKeys(binding, event)) return false;
+      this.bindings.set(accelerator, { key: binding.key, modmask: binding.modmask, event, callback, fired: 0 });
       return true;
    }
 
@@ -177,7 +204,7 @@ export class HyprlandShortcuts {
       const binding = this.bindings.get(accelerator);
       if (!binding) return;
       this.bindings.delete(accelerator);
-      this.unbind(hyprlandBinding(accelerator)!.text);
+      for (const key of boundKeys(binding.key)) this.unbind(bindText(binding.modmask, key));
    }
 
    unregisterAll(): void {
@@ -203,8 +230,14 @@ export class HyprlandShortcuts {
 
    /** Someone else's bind on the same keys. Ours would fire alongside it, so the keys count as taken. */
    private taken(binding: { key: string; modmask: number }): boolean {
+      const code = functionKeyCode(binding.key);
+      const names = [binding.key, functionKeySymbols[binding.key]].map((name) => name?.toLowerCase());
       return this.binds().some(
-         (bind) => !bind.submap && bind.description !== description && bind.modmask === binding.modmask && bind.key?.toLowerCase() === binding.key.toLowerCase()
+         (bind) =>
+            !bind.submap &&
+            bind.description !== description &&
+            bind.modmask === binding.modmask &&
+            (bind.key ? names.includes(bind.key.toLowerCase()) : code !== null && bind.keycode === code)
       );
    }
 
@@ -214,6 +247,14 @@ export class HyprlandShortcuts {
       } catch (error) {
          this.onWarning(`shortcuts: Hyprland kept ${text}: ${error instanceof Error ? error.message : String(error)}`);
       }
+   }
+
+   private bindKeys(binding: { key: string; modmask: number }, event: string): boolean {
+      const texts = boundKeys(binding.key).map((key) => bindText(binding.modmask, key));
+      const bound = texts.filter((text) => this.bind(text, event));
+      if (bound.length === texts.length) return true;
+      for (const text of bound) this.unbind(text);
+      return false;
    }
 
    private bind(text: string, event: string): boolean {
@@ -250,11 +291,14 @@ export class HyprlandShortcuts {
       const name = line.slice(0, separator);
       const data = line.slice(separator + 2);
       if (name === "custom") {
-         for (const binding of this.bindings.values()) if (binding.event === data) binding.callback();
+         for (const binding of this.bindings.values())
+            if (binding.event === data && Date.now() - binding.fired >= SAME_PRESS_MS) {
+               binding.fired = Date.now();
+               binding.callback();
+            }
       } else if (name === "configreloaded") {
          // A reload rebuilds Hyprland's binds from the user's config, which drops ours.
-         for (const [accelerator, binding] of this.bindings)
-            if (!this.bind(hyprlandBinding(accelerator)!.text, binding.event)) this.bindings.delete(accelerator);
+         for (const [accelerator, binding] of this.bindings) if (!this.bindKeys(binding, binding.event)) this.bindings.delete(accelerator);
       }
    }
 }

@@ -17,6 +17,7 @@ function fixture() {
       },
       {
          asking: () => events.push("asking"),
+         missing: (labels) => events.push(`missing ${labels.join(",")}`),
          refused: (labels) => events.push(`refused ${labels.join(",")}`),
          unavailable: (reason) => events.push(`unavailable ${reason}`),
          warning: () => undefined,
@@ -81,6 +82,20 @@ it("says so when the desktop is asking the user, and when a shortcut got no key"
    expect(events).toEqual(["asking"]);
    await say({ event: "bound", ids: ["Start / stop capture:Alt+X"] });
    expect(events).toEqual(["asking", "refused Save clip"]);
+});
+
+it("reports a key the keyboard layout leaves out once, and not as refused", async () => {
+   const { shortcuts, say, settle, events } = fixture();
+   shortcuts.register("F19", () => undefined, "Save clip");
+   settle();
+   await say({ event: "missing", ids: ["Save clip:F19"] });
+   await say({ event: "bound", ids: [] });
+   expect(events).toEqual(["missing Save clip"]);
+   shortcuts.unregister("F19");
+   shortcuts.register("F16", () => undefined, "Save clip");
+   settle();
+   await say({ event: "bound", ids: [] });
+   expect(events).toEqual(["missing Save clip", "refused Save clip"]);
 });
 
 it("suspends without asking the desktop again, and asks about a changed key", async () => {
