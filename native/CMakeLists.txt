@@ -72,4 +72,27 @@ else()
   target_link_libraries(acroclip-recorder PRIVATE OBS::libobs X11::X11 PkgConfig::XCB PkgConfig::PULSE PkgConfig::WAYLAND PkgConfig::GIO)
   set_target_properties(acroclip-recorder PROPERTIES BUILD_RPATH "$ORIGIN/lib" INSTALL_RPATH "$ORIGIN/lib")
   add_subdirectory(notifications)
+  # KWin's protocols, from plasma-wayland-protocols cd65734c without the deprecated-since attribute that
+  # wayland-scanner 1.22 warns about, and xdg-output from wayland-protocols 1.45.
+  # A static library, so a protocol another source also compiles in doesn't clash at link time.
+  find_program(WAYLAND_SCANNER wayland-scanner REQUIRED)
+  set(ACROCLIP_PLASMA_DIR "${CMAKE_CURRENT_BINARY_DIR}/plasma-protocols")
+  file(MAKE_DIRECTORY "${ACROCLIP_PLASMA_DIR}")
+  foreach(protocol zkde-screencast-unstable-v1 plasma-window-management xdg-output-unstable-v1)
+    set(xml "${CMAKE_CURRENT_SOURCE_DIR}/wayland/protocols/${protocol}.xml")
+    set(header "${ACROCLIP_PLASMA_DIR}/${protocol}-client-protocol.h")
+    set(code "${ACROCLIP_PLASMA_DIR}/${protocol}-protocol.c")
+    add_custom_command(
+      OUTPUT "${header}" "${code}"
+      COMMAND "${WAYLAND_SCANNER}" client-header "${xml}" "${header}"
+      COMMAND "${WAYLAND_SCANNER}" private-code "${xml}" "${code}"
+      DEPENDS "${xml}"
+      VERBATIM)
+    list(APPEND ACROCLIP_PLASMA_SOURCES "${header}" "${code}")
+  endforeach()
+  add_library(acroclip-plasma-protocols STATIC ${ACROCLIP_PLASMA_SOURCES})
+  target_include_directories(acroclip-plasma-protocols PUBLIC "${ACROCLIP_PLASMA_DIR}")
+  target_link_libraries(acroclip-plasma-protocols PUBLIC PkgConfig::WAYLAND)
+  target_sources(acroclip-recorder PRIVATE wayland/plasma.cpp)
+  target_link_libraries(acroclip-recorder PRIVATE acroclip-plasma-protocols)
 endif()
