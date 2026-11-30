@@ -28,7 +28,7 @@ function token() {
 }
 type Command = Record<string, unknown> & { action: string };
 /** A stand-in recorder. `answer` is what the desktop's picker does: share, decline, or stay open. */
-async function fixture(ready: Record<string, unknown>, answer: "share" | "decline" | "open" = "share") {
+async function fixture(ready: Record<string, unknown>, answer: "share" | "decline" | "open" = "share", remembered = "", screens = "two") {
    const root = await mkdtemp(join(tmpdir(), "acroclip-wayland-protocol-"));
    roots.push(root);
    const executable = join(root, "node");
@@ -53,7 +53,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line',line=>
  if(v.action==='status'){
   const answer = ${JSON.stringify(answer)};
   if(asked!==null&&answer!=='open'){
-   emit({event:'portal-choice',window:asked,chosen:answer==='share',...(answer==='share'?{portalRestoreToken:asked?'window-token':'screen-token'}:{})});
+   emit({event:'portal-choice',window:asked,chosen:answer==='share',width:2560,height:1440,...(answer==='share'?{portalRestoreToken:asked?'window-token':'screen-token'}:{})});
    asked = null;
   }
   emit({event:'status',active,waiting:active&&source===closed,sourceId:source,sourceKind:source==='portal:window'?'app':'screen',portalWindow:source==='portal:window',portalRestoreToken:active?source+'-live':''});
@@ -65,6 +65,9 @@ require('node:readline').createInterface({input:process.stdin}).on('line',line=>
    const screen = token(),
       window = token(),
       picks = vi.fn();
+   const layout = token();
+   screen.write(remembered);
+   layout.write("two");
    const child = new Recorder({
       nativePath: executable,
       gameCatalogPath: join(root, "catalog.json"),
@@ -74,6 +77,8 @@ require('node:readline').createInterface({input:process.stdin}).on('line',line=>
       portalToken: screen,
       portalWindowToken: window,
       onPortalPicks: picks,
+      portalLayout: layout,
+      screenLayout: () => screens,
    });
    children.push(child);
    const capabilities = await child.capabilities();
@@ -145,12 +150,12 @@ describe.skipIf(process.platform !== "linux")("the desktop's picker", () => {
       expect(child.portalPicks()).toEqual({ screen: "choose", app: "choose" });
       expect(await child.choosePortal("screen", preferences, [])).toBe(true);
       expect([screen.read(), window.read()]).toEqual(["screen-token", ""]);
-      expect(child.portalPicks()).toEqual({ screen: "shared", app: "choose" });
+      expect(child.portalPicks()).toMatchObject({ screen: "shared", app: "choose" });
       expect(picks).toHaveBeenCalled();
       expect(await child.choosePortal("app", preferences, [])).toBe(true);
       expect([screen.read(), window.read()]).toEqual(["screen-token", "window-token"]);
       // Only the latest pick is shared. The other comes back from its token.
-      expect(child.portalPicks()).toEqual({ screen: "remembered", app: "shared" });
+      expect(child.portalPicks()).toMatchObject({ screen: "remembered", app: "shared" });
       expect((await commands("portal-choose")).map((command) => command["window"])).toEqual([false, true]);
    });
    it("reports a declined picker as no choice", async () => {
@@ -158,6 +163,53 @@ describe.skipIf(process.platform !== "linux")("the desktop's picker", () => {
       expect(await child.choosePortal("screen", preferences, [])).toBe(false);
       expect(screen.read()).toBe("");
       expect(child.portalPicks().screen).toBe("choose");
+   });
+   it("shares the last pick again for the preview without asking", async () => {
+      const { child, commands, screen } = await fixture(portal, "share", "old-token");
+      expect(child.portalPicks()).toEqual({ screen: "remembered", app: "choose" });
+      expect(await child.restorePortal()).toBe(true);
+      expect((await commands("portal-choose"))[0]).toMatchObject({ window: false, restoreToken: "old-token", silent: true });
+      expect(child.portalPicks()).toEqual({ screen: "shared", app: "choose", size: { width: 2560, height: 1440 } });
+      expect(screen.read()).toBe("screen-token");
+      // It's shared already.
+      expect(await child.restorePortal()).toBe(false);
+      await child.forgetPortal("screen");
+      expect(child.portalPicks().screen).toBe("choose");
+      expect(screen.read()).toBe("");
+      await vi.waitFor(async () => expect(await commands("portal-release")).toHaveLength(1));
+   });
+   it("tries a pick the desktop won't bring back only once", async () => {
+      const { child, commands, screen, picks } = await fixture(portal, "decline", "old-token");
+      expect(await child.restorePortal()).toBe(false);
+      expect(child.portalPicks().screen).toBe("lost");
+      expect(picks).toHaveBeenCalled();
+      expect(await child.restorePortal()).toBe(false);
+      expect(await commands("portal-choose")).toHaveLength(1);
+      // Starting capture may still use it, since that's allowed to ask.
+      expect(screen.read()).toBe("old-token");
+   });
+   it("leaves the picker closed after the screens changed", async () => {
+      const { child, commands } = await fixture(portal, "share", "old-token", "one");
+      expect(await child.restorePortal()).toBe(false);
+      expect(child.portalPicks().screen).toBe("lost");
+      expect(await commands("portal-choose").catch(() => [])).toEqual([]);
+   });
+   it("brings a window back when asked to, and lets the desktop ask if it can't", async () => {
+      const { child, commands, window, preferences } = await fixture(portal);
+      window.write("old-window");
+      expect(await child.choosePortal("app", preferences, [], true)).toBe(true);
+      expect((await commands("portal-choose"))[0]).toEqual(expect.objectContaining({ window: true, restoreToken: "old-window" }));
+      expect((await commands("portal-choose"))[0]).not.toHaveProperty("silent");
+   });
+   it("lets the user choose while the last pick is coming back", async () => {
+      const { child, preferences } = await fixture(portal, "open", "old-token");
+      const restored = child.restorePortal();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      const choice = child.choosePortal("screen", preferences, []);
+      expect(await restored).toBe(false);
+      expect(child.portalPicks().screen).toBe("remembered");
+      await child.stop();
+      expect(await choice).toBe(false);
    });
    it("lets a start take over an open picker", async () => {
       const { child, preferences } = await fixture(portal, "open");

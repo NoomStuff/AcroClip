@@ -21,6 +21,12 @@ export interface WaylandScreen {
    height: number;
 }
 export type PickerState = NonNullable<CaptureSource["picker"]>;
+/** What the desktop's picker has to offer, and the size of the one it shares. */
+export interface PortalPicks {
+   screen: PickerState;
+   app: PickerState;
+   size?: { width: number; height: number };
+}
 /** What people call each screen: the model when there is one, the connector when two would read the same. */
 export function screenNames(screens: WaylandScreen[]): string[] {
    const builtIn = (screen: WaylandScreen) => /^(eDP|LVDS|DSI)/i.test(screen.id);
@@ -44,13 +50,14 @@ export function waylandSources(
    capabilities: RecordingCapabilities,
    candidates: GameCandidate[] = [],
    screens: WaylandScreen[] = [],
-   picked: { screen: PickerState; app: PickerState } = { screen: "choose", app: "choose" }
+   picked: PortalPicks = { screen: "choose", app: "choose" }
 ): CaptureSource[] | null {
    if (!capabilities.captureBackend) return null;
    if (!capabilities.supported || !capabilities.sourceKinds?.includes("screen")) return [];
    const direct = capabilities.captureBackend === "wayland-direct";
    if (!direct && !capabilities.portalPicker) return [];
    const names = screenNames(screens);
+   const size = (state: PickerState) => (state === "shared" && picked.size ? { pixelSize: picked.size } : {});
    const sources: CaptureSource[] = direct
       ? screens.map((screen, index) => ({
            id: `screen:${screen.id}`,
@@ -59,7 +66,16 @@ export function waylandSources(
            thumbnail: "",
            pixelSize: { width: screen.width, height: screen.height },
         }))
-      : [{ id: portalScreenId, name: picked.screen === "choose" ? "Choose a screen" : "Shared screen", kind: "screen", thumbnail: "", picker: picked.screen }];
+      : [
+           {
+              id: portalScreenId,
+              name: picked.screen === "choose" ? "Choose a screen" : "Shared screen",
+              kind: "screen",
+              thumbnail: "",
+              picker: picked.screen,
+              ...size(picked.screen),
+           },
+        ];
    if (!capabilities.sourceKinds.includes("app")) return sources;
    if (capabilities.applicationBackend)
       for (const candidate of candidates)
@@ -76,10 +92,11 @@ export function waylandSources(
    if (!direct && capabilities.portalWindows)
       sources.push({
          id: portalWindowId,
-         name: picked.app === "choose" ? (sources.length > 1 ? "Choose another window" : "Choose a window") : "Shared window",
+         name: picked.app === "choose" ? "Choose a window" : "Shared window",
          kind: "app",
          thumbnail: "",
          picker: picked.app,
+         ...size(picked.app),
       });
    return sources;
 }

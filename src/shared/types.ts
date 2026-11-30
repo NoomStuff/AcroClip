@@ -29,9 +29,10 @@ export interface CaptureSource {
    bounds?: { x: number; y: number; width: number; height: number };
    /**
     * Set on what the desktop's own picker shares, since AcroClip can't list it. "choose" has nothing
-    * picked yet, "remembered" restores the last pick when capture starts, and "shared" is being shared now.
+    * picked yet, "remembered" can bring back the last pick, "lost" tried that and couldn't,
+    * and "shared" is being shared now.
     */
-   picker?: "choose" | "remembered" | "shared";
+   picker?: "choose" | "remembered" | "lost" | "shared";
 }
 export interface GameCandidate {
    id: string;
@@ -361,9 +362,14 @@ export interface DesktopAPI {
    startRecording(): Promise<void>;
    /**
     * Opens the desktop's picker for a screen or a window. True once something was chosen. While that
-    * kind of source is capturing, it returns at once and capture waits for the answer.
+    * kind of source is capturing, it returns at once and capture waits for the answer. `reuse` brings
+    * back the last choice, and the picker only opens when the desktop can't.
     */
-   choosePortal(kind: "screen" | "app"): Promise<boolean>;
+   choosePortal(kind: "screen" | "app", reuse?: boolean): Promise<boolean>;
+   /** Shares the last screen again for the preview, without asking. False when the desktop wants to ask. */
+   restorePortal(): Promise<boolean>;
+   /** Stops sharing the pick and forgets it. Capture has to be off. */
+   forgetPortal(kind: "screen" | "app"): Promise<void>;
    stopRecording(): Promise<void>;
    saveClip(): Promise<void>;
    createShareable(clipId: string, targetMB?: number): Promise<void>;

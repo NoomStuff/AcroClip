@@ -22,6 +22,8 @@ struct Health {
   bool authorized = false, closed = false, failed = false, valid = false;
   int state = 0;
   bool working() const;
+  /** Delivers images once something shows it. Its stream pauses while nothing does. */
+  bool usable() const { return authorized && valid && !closed && !failed; }
   std::string message(bool window) const;
 };
 class Capture {

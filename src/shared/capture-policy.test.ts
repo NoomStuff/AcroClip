@@ -145,7 +145,7 @@ describe("the desktop's own screens and windows", () => {
       expect(sources.map(({ id, name, picker }) => ({ id, name, picker }))).toEqual([
          { id: portalScreenId, name: "Shared screen", picker: "remembered" },
          { id: window.id, name: "Game", picker: undefined },
-         { id: portalWindowId, name: "Choose another window", picker: "choose" },
+         { id: portalWindowId, name: "Choose a window", picker: "choose" },
       ]);
       // Without XWayland the picker is the only way to a window, and Auto has nothing to look through.
       const alone: RecordingCapabilities = { ...ready, portalWindows: true, sourceKinds: ["screen", "app"] };

@@ -1,0 +1,202 @@
+/* Fills the panel, like the capture buttons below it fill theirs. */
+.shared-source {
+   flex: 1;
+   min-height: 64px;
+   margin-top: 13px;
+   container-type: size;
+}
+.shared-source-tile {
+   display: flex;
+   flex-direction: column;
+   align-items: center;
+   justify-content: center;
+   gap: 16px;
+   width: 100%;
+   height: 100%;
+   border-radius: 16px;
+   corner-shape: squircle;
+   color: var(--text);
+}
+.shared-source-frame {
+   display: grid;
+   flex-shrink: 0;
+   place-items: center;
+}
+.shared-source-frame svg {
+   width: 50px;
+   height: 50px;
+   overflow: visible;
+}
+.shared-source-copy {
+   display: flex;
+   flex-direction: column;
+   gap: 5px;
+   min-width: 0;
+   max-width: 100%;
+   text-align: center;
+}
+.shared-source-copy > * {
+   overflow: hidden;
+   text-overflow: ellipsis;
+}
+.shared-source-copy strong {
+   font-size: 14px;
+   font-weight: 650;
+}
+.shared-source-copy span {
+   color: var(--muted);
+   font-size: 12px;
+   line-height: 17px;
+   font-variant-numeric: tabular-nums;
+}
+
+.shared-source-choose {
+   padding: 12px;
+   background: var(--raised);
+   transition:
+      transform 260ms var(--spring),
+      background-color 380ms var(--ease);
+}
+.shared-source-choose .shared-source-frame {
+   color: var(--accent);
+}
+.shared-source-choose:hover:not(:disabled) {
+   background: var(--hover);
+}
+.shared-source-choose:active:not(:disabled) {
+   transform: scale(0.97);
+}
+.shared-source-choose:disabled {
+   opacity: 0.8;
+}
+/* The arrow leaves the screen. */
+.shared-source-choose svg path:nth-last-child(-n + 2) {
+   transition: translate 380ms var(--spring);
+}
+.shared-source-choose:hover:not(:disabled) svg path:nth-last-child(-n + 2) {
+   translate: 1.5px -1.5px;
+}
+
+.shared-source-body {
+   display: flex;
+   flex: 1;
+   flex-direction: column;
+   align-items: center;
+   justify-content: center;
+   gap: 16px;
+   width: 100%;
+   min-height: 0;
+   color: inherit;
+}
+.shared-source-body:disabled {
+   cursor: default;
+   opacity: 1;
+}
+.shared-source-chosen .shared-source-frame {
+   width: min(76%, 220px, (100cqh - 150px) * 1.6);
+   aspect-ratio: var(--shape, 16 / 9);
+   max-height: calc(100cqh - 150px);
+   border-radius: 14px;
+   corner-shape: squircle;
+   background: var(--accent-soft);
+   color: var(--accent);
+   animation: shared-source-arrive 420ms var(--spring);
+}
+@keyframes shared-source-arrive {
+   from {
+      opacity: 0.5;
+      scale: 0.94;
+   }
+}
+.shared-source-chosen .shared-source-frame svg {
+   width: 34px;
+   height: 34px;
+}
+.shared-source[data-restoring] .shared-source-frame {
+   animation: shared-source-restoring 1.5s ease-in-out infinite;
+}
+@keyframes shared-source-restoring {
+   50% {
+      opacity: 0.45;
+   }
+}
+.shared-source-actions {
+   display: flex;
+   flex-shrink: 0;
+   gap: 8px;
+   width: 100%;
+}
+.shared-source-actions > .button {
+   flex: 1;
+   min-width: 0;
+   padding-inline: 8px;
+}
+
+/* Above a list of windows, or in a panel too short for the tall layout, it's a row. */
+.shared-source[data-compact] {
+   flex: none;
+   height: 64px;
+}
+.shared-source[data-compact]:has(.shared-source-chosen) {
+   height: 118px;
+}
+@container (max-height: 219px) {
+   .shared-source-choose,
+   .shared-source-body {
+      flex-direction: row;
+      justify-content: flex-start;
+      gap: 12px;
+   }
+   .shared-source-tile {
+      gap: 8px;
+   }
+   .shared-source-choose {
+      padding: 0 14px;
+   }
+   .shared-source-body {
+      padding: 6px 12px;
+      border-radius: 16px;
+      corner-shape: squircle;
+      transition: background-color 240ms var(--ease);
+   }
+   .shared-source-body:hover:not(:disabled, [aria-pressed="true"]) {
+      background: #ffffff04;
+   }
+   .shared-source-body[aria-pressed="true"] {
+      background: var(--accent-soft);
+      color: var(--accent);
+   }
+   .shared-source-chosen .shared-source-frame {
+      width: auto;
+      max-height: none;
+      aspect-ratio: auto;
+      background: none;
+      color: inherit;
+   }
+   .shared-source-frame svg,
+   .shared-source-chosen .shared-source-frame svg {
+      width: 22px;
+      height: 22px;
+   }
+   .shared-source-copy {
+      gap: 1px;
+      text-align: left;
+   }
+   .shared-source-copy > * {
+      white-space: nowrap;
+   }
+   .shared-source-copy strong {
+      font-size: 13px;
+      font-weight: 550;
+   }
+}
+
+@media (prefers-reduced-motion: reduce) {
+   .shared-source .shared-source-frame,
+   .shared-source[data-restoring] .shared-source-frame {
+      animation: none;
+   }
+   .shared-source-choose svg path:nth-last-child(-n + 2) {
+      transition: none;
+   }
+}

@@ -1,5 +1,13 @@
 import { glibcProblem, linuxRecorderEnvironment } from "./linux-runtime";
-import { captureSourceFor, portalScreenId, portalWindowId, selectedCaptureSource, type PickerState, type WaylandScreen } from "../shared/capture-policy";
+import {
+   captureSourceFor,
+   portalScreenId,
+   portalWindowId,
+   selectedCaptureSource,
+   type PortalPicks,
+   type PickerState,
+   type WaylandScreen,
+} from "../shared/capture-policy";
 import { applicationId } from "./application-identity";
 import { promisify } from "node:util";
 import { execFile, spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
@@ -70,6 +78,9 @@ interface RecorderOptions {
    portalToken?: PortalToken;
    /** The same for a single shared window. */
    portalWindowToken?: PortalToken;
+   /** The screens the remembered one was chosen among, and what is connected now. */
+   portalLayout?: PortalToken;
+   screenLayout?: () => string;
    /** Whether a Wayland session should use the desktop's picker where it could do without. Read when the recorder starts. */
    systemPicker?: () => boolean;
    /** A screen or window the desktop's picker shares became available or went away. */
@@ -124,6 +135,8 @@ interface NativeMessage {
    portalWindows?: boolean;
    /** The source being captured is a window the desktop's picker shares. */
    portalWindow?: boolean;
+   width?: number;
+   height?: number;
    /** A portal-choice event: which picker answered, and whether something was chosen. */
    window?: boolean;
    chosen?: boolean;
@@ -212,6 +225,9 @@ export class Recorder {
    private portalChoice: { kind: PortalKind; resolve: (chosen: boolean) => void } | null = null;
    /** What the picker shares while nothing captures, for the preview and the next start. */
    private portalHeld: PortalKind | null = null;
+   private portalSize: { width: number; height: number } | null = null;
+   /** Tokens the desktop no longer honours without asking. */
+   private readonly lostTokens = new Set<string>();
    private portalRelease: NodeJS.Timeout | null = null;
    private screensResolve: ((screens: WaylandScreen[]) => void) | null = null;
    private screensPending: Promise<WaylandScreen[]> | null = null;
@@ -432,16 +448,21 @@ export class Recorder {
       this.previewWanted = shown;
       this.previewTarget = target;
       this.sendPreview();
+      this.releaseUnseenPortal();
+   }
+   /** A pick shared only for the preview doesn't stay shared long once nobody can see it. */
+   private releaseUnseenPortal(): void {
       if (this.portalRelease) clearTimeout(this.portalRelease);
       this.portalRelease = null;
-      if (!shown && this.portalHeld)
-         this.portalRelease = setTimeout(() => {
-            this.portalRelease = null;
-            if (!this.portalHeld || ["starting", "recording", "waiting"].includes(this.current.state)) return;
-            this.portalHeld = null;
-            if (this.process?.stdin.writable) this.send({ action: "portal-release" });
-            this.options.onPortalPicks?.();
-         }, PORTAL_IDLE_MS);
+      const shown = this.previewTarget?.sourceId === (this.portalHeld === "app" ? portalWindowId : portalScreenId);
+      if ((this.previewWanted && shown) || !this.portalHeld) return;
+      this.portalRelease = setTimeout(() => {
+         this.portalRelease = null;
+         if (!this.portalHeld || ["starting", "recording", "waiting"].includes(this.current.state)) return;
+         this.portalHeld = null;
+         if (this.process?.stdin.writable) this.send({ action: "portal-release" });
+         this.options.onPortalPicks?.();
+      }, PORTAL_IDLE_MS);
    }
    private sendPreview(): void {
       const wanted = this.previewWanted && this.nativePreview;
@@ -470,11 +491,15 @@ export class Recorder {
       return this.screensPending;
    }
    /** What the desktop's picker has to offer: nothing yet, its last pick, or one it shares right now. */
-   portalPicks(): { screen: PickerState; app: PickerState } {
+   portalPicks(): PortalPicks {
       const capturing = ["recording", "waiting"].includes(this.current.state) && !this.current.portalPicking ? this.current.sourceId : undefined;
       const state = (kind: PortalKind, id: string, token: PortalToken | undefined): PickerState =>
-         this.portalHeld === kind || capturing === id ? "shared" : token?.read() ? "remembered" : "choose";
-      return { screen: state("screen", portalScreenId, this.options.portalToken), app: state("app", portalWindowId, this.options.portalWindowToken) };
+         this.portalHeld === kind || capturing === id ? "shared" : !token?.read() ? "choose" : this.lostTokens.has(token.read()) ? "lost" : "remembered";
+      return {
+         ...(this.portalSize && this.portalHeld ? { size: this.portalSize } : {}),
+         screen: state("screen", portalScreenId, this.options.portalToken),
+         app: state("app", portalWindowId, this.options.portalWindowToken),
+      };
    }
    /** The recorder is running, ready, and has no command in flight that discovery could wait behind. */
    private recorderIdle(): boolean {
@@ -910,10 +935,11 @@ export class Recorder {
       }
       if (value.event === "portal-choice") {
          const kind: PortalKind = value.window ? "app" : "screen";
-         if (value.chosen) {
-            this.portalHeld = kind;
-            if (value.portalRestoreToken) this.portalTokenOf(kind)?.write(value.portalRestoreToken);
-         }
+         this.portalHeld = value.chosen ? kind : null;
+         this.portalSize = value.chosen && value.width && value.height ? { width: value.width, height: value.height } : null;
+         if (value.chosen && value.portalRestoreToken) this.portalTokenOf(kind)?.write(value.portalRestoreToken);
+         if (value.chosen && kind === "screen") this.options.portalLayout?.write(this.options.screenLayout?.() ?? "");
+         this.releaseUnseenPortal();
          const choice = this.portalChoice;
          this.portalChoice = null;
          choice?.resolve(value.chosen === true && choice.kind === kind);
@@ -1320,7 +1346,7 @@ export class Recorder {
     * Opens the desktop's picker. While that kind of source is capturing, capture itself waits for the
     * answer. Otherwise this does, so something can be chosen and previewed before capture starts.
     */
-   async choosePortal(kind: PortalKind, preferences: Preferences, sources: CaptureSource[]): Promise<boolean> {
+   async choosePortal(kind: PortalKind, preferences: Preferences, sources: CaptureSource[], reuse = false): Promise<boolean> {
       await this.initialize();
       const id = kind === "app" ? portalWindowId : portalScreenId;
       this.forgottenPortalToken = this.portalTokenOf(kind)?.read() ?? "";
@@ -1342,12 +1368,15 @@ export class Recorder {
          });
          return true;
       }
+      return this.askPortal(kind, (reuse && this.portalTokenOf(kind)?.read()) || "");
+   }
+   private async askPortal(kind: PortalKind, restoreToken = "", silent = false): Promise<boolean> {
       // A second request replaces the first one's picker.
       this.endPortalChoice();
       const answer = new Promise<boolean>((resolve) => (this.portalChoice = { kind, resolve }));
       this.portalHeld = null;
       try {
-         await this.command({ action: "portal-choose", window: kind === "app" });
+         await this.command({ action: "portal-choose", window: kind === "app", ...(restoreToken ? { restoreToken } : {}), ...(silent ? { silent } : {}) });
       } catch (error) {
          this.endPortalChoice();
          throw error;
@@ -1359,6 +1388,35 @@ export class Recorder {
       const chosen = await answer;
       this.fastStatusUntil = Date.now() + 2000;
       return chosen;
+   }
+   /**
+    * Shares the last screen again so it can be previewed. A desktop that can't bring it back opens its
+    * picker instead, which nobody asked for. So this only tries while the same screens are connected,
+    * and the recorder withdraws a request that isn't answered at once. A window would ask whenever it's closed.
+    */
+   async restorePortal(): Promise<boolean> {
+      const token = this.options.portalToken?.read() ?? "";
+      const idle = () => ["stopped", "error"].includes(this.current.state) && !this.portalChoice && this.portalHeld !== "screen";
+      if (!token || this.lostTokens.has(token) || !idle()) return false;
+      const sameScreens = this.options.portalLayout?.read() === this.options.screenLayout?.();
+      if (sameScreens) {
+         await this.initialize();
+         if (!idle()) return false;
+         if (await this.askPortal("screen", token, true)) return true;
+         if (!idle()) return false;
+      }
+      this.lostTokens.add(token);
+      this.options.onPortalPicks?.();
+      return false;
+   }
+   async forgetPortal(kind: PortalKind): Promise<void> {
+      if (["starting", "recording", "waiting"].includes(this.current.state)) throw new Error("Stop capturing first.");
+      await this.portalTokenOf(kind)?.clear();
+      if (this.portalHeld === kind) {
+         this.portalHeld = null;
+         if (this.process?.stdin.writable) this.send({ action: "portal-release" });
+      }
+      this.options.onPortalPicks?.();
    }
    async switchSource(preferences: Preferences, sources: CaptureSource[] = []): Promise<void> {
       this.autoFailure = "";

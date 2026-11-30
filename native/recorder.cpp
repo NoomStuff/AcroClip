@@ -595,17 +595,21 @@ private:
   std::shared_ptr<acroclip::wayland::Capture> parkedPortal;
   // A portal request made while nothing records, until the user answers it.
   std::shared_ptr<acroclip::wayland::Capture> choosingPortal;
+  // Bringing back the last choice for the preview. Past this time the desktop is
+  // asking the user, who asked for nothing, so the request is withdrawn.
+  uint64_t restoreDeadline = 0;
   /** The app's Capture page shows the preview. */
   bool previewWanted = false;
   // While nothing records, the preview shows the chosen screen or window on its own.
   json previewTarget;
   std::shared_ptr<acroclip::wayland::DirectCapture> previewCapture;
+  obs_source_t *previewWindow = nullptr;
   bool previewPortal = false;
   /** The portal source the user just chose, while nothing records. Never one that would ask. */
   obs_source_t *parkedPreview() const {
     const std::string id = previewTarget.is_object() ? previewTarget.value("sourceId", "") : "";
     return parkedPortal && !direct && id == (parkedPortal->window() ? "portal:window" : "portal:screen") &&
-                   parkedPortal->health().working()
+                   parkedPortal->health().usable()
                ? parkedPortal->source()
                : nullptr;
   }
@@ -625,29 +629,45 @@ private:
       throw std::runtime_error("The selected application is unavailable or changed");
     return direct->openWindow(handle, fps);
   }
+  void announcePortal(const acroclip::wayland::Capture &shared) {
+    emit({{"event", "portal-choice"},
+          {"window", shared.window()},
+          {"chosen", true},
+          {"width", obs_source_get_width(shared.source())},
+          {"height", obs_source_get_height(shared.source())},
+          {"portalRestoreToken", shared.restoreToken()}});
+  }
   void followPortalChoice() {
+    if (parkedPortal && !scene) {
+      const auto health = parkedPortal->health();
+      if (health.failed || health.closed) {
+        emit({{"event", "portal-choice"}, {"window", parkedPortal->window()}, {"chosen", false}});
+        endIdlePreview();
+        parkedPortal.reset();
+      }
+    }
     if (!choosingPortal)
       return;
     const auto health = choosingPortal->health();
-    if (health.failed || health.closed) {
+    const bool expired = restoreDeadline && !health.authorized && os_gettime_ns() > restoreDeadline;
+    if (health.failed || health.closed || expired) {
       emit({{"event", "portal-choice"}, {"window", choosingPortal->window()}, {"chosen", false}});
       choosingPortal.reset();
     } else if (health.working()) {
-      emit({{"event", "portal-choice"},
-            {"window", choosingPortal->window()},
-            {"chosen", true},
-            {"portalRestoreToken", choosingPortal->restoreToken()}});
+      announcePortal(*choosingPortal);
       // Held for the preview and the next start, which then need not ask again.
       parkedPortal = std::move(choosingPortal);
     }
   }
   // A start replaces the video settings itself, so it skips the wait for the idle ones.
   void endIdlePreview(bool starting = false) {
-    if (!previewPortal && !previewCapture)
+    if (!previewPortal && !previewCapture && !previewWindow)
       return;
     previewPortal = false;
     acroclip::preview::hide();
     previewCapture.reset();
+    obs_source_release(previewWindow);
+    previewWindow = nullptr;
     obs_wait_for_destroy_queue();
     if (!scene && !starting)
       idleVideo();
@@ -655,7 +675,10 @@ private:
   void syncPreview() {
     const bool recording = scene != nullptr;
     auto *parked = previewWanted && !recording ? parkedPreview() : nullptr;
-    const bool idle = parked || (previewWanted && !recording && direct && previewTarget.is_object());
+    const bool target = previewWanted && !recording && previewTarget.is_object();
+    const bool window = target && !direct && acroclip::wayland::enabled() &&
+                        previewTarget.value("sourceId", "").rfind("window:", 0) == 0;
+    const bool idle = parked || window || (target && direct);
     if (!idle)
       endIdlePreview();
     // The temporary profile before the source reports its size is not worth showing.
@@ -663,14 +686,25 @@ private:
       acroclip::preview::show();
     else if (!idle)
       acroclip::preview::hide();
-    if (!idle || previewCapture || previewPortal)
+    if (!idle || previewCapture || previewPortal || previewWindow)
       return;
     if (parked)
       previewPortal = true;
-    else
+    else if (window) {
+      const auto id = std::stoull(previewTarget.value("sourceId", "").substr(7));
+      if (!x11Available(uintptr_t(id), previewTarget.value("pid", uint32_t(0))))
+        throw std::runtime_error("The selected X11 application is unavailable or changed");
+      obs_data_t *settings = obs_data_create();
+      obs_data_set_int(settings, "window", int64_t(id));
+      obs_data_set_int(settings, "fps", 15);
+      previewWindow = obs_source_create_private("acroclip_x11_window", "Preview", settings);
+      obs_data_release(settings);
+      if (!previewWindow)
+        throw std::runtime_error("The X11 application could not be previewed");
+    } else
       previewCapture = openDirect(previewTarget.value("sourceKind", "screen"), previewTarget);
     idleVideo(15);
-    acroclip::preview::show(parked ? parked : previewCapture->source());
+    acroclip::preview::show(parked ? parked : previewWindow ? previewWindow : previewCapture->source());
   }
 #endif
 public:
@@ -683,7 +717,9 @@ public:
       throw std::runtime_error("Choose while capture is off, or switch the source");
     endIdlePreview();
     parkedPortal.reset();
-    choosingPortal = acroclip::wayland::createPortal(c.value("window", false), std::string());
+    const std::string token = c.value("restoreToken", "");
+    restoreDeadline = !c.value("silent", false) ? 0 : os_gettime_ns() + 3'000'000'000ULL;
+    choosingPortal = acroclip::wayland::createPortal(c.value("window", false), token);
   }
   void preview(const json &c) {
     previewWanted = c.value("shown", false);
@@ -699,6 +735,7 @@ public:
       return;
     endIdlePreview();
     parkedPortal.reset();
+    choosingPortal.reset();
   }
 #endif
   Recorder() {
@@ -901,8 +938,14 @@ public:
     if (shuttingDown)
       endIdlePreview(true);
     // Audio monitoring also releases sources, so only a stop ends a screen share nothing records.
+    // One the Capture page is showing stays for the preview.
     parkedPortal.reset();
     choosingPortal.reset();
+    if (auto shared = std::atomic_load(&portalCapture);
+        shared && previewWanted && !shuttingDown && shared->health().working()) {
+      announcePortal(*shared);
+      parkedPortal = std::move(shared);
+    }
 #endif
     release();
     // A normal stop keeps OBS ready for monitoring and another recording.

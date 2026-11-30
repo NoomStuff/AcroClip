@@ -9,7 +9,7 @@ import { HyprlandShortcuts } from "./hyprland-shortcuts";
 import { PortalShortcuts } from "./portal-shortcuts";
 import { mkdir, realpath, rm, stat, statfs, writeFile } from "node:fs/promises";
 import { arch, availableParallelism, cpus, freemem, homedir, release, totalmem, version as kernelVersion } from "node:os";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
@@ -503,6 +503,13 @@ const recorder = new Recorder({
    nativePath: helperPath("acroclip-recorder"),
    portalToken,
    portalWindowToken,
+   portalLayout: portalTokenStore(join(app.getPath("userData"), "portal-screen-layout"), (message) => log(message, "warn")),
+   screenLayout: () =>
+      createHash("sha256")
+         .update(
+            JSON.stringify(screen.getAllDisplays().map(({ label, size, scaleFactor, rotation }) => [label, size.width, size.height, scaleFactor, rotation]))
+         )
+         .digest("hex"),
    systemPicker: () => preferences.systemPicker,
    onPortalPicks: () => {
       captureSources.invalidate();
@@ -1418,6 +1425,8 @@ const collectionIndependent = new Set([
    "record-stop",
    "record-save",
    "portal-choose",
+   "portal-restore",
+   "portal-forget",
    "recording-capabilities",
    "capture-shortcut",
    "preview-source",
@@ -1793,9 +1802,10 @@ function registerIPC() {
       });
    });
    handle("record-start", () => startRecording());
-   handle("portal-choose", async (value) => {
-      const kind = z.enum(["screen", "app"]).parse(value);
-      const chosen = await recorder.choosePortal(kind, preferences, await captureSources.list());
+   const portalKind = z.enum(["screen", "app"]);
+   handle("portal-choose", async (value, reuse) => {
+      const kind = portalKind.parse(value);
+      const chosen = await recorder.choosePortal(kind, preferences, await captureSources.list(), z.boolean().parse(reuse));
       captureSources.invalidate();
       return chosen;
    });
@@ -2168,6 +2178,16 @@ function registerIPC() {
       if (event.sender !== mainContents() || typeof hidden !== "boolean" || hidden === pageHidden) return;
       pageHidden = hidden;
       visibilityChanged();
+   });
+   handle("portal-restore", () =>
+      recorder.restorePortal().catch((error: unknown) => {
+         log(`portal: couldn't share the last pick again: ${errorMessage(error)}`, "warn");
+         return false;
+      })
+   );
+   handle("portal-forget", async (value) => {
+      await recorder.forgetPortal(portalKind.parse(value));
+      captureSources.invalidate();
    });
    ipcMain.on("preview-frame-done", (event) => {
       if (event.sender === mainContents()) previewFramePending = false;
