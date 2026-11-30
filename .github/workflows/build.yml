@@ -10,7 +10,7 @@ name: Release
             type: string
             default: ""
          verify_candidate:
-            description: Verify all five targets without publishing
+            description: Verify all four targets without publishing
             type: boolean
             default: false
 permissions:
@@ -56,7 +56,7 @@ jobs:
                  if (!/^[a-f0-9]{40}$/.test(sha)) throw Error('Invalid candidate commit');
                  await github.rest.repos.createCommitStatus({
                    ...context.repo, sha, state: 'pending', context: 'Release candidate',
-                   description: 'Verifying the app, native capture and all five packages',
+                   description: 'Verifying the app, native capture and all four packages',
                    target_url: `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
                  });
    checks:
@@ -109,7 +109,7 @@ jobs:
          targets: '[{"target":"win-x64","os":"windows-2025"}]'
       if: needs.prepare.outputs.build == 'true'
    # Each target verifies as soon as its own package exists, instead of waiting
-   # for the slower architecture of the same platform.
+   # for the slower Mac architecture.
    verify-linux-x64:
       needs:
          - prepare
@@ -119,16 +119,6 @@ jobs:
          candidate_sha: ${{ needs.prepare.outputs.candidate_sha }}
          smoke: ${{ needs.prepare.outputs.fast == 'true' }}
          targets: '[{"target":"linux-x64","os":"ubuntu-24.04"}]'
-      if: needs.prepare.outputs.build == 'true'
-   verify-linux-arm64:
-      needs:
-         - prepare
-         - build-linux-arm64
-      uses: ./.github/workflows/candidate-verify.yml
-      with:
-         candidate_sha: ${{ needs.prepare.outputs.candidate_sha }}
-         smoke: ${{ needs.prepare.outputs.fast == 'true' }}
-         targets: '[{"target":"linux-arm64","os":"ubuntu-24.04-arm"}]'
       if: needs.prepare.outputs.build == 'true'
    verify-mac-x64:
       needs:
@@ -163,11 +153,9 @@ jobs:
          - build
          - verify-windows
          - verify-linux-x64
-         - verify-linux-arm64
          - verify-mac-x64
          - verify-mac-arm64
          - build-linux-x64
-         - build-linux-arm64
          - build-mac-x64
          - build-mac-arm64
       if: always()
@@ -230,7 +218,7 @@ jobs:
                  const passed = process.env.VERIFICATION_STATUS === 'success';
                  await github.rest.repos.createCommitStatus({
                    ...context.repo, sha, state: passed ? 'success' : 'failure', context: 'Release candidate',
-                   description: passed ? 'All five packages verified and candidate sealed' : 'Candidate verification failed',
+                   description: passed ? 'All four packages verified and candidate sealed' : 'Candidate verification failed',
                    target_url: `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
                  });
    publish:
@@ -263,20 +251,76 @@ jobs:
                  await publish({github, context, core});
       # Override the implicit success() check after the optional native job is skipped.
       if: ${{ !cancelled() && needs.prepare.outputs.publish == 'true' && needs.check.result == 'success' }}
+   aur:
+      name: Update the AUR package
+      needs:
+         - prepare
+         - publish
+      if: ${{ !cancelled() && needs.publish.result == 'success' }}
+      permissions:
+         contents: read
+      runs-on: ubuntu-24.04
+      timeout-minutes: 20
+      env:
+         TAG: ${{ needs.prepare.outputs.tag }}
+         VERSION: ${{ needs.prepare.outputs.version }}
+      steps:
+         - name: Skip without an AUR key
+           id: key
+           env:
+              AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+           run: |
+              if [ -n "$AUR_SSH_PRIVATE_KEY" ]; then
+                 echo "present=true" >> "$GITHUB_OUTPUT"
+              else
+                 echo "::notice::AUR_SSH_PRIVATE_KEY is not set, so acroclip-bin stays as it is."
+              fi
+         - uses: actions/checkout@v7
+           if: steps.key.outputs.present == 'true'
+           with:
+              ref: ${{ needs.prepare.outputs.candidate_sha }}
+         - uses: oven-sh/setup-bun@v2
+           if: steps.key.outputs.present == 'true'
+           with:
+              bun-version: 1.4.2
+         # scripts/aur.ts uses only Bun's built-in modules, so it needs no install.
+         - name: Build PKGBUILD and .SRCINFO from the public AppImage
+           if: steps.key.outputs.present == 'true'
+           env:
+              GH_TOKEN: ${{ github.token }}
+              AUR_MAINTAINER: ${{ vars.AUR_MAINTAINER }}
+           run: |
+              gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern AcroClip-linux-x64.AppImage --dir work/aur-source
+              # The bytes AUR users will download, checked against the digest publication verified.
+              expected=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '.assets[] | select(.name == "AcroClip-linux-x64.AppImage") | .digest')
+              actual="sha256:$(sha256sum work/aur-source/AcroClip-linux-x64.AppImage | cut -d' ' -f1)"
+              [ "$expected" = "$actual" ] || { echo "::error::The downloaded AppImage differs from the release asset"; exit 1; }
+              bun scripts/aur.ts --version "$VERSION" --sha256 "${actual#sha256:}" --output work/aur ${AUR_MAINTAINER:+--maintainer "$AUR_MAINTAINER"}
+         - name: Push acroclip-bin to the AUR
+           if: steps.key.outputs.present == 'true'
+           env:
+              AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+           run: |-
+              install -d -m 700 ~/.ssh
+              printf '%s\n' "$AUR_SSH_PRIVATE_KEY" > ~/.ssh/aur
+              chmod 600 ~/.ssh/aur
+              # Pinned host key. Its SHA256:RFzBCUItH9LZS0cKB5UE6ceAYhBD5C8GeOBip8Z11+4 fingerprint is listed on aur.archlinux.org.
+              echo 'aur.archlinux.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEuBKrPzbawxA/k2g6NcyV5jmqwJ2s+zpgZGZ7tpLIcN' > ~/.ssh/known_hosts
+              export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/aur -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes"
+              git clone ssh://aur@aur.archlinux.org/acroclip-bin.git work/aur-repo
+              cp work/aur/PKGBUILD work/aur/.SRCINFO work/aur-repo/
+              cd work/aur-repo
+              git add PKGBUILD .SRCINFO
+              if git diff --cached --quiet; then
+                 echo "acroclip-bin already describes $TAG."
+                 exit 0
+              fi
+              git -c user.name="AcroClip release" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "Update to ${VERSION}-1"
+              git push origin HEAD:master
    build-linux-x64:
       uses: ./.github/workflows/native-linux.yml
       with:
          candidate_sha: ${{ needs.prepare.outputs.candidate_sha }}
-         architecture: x64
-      needs:
-         - prepare
-         - checks
-      if: needs.prepare.outputs.build == 'true'
-   build-linux-arm64:
-      uses: ./.github/workflows/native-linux.yml
-      with:
-         candidate_sha: ${{ needs.prepare.outputs.candidate_sha }}
-         architecture: arm64
       needs:
          - prepare
          - checks

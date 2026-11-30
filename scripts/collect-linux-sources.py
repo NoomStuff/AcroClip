@@ -22,6 +22,9 @@ import urllib.request
 import urllib.parse
 from controlled_wayland_sources import MODULE, copy_inputs, verify_inputs, check_header_packages
 
+# AcroClip's own helpers. Their source is the application source, bound by provenance.json hashes.
+OWN_BINARIES = {"acroclip-recorder", "acroclip-notifier"}
+
 
 def source_response(request, timeout=120):
     url = request.full_url if isinstance(request, urllib.request.Request) else request
@@ -103,6 +106,36 @@ def source_identity(record):
     return match[1], match[2] or record["Version"]
 
 
+@lru_cache(maxsize=1)
+def source_pins():
+    """Reviewed digests of Launchpad files that nothing else authenticates: .changes, .dsc and .buildinfo.
+
+    A pinned file is also kept in scripts/linux-source-records, so a build doesn't depend on Launchpad
+    being up. Bytes that differ from a pin are refused. A file without a pin is fetched from Launchpad
+    on every run. See scripts/pin-linux-sources.py.
+    """
+    pins = json.loads(Path(__file__).with_name("linux-source-pins.json").read_text())
+    for url, pin in pins.items():
+        if not url.startswith("https://launchpad.net/") or set(pin) != {"sha256", "size"} or not re.fullmatch(r"[a-f0-9]{64}", pin["sha256"]) or type(pin["size"]) is not int or pin["size"] < 1:
+            raise ValueError(f"Invalid source pin for {url}")
+    return pins
+
+
+def source_record(url):
+    return Path(__file__).with_name("linux-source-records") / urllib.parse.unquote(url.rsplit("/", 1)[1])
+
+
+def download_pinned(url, target):
+    pin = source_pins().get(url)
+    if pin is None:
+        print(f"Unpinned source metadata: {url}", flush=True)
+    elif (record := source_record(url)).is_file() and record.stat().st_size == pin["size"] and digest(record) == pin["sha256"]:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(record, target)
+        return
+    download(url, target, pin and pin["sha256"], pin and pin["size"])
+
+
 _download_locks = {}
 _download_guard = threading.Lock()
 
@@ -178,7 +211,9 @@ def official_json(url):
 
 
 def ubuntu_architecture():
-    return "arm64" if platform.machine().lower() in ("arm64", "aarch64") else "amd64"
+    if platform.machine().lower() not in ("x86_64", "amd64"):
+        raise ValueError("Linux release sources are collected on x86_64 only")
+    return "amd64"
 
 
 def published_binary(owner, version, series="noble"):
@@ -208,7 +243,7 @@ def historical_inputs(root, owner, version, series="noble"):
     if build["source_package_name"] != source or build["source_package_version"] != source_version:
         raise ValueError("Official build identity disagrees with package publication")
     (folder / "build.json").write_text(json.dumps(build, indent=2) + "\n")
-    download(build["changesfile_url"], folder / "binary.changes", None)
+    download_pinned(build["changesfile_url"], folder / "binary.changes")
     changes = next(record for record in paragraphs((folder / "binary.changes").read_text()) if "Checksums-Sha256" in record)
     binary_name = owner.split(":", 1)[0]
     binary_files = [line.split() for line in changes["Checksums-Sha256"].splitlines() if line.strip() and line.split()[-1].startswith(binary_name + "_") and re.search(r"_(?:" + ubuntu_architecture() + r"|all)\.deb$", line.split()[-1])]
@@ -225,13 +260,13 @@ def historical_inputs(root, owner, version, series="noble"):
     urls = {urllib.parse.unquote(url.rsplit("/", 1)[1]): url for url in urls_list}
     dsc_url = next(url for url in urls_list if url.endswith(".dsc"))
     dsc_file = folder / archive_name(urllib.parse.unquote(dsc_url.rsplit("/", 1)[1]))
-    download(dsc_url, dsc_file, None)
+    download_pinned(dsc_url, dsc_file)
     source_record = next(record for record in paragraphs(dsc_file.read_text()) if "Checksums-Sha256" in record)
     if source_record["Source"] != source or source_record["Version"] != source_version:
         raise ValueError("Official source .dsc identifies a different source version")
     source_record["Checksums-Sha256"] += f"\n{digest(dsc_file)} {dsc_file.stat().st_size} {dsc_file.name}"
     if build.get("buildinfo_url"):
-        download(build["buildinfo_url"], folder / "binary.buildinfo", None)
+        download_pinned(build["buildinfo_url"], folder / "binary.buildinfo")
     binary = {"Package": binary_name, "Version": version, "Source": f"{source} ({source_version})", "Filename": binary_file, "SHA256": binary_sha, "Size": int(binary_size)}
     return binary, source_record, binary_url, urls
 
@@ -408,12 +443,12 @@ def check(args):
         except Exception as error:
             blockers.append(f"{notice['path']}: {error}")
     if packet:
-        expected = {file.removeprefix("resources/recorder/") for file in packet["nativeElfPaths"] if file != "resources/recorder/acroclip-recorder"}
+        expected = {file.removeprefix("resources/recorder/") for file in packet["nativeElfPaths"] if file.removeprefix("resources/recorder/") not in OWN_BINARIES}
         if expected != set(proven):
             blockers.append("Source packet ELF coverage differs from its native inventory")
     else:
         for file in stage.rglob("*"):
-            if file.is_file() and file.name != "acroclip-recorder" and file.open("rb").read(4) == b"\x7fELF" and str(file.relative_to(stage)) not in proven:
+            if file.is_file() and file.name not in OWN_BINARIES and file.open("rb").read(4) == b"\x7fELF" and str(file.relative_to(stage)) not in proven:
                 blockers.append(f"Staged ELF has no exact package/source evidence: {file.relative_to(stage)}")
     print(json.dumps({"packages": len(manifest["packages"]), "elfFiles": len(proven), "blockers": blockers, "staticDependencyReview": manifest.get("staticDependencyReview", "pending")}, indent=2))
     if not blockers and args.refresh_provenance:
@@ -447,7 +482,7 @@ def collect(args):
     candidates = [Path(line.rsplit(" => ", 1)[1]) for line in ldconfig.splitlines() if " => " in line]
     multiarch = run(["dpkg-architecture", "-qDEB_HOST_MULTIARCH"]).strip()
     library_root = Path("/usr/lib") / multiarch
-    candidates.extend(Path(file) for file in run(["dpkg-query", "-L", "obs-studio"]).splitlines() if Path(file).name == "obs-ffmpeg-mux")
+    candidates.extend(Path(file) for file in run(["dpkg-query", "-L", "obs-studio"]).splitlines() if Path(file).name in {"obs-ffmpeg-mux", "obs-nvenc-test"})
     candidates.append(library_root / "libobs-opengl.so")
     candidates.extend((library_root / "obs-plugins").glob("*.so"))
     candidates.extend((library_root / "pulseaudio").glob("*.so"))
@@ -466,7 +501,7 @@ def collect(args):
             groups.setdefault((owner, fields["Version"]), [])
     expected_files = {entry["path"]: entry["sha256"] for entry in provenance["libraries"]}
     for file in stage.rglob("*"):
-        if file.is_file() and file.name != "acroclip-recorder" and file.open("rb").read(4) == b"\x7fELF":
+        if file.is_file() and file.name not in OWN_BINARIES and file.open("rb").read(4) == b"\x7fELF":
             relative = str(file.relative_to(stage))
             actual = digest(file)
             if relative in expected_files and expected_files[relative] != actual:

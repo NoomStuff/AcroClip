@@ -5,6 +5,8 @@ import os
 import pathlib
 import re
 import shutil
+import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -27,10 +29,10 @@ env["LD_LIBRARY_PATH"] = str(runtime / "lib")
 processes, logs, events = [], [], []
 helper = None
 
-def launch(args, name, pipe=False, stdout=False):
+def launch(args, name, pipe=False, stdout=False, extra_env=None, pass_fds=()):
     log = open(folder / (name + ".log"), "w")
     logs.append(log)
-    process = subprocess.Popen(args, env=env, cwd=root, stdin=subprocess.PIPE if pipe else subprocess.DEVNULL, stdout=subprocess.PIPE if pipe or stdout else log, stderr=log, text=True)
+    process = subprocess.Popen(args, env=dict(env, **(extra_env or {})), cwd=root, stdin=subprocess.PIPE if pipe else subprocess.DEVNULL, stdout=subprocess.PIPE if pipe or stdout else log, stderr=log, text=True, pass_fds=pass_fds)
     processes.append(process)
     return process
 
@@ -132,13 +134,29 @@ try:
         time.sleep(0.1)
     launch(["/usr/libexec/xdg-desktop-portal", "--verbose"], "portal")
     time.sleep(2)
-    helper = launch([str(runtime / "acroclip-recorder"), str(runtime)], "native", pipe=True)
+    # The app reads preview frames from its own descriptor. This one stands in for it.
+    preview_socket, recorder_preview = socket.socketpair()
+    helper = launch([str(runtime / "acroclip-recorder"), str(runtime)], "native", pipe=True, extra_env=dict(ACROCLIP_PREVIEW_FD=str(recorder_preview.fileno())), pass_fds=(recorder_preview.fileno(),))
+    recorder_preview.close()
+    preview_frames = []
     def read():
         for line in helper.stdout:
             events.append(json.loads(line))
     threading.Thread(target=read, daemon=True).start()
+    def read_preview():
+        pending = b""
+        while chunk := preview_socket.recv(1 << 20):
+            pending += chunk
+            while len(pending) >= 16:
+                magic, width, height, length = struct.unpack("<4I", pending[:16])
+                assert magic == 0x56504341 and length == width * height * 4, (magic, width, height, length)
+                if len(pending) < 16 + length:
+                    break
+                preview_frames.append((width, height, hashlib.sha256(pending[16:16 + length]).hexdigest()))
+                pending = pending[16 + length:]
+    threading.Thread(target=read_preview, daemon=True).start()
     ready = wait(lambda event: event["event"] == "ready")
-    assert ready["captureBackend"] == "wayland-portal" and ready["sourceKinds"] == ["screen"] and ready["portalPicker"] is True, ready
+    assert ready["captureBackend"] == "wayland-portal" and ready["sourceKinds"] == ["screen"] and ready["portalPicker"] is True and ready["preview"] is True, ready
     settings = dict(sourceKind="screen", sourceId="portal:screen", sourceName="Portal-selected screen", quality="custom", customWidth=640, customHeight=360, customFPS=24, customCQ=28, clipSeconds=2, captureAudio=True, microphone=False, allowSoftwareEncoder=True)
     for kind, identity in [("app", "window:1:0"), ("auto", "portal:screen"), ("screen", "screen:0:0")]:
         rejected = command(dict(settings, action="start", sourceKind=kind, sourceId=identity), "error")
@@ -171,6 +189,27 @@ try:
     actual = decode(first)
     assert saved["source"] == "Desktop", saved
     assert saved["sourceId"] == "portal:screen", saved
+    # The preview is the recorder's own copy of the portal stream: no second picker, no frames unless asked.
+    assert not preview_frames, "The recorder sent preview frames nobody asked for"
+    command(dict(action="preview", shown=True))
+    time.sleep(1)
+    shown_from = len(preview_frames)
+    time.sleep(3)
+    shown = preview_frames[shown_from:]
+    # Capture runs at 24 fps here, and the preview keeps every second frame: about 36.
+    assert 15 <= len(shown) <= 50, f"{len(shown)} preview frames in 3 s"
+    assert {(width, height) for width, height, _ in shown} == {(640, 360)}, shown[:3]
+    assert len({digest for _, _, digest in shown}) > 10, "Preview frames did not follow the fixture's motion"
+    with_preview = folder / "with-preview.mkv"
+    command(dict(action="save", path=str(with_preview), requestId="with-preview", requestedAt=int(time.time() * 1000)))
+    wait(lambda event: event["event"] == "saved" and event.get("requestId") == "with-preview")
+    preview_media = decode(with_preview)
+    command(dict(action="preview", shown=False))
+    time.sleep(0.5)
+    hidden_from = len(preview_frames)
+    time.sleep(1.5)
+    assert len(preview_frames) == hidden_from, "Preview frames continued after the preview stopped"
+    command(dict(action="preview", shown=True))
     queued = folder / "queued-switch.mkv"
     command(dict(action="save", path=str(queued), requestId="queued-switch", requestedAt=int(time.time() * 1000)))
     begin = time.monotonic()
@@ -181,6 +220,11 @@ try:
     wait(lambda event: event["event"] == "saved" and event.get("requestId") == "queued-switch")
     queued_media = decode(queued)
     state(lambda value: not value["waiting"] and value["availableSeconds"] >= 1.8)
+    # The preview keeps running across the source switch onto the newly picked screen.
+    resumed_from = len(preview_frames)
+    time.sleep(1.5)
+    assert len(preview_frames) > resumed_from, "The preview stopped across the source switch"
+    command(dict(action="preview", shown=False))
     command(dict(action="test-close-portal"))
     closed_state = state(lambda value: value["waiting"] and value["message"] == "Screen capture stopped")
     time.sleep(4)
@@ -208,7 +252,7 @@ try:
     native_log = (folder / "native.log").read_text()
     assert "loop->recurse" not in native_log and "Assertion" not in native_log, native_log
     hashes = {name: hashlib.sha256((runtime / name).read_bytes()).hexdigest() for name in ["acroclip-recorder", "obs-plugins/linux-pipewire.so"]}
-    (folder / "wayland-proof.json").write_text(json.dumps(dict(binaryHashes=hashes, startAckSeconds=ack, sourceAckSeconds=source_ack, actual=actual, queued=queued_media, closed=closed_media, loss=loss, checks=["screen-only", "explicit-portal-identity", "async-start-and-source", "stop-before-grant", "denial", "moving-pixels", "audible-master-and-capture", "queued-save-survives-source-switch", "last-valid-save-after-session-close", "last-valid-save-and-stop-after-PipeWire-loss", "clean-teardown"]), indent=2) + "\n")
+    (folder / "wayland-proof.json").write_text(json.dumps(dict(binaryHashes=hashes, startAckSeconds=ack, sourceAckSeconds=source_ack, actual=actual, queued=queued_media, preview=dict(framesIn3s=len(shown), distinctFrames=len({digest for _, _, digest in shown}), clip=preview_media), closed=closed_media, loss=loss, checks=["screen-only", "explicit-portal-identity", "async-start-and-source", "stop-before-grant", "denial", "moving-pixels", "audible-master-and-capture", "preview-frames-only-while-shown", "save-while-preview-runs", "preview-continues-across-source-switch", "queued-save-survives-source-switch", "last-valid-save-after-session-close", "last-valid-save-and-stop-after-PipeWire-loss", "clean-teardown"]), indent=2) + "\n")
     print("Actual Wayland portal proof passed", folder)
 finally:
     for process in reversed(processes):

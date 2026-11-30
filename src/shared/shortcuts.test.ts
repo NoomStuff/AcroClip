@@ -58,6 +58,10 @@ describe("shortcut defaults and conflicts", () => {
       const press = (code: string, key: string, modifiers: Partial<Pick<KeyboardEvent, "ctrlKey" | "altKey" | "shiftKey">> = {}) =>
          eventBinding({ code, key, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...modifiers });
       expect(press("F13", "F13")).toBe("F13");
+      // Linux layouts give these keys other functions, which the browser names or leaves empty.
+      expect(press("F20", "")).toBe("F20");
+      expect(press("F21", " ")).toBe("F21");
+      expect(press("F16", "Undo")).toBe("F16");
       expect(press("F24", "F24", { ctrlKey: true })).toBe("Control+F24");
       // A numpad digit is its own key, apart from the digit row. With Num Lock off it acts as an arrow.
       expect(press("Numpad4", "4")).toBe("num4");

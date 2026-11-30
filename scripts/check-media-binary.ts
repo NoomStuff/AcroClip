@@ -12,7 +12,7 @@ export function checkMediaBinary(source: string): void {
    if (process.platform === "linux") {
       const dynamic = execFileSync("readelf", ["-d", source], { encoding: "utf8" });
       // Static codec builds still link to the Linux C runtime and GCC support library.
-      const systemLibrary = /^(?:lib(?:c|m|mvec|dl|rt|pthread|resolv|util)\.so\.\d+|libgcc_s\.so\.1|ld-linux(?:-x86-64|-aarch64)?\.so\.[12])$/;
+      const systemLibrary = /^(?:lib(?:c|m|mvec|dl|rt|pthread|resolv|util)\.so\.\d+|libgcc_s\.so\.1|ld-linux(?:-x86-64)?\.so\.[12])$/;
       const external = dynamic.split(/\r?\n/).filter((line) => {
          if (!/\(NEEDED\)/.test(line)) return false;
          const library = /\[([^\]]+)\]/.exec(line)?.[1];

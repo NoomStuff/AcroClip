@@ -78,8 +78,10 @@ export function isValidShortcut(value: string): boolean {
       ]).has(key)
    );
 }
-export function recordingSourceLabel(preferences: Preferences, sources: Array<{ id: string; name: string }>): string {
-   const saved = sources.find((source) => source.id === preferences.sourceId)?.name;
+export function recordingSourceLabel(preferences: Preferences, sources: Array<{ id: string; name: string; picker?: string }>): string {
+   const source = sources.find((item) => item.id === preferences.sourceId);
+   // What the desktop's picker shares has no name of its own, only what its row offers to do.
+   const saved = source?.picker ? (preferences.sourceKind === "app" ? "Shared window" : "Screen") : source?.name;
    if (saved) return saved;
    if (preferences.sourceKind === "screen") return "Screen";
    // The app's window changes when it restarts. Its name doesn't.

@@ -525,6 +525,14 @@
    font-size: 12px;
    padding: 5px 0;
 }
+.auto-game-help p {
+   flex-basis: 100%;
+   margin: 0;
+   line-height: 18px;
+}
+.auto-game-help p button {
+   padding: 0;
+}
 .auto-game-help button:hover {
    color: var(--text);
 }

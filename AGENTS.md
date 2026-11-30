@@ -18,11 +18,11 @@ The folder is the collection. Existing supported videos should work without regi
 
 ## Versioning
 
-Every push to main builds and verifies all five targets as a private candidate. To release, push the changes first, wait for that commit's `Release candidate` status to pass, then run `bun run release <major|minor|patch>`. Don't blindly bump without permission from the user.
+Every push to main builds and verifies all four targets as a private candidate. To release, push the changes first, wait for that commit's `Release candidate` status to pass, then run `bun run release <major|minor|patch>`. Don't blindly bump without permission from the user.
 
 Always run `bun run format` and `bun run verify` after a turn with many file edits. For changes to capture, audio, export, playback, packaging, or release workflows, run `bun run verify:release` too. Fix local failures before pushing, then fix isolated check failures before publication.
 
-After a version bump, watch the release through completion on all five targets. If an unpublished release fails, rerun the failed jobs or fix and retry the same version. The release workflow publishes automatically after every required check passes.
+After a version bump, watch the release through completion on all four targets. If an unpublished release fails, rerun the failed jobs or fix and retry the same version. The release workflow publishes automatically after every required check passes.
 
 ## Shared Files
 

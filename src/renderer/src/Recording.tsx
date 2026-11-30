@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { useApplicationColors } from "./useApplicationColors";
-import { Clapperboard, Circle, CirclePause, CircleStop, Gamepad2, LoaderCircle, Monitor, RefreshCw } from "lucide-react";
+import { AppWindow, Clapperboard, Circle, CirclePause, CircleStop, Gamepad2, LoaderCircle, Monitor, RefreshCw, ScreenShare } from "lucide-react";
 import type { AppState, CaptureSource, GameCandidate, Preferences, RecordingCapabilities, SourceKind } from "../../shared/types";
 import { api, describeError, reportFeedback } from "./desktop";
 import { Button, ContextHeader, Empty, Field, Segmented, Select } from "./ui";
@@ -17,7 +17,8 @@ import { ApplicationIcon } from "./ApplicationIcon";
 import { AudioListening } from "./AudioListening";
 import { AdditionalAudio } from "./AdditionalAudio";
 import { useVerticalMixer } from "./useVerticalMixer";
-import { portalScreenId, sourceChoices, previewCaptureSource } from "../../shared/capture-policy";
+import { SharedSource } from "./SharedSource";
+import { portalWindowId, selectedCaptureSource, sourceChoices, previewCaptureSource } from "../../shared/capture-policy";
 import { autoCapturePresentation } from "./auto-capture-presentation";
 
 // The source list loads once per session. Its skeleton has as many rows as the list had last time, so the
@@ -68,6 +69,8 @@ export function Recording({
    const dock = useDock(layout, minimums);
    const [sourcePhase, setSourcePhase] = useState<"loading" | "ready" | "error">("loading");
    const [sourceRequest, setSourceRequest] = useState(0);
+   /** The desktop's picker is open because of a button here, for a screen or for a window. */
+   const [choosing, setChoosing] = useState<"screen" | "app" | null>(null);
    const [sources, setSources] = useState<CaptureSource[]>([]);
    const knownSources = useRef<CaptureSource[]>([]);
    const [capabilities, setCapabilities] = useState<RecordingCapabilities | null>(null);
@@ -115,7 +118,10 @@ export function Recording({
               : state.preferences.desktopFallback
                 ? "screen"
                 : "waiting"
-         : state.preferences.sourceKind;
+         : // The desktop shares a window without saying whose it is, so it records with all desktop audio.
+           state.preferences.sourceId === portalWindowId && state.preferences.sourceKind === "app"
+           ? "screen"
+           : state.preferences.sourceKind;
    const source =
       state.preferences.sourceKind === "auto" && (findingGames || (state.recorder.sourceKind === "app" && !auto.previewApplication))
          ? undefined
@@ -126,19 +132,47 @@ export function Recording({
    );
    const sourceColors = useApplicationColors(sourceIcons, visible);
    const sourceColor = sourceColors[source?.applicationId ?? ""];
-   const selectableSources = useMemo(() => sources.filter((item) => item.kind === state.preferences.sourceKind), [sources, state.preferences.sourceKind]);
+   const fallbackScreen = selectedCaptureSource(sources, { sourceKind: "screen", sourceId: state.preferences.sourceId });
+   const kindSources = useMemo(() => sources.filter((item) => item.kind === state.preferences.sourceKind), [sources, state.preferences.sourceKind]);
+   const selectableSources = useMemo(() => kindSources.filter((item) => !item.picker), [kindSources]);
+   /** What the desktop's own picker shares, where AcroClip can't list everything itself. */
+   const shared = kindSources.find((item) => item.picker);
    const captureAvailable = state.preferences.sourceKind === "auto" || !!source;
    const recordShortcut = bindingFor(state.preferences, active ? "stopRecording" : "startRecording") || bindingFor(state.preferences, "toggleRecording");
-   const portal = sources.some((item) => item.id === portalScreenId);
-   const previewUnavailable = capabilities?.captureBackend === "wayland-portal" || source?.id === portalScreenId;
+   // Wayland sessions preview the recorder's own frames. Before capture it can only show what it may capture
+   // without asking: anything the desktop lets it list, or what its picker is sharing already.
+   const wayland = !!capabilities?.captureBackend;
+   const recorderPreview = wayland && capabilities?.nativePreview === true;
+   const previewUnavailable = (wayland || !!source?.picker) && !recorderPreview;
+   const picking = choosing ?? (active && state.recorder.portalPicking ? (source?.kind ?? "screen") : null);
+   /** Nothing to preview until the desktop's picker is answered. */
+   const pickerPrompt = !source?.picker
+      ? null
+      : picking === source.kind
+        ? "open"
+        : active
+          ? null
+          : source.picker === "choose" || source.picker === "lost"
+            ? "ask"
+            : source.picker === "remembered"
+              ? source.kind === "screen"
+                 ? "restoring"
+                 : "reconnect"
+              : null;
+   const idlePreview =
+      capabilities?.captureBackend === "wayland-direct"
+         ? source?.kind === "screen" || capabilities.applicationBackend === "wayland"
+         : source?.picker === "shared" || (source?.kind === "app" && !source.picker);
+   const previewWaiting = !!pickerPrompt || (recorderPreview && (active ? state.recorder.state !== "recording" : !idlePreview));
    const nativeScreenPreview = state.platform === "win32" && source?.kind === "screen";
-   const previewPaused = visible && background && !!source && !previewUnavailable && state.preferences.setupComplete;
+   const previewPaused = visible && background && !!source && !previewUnavailable && !previewWaiting && state.preferences.setupComplete;
    const preview = useSourcePreview(
-      previewUnavailable ? undefined : source?.id,
+      previewUnavailable || previewWaiting ? undefined : source?.id,
       live && state.preferences.setupComplete,
       nativeScreenPreview,
       state.preferences.collection,
-      String(source?.processId ?? "")
+      String(source?.processId ?? ""),
+      recorderPreview
    );
    useEffect(() => {
       if (!live || state.preferences.sourceKind !== "auto" || !state.recorder.supported) return;
@@ -290,6 +324,28 @@ export function Recording({
       const first = sources.find((item) => item.kind === (kind === "auto" ? "screen" : kind));
       preferences({ sourceKind: kind, sourceId: first?.id ?? "" });
    };
+   // Brings the last screen back for the preview, as long as the desktop does that without asking.
+   const restorable =
+      live && !choosing && state.preferences.setupComplete && state.recorder.state === "stopped" && source?.kind === "screen" && source.picker === "remembered";
+   useEffect(() => {
+      if (restorable) void api.restorePortal().then(() => setSourceRequest((value) => value + 1));
+   }, [restorable]);
+   /** Opens the desktop's picker, then selects what was chosen. */
+   const choose = async (kind: "screen" | "app", id: string, reuse = false) => {
+      setChoosing(kind);
+      try {
+         let chosen = false;
+         await run(async () => {
+            chosen = await api.choosePortal(kind, reuse);
+         });
+         if (chosen) {
+            setSourceRequest((value) => value + 1);
+            await preferences(state.preferences.sourceKind === "auto" ? { sourceId: id, desktopFallback: true } : { sourceKind: kind, sourceId: id });
+         }
+      } finally {
+         setChoosing(null);
+      }
+   };
    const save = async () => {
       setSaving(true);
       setPulsing(true);
@@ -315,14 +371,42 @@ export function Recording({
                >
                   <DockGrip dock={dock} panel="preview" label="Preview" />
                   <canvas ref={preview.outgoing} className="preview-outgoing" aria-hidden="true" />
-                  {source && previewUnavailable ? (
+                  {source && (pickerPrompt === "open" || pickerPrompt === "ask" || pickerPrompt === "reconnect") ? (
+                     <div className="preview-message">
+                        {source.kind === "screen" ? <Monitor size={30} /> : <AppWindow size={30} />}
+                        <h3>
+                           {pickerPrompt === "open"
+                              ? "Your desktop is asking what AcroClip may record."
+                              : pickerPrompt === "reconnect"
+                                ? "Reconnect the window to see it here."
+                                : `Choose a ${source.kind === "screen" ? "screen" : "window"} to see it here.`}
+                        </h3>
+                     </div>
+                  ) : source && pickerPrompt === "restoring" ? (
+                     <div className="preview-message preview-discovery" role="status">
+                        <LoaderCircle size={30} className="preview-loading-spinner" />
+                        <p>Reconnecting</p>
+                     </div>
+                  ) : source && (previewUnavailable || previewWaiting) ? (
                      <Empty
-                        icon={<Monitor size={38} />}
-                        title={source.kind === "screen" ? "Screen capture" : source.name}
+                        icon={
+                           source.picker ? (
+                              <ScreenShare size={38} />
+                           ) : source.kind === "screen" ? (
+                              <Monitor size={38} />
+                           ) : (
+                              <ApplicationIcon src={source.appIcon} size={38} />
+                           )
+                        }
+                        title={source.name}
                         detail={
-                           source.kind === "screen"
-                              ? "Choose a screen in the system picker when you start capturing. Live preview is unavailable in this session."
-                              : "This application is captured directly. Live preview is unavailable in this Wayland session."
+                           previewUnavailable
+                              ? "Live preview isn't available in this Wayland session."
+                              : !active
+                                ? "Start capturing to see the preview."
+                                : source.kind === "screen"
+                                  ? "The preview starts with the first image."
+                                  : "The preview starts once capture finds the app."
                         }
                      />
                   ) : source ? (
@@ -338,7 +422,7 @@ export function Recording({
                         />
                         <canvas
                            ref={preview.canvas}
-                           className={`preview-canvas ${nativeScreenPreview && preview.status === "live" ? "ready" : ""}`}
+                           className={`preview-canvas ${(nativeScreenPreview || recorderPreview) && preview.status === "live" ? "ready" : ""}`}
                            aria-label={`Live preview of ${source.name}`}
                         />
                         {(preview.status === "connecting" || (preview.status === "live" && !preview.revealed)) && (
@@ -357,7 +441,7 @@ export function Recording({
                         )}
                         {/* Background mode stops the preview and meters. Without this the last frame just sits there.
                             It stays mounted so it can fade out as well as in. */}
-                        {!previewUnavailable && (
+                        {!previewUnavailable && !previewWaiting && (
                            <div
                               className="preview-paused"
                               data-shown={previewPaused || undefined}
@@ -471,13 +555,6 @@ export function Recording({
                <DockGrip dock={dock} panel="sources" label="Sources" />
                <Segmented label="Source type" value={state.preferences.sourceKind} values={sourceChoices(sources, capabilities)} onChange={switchKind} />
                <div className="capture-source-content" ref={sourceContent}>
-                  {portal && (
-                     <p className="source-empty">
-                        {capabilities?.applicationBackend === "xwayland"
-                           ? "App and Auto support XWayland applications. Native Wayland apps are unavailable."
-                           : "Application and Auto capture are unavailable in this Wayland session."}
-                     </p>
-                  )}
                   {state.preferences.sourceKind === "auto" ? (
                      <div className="auto-source">
                         <ContextHeader
@@ -500,26 +577,31 @@ export function Recording({
                            <button aria-label="Add game" onClick={openGames}>
                               Add it
                            </button>
+                           {capabilities?.portalWindows && (
+                              <p>
+                                 This desktop hides native Wayland games from Auto. <button onClick={() => switchKind("app")}>Choose the window</button>{" "}
+                                 instead.
+                              </p>
+                           )}
                         </div>
                         <div className="auto-fallback">
                            <Field label="Screen fallback" stacked>
                               <Select
                                  label="Screen fallback"
-                                 value={state.preferences.desktopFallback ? state.preferences.sourceId : ""}
+                                 value={state.preferences.desktopFallback ? (fallbackScreen?.id ?? state.preferences.sourceId) : ""}
                                  onChange={(id) => preferences(id ? { desktopFallback: true, sourceId: id } : { desktopFallback: false })}
                               >
                                  <option value="">Off</option>
-                                 {state.preferences.desktopFallback &&
-                                    !sources.some((item) => item.kind === "screen" && item.id === state.preferences.sourceId) && (
-                                       <option value={state.preferences.sourceId} disabled>
-                                          Screen unavailable
-                                       </option>
-                                    )}
+                                 {state.preferences.desktopFallback && !fallbackScreen && (
+                                    <option value={state.preferences.sourceId} disabled>
+                                       Screen unavailable
+                                    </option>
+                                 )}
                                  {sources
                                     .filter((item) => item.kind === "screen")
                                     .map((item) => (
                                        <option key={item.id} value={item.id}>
-                                          {item.name}
+                                          {item.picker ? "Shared screen" : item.name}
                                        </option>
                                     ))}
                               </Select>
@@ -527,56 +609,77 @@ export function Recording({
                         </div>
                      </div>
                   ) : (
-                     <div
-                        className="source-list moving-selection"
-                        aria-busy={sourcePhase === "loading"}
-                        style={
-                           sourceColor
-                              ? ({ "--accent": sourceColor, "--selection-background": `color-mix(in srgb, ${sourceColor} 14%, transparent)` } as CSSProperties)
-                              : undefined
-                        }
-                     >
-                        <SelectionIndicator value={source?.id ?? ""} />
-                        <MotionList items={selectableSources} identity={state.preferences.sourceKind}>
-                           {(item) => (
-                              <button
-                                 data-list-control=""
-                                 className={`source-row ${item.id === source?.id ? "selected" : ""}`}
-                                 aria-pressed={item.id === source?.id}
-                                 key={item.id}
-                                 onClick={() => preferences({ sourceId: item.id })}
-                              >
-                                 {item.kind === "screen" ? <Monitor size={18} /> : <ApplicationIcon size={18} src={item.appIcon} />}
-                                 <span>{item.name}</span>
-                              </button>
-                           )}
-                        </MotionList>
-                        {sourcePhase === "loading" && !sources.length && (
-                           <div className="source-loading skeleton-reveal" role="status" aria-label="Finding capture sources">
-                              {Array.from({ length: sourceSkeletonRows(state.preferences.sourceKind) }, (_, row) => (
-                                 <div
-                                    key={row}
-                                    className="source-row source-skeleton"
-                                    aria-hidden="true"
-                                    style={{ "--source-skeleton-width": `${sourceSkeletonWidths[row % sourceSkeletonWidths.length]}%` } as CSSProperties}
-                                 >
-                                    <span className="source-skeleton-icon skeleton" />
-                                    <span className="source-skeleton-name skeleton" />
+                     <>
+                        {shared && (
+                           <SharedSource
+                              source={shared}
+                              selected={shared.id === source?.id}
+                              choosing={picking === shared.kind}
+                              capturing={active}
+                              compact={selectableSources.length > 0}
+                              select={() => void preferences({ sourceId: shared.id })}
+                              choose={(reuse) => void choose(shared.kind, shared.id, reuse)}
+                              forget={() => void run(() => api.forgetPortal(shared.kind))}
+                           />
+                        )}
+                        {(!shared || selectableSources.length > 0) && (
+                           <div
+                              className="source-list moving-selection"
+                              aria-busy={sourcePhase === "loading"}
+                              style={
+                                 sourceColor
+                                    ? ({
+                                         "--accent": sourceColor,
+                                         "--selection-background": `color-mix(in srgb, ${sourceColor} 14%, transparent)`,
+                                      } as CSSProperties)
+                                    : undefined
+                              }
+                           >
+                              <SelectionIndicator value={source?.id ?? ""} />
+                              <MotionList items={selectableSources} identity={state.preferences.sourceKind}>
+                                 {(item) => (
+                                    <button
+                                       data-list-control=""
+                                       className={`source-row ${item.id === source?.id ? "selected" : ""}`}
+                                       aria-pressed={item.id === source?.id}
+                                       key={item.id}
+                                       onClick={() => preferences({ sourceId: item.id })}
+                                    >
+                                       {item.kind === "screen" ? <Monitor size={18} /> : <ApplicationIcon size={18} src={item.appIcon} />}
+                                       <span>{item.name}</span>
+                                    </button>
+                                 )}
+                              </MotionList>
+                              {sourcePhase === "loading" && !sources.length && (
+                                 <div className="source-loading skeleton-reveal" role="status" aria-label="Finding capture sources">
+                                    {Array.from({ length: sourceSkeletonRows(state.preferences.sourceKind) }, (_, row) => (
+                                       <div
+                                          key={row}
+                                          className="source-row source-skeleton"
+                                          aria-hidden="true"
+                                          style={{ "--source-skeleton-width": `${sourceSkeletonWidths[row % sourceSkeletonWidths.length]}%` } as CSSProperties}
+                                       >
+                                          <span className="source-skeleton-icon skeleton" />
+                                          <span className="source-skeleton-name skeleton" />
+                                       </div>
+                                    ))}
                                  </div>
-                              ))}
+                              )}
+                              {sourcePhase === "error" && (
+                                 <Button className="source-retry" onClick={() => setSourceRequest((value) => value + 1)}>
+                                    Retry sources
+                                 </Button>
+                              )}
+                              {sourcePhase === "ready" && kindSources.length === 0 && (
+                                 <p className="source-empty">
+                                    {state.preferences.sourceKind === "app"
+                                       ? "Open an application to capture."
+                                       : "No screens available. Check capture permissions."}
+                                 </p>
+                              )}
                            </div>
                         )}
-                        {sourcePhase === "error" && (
-                           <Button className="source-retry" onClick={() => setSourceRequest((value) => value + 1)}>
-                              Retry sources
-                           </Button>
-                        )}
-                        {sourcePhase === "ready" && sources.filter((item) => item.kind === state.preferences.sourceKind).length === 0 && (
-                           <p className="source-empty">
-                              {state.preferences.sourceKind === "app" ? "Open an application to capture." : "No screens available. Check capture permissions."}
-                           </p>
-                        )}
-                     </div>
+                     </>
                   )}
                </div>
             </aside>

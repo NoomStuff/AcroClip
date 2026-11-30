@@ -27,6 +27,12 @@ export interface CaptureSource {
    processId?: number;
    displayId?: string;
    bounds?: { x: number; y: number; width: number; height: number };
+   /**
+    * Set on what the desktop's own picker shares, since AcroClip can't list it. "choose" has nothing
+    * picked yet, "remembered" can bring back the last pick, "lost" tried that and couldn't,
+    * and "shared" is being shared now.
+    */
+   picker?: "choose" | "remembered" | "lost" | "shared";
 }
 export interface GameCandidate {
    id: string;
@@ -46,6 +52,8 @@ export interface GameCandidate {
    gameName?: string;
    /** The short name the library uses for this app, like "Discord" rather than its window title. */
    applicationName?: string;
+   /** The application id or window class the Linux desktop reports, which names its desktop entry. */
+   desktopId?: string;
    /** The app's icon as a data URL, when one of its windows has one. */
    appIcon?: string;
 }
@@ -62,11 +70,23 @@ export interface RecordingCapabilities {
    hardwareEncoders: string[];
    recommended: "low" | "standard";
    message: string;
-   captureBackend?: "wayland-portal";
-   applicationBackend?: "xwayland";
+   /** How a Wayland session captures: AcroClip lists the screens itself, or the desktop's picker shares them. */
+   captureBackend?: "wayland-direct" | "wayland-portal";
+   /** Which apps a Wayland session can list: every window, or only those that run through XWayland. */
+   applicationBackend?: "wayland" | "xwayland";
    sourceKinds?: SourceKind[];
    portalPicker?: boolean;
+   /** The desktop's picker can share single windows too. */
+   portalWindows?: boolean;
+   /** The recorder sends its own preview frames while it captures. Wayland sessions use it in place of a second screen share. */
+   nativePreview?: boolean;
    memoryBytes?: number;
+}
+/** One frame of the recorder's own preview: RGBA, at most 640x360. */
+export interface PreviewFrame {
+   width: number;
+   height: number;
+   pixels: Uint8Array<ArrayBuffer>;
 }
 export interface AdditionalAudioSource {
    id: string;
@@ -105,6 +125,8 @@ export interface Preferences {
    customFPS: number;
    customCQ: number;
    allowSoftwareEncoder: boolean;
+   /** Wayland: ask the desktop's own picker even where AcroClip could list the screens itself. */
+   systemPicker: boolean;
    // Megabytes of encoded footage held in memory. 0 sizes it from installed memory.
    replayMemoryMB: number;
    sourceKind: SourceKind;
@@ -228,6 +250,8 @@ export interface RecorderState {
    bufferedSourceKind?: "screen" | "app";
    /** A fullscreen window, usually a game, is in front. */
    foregroundFullscreen?: boolean;
+   /** The Wayland system picker is open and waiting for the user to choose a screen. */
+   portalPicking?: boolean;
 }
 export interface AvailableUpdate {
    version: string;
@@ -336,6 +360,16 @@ export interface DesktopAPI {
    captureShortcut(enabled: boolean): Promise<void>;
    chooseFolder(): Promise<string | null>;
    startRecording(): Promise<void>;
+   /**
+    * Opens the desktop's picker for a screen or a window. True once something was chosen. While that
+    * kind of source is capturing, it returns at once and capture waits for the answer. `reuse` brings
+    * back the last choice, and the picker only opens when the desktop can't.
+    */
+   choosePortal(kind: "screen" | "app", reuse?: boolean): Promise<boolean>;
+   /** Shares the last screen again for the preview, without asking. False when the desktop wants to ask. */
+   restorePortal(): Promise<boolean>;
+   /** Stops sharing the pick and forgets it. Capture has to be off. */
+   forgetPortal(kind: "screen" | "app"): Promise<void>;
    stopRecording(): Promise<void>;
    saveClip(): Promise<void>;
    createShareable(clipId: string, targetMB?: number): Promise<void>;
@@ -408,6 +442,8 @@ export interface DesktopAPI {
    window(action: "minimize" | "maximize" | "close"): void;
    exit(): Promise<void>;
    onEvent(listener: (event: AppEvent) => void): () => void;
+   /** Frames of the recorder's own preview, while `previewSource` asked for one. */
+   onPreviewFrame(listener: (frame: PreviewFrame) => void): () => void;
 }
 
 /** An app the system offers to open a file with. `icon` is a data URL, or empty. */

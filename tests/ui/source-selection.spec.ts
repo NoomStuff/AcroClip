@@ -30,6 +30,7 @@ test("mismatched and stale sources stay unselected without preview or capture fa
       const initial = await page.evaluate(() => window.acroClip.state());
       await app.evaluate(({ ipcMain, BrowserWindow }, initial) => {
          // Source-selection UI does not require the CI machine to have a recorder.
+         // The machine's own screens, which the app may still be listing, must not replace the fixture's.
          let current = initial;
          const supported = (state: AppState) => ({ ...state, recorder: { ...state.recorder, supported: true } });
          const web = BrowserWindow.getAllWindows()[0]!.webContents;
@@ -41,7 +42,7 @@ test("mismatched and stale sources stay unselected without preview or capture fa
             } else if (channel === "app-event" && (args[0] as { type?: string })?.type === "state-patch") {
                current = { ...current, ...(args[0] as { patch: Partial<AppState> }).patch };
                send(channel, { type: "state", state: supported(current) });
-            } else send(channel, ...args);
+            } else if (channel !== "app-event" || (args[0] as { type?: string })?.type !== "capture-sources") send(channel, ...args);
          };
          ipcMain.removeHandler("state");
          ipcMain.handle("state", () => supported(current));

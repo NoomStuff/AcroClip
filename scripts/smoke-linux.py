@@ -1,7 +1,6 @@
 """Real capture test on a private X11 display and private PulseAudio sink."""
 import json
 import os
-import platform
 import pathlib
 import queue
 import subprocess
@@ -101,7 +100,7 @@ try:
             events.append(json.loads(line))
     threading.Thread(target=read, daemon=True).start()
     ready = wait(lambda event: event["event"] == "ready")
-    assert ready["version"] == ("30.2.3.1-3~bpo24.04.1" if platform.machine() == "aarch64" else "32.2.0"), ready
+    assert ready["version"] == "32.2.0", ready
     if hardware:
         assert ready["encoders"], "Hardware mode requires a real hardware encoder"
     else:

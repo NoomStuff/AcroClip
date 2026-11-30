@@ -919,9 +919,16 @@ export class CollectionService {
          await createThumbnail(job.source, temporary, job.duration, { signal });
          if (signal.aborted) return;
          await rename(temporary, path);
-         thumbnails.files.add(name);
-         for (const old of legacyThumbnailNames(job.identity))
-            if (thumbnails.files.delete(old)) await rm(join(thumbnails.directory, old), { force: true }).catch(() => undefined);
+         // A scan can list the folder again while this ran. Its listing replaces the one this job
+         // started with, and would otherwise never learn about the new file.
+         const current = this.thumbnailFiles;
+         const indexes = current && current !== thumbnails && current.directory === thumbnails.directory ? [thumbnails, current] : [thumbnails];
+         for (const index of indexes) index.files.add(name);
+         for (const old of legacyThumbnailNames(job.identity)) {
+            let listed = false;
+            for (const index of indexes) listed = index.files.delete(old) || listed;
+            if (listed) await rm(join(thumbnails.directory, old), { force: true }).catch(() => undefined);
+         }
          this.publishThumbnails();
       } catch (error) {
          if (signal.aborted) return;

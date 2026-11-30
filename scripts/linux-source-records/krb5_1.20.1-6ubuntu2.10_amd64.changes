@@ -1,0 +1,152 @@
+Format: 1.8
+Date: Thu, 20 Aug 2026 09:07:25 -0400
+Source: krb5
+Binary: krb5-admin-server krb5-doc krb5-gss-samples krb5-k5tls krb5-kdc krb5-kdc-ldap krb5-kpropd krb5-locales krb5-multidev krb5-otp krb5-pkinit krb5-user libgssapi-krb5-2 libgssrpc4t64 libk5crypto3 libkadm5clnt-mit12 libkadm5srv-mit12 libkdb5-10t64 libkrad-dev libkrad0 libkrb5-3 libkrb5-dbg libkrb5-dev libkrb5support0
+Built-For-Profiles: noudeb
+Architecture: amd64 all amd64_translations
+Version: 1.20.1-6ubuntu2.10
+Distribution: noble-proposed
+Urgency: medium
+Maintainer: Launchpad Build Daemon <buildd@lcy02-amd64-112.buildd>
+Changed-By: Grayson Wolf <grayson.wolf@canonical.com>
+Description:
+ krb5-admin-server - MIT Kerberos master server (kadmind)
+ krb5-doc   - documentation for MIT Kerberos
+ krb5-gss-samples - MIT Kerberos GSS Sample applications
+ krb5-k5tls - TLS plugin for MIT Kerberos
+ krb5-kdc   - MIT Kerberos key server (KDC)
+ krb5-kdc-ldap - MIT Kerberos key server (KDC) LDAP plugin
+ krb5-kpropd - MIT Kerberos key server (Slave KDC Support)
+ krb5-locales - internationalization support for MIT Kerberos
+ krb5-multidev - development files for MIT Kerberos without Heimdal conflict
+ krb5-otp   - OTP plugin for MIT Kerberos
+ krb5-pkinit - PKINIT plugin for MIT Kerberos
+ krb5-user  - basic programs to authenticate using MIT Kerberos
+ libgssapi-krb5-2 - MIT Kerberos runtime libraries - krb5 GSS-API Mechanism
+ libgssrpc4t64 - MIT Kerberos runtime libraries - GSS enabled ONCRPC
+ libk5crypto3 - MIT Kerberos runtime libraries - Crypto Library
+ libkadm5clnt-mit12 - MIT Kerberos runtime libraries - Administration Clients
+ libkadm5srv-mit12 - MIT Kerberos runtime libraries - KDC and Admin Server
+ libkdb5-10t64 - MIT Kerberos runtime libraries - Kerberos database
+ libkrad-dev - MIT Kerberos RADIUS Library Development
+ libkrad0   - MIT Kerberos runtime libraries - RADIUS library
+ libkrb5-3  - MIT Kerberos runtime libraries
+ libkrb5-dbg - debugging files for MIT Kerberos
+ libkrb5-dev - headers and development libraries for MIT Kerberos
+ libkrb5support0 - MIT Kerberos runtime libraries - Support library
+Changes:
+ krb5 (1.20.1-6ubuntu2.10) noble; urgency=medium
+ .
+   * d/t/control: Don't run kinit-pwexpire on 32-bit architectures
+     The test verifies correct behavior for dates in the far future
+     (~70 years after the time of test), which krb5's date parser
+     only accepts on 64 bit arches.
+Checksums-Sha1:
+ 4a864c135007f8645cd736f22644cef641889367 219846 krb5-admin-server-dbgsym_1.20.1-6ubuntu2.10_amd64.ddeb
+ 98a7a7e65bb03183ba48ca4798844fa7ac7b8118 95832 krb5-admin-server_1.20.1-6ubuntu2.10_amd64.deb
+ d2e22e00fa254ef96deaf15b6a2127b62b2efd55 2801264 krb5-doc_1.20.1-6ubuntu2.10_all.deb
+ dfed1e000acd7155012327854d6e2cb2284db347 40358 krb5-gss-samples-dbgsym_1.20.1-6ubuntu2.10_amd64.ddeb
+ 9e6975a37e7474b3f60e75e97cb42317378cec14 26164 krb5-gss-samples_1.20.1-6ubuntu2.10_amd64.deb
+ 7a2e5e1ef07c0713d1f370ea6c8f0db0b0036e41 20122 krb5-k5tls-dbgsym_1.20.1-6ubuntu2.10_amd64.ddeb
+ 49bd1efe1f27064710874974eab4dee8dac7d46d 16688 krb5-k5tls_1.20.1-6ubuntu2.10_amd64.deb
+ 9db1c6ba4ccae3bc16bbfa824148ddd5bd8faf71 471536 krb5-kdc-dbgsym_1.20.1-6ubuntu2.10_amd64.ddeb
+ cba1290be54bad90bc6a3ba4e9c1ac8c370c7eb4 202768 krb5-kdc-ldap-dbgsym_1.20.1-6ubuntu2.10_amd64.ddeb
+ 484b797713326eddd720b91c05a1f2e8f82e3354 89640 krb5-kdc-ldap_1.20.1-6ubuntu2.10_amd64.deb
+ e5d5ecf624a623d5b1d90193beb703d9e74f5923 181640 krb5-kdc_1.20.1-6ubuntu2.10_amd64.deb
+ a648730f4ff082c3e5bdc24884e56b87512a58f3 43268 krb5-kpropd-dbgsym_1.20.1-6ubuntu2.10_amd64.ddeb
+ 79251a652745c8961d1e0eff77f190e774c584f1 29258 krb5-kpropd_1.20.1-6ubuntu2.10_amd64.deb
+ 6504921fbc4638b959831e0a769af487a71e994d 15332 krb5-locales_1.20.1-6ubuntu2.10_all.deb
+ efe19b49d3ae61d1bfb4a06e8f453a7a1f1b275c 124770 krb5-multidev_1.20.1-6ubuntu2.10_amd64.deb
+ a068a42d3c8beb486967543d84fe6f5113ac2ed6 29458 krb5-otp-dbgsym_1.20.1-6ubuntu2.10_amd64.ddeb
+ 2061e6101ea03a7724251f90177a93afa26a3f3f 19014 krb5-otp_1.20.1-6ubuntu2.10_amd64.deb
+ 3be0c5e74bec224e6347ca655d66427bfc737f8a 159522 krb5-pkinit-dbgsym_1.20.1-6ubuntu2.10_amd64.ddeb
+ d3c112de64bb9180b8e643b47cd18e120a342669 56152 krb5-pkinit_1.20.1-6ubuntu2.10_amd64.deb
+ 9a23837637ab34b324a683748513196b49e9c956 196752 krb5-user-dbgsym_1.20.1-6ubuntu2.10_amd64.ddeb
+ a4480fd92bd23e1095f1ee6ac2f34dda4bf22cd4 108958 krb5-user_1.20.1-6ubuntu2.10_amd64.deb
+ e2b5f32c9c5f514144e96cf3db0fa33f5a8cbd08 23549 krb5_1.20.1-6ubuntu2.10_amd64.buildinfo
+ f440cdaf10509d9b854f38724f221c9595f0a25f 189437 krb5_1.20.1-6ubuntu2.10_amd64_translations.tar.gz
+ 3e9ca8e06f7e81779eb3ca5c458fee953b40c219 142830 libgssapi-krb5-2_1.20.1-6ubuntu2.10_amd64.deb
+ f4ec9523896278450880d770f7d075fe62cb3958 57256 libgssrpc4t64_1.20.1-6ubuntu2.10_amd64.deb
+ ec6f35dd531246cf058b2cbac3a38608f0a8fb33 81944 libk5crypto3_1.20.1-6ubuntu2.10_amd64.deb
+ 190e25aa3d3efd302e03a0c8679e6239406568ec 40048 libkadm5clnt-mit12_1.20.1-6ubuntu2.10_amd64.deb
+ 0d92d7af15daabca6bb69d659fe5046367e67ff5 53024 libkadm5srv-mit12_1.20.1-6ubuntu2.10_amd64.deb
+ 7921498b6b1b62c41e375dce3b6828c6f6a46049 40392 libkdb5-10t64_1.20.1-6ubuntu2.10_amd64.deb
+ c2fe6bca58365d973dd7c97822309eac00360e51 12216 libkrad-dev_1.20.1-6ubuntu2.10_amd64.deb
+ ec7fffb1b9bbf74cdc9c9abdb247d9bc2f9d7f13 23178 libkrad0_1.20.1-6ubuntu2.10_amd64.deb
+ ff6ee277757b1644df2c238c35c7ba40bff73ce7 347568 libkrb5-3_1.20.1-6ubuntu2.10_amd64.deb
+ 39f7c509f0e66517cd785ba0b51d0514c3ca8331 2257762 libkrb5-dbg_1.20.1-6ubuntu2.10_amd64.deb
+ 0abbed3eec41da99259b6f8fcad33b11779380f4 11886 libkrb5-dev_1.20.1-6ubuntu2.10_amd64.deb
+ f3705d4011cc294e5d67760f229d82653d843a8b 34942 libkrb5support0_1.20.1-6ubuntu2.10_amd64.deb
+Checksums-Sha256:
+ 1938aaf8ab7c0cb5e2366f7e29bb2f7ca029975df9d92a13c60bec19a9b1b210 219846 krb5-admin-server-dbgsym_1.20.1-6ubuntu2.10_amd64.ddeb
+ 091d2d13ec52da92233920b275a67bc289c9ceddcb0812ea79f7192b70c7720b 95832 krb5-admin-server_1.20.1-6ubuntu2.10_amd64.deb
+ 0b3981be97357fe9b81be34b3194ab4d32934f46450caba00243ac71e3a9e30b 2801264 krb5-doc_1.20.1-6ubuntu2.10_all.deb
+ 5539872bb8eb737548f7c247027056723e99a2b328eb76abeb5669164d53550e 40358 krb5-gss-samples-dbgsym_1.20.1-6ubuntu2.10_amd64.ddeb
+ 90b8e304eb7f2bfa00544c63bd54f0323f70ee04a005d955d84e8c567d9d6b7a 26164 krb5-gss-samples_1.20.1-6ubuntu2.10_amd64.deb
+ 4555bc3782babae7e7c050e7d7c4306c8adedb12583302ddf0183a057cc4a30f 20122 krb5-k5tls-dbgsym_1.20.1-6ubuntu2.10_amd64.ddeb
+ cc10a316b4de02ad0d0ca9468ded5d3da7ecb99bc106edab0382609acd1301c7 16688 krb5-k5tls_1.20.1-6ubuntu2.10_amd64.deb
+ 223e55dd2a10c9fc9798f8885265e0c04d15efeb384cccbdf1c801f4842ebc7c 471536 krb5-kdc-dbgsym_1.20.1-6ubuntu2.10_amd64.ddeb
+ 9a3e08cafb15df04440be45c024e71c97b948749127de841421e68468191756a 202768 krb5-kdc-ldap-dbgsym_1.20.1-6ubuntu2.10_amd64.ddeb
+ 26c4089eec2723635230e668387a59cd48a4805f05b9847fd7ec19d94530bdc7 89640 krb5-kdc-ldap_1.20.1-6ubuntu2.10_amd64.deb
+ 478584ff77c02b3f14eee9a89449946742b6647550e2a9ba583eec0934edc100 181640 krb5-kdc_1.20.1-6ubuntu2.10_amd64.deb
+ 49819d25d99f7a56bcffa8f9ea383d40d4a85b0de9a7dd3d7a038d650f4cd67e 43268 krb5-kpropd-dbgsym_1.20.1-6ubuntu2.10_amd64.ddeb
+ 94ede64f8e50ee437c63bda0cf40229ae5b4ee5a25f190f9419e5d576fe29534 29258 krb5-kpropd_1.20.1-6ubuntu2.10_amd64.deb
+ ed5e7e254c244ff686c4c9722ff613c6748ce6317c30ff2ce3c3e3066023f6c8 15332 krb5-locales_1.20.1-6ubuntu2.10_all.deb
+ 11bbe96d6cabca1655da9a86cc39fd8338e7b0baf7384541d2640bbea89abb56 124770 krb5-multidev_1.20.1-6ubuntu2.10_amd64.deb
+ 91d78640860f778de5b04731987156745e58bfe344bf16bdcd117993e3786af4 29458 krb5-otp-dbgsym_1.20.1-6ubuntu2.10_amd64.ddeb
+ 895b8c693f5f1e694982b5fef93c0e482bfc9ec0650c462bd3afc7b14375ca0d 19014 krb5-otp_1.20.1-6ubuntu2.10_amd64.deb
+ 18be0a253407121d15113726e5532cdd02ea8a71ffe1c594c966f2e6f7dec39e 159522 krb5-pkinit-dbgsym_1.20.1-6ubuntu2.10_amd64.ddeb
+ 624aede60aa701c1269e323c83add57170f84091fdacefc3a398010fc34a0f67 56152 krb5-pkinit_1.20.1-6ubuntu2.10_amd64.deb
+ 6e925a96f9c274a2f835dd1c9802e9d0aa7b6f8e3b2880c2cb49b9f49e449b8b 196752 krb5-user-dbgsym_1.20.1-6ubuntu2.10_amd64.ddeb
+ 2bc9c849f4f9c425eae7c438b9e56546d97e346c328e4d651d9624f8cfa18d23 108958 krb5-user_1.20.1-6ubuntu2.10_amd64.deb
+ 26fad3973c3f8e801130818da2348ce127e0331457719cd80862a98e0c162715 23549 krb5_1.20.1-6ubuntu2.10_amd64.buildinfo
+ db8d37bd25cb405f8f07bba930b57eb528a09d5021820b4a67c39ee4aea6bb97 189437 krb5_1.20.1-6ubuntu2.10_amd64_translations.tar.gz
+ 0d4a0187bcdbbe3e6a10bfa574100087d12052d0d0ef28614fd6210021c587b2 142830 libgssapi-krb5-2_1.20.1-6ubuntu2.10_amd64.deb
+ eb9003ae3127b654412e1da892854f173dab9a6aefff0edfc46e6c73a8e7e229 57256 libgssrpc4t64_1.20.1-6ubuntu2.10_amd64.deb
+ 273f7cc95a68d927d7f71c3e78b7717a16a8d86e646a206bae7bf797150ae9db 81944 libk5crypto3_1.20.1-6ubuntu2.10_amd64.deb
+ 0fde87c378528ff4382a2a6d7ed7c2308fc3b1edb717e168d0b9228a0a2001e9 40048 libkadm5clnt-mit12_1.20.1-6ubuntu2.10_amd64.deb
+ 97baa912d3f56359077318be8391e9947926f1dbc8ea726a76d947b3a115ddd9 53024 libkadm5srv-mit12_1.20.1-6ubuntu2.10_amd64.deb
+ f8837fa6ba3c82c3bc30321f64b17f2aa2ff80dcefe753e83df02ca35f9e9a71 40392 libkdb5-10t64_1.20.1-6ubuntu2.10_amd64.deb
+ fc370742d098224dfc61d8388aa9066779ce03b885de741c63c2d52043879ae0 12216 libkrad-dev_1.20.1-6ubuntu2.10_amd64.deb
+ 6cef5b1c8ed6ee2af4582521877bd7a44e78057a63ba5b618d56ce1e63a38e48 23178 libkrad0_1.20.1-6ubuntu2.10_amd64.deb
+ 60b48c5a3233f1d8caba30d6573edc8e131911ab6d63adcd664f7cbe62708362 347568 libkrb5-3_1.20.1-6ubuntu2.10_amd64.deb
+ 6b53381eebdb317095911f4d3941d601370beef2db0f82b4803430cfd05c3f28 2257762 libkrb5-dbg_1.20.1-6ubuntu2.10_amd64.deb
+ 0cf0ef396dcd10b47de6863820353575177b646483b32a3f23c4f4abde776705 11886 libkrb5-dev_1.20.1-6ubuntu2.10_amd64.deb
+ 9224ede3246a82a845ea97652ecfae57f88e8d8f520d8a186f9157167574fb34 34942 libkrb5support0_1.20.1-6ubuntu2.10_amd64.deb
+Files:
+ 0210e6e21fed4b2a5f88197d849e9811 219846 debug optional krb5-admin-server-dbgsym_1.20.1-6ubuntu2.10_amd64.ddeb
+ a724d2383173c8f72d0dc9952ea129a2 95832 net optional krb5-admin-server_1.20.1-6ubuntu2.10_amd64.deb
+ aa0da73bf25bd16f186fb2464b8867ca 2801264 doc optional krb5-doc_1.20.1-6ubuntu2.10_all.deb
+ 33bd4c26ed1edfca9fbe0921df22336d 40358 debug optional krb5-gss-samples-dbgsym_1.20.1-6ubuntu2.10_amd64.ddeb
+ c2676fd00508c2f9e852bc306518aa73 26164 net optional krb5-gss-samples_1.20.1-6ubuntu2.10_amd64.deb
+ 4a14bb52dbecdd58ff246fd3ed52dc15 20122 debug optional krb5-k5tls-dbgsym_1.20.1-6ubuntu2.10_amd64.ddeb
+ 07ca9e7aed7598782a629ed102825c0b 16688 net optional krb5-k5tls_1.20.1-6ubuntu2.10_amd64.deb
+ eac4a935f30678a6ed88b28a4c94d965 471536 debug optional krb5-kdc-dbgsym_1.20.1-6ubuntu2.10_amd64.ddeb
+ 6c9cadd2abdc275cb1f2d0915acd8df8 202768 debug optional krb5-kdc-ldap-dbgsym_1.20.1-6ubuntu2.10_amd64.ddeb
+ 4e54724a6573874eead9a3db14e83958 89640 net optional krb5-kdc-ldap_1.20.1-6ubuntu2.10_amd64.deb
+ ad4be0b73406c37f54576a8ec15a5acf 181640 net optional krb5-kdc_1.20.1-6ubuntu2.10_amd64.deb
+ 37c6883d77c16b3421b066eb81169bde 43268 debug optional krb5-kpropd-dbgsym_1.20.1-6ubuntu2.10_amd64.ddeb
+ e7e81edf299289017a2c94a7c200790d 29258 net optional krb5-kpropd_1.20.1-6ubuntu2.10_amd64.deb
+ a18aab7661ab48005f6857b71417470c 15332 localization optional krb5-locales_1.20.1-6ubuntu2.10_all.deb
+ a3524f0b50d71c885e0c38d4456480fe 124770 libdevel optional krb5-multidev_1.20.1-6ubuntu2.10_amd64.deb
+ 0ff64bdc21786e8d1bd97892db12aa68 29458 debug optional krb5-otp-dbgsym_1.20.1-6ubuntu2.10_amd64.ddeb
+ 3143b495e987f0a7f6ef53ac49241913 19014 net optional krb5-otp_1.20.1-6ubuntu2.10_amd64.deb
+ 58a475f1abb5103ac35e168466d66dfa 159522 debug optional krb5-pkinit-dbgsym_1.20.1-6ubuntu2.10_amd64.ddeb
+ 8661a164c69cd9a5dbe25ce6c332d00e 56152 net optional krb5-pkinit_1.20.1-6ubuntu2.10_amd64.deb
+ 271ad68ad91ff551717b54b507299803 196752 debug optional krb5-user-dbgsym_1.20.1-6ubuntu2.10_amd64.ddeb
+ 0c6cf09ed35675167ef504c0945b25f6 108958 net optional krb5-user_1.20.1-6ubuntu2.10_amd64.deb
+ 03c69350888446210fc044be044e98a1 23549 net optional krb5_1.20.1-6ubuntu2.10_amd64.buildinfo
+ 41366aa55eb41e433a454153214c3167 189437 raw-translations - krb5_1.20.1-6ubuntu2.10_amd64_translations.tar.gz
+ ebeb2e454de28636924ffe6baa15f930 142830 libs optional libgssapi-krb5-2_1.20.1-6ubuntu2.10_amd64.deb
+ 8b049c1784d27b44d01ed8d49abd7c66 57256 libs optional libgssrpc4t64_1.20.1-6ubuntu2.10_amd64.deb
+ 00ca0cb4f52afa37fd204a5c54dd7e71 81944 libs optional libk5crypto3_1.20.1-6ubuntu2.10_amd64.deb
+ 23a39a979103ec4150c86366d2f0fc43 40048 libs optional libkadm5clnt-mit12_1.20.1-6ubuntu2.10_amd64.deb
+ 2af8988187f759c907b179bd29879d4f 53024 libs optional libkadm5srv-mit12_1.20.1-6ubuntu2.10_amd64.deb
+ 76a362070fe46c20c481428ca3592a75 40392 libs optional libkdb5-10t64_1.20.1-6ubuntu2.10_amd64.deb
+ 6e85ff0aeaacea93bdd1eb81c1d26ce7 12216 libdevel optional libkrad-dev_1.20.1-6ubuntu2.10_amd64.deb
+ d4e844c538d2f7c0e0e3001a29cd0057 23178 libs optional libkrad0_1.20.1-6ubuntu2.10_amd64.deb
+ 7457358796194ad2e17742ae9a587766 347568 libs optional libkrb5-3_1.20.1-6ubuntu2.10_amd64.deb
+ bdb9ab060036be84608d6858c5aa480f 2257762 debug optional libkrb5-dbg_1.20.1-6ubuntu2.10_amd64.deb
+ 54991a9d23b3a2cba143c69903031250 11886 libdevel optional libkrb5-dev_1.20.1-6ubuntu2.10_amd64.deb
+ 31d52cd9cd04b711826b9d43b0c9e67f 34942 libs optional libkrb5support0_1.20.1-6ubuntu2.10_amd64.deb
+Original-Maintainer: Sam Hartman <hartmans@debian.org>

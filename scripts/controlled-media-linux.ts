@@ -8,7 +8,7 @@ import { checkMediaBinary } from "./check-media-binary";
 export interface ControlledLinuxMediaBuild {
    version: 1;
    producer: "acroclip-controlled-linux";
-   target: "linux-x64" | "linux-arm64";
+   target: "linux-x64";
    sourceCommits: { ffmpeg: string; x264: string; dav1d: string; zlib: string };
    sourceArchives: { path: string; sha256: string; size: number }[];
    recipe: { path: string; sha256: string };
@@ -26,7 +26,7 @@ const commits = {
 
 export function linuxSystemRequirements(dynamic: string, symbols: string): { sonames: string[]; glibcVersions: string[] } {
    const sonames = [...dynamic.matchAll(/\(NEEDED\)[^\n]*\[([^\]]+)\]/g)].map((match) => match[1]!);
-   const permitted = /^(?:lib(?:c|m|mvec|dl|rt|pthread|resolv|util)\.so\.\d+|libgcc_s\.so\.1|ld-linux(?:-x86-64|-aarch64)?\.so\.[12])$/;
+   const permitted = /^(?:lib(?:c|m|mvec|dl|rt|pthread|resolv|util)\.so\.\d+|libgcc_s\.so\.1|ld-linux(?:-x86-64)?\.so\.[12])$/;
    for (const name of sonames) if (!permitted.test(name)) throw new Error(`Unexpected shared media dependency: ${name}`);
    const glibcVersions = [...new Set([...symbols.matchAll(/\bGLIBC_(\d+(?:\.\d+)+)\b/g)].map((match) => match[1]!))].sort((a, b) => {
       const left = a.split(".").map(Number);
@@ -41,8 +41,7 @@ export function linuxSystemRequirements(dynamic: string, symbols: string): { son
 }
 
 export async function recordControlledLinuxBuild(project: string): Promise<ControlledLinuxMediaBuild> {
-   if (process.platform !== "linux" || (process.arch !== "x64" && process.arch !== "arm64"))
-      throw new Error("Record Linux x64 provenance on the matching Linux host.");
+   if (process.platform !== "linux" || process.arch !== "x64") throw new Error("Record Linux x64 provenance on the matching Linux host.");
    const kit = JSON.parse(await readFile(path.join(project, "work", "release-sources", "manifest.json"), "utf8")) as SourceKit;
    const directory = path.join(project, "work", "controlled-media", `linux-${process.arch}`);
    if (!(await readFile(path.join(directory, "build.log"), "utf8")).trimEnd().endsWith(`Controlled Linux media build completed: ${directory}`))
@@ -101,7 +100,7 @@ export async function recordControlledLinuxBuild(project: string): Promise<Contr
    const build: ControlledLinuxMediaBuild = {
       version: 1,
       producer: "acroclip-controlled-linux",
-      target: process.arch === "arm64" ? "linux-arm64" : "linux-x64",
+      target: "linux-x64",
       sourceCommits: commits,
       sourceArchives,
       recipe: { path: recipePath, sha256: recipeSha },

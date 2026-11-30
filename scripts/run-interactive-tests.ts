@@ -65,6 +65,9 @@ if (!hostedTestIsolation(process.env, process.platform) && !(process.platform ==
    console.log(dispatched);
    const run = /actions\/runs\/(\d+)/.exec(dispatched)?.[1];
    if (!run) throw new Error("Workflow dispatched, but no run ID was returned. No result has been claimed; inspect the workflow on GitHub.");
+   // GitHub can answer 404 for a moment after it created the run.
+   for (let attempt = 0; attempt < 20 && spawnSync("gh", ["run", "view", run], { stdio: "ignore", windowsHide: true }).status !== 0; attempt++)
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1500);
    const result = spawnSync("gh", ["run", "watch", run, "--exit-status", "--interval", "30"], { stdio: "inherit", windowsHide: true });
    if (result.error) throw result.error;
    if (result.status !== 0) process.exit(result.status ?? 1);

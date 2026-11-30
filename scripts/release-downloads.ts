@@ -2,7 +2,7 @@ import { copyFile, mkdir, readdir } from "node:fs/promises";
 import path from "node:path";
 
 export type ReleaseArchitecture = "x64" | "arm64";
-export type SourcePlatform = "windows-x64" | "linux-x64" | "linux-arm64" | "darwin-x64" | "darwin-arm64";
+export type SourcePlatform = "windows-x64" | "linux-x64" | "darwin-x64" | "darwin-arm64";
 export interface PublishedFile {
    /** The electron-builder output name, which carries the version. */
    source: string;
@@ -15,12 +15,12 @@ function assertVersion(version: string): void {
 }
 
 /** Build outputs that verification covers, including the Mac ZIPs each DMG is made from. */
-export function appDownloadNames(version: string, linux: readonly ReleaseArchitecture[], mac: readonly ReleaseArchitecture[]): string[] {
+export function appDownloadNames(version: string, mac: readonly ReleaseArchitecture[]): string[] {
    assertVersion(version);
    return [
       `AcroClip-${version}-win-x64-Installer.exe`,
       `AcroClip-${version}-win-x64.exe`,
-      ...linux.map((arch) => `AcroClip-${version}-linux-${arch === "x64" ? "x86_64" : arch}.AppImage`),
+      `AcroClip-${version}-linux-x86_64.AppImage`,
       ...mac.flatMap((arch) => [`AcroClip-${version}-mac-${arch}.dmg`, `AcroClip-${version}-mac-${arch}.zip`]),
    ];
 }
@@ -33,7 +33,6 @@ export function publishedDownloads(version: string): PublishedFile[] {
       { source: `AcroClip-${version}-win-x64-Installer.exe.blockmap`, name: "AcroClip-windows-x64-setup.exe.blockmap" },
       { source: `AcroClip-${version}-win-x64.exe`, name: "AcroClip-windows-x64-portable.exe" },
       { source: `AcroClip-${version}-linux-x86_64.AppImage`, name: "AcroClip-linux-x64.AppImage" },
-      { source: `AcroClip-${version}-linux-arm64.AppImage`, name: "AcroClip-linux-arm64.AppImage" },
       { source: `AcroClip-${version}-mac-x64.dmg`, name: "AcroClip-macos-x64.dmg" },
       { source: `AcroClip-${version}-mac-arm64.dmg`, name: "AcroClip-macos-arm64.dmg" },
    ];

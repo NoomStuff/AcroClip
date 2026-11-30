@@ -86,6 +86,7 @@ export const preferencesSchema = z
       customFPS: z.number().int().min(1).max(120),
       customCQ: z.number().int().min(12).max(35),
       allowSoftwareEncoder: z.boolean(),
+      systemPicker: z.boolean().default(false),
       replayMemoryMB: z
          .number()
          .int()

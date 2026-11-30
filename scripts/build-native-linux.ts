@@ -3,9 +3,11 @@ import { existsSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import path from "node:path";
+import { newestGlibc, readElfVersions, runtimeLibraryManifest, type RuntimeLibraryManifest } from "../src/main/linux-libraries";
+import { classifyLibraries, libraryClass } from "./linux-library-policy";
 
-const version = process.arch === "arm64" ? "30.2.3.1" : "32.2.0";
-const packageVersion = process.arch === "arm64" ? "30.2.3+dfsg-3~bpo24.04.1" : "32.2.0-0obsproject1~noble";
+const version = "32.2.0";
+const packageVersion = "32.2.0-0obsproject1~noble";
 const root = process.cwd();
 const runtime = path.resolve(process.env["ACROCLIP_RECORDER_STAGE"] ?? "resources/recorder");
 if (runtime !== path.join(root, "resources", "recorder") && !runtime.startsWith(path.join(root, ".cache") + path.sep))
@@ -15,7 +17,7 @@ const run = (command: string, args: string[]): string => {
    if (result.status !== 0) throw new Error(`${command} failed\n${result.stdout}\n${result.stderr}`);
    return result.stdout;
 };
-if (process.platform !== "linux" || (process.arch !== "x64" && process.arch !== "arm64")) throw new Error("This backend supports Linux x64 and arm64");
+if (process.platform !== "linux" || process.arch !== "x64") throw new Error("This backend supports Linux x64 only");
 if (run("pkg-config", ["--modversion", "libobs"]).trim() !== version || run("dpkg-query", ["-W", "-f=${Version}", "obs-studio"]).trim() !== packageVersion)
    throw new Error(`Install obs-studio=${packageVersion}. Headers and runtime must match ${version}`);
 const output = path.join(root, ".cache", "native-linux-build");
@@ -26,19 +28,29 @@ run("cmake", ["-S", path.join(root, "native"), "-B", output, "-DCMAKE_BUILD_TYPE
 run("cmake", ["--build", output, "--clean-first", "-j2"]);
 await rm(runtime, { recursive: true, force: true });
 await mkdir(runtime, { recursive: true });
-await copyFile("native/notifications/linux.py", path.join(runtime, "acroclip-notifier"));
+await copyFile(path.join(output, "notifications", "acroclip-notifier"), path.join(runtime, "acroclip-notifier"));
 await chmod(path.join(runtime, "acroclip-notifier"), 0o755);
 await mkdir(path.join(runtime, "lib"), { recursive: true });
 await mkdir(path.join(runtime, "obs-plugins"), { recursive: true });
 await copyFile(path.join(output, "acroclip-recorder"), path.join(runtime, "acroclip-recorder"));
-const mux = run("dpkg-query", ["-L", "obs-studio"])
-   .split("\n")
-   .find((file) => path.basename(file) === "obs-ffmpeg-mux");
-if (!mux) throw new Error("The pinned OBS package has no mux helper");
-await copyFile(mux, path.join(runtime, "obs-ffmpeg-mux"));
-const libraryRoot = `/usr/lib/${process.arch === "arm64" ? "aarch64" : "x86_64"}-linux-gnu`;
-const modules = ["linux-capture", "linux-pulseaudio", "linux-pipewire", "obs-ffmpeg", ...(process.arch === "x64" ? ["obs-nvenc"] : []), "obs-x264"];
-const initialFiles = [path.join(runtime, "acroclip-recorder"), mux, path.join(libraryRoot, "libobs-opengl.so")];
+const packageFiles = run("dpkg-query", ["-L", "obs-studio"]).split("\n");
+const helper = (name: string) => {
+   const file = packageFiles.find((entry) => path.basename(entry) === name);
+   if (!file) throw new Error(`The pinned OBS package has no ${name} helper`);
+   return file;
+};
+// libOBS starts its helpers from the recorder's own directory (dirname of /proc/self/exe).
+// obs-nvenc runs obs-nvenc-test before it registers any NVENC encoder.
+const helpers = ["obs-ffmpeg-mux", "obs-nvenc-test"].map((name) => ({ name, file: helper(name) }));
+for (const { name, file } of helpers) await copyFile(file, path.join(runtime, name));
+const libraryRoot = "/usr/lib/x86_64-linux-gnu";
+const modules = ["linux-capture", "linux-pulseaudio", "linux-pipewire", "obs-ffmpeg", "obs-nvenc", "obs-x264"];
+const initialFiles = [
+   path.join(runtime, "acroclip-recorder"),
+   path.join(runtime, "acroclip-notifier"),
+   ...helpers.map(({ file }) => file),
+   path.join(libraryRoot, "libobs-opengl.so"),
+];
 await copyFile(path.join(libraryRoot, "libobs-opengl.so"), path.join(runtime, "lib", "libobs-opengl.so"));
 for (const name of modules) {
    const module = name === "linux-pipewire" ? waylandModule : path.join(libraryRoot, "obs-plugins", `${name}.so`);
@@ -49,35 +61,83 @@ for (const name of modules) {
       await cp(data, path.join(runtime, "data/obs-plugins", name), { recursive: true, filter: (file) => path.basename(file) !== ".gitkeep" });
 }
 await cp("/usr/share/obs/libobs", path.join(runtime, "data/libobs"), { recursive: true });
+/** The sonames ldd resolves for a file, transitively, with the files they resolve to. */
+const resolved = (file: string) => {
+   const result = run("ldd", [file]);
+   if (result.includes("not found")) throw new Error(`Missing ELF dependency for ${file}\n${result}`);
+   return [...result.matchAll(/^\s*(\S+) => (\/\S+)/gm)].map((match) => ({ soname: match[1]!, file: match[2]! }));
+};
+const closure = new Map<string, string>();
+for (const input of initialFiles)
+   for (const { soname, file } of resolved(input)) if (libraryClass(soname) !== "system" && !closure.has(soname)) closure.set(soname, file);
+const classes = classifyLibraries(new Map([...closure].map(([soname, file]) => [soname, resolved(file).map((dependency) => dependency.soname)])));
 const recorded: Array<{ path: string; sha256: string; package: string }> = [];
-const libraries = new Set<string>();
-for (const input of initialFiles) {
-   const result = run("ldd", [input]);
-   if (result.includes("not found")) throw new Error(`Missing ELF dependency for ${input}\n${result}`);
-   for (const line of result.split("\n")) {
-      const match = /^\s*(\S+) => (\/\S+)/.exec(line);
-      if (!match?.[1] || !match[2]) continue;
-      // The loader, C runtime, and host GPU/display dependencies belong to the OS.
-      // Mesa can require newer Wayland client symbols than the build distro has.
-      // Bundling an older client breaks even X11 EGL when Mesa loads its vendor.
-      if (/^(?:libc\.so|libm\.so|libpthread\.so|libdl\.so|librt\.so|libGL|libEGL|libOpenGL|libcuda|libnvidia|libwayland-client\.so)/.test(match[1])) continue;
-      if (libraries.has(match[1])) continue;
-      libraries.add(match[1]);
-      await copyFile(match[2], path.join(runtime, "lib", match[1]));
-      const actual = await realpath(match[2]);
-      const owner = run("dpkg-query", ["-S", actual]).trim().split(": ")[0]!;
-      const sourcePackage = run("dpkg-query", ["-W", "-f=${source:Package} ${source:Version}", owner]).trim();
-      recorded.push({
-         path: `lib/${match[1]}`,
-         sha256: createHash("sha256")
-            .update(await readFile(actual))
-            .digest("hex"),
-         package: sourcePackage,
-      });
-   }
+const staged = new Map<string, { class: "host" | "bundled"; directory: string }>();
+for (const [soname, file] of closure) {
+   const kind = classes.get(soname) === "host" ? "host" : "bundled";
+   const directory = kind === "host" ? `lib/fallback/${soname}` : "lib";
+   await mkdir(path.join(runtime, directory), { recursive: true });
+   await copyFile(file, path.join(runtime, directory, soname));
+   staged.set(soname, { class: kind, directory });
+   const actual = await realpath(file);
+   const owner = run("dpkg-query", ["-S", actual]).trim().split(": ")[0]!;
+   const sourcePackage = run("dpkg-query", ["-W", "-f=${source:Package} ${source:Version}", owner]).trim();
+   recorded.push({
+      path: `${directory}/${soname}`,
+      sha256: createHash("sha256")
+         .update(await readFile(actual))
+         .digest("hex"),
+      package: sourcePackage,
+   });
 }
+staged.set("libobs-opengl.so", { class: "bundled", directory: "lib" });
+// Every shipped ELF object, so the manifest knows each version tag any of them needs.
+const elfFiles = [
+   "acroclip-recorder",
+   ...helpers.map(({ name }) => name),
+   ...modules.map((name) => `obs-plugins/${name}.so`),
+   ...[...staged].map(([soname, { directory }]) => `${directory}/${soname}`),
+];
+const versions = new Map(
+   elfFiles.map((file) => {
+      const result = readElfVersions(path.join(runtime, file));
+      if (!result) throw new Error(`Could not read ELF versions from ${file}`);
+      return [file, result] as const;
+   })
+);
+const machine = 62;
+const needs = new Map<string, Set<string>>();
+for (const result of versions.values()) {
+   if (result.machine !== machine) throw new Error("A staged ELF object has another architecture");
+   for (const [soname, tags] of Object.entries(result.needs)) for (const tag of tags) (needs.get(soname) ?? needs.set(soname, new Set()).get(soname)!).add(tag);
+}
+const glibc = newestGlibc([...needs.values()].flatMap((tags) => [...tags]));
+if (!glibc) throw new Error("No staged ELF object names a glibc version");
+const manifest: RuntimeLibraryManifest = {
+   version: 1,
+   machine,
+   glibc,
+   libraries: [...staged]
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([soname, { class: kind, directory }]) => ({
+         soname,
+         class: kind,
+         directory,
+         defines: [...versions.get(`${directory}/${soname}`)!.defines].sort(),
+         needs: [...(needs.get(soname) ?? [])].sort(),
+      })),
+};
+await writeFile(path.join(runtime, runtimeLibraryManifest), `${JSON.stringify(manifest, null, 1)}\n`);
 const sourceFiles = [
-   "native/notifications/linux.py",
+   "native/notifications/linux.cpp",
+   "native/notifications/shortcuts.cpp",
+   "native/notifications/shortcuts.hpp",
+   "native/notifications/CMakeLists.txt",
+   "native/notifications/protocols/wlr-layer-shell-unstable-v1.xml",
+   "native/notifications/protocols/xdg-shell.xml",
+   "native/notifications/protocols/viewporter.xml",
+   "native/notifications/protocols/fractional-scale-v1.xml",
+   "native/vendor/json.hpp",
    "native/recorder.cpp",
    "native/clip-writer.cpp",
    "native/clip-writer.hpp",
@@ -92,6 +152,19 @@ const sourceFiles = [
    "native/linux-device-audio.hpp",
    "native/linux-process.cpp",
    "native/linux-process.hpp",
+   "native/wayland/direct.hpp",
+   "native/wayland/plasma.cpp",
+   "native/wayland/protocols/plasma-window-management.xml",
+   "native/wayland/protocols/xdg-output-unstable-v1.xml",
+   "native/wayland/protocols/zkde-screencast-unstable-v1.xml",
+   "native/wayland/direct.cpp",
+   "native/wayland/image-copy.cpp",
+   "native/wayland/compositor-windows.cpp",
+   "native/wayland/compositor-windows.hpp",
+   "native/wayland/protocols/ext-foreign-toplevel-list-v1.xml",
+   "native/wayland/protocols/ext-image-capture-source-v1.xml",
+   "native/wayland/protocols/ext-image-copy-capture-v1.xml",
+   "native/wayland/protocols/linux-dmabuf-v1.xml",
    "native/wayland/platform.cpp",
    "native/wayland/platform.hpp",
    "native/wayland/CMakeLists.txt",
@@ -99,6 +172,8 @@ const sourceFiles = [
    "scripts/build-wayland-module.py",
    "native/CMakeLists.txt",
    "scripts/build-native-linux.ts",
+   "scripts/linux-library-policy.ts",
+   "src/main/linux-libraries.ts",
 ];
 await writeFile(
    path.join(runtime, "provenance.json"),
@@ -106,10 +181,10 @@ await writeFile(
       {
          obsVersion: version,
          packageVersion,
-         sourceCommit: process.arch === "arm64" ? "144599fbff18e348652ccadfc3ca08794a03d970" : "7546be7266dde276d82d4681fe1ab4fd8e32cf2b",
-         source: `https://github.com/obsproject/obs-studio/tree/${process.arch === "arm64" ? "144599fbff18e348652ccadfc3ca08794a03d970" : "7546be7266dde276d82d4681fe1ab4fd8e32cf2b"}`,
-         repository: process.arch === "arm64" ? "https://ports.ubuntu.com/ubuntu-ports/" : "https://ppa.launchpadcontent.net/obsproject/obs-studio/ubuntu/",
-         platform: `Ubuntu 24.04 ${process.arch}, X11, Wayland screen portal and exact XWayland application capture`,
+         sourceCommit: "7546be7266dde276d82d4681fe1ab4fd8e32cf2b",
+         source: "https://github.com/obsproject/obs-studio/tree/7546be7266dde276d82d4681fe1ab4fd8e32cf2b",
+         repository: "https://ppa.launchpadcontent.net/obsproject/obs-studio/ubuntu/",
+         platform: `Ubuntu 24.04 x64, X11, Wayland screen portal and exact XWayland application capture`,
          waylandModule: waylandProvenance,
          modules,
          build: "scripts/build-native-linux.ts",
@@ -119,6 +194,14 @@ await writeFile(
                .update(await readFile(path.join(runtime, "acroclip-recorder")))
                .digest("hex"),
             size: (await stat(path.join(runtime, "acroclip-recorder"))).size,
+         },
+         helpers: helpers.map(({ name }) => name),
+         notifier: {
+            path: "acroclip-notifier",
+            sha256: createHash("sha256")
+               .update(await readFile(path.join(runtime, "acroclip-notifier")))
+               .digest("hex"),
+            size: (await stat(path.join(runtime, "acroclip-notifier"))).size,
          },
          libraries: recorded,
          sourceHashes: Object.fromEntries(
@@ -132,8 +215,8 @@ await writeFile(
             )
          ),
          limitations: [
-            "Native Wayland application capture unavailable; XWayland applications use exact-window CPU compatibility capture",
-            "Exact-window CPU compatibility capture can increase recording cost",
+            "Native Wayland application capture unavailable; XWayland applications use exact-window compatibility capture",
+            "Exact-window capture falls back to CPU copies when the window cannot be imported, which increases recording cost",
             "Corresponding Ubuntu dependency sources must be collected before public binary distribution",
          ],
       },
@@ -143,4 +226,6 @@ await writeFile(
 );
 await cp("/usr/share/doc/obs-studio/copyright", path.join(runtime, "LICENSE-OBS"));
 await copyFile(path.join(root, ".cache/wayland-patched-source/COPYING"), path.join(runtime, "COPYING-OBS"));
-console.log(`Built Linux X11/Wayland/PulseAudio recorder against exact OBS ${version}, staged ${libraries.size} ELF dependencies. ${runtime}`);
+console.log(
+   `Built Linux X11/Wayland/PulseAudio recorder against exact OBS ${version}, staged ${closure.size} ELF dependencies, ${manifest.libraries.filter((library) => library.class === "host").length} of them only for hosts that lack a compatible copy. ${runtime}`
+);

@@ -66,11 +66,14 @@ test("onboarding UI persists choices without starting recording or OS startup", 
          });
       expect(existsSync(collection)).toBe(true);
       const state = await page.evaluate(() => window.acroClip.state());
+      // Setup offers software encoding, checked, only when no hardware encoder exists.
+      const capabilities = await page.evaluate(() => window.acroClip.recordingCapabilities());
+      const softwareOffered = capabilities.supported && capabilities.hardwareEncoders.length === 0;
       expect(state.preferences).toMatchObject({
          collection,
          clipSeconds: 45,
          shortcut: "Control+Alt+Shift+F9",
-         allowSoftwareEncoder: false,
+         allowSoftwareEncoder: softwareOffered,
          shareSizeMB: 20,
          autoShare: false,
          setupComplete: true,
@@ -113,7 +116,7 @@ test("onboarding UI persists choices without starting recording or OS startup", 
       await expect(page.getByRole("combobox", { name: "Replay memory" })).toHaveAttribute("data-value", "0");
       await selectOption(page, "Replay memory", "1024");
       await expect(page.locator(".quality-options").getByRole("button", { name: /^Custom/ })).toHaveAttribute("aria-pressed", "true");
-      await expect(page.getByRole("checkbox", { name: /Allow software encoding/ })).not.toBeChecked();
+      await expect(page.getByRole("checkbox", { name: /Allow software encoding/ })).toBeChecked({ checked: softwareOffered });
       await page.getByRole("checkbox", { name: /Allow software encoding/ }).check();
       await page.waitForTimeout(300);
       await expect

@@ -5,6 +5,7 @@ import {
    Check,
    Clapperboard,
    Clock,
+   Cpu,
    FileVideo,
    Mic,
    Monitor,
@@ -90,6 +91,9 @@ export function Onboarding({ state, run }: { state: AppState; run: Run }) {
             setCapabilities(result);
             if (result.supported && !qualityPicked.current)
                setDraft((current) => (current.quality === "custom" ? current : applyRecordingPreset(current, result.recommended)));
+            // Without a hardware encoder, capture needs the CPU. Setup shows this choice, checked, so the
+            // first capture works and the cost is stated where the user can turn it off.
+            if (result.supported && result.hardwareEncoders.length === 0) setDraft((current) => ({ ...current, allowSoftwareEncoder: true }));
          })
          .catch((failure: unknown) => {
             if (!disposed) setCapabilityError(describeError(failure));
@@ -276,6 +280,17 @@ export function Onboarding({ state, run }: { state: AppState; run: Run }) {
                               </Select>
                            </Field>
                         </section>
+                        {capabilities?.supported && capabilities.hardwareEncoders.length === 0 && (
+                           <section className="settings-group">
+                              <SettingToggle
+                                 icon={Cpu}
+                                 label="Allow software encoding"
+                                 detail="No supported hardware encoder was found. Capture uses your CPU instead, which can cost some game performance."
+                                 checked={draft.allowSoftwareEncoder}
+                                 onChange={(value) => change("allowSoftwareEncoder", value)}
+                              />
+                           </section>
+                        )}
                      </div>
                   ) : step === 1 ? (
                      <div className="settings-body setup-body">

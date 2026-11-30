@@ -23,8 +23,8 @@ module.exports = async function publish({ github, context, core, directory = "ca
    if (manifest.commit !== context.sha || manifest.run !== String(context.runId)) throw Error("Sealed artifact differs from the current workflow identity");
    const tag = `v${manifest.version}`;
    const files = manifest.files.filter((file) => /^(downloads|feeds|sources)\//.test(file.path));
-   if (files.filter((file) => file.path.startsWith("sources/")).length !== 5) throw Error("All five corresponding-source packets are required");
-   if (files.filter((file) => file.path.startsWith("feeds/")).length !== 3) throw Error("All three updater feeds are required");
+   if (files.filter((file) => file.path.startsWith("sources/")).length !== 4) throw Error("All four corresponding-source packets are required");
+   if (files.filter((file) => file.path.startsWith("feeds/")).length !== 2) throw Error("Both updater feeds are required");
    const expected = new Map(files.map((file) => [file.path.split("/").at(-1), file]));
    if (expected.size !== files.length) throw Error("Release asset names must be unique");
 

@@ -54,6 +54,8 @@ export function RecordingStatus({ state, audioMessage = "" }: { state: AppState 
    const isApplication = recorder?.sourceKind === "app";
    const audioWarning = useAudioWarning(recorder?.audioWarning || audioMessage);
    const paused = recorder?.state === "waiting" && recorder.startingDetail === undefined;
+   // The system picker is open. Nothing is lost, the user is choosing.
+   const picking = paused && recorder.portalPicking === true;
    const status =
       recorder && !recorder.supported
          ? "Capture unavailable"
@@ -61,13 +63,15 @@ export function RecordingStatus({ state, audioMessage = "" }: { state: AppState 
            ? recorder?.message || "Capturing"
            : recorder?.state === "starting" || recorder?.startingDetail !== undefined
              ? "Starting capture"
-             : paused
-               ? "Capture paused"
-               : recorder?.state === "error"
-                 ? "Capture stopped"
-                 : "Not capturing";
+             : picking
+               ? `Choosing a ${recorder.sourceKind === "app" ? "window" : "screen"}`
+               : paused
+                 ? "Capture paused"
+                 : recorder?.state === "error"
+                   ? "Capture stopped"
+                   : "Not capturing";
    // Why capture is paused, such as "Waiting for game". It is the reason, not an error.
-   const pauseReason = paused ? recorder?.message || "Waiting for application" : "";
+   const pauseReason = picking ? "In the system picker" : paused ? recorder?.message || "Waiting for application" : "";
    const captureName =
       recorder?.sourceName || (state?.preferences.sourceKind === "screen" ? "Desktop" : state?.preferences.sourceKind === "auto" ? "Auto" : "Application");
    useCondition(

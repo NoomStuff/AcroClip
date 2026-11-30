@@ -128,6 +128,20 @@ test("a large library mounts only the rows in view and still behaves like the wh
       await page.waitForTimeout(500);
       expect(await audit(page, "list")).toBeGreaterThan(60);
       await expect(last).toBeVisible();
+      // New widths at the very end of the list measure every row again. A row mounted or unmounted there
+      // moves the scroll position, which once sent the grid back and forth until React gave up on the page.
+      for (let step = 0; step < 24; step++) {
+         await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]!.setContentSize(size.width, size.height), {
+            width: 1180 + ((step * 37) % 200),
+            height: 634 + ((step * 53) % 240),
+         });
+         await page.locator(".library-scroll").evaluate((node, at) => (node.scrollTop = node.scrollHeight - node.clientHeight - at), (step * 31) % 190);
+         await settle(page);
+         await page.waitForTimeout(60);
+      }
+      await expect(page.getByText("This page crashed")).toHaveCount(0);
+      await audit(page, "resized list");
+      await expect(last).toBeVisible();
       // Zooming the list resizes its rows over several frames. The window follows them to the new size.
       await page.getByRole("slider", { name: "List thumbnail size", exact: true }).press("End");
       await page.waitForTimeout(600);

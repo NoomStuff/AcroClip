@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, rm, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
 import { expect, it } from "vitest";
@@ -21,20 +21,40 @@ it("binds the real container prefix to the exact reviewed launcher", async () =>
    await expect(verifyAppImageLauncher(image, runtime, expected)).rejects.toThrow("payload");
 });
 
-it("rejects changed and additional injected libraries", async () => {
+it("rejects changed and additional injected libraries and links", async () => {
    const root = await mkdtemp(path.join(os.tmpdir(), "acroclip-libraries-check-"));
    await mkdir(path.join(root, "usr/lib"), { recursive: true });
    const records = [];
-   for (const name of ["libappindicator.so.1", "libgconf-2.so.4", "libindicator.so.7", "libnotify.so.4", "libXss.so.1", "libXtst.so.6"]) {
+   const links = [];
+   for (const [name, soname] of [
+      ["libappindicator3.so.1.0.0", "libappindicator3.so.1"],
+      ["libgconf-2.so.4.1.5", "libgconf-2.so.4"],
+      ["libindicator3.so.7.0.0", "libindicator3.so.7"],
+      ["libnotify.so.4.0.0", "libnotify.so.4"],
+      ["libXss.so.1.0.0", "libXss.so.1"],
+      ["libXtst.so.6.1.0", "libXtst.so.6"],
+   ] as const) {
       const file = path.join(root, "usr/lib", name);
       await writeFile(file, "official byte proof");
+      await symlink(name, path.join(root, "usr/lib", soname));
       records.push({ path: `usr/lib/${name}`, sha256: await hashFile(file), size: 19 });
+      links.push({ path: `usr/lib/${soname}`, target: name });
    }
-   await expect(verifyAppImageLibraries(root, records)).resolves.toBeUndefined();
+   await expect(verifyAppImageLibraries(root, records, links)).resolves.toBeUndefined();
+   await expect(verifyAppImageLibraries(root, records.slice(1), links.slice(1))).rejects.toThrow("exact six");
+   await rm(path.join(root, "usr/lib/libXss.so.1"));
+   await symlink("libXtst.so.6.1.0", path.join(root, "usr/lib/libXss.so.1"));
+   await expect(verifyAppImageLibraries(root, records, links)).rejects.toThrow("links differ");
+   await rm(path.join(root, "usr/lib/libXss.so.1"));
+   await symlink("libXss.so.1.0.0", path.join(root, "usr/lib/libXss.so.1"));
+   await symlink("libnotify.so.4.0.0", path.join(root, "usr/lib/libnotify.so"));
+   await expect(verifyAppImageLibraries(root, records, links)).rejects.toThrow("links differ");
+   await rm(path.join(root, "usr/lib/libnotify.so"));
    await writeFile(path.join(root, "usr/lib/extra.so"), "unreviewed code");
-   await expect(verifyAppImageLibraries(root, records)).rejects.toThrow("unexpected");
-   await writeFile(path.join(root, "usr/lib/libnotify.so.4"), "changed library bytes");
-   await expect(verifyAppImageLibraries(root, records)).rejects.toThrow("changed");
+   await expect(verifyAppImageLibraries(root, records, links)).rejects.toThrow("unexpected");
+   await rm(path.join(root, "usr/lib/extra.so"));
+   await writeFile(path.join(root, "usr/lib/libnotify.so.4.0.0"), "changed library bytes");
+   await expect(verifyAppImageLibraries(root, records, links)).rejects.toThrow("changed");
 });
 
 it("checks Linux update metadata and regenerates the embedded differential map", async () => {

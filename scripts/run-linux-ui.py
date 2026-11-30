@@ -76,9 +76,13 @@ try:
                 raise RuntimeError('Private pipewire-pulse startup failed')
             time.sleep(.05)
         pulse_env = dict(env, PULSE_SERVER='unix:' + str(native))
-        subprocess.run(['pactl', 'load-module', 'module-null-sink', 'sink_name=acroclip-test', 'rate=48000', 'channels=2'],
-                       env=pulse_env, check=True, capture_output=True)
-        subprocess.run(['pactl', 'set-default-sink', 'acroclip-test'], env=pulse_env, check=True, capture_output=True)
+        # The socket exists before the server answers, and a new sink only counts once WirePlumber has seen it.
+        for command in (['load-module', 'module-null-sink', 'sink_name=acroclip-test', 'rate=48000', 'channels=2'],
+                        ['set-default-sink', 'acroclip-test']):
+            while subprocess.run(['pactl', *command], env=pulse_env, capture_output=True).returncode != 0:
+                if time.monotonic() > deadline:
+                    raise RuntimeError('Private audio setup failed: pactl ' + command[0])
+                time.sleep(.1)
         (private / 'audio.sock').symlink_to(native)
     else:
         raise RuntimeError('Install pulseaudio, or pipewire with pipewire-pulse, wireplumber and pactl')

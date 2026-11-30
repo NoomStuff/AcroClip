@@ -12,7 +12,7 @@ def prepare(packet, project):
     manifest = "controlled-cli/build-manifest.json" if mac else "controlled-cli/build/build-manifest.json"
     build = json.loads((packet / manifest).read_text())
     producer = "acroclip-controlled-macos" if mac else "acroclip-controlled-linux"
-    targets = {"macos-arm64", "macos-x64"} if mac else {"linux-x64", "linux-arm64"}
+    targets = {"macos-arm64", "macos-x64"} if mac else {"linux-x64"}
     if build["producer"] != producer or build["target"] not in targets or len(build["sourceArchives"]) != 4:
         raise ValueError("Unexpected controlled source recipe")
     root = project / "work/release-sources"

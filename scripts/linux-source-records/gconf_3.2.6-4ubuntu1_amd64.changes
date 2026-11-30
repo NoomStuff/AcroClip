@@ -1,0 +1,116 @@
+Format: 1.8
+Date: Thu, 08 Jun 2017 08:53:23 +0200
+Source: gconf
+Binary: gconf2 gconf-service gconf-service-backend gconf2-common gconf-defaults-service libgconf-2-4 libgconf2-4 libgconf2-dev libgconf2-doc gir1.2-gconf-2.0
+Architecture: amd64 all
+Version: 3.2.6-4ubuntu1
+Distribution: artful-proposed
+Urgency: low
+Maintainer: Launchpad Build Daemon <buildd@lcy01-32.buildd>
+Changed-By: Olivier Tilloy <olivier.tilloy@canonical.com>
+Description:
+ gconf-defaults-service - GNOME configuration database system (system defaults service)
+ gconf-service - GNOME configuration database system (D-Bus service)
+ gconf-service-backend - GNOME configuration database system (D-Bus service)
+ gconf2     - GNOME configuration database system (support tools)
+ gconf2-common - GNOME configuration database system (common files)
+ gir1.2-gconf-2.0 - GNOME configuration database system (GObject-Introspection)
+ libgconf-2-4 - GNOME configuration database system (shared libraries)
+ libgconf2-4 - GNOME configuration database system (dummy package)
+ libgconf2-dev - GNOME configuration database system (development)
+ libgconf2-doc - GNOME configuration database system (API reference)
+Launchpad-Bugs-Fixed: 1696659
+Changes:
+ gconf (3.2.6-4ubuntu1) artful; urgency=low
+ .
+   * Merge from Debian unstable (LP: #1696659). Remaining changes:
+     + don't package the gsettings backend since it's not meant to be
+       distributed
+     + debian/patches/02_xml-gettext-domain.patch: use gettext from schemas
+       translations
+     + debian/patches/05_nodisplay_autostart.patch: don't show in
+       "Startup Applications"
+     + debian/70gconfd_path-on-session, debian/gconf2-common.install: add
+       additional gconf path depending on selected desktop session
+     + debian/gconf-schemas:
+       - convert to python3
+       - encode and decode from UTF-8 to avoid postinst failing when schemas
+         contain non ascii chars
+       - shrink the generated %gconf-tree.xml, by filtering out locale specific
+         defaults for uninstalled locales, leading tabs, empty short
+         descriptions, and mtimes (which aren't interesting for system-wide
+         defaults)
+     + debian/update-gconf-defaults:
+       - convert to python3
+       - encode and decode from UTF-8 to avoid postinst failing when schemas
+         contain non ascii chars
+     + debian/gconf2.triggers, debian/gconf2.postinst, debian/gconf2.postrm:
+       declare a new trigger on /usr/share/GConf/gsettings to watch when new
+       gsettings convert files are installed
+     + split gconf-service further into gconf-service and gconf-service-backend,
+       one package being Multi-Arch: foreign and the other Multi-Arch: none, so
+       that we correctly handle the fact that gconf2 needs backend modules of
+       the same arch whereas other reverse-dependencies just need a working
+       daemon
+     + debian/patches/0001-Support-s-to-as-migrations-v2.patch: support 's' to
+       'as' migrations
+     + debian/patches/call-dbus_g_thread_init.patch: Initialize dbus threads
+       before doing anything. This fixes crashes in multithreaded applications
+       that don't use libdbus directly.
+     + debian/patches/pytwonisms.patch: fix gsettings-schema-convert pythonisms
+     + debian/patches/reduce-polling.patch: call the cleanup routine every
+       minute, instead of twice per minute, to reduce wakeups and therefore
+       power usage
+     + debian/rules:
+       - updated for python3
+       - call dh_python3 with --shebang=/usr/bin/python3
+     + debian/{control,control.in}: updated for python3
+Checksums-Sha1:
+ 91dcc8928ec50f9a40c6838963594ab9f23d5469 31272 gconf-defaults-service-dbgsym_3.2.6-4ubuntu1_amd64.ddeb
+ 84fd0e945f1f986e99dfdd0dbaad6718dfa8adb0 12382 gconf-defaults-service_3.2.6-4ubuntu1_amd64.deb
+ 962b1d5b99ed332129285d8bb0f0efb6a5de244d 184878 gconf-service-backend-dbgsym_3.2.6-4ubuntu1_amd64.ddeb
+ e3f77705f0d10137a86cc77ef125e04cf6384bb6 58070 gconf-service-backend_3.2.6-4ubuntu1_amd64.deb
+ 708278b46222a2b786aaa365cee263ea3477bb32 2036 gconf-service_3.2.6-4ubuntu1_amd64.deb
+ 50c78f0ad4be5788c7a04c8076db80fa9c5452dd 699610 gconf2-common_3.2.6-4ubuntu1_all.deb
+ 17e8024d94c240f0cfd6af20492c187e36d77311 110228 gconf2-dbgsym_3.2.6-4ubuntu1_amd64.ddeb
+ ae8a9b77b9901803bdf7ca056cdce0f2a6d5a923 66854 gconf2_3.2.6-4ubuntu1_amd64.deb
+ 1e9d482e1ff9cb05e14b0f3a725566d62209b788 19473 gconf_3.2.6-4ubuntu1_amd64.buildinfo
+ 8f2614ab9daf428bfd25f04701dc03d05ab26168 6196 gir1.2-gconf-2.0_3.2.6-4ubuntu1_amd64.deb
+ 9b4c222e837149516dde2590be617b6afc8d8395 209688 libgconf-2-4-dbgsym_3.2.6-4ubuntu1_amd64.ddeb
+ b7b70360a0a0fae5f14b8e3f535f5d7935734e66 84824 libgconf-2-4_3.2.6-4ubuntu1_amd64.deb
+ c84cdbd920f2dd4e31ba3d045b876cced042b29c 2044 libgconf2-4_3.2.6-4ubuntu1_amd64.deb
+ 6d259f11c7d85c2af99fbe537e5c9ddaf51089de 94624 libgconf2-dev_3.2.6-4ubuntu1_amd64.deb
+ 5943cca412c51fd34f69e58b0285b83f038361fb 73572 libgconf2-doc_3.2.6-4ubuntu1_all.deb
+Checksums-Sha256:
+ 393820f70f271b231e359268149fcb50f250bece80cf08aa159527660ad115f5 31272 gconf-defaults-service-dbgsym_3.2.6-4ubuntu1_amd64.ddeb
+ b5b8cee732dcfd711f1c045afbffb3a0c8b67b515c930a03533735fccc01142b 12382 gconf-defaults-service_3.2.6-4ubuntu1_amd64.deb
+ dc5152d7c26cac2e641820ad963d79ba0e4cb63bdb31127ebc169f9bb0e00b37 184878 gconf-service-backend-dbgsym_3.2.6-4ubuntu1_amd64.ddeb
+ 2f2cdbaa71b6c201cf04973d33883d818d6b8b6859b477f47f11dec816999f3c 58070 gconf-service-backend_3.2.6-4ubuntu1_amd64.deb
+ a60097f699a8f72f688cf06433ba7e606ab3d2e17945906395be8106624d2381 2036 gconf-service_3.2.6-4ubuntu1_amd64.deb
+ 9e06f48aa8e0a9a20d534a484f4e5f7a6fbd9ec1062c1ca22aa67db3e5228e4d 699610 gconf2-common_3.2.6-4ubuntu1_all.deb
+ bef9a9aefd5f20ab61ab5bc3cdb4fc65465e3606ac045ddb0ea47b882fb2adfc 110228 gconf2-dbgsym_3.2.6-4ubuntu1_amd64.ddeb
+ 4e3b1fc8d519bf3667fa64d9f2aa706c82a9f496e1ea89984c90d81941612ca8 66854 gconf2_3.2.6-4ubuntu1_amd64.deb
+ 2a11a3a03bf909d491bf58d6edd7c8e3bfed63cd85794b8c5aadef8d0600903b 19473 gconf_3.2.6-4ubuntu1_amd64.buildinfo
+ de426dc51041b7ed97fcee4e800ed4711bca50ebba22873f2312342eb3863bdd 6196 gir1.2-gconf-2.0_3.2.6-4ubuntu1_amd64.deb
+ e3d9994155956372e50fc47a1c6069dfd1f5bed7a2aef3963768968216038c38 209688 libgconf-2-4-dbgsym_3.2.6-4ubuntu1_amd64.ddeb
+ 02f92c781eb697e1bc844c926d5c94301218aa5bea0a4cf0ec1f151646181e7c 84824 libgconf-2-4_3.2.6-4ubuntu1_amd64.deb
+ 4ca56872bf9184a2efd8294f5e323c53fcf482f724cbb43ed5e51f58e5d7a5e7 2044 libgconf2-4_3.2.6-4ubuntu1_amd64.deb
+ 21e9d1eaa881680156870911aacb2a82377b0fd0a3f60b0945b9f0f642c50e06 94624 libgconf2-dev_3.2.6-4ubuntu1_amd64.deb
+ ad552181b2ecb979aea6246282ec5ac049c68845d4cd4ad8833d7d822029f5d8 73572 libgconf2-doc_3.2.6-4ubuntu1_all.deb
+Files:
+ 52c7d11bb068ec20cda3e49443384eef 31272 debug extra gconf-defaults-service-dbgsym_3.2.6-4ubuntu1_amd64.ddeb
+ b5ea4aaffc19c14507a55bf377f62267 12382 libs optional gconf-defaults-service_3.2.6-4ubuntu1_amd64.deb
+ 4984609987816fbd7f55e943a4b853b9 184878 debug extra gconf-service-backend-dbgsym_3.2.6-4ubuntu1_amd64.ddeb
+ ca3d5ff297f1b6373bf249724cec2328 58070 libs optional gconf-service-backend_3.2.6-4ubuntu1_amd64.deb
+ 92baaf92be5c7317a1e476453265fc36 2036 libs optional gconf-service_3.2.6-4ubuntu1_amd64.deb
+ 1c2230579d0da5232f35d753ae62f1c8 699610 libs optional gconf2-common_3.2.6-4ubuntu1_all.deb
+ 1f7a94115ce9f8fa3a3e7d498a9fddad 110228 debug extra gconf2-dbgsym_3.2.6-4ubuntu1_amd64.ddeb
+ 7370a268ee4cefc8f1160e9cae800eb4 66854 libs optional gconf2_3.2.6-4ubuntu1_amd64.deb
+ 997e29f9e16a9cfd2e88c7457f656b6d 19473 libs optional gconf_3.2.6-4ubuntu1_amd64.buildinfo
+ 3cef1a12c13edbf4af39ceac2ca1ce2d 6196 introspection optional gir1.2-gconf-2.0_3.2.6-4ubuntu1_amd64.deb
+ 37bde0f5bf06977fa708a3bb000e20d1 209688 debug extra libgconf-2-4-dbgsym_3.2.6-4ubuntu1_amd64.ddeb
+ 92fd91f307709f5a5d66ff925de785ed 84824 libs optional libgconf-2-4_3.2.6-4ubuntu1_amd64.deb
+ 8da27e1a3e335aed526648fdf44c102a 2044 oldlibs optional libgconf2-4_3.2.6-4ubuntu1_amd64.deb
+ 1833b64651f16c59371c461d2c030f9b 94624 libdevel optional libgconf2-dev_3.2.6-4ubuntu1_amd64.deb
+ c28dcca63498d5be04c4b89e6c5df0cc 73572 doc optional libgconf2-doc_3.2.6-4ubuntu1_all.deb
+Original-Maintainer: Josselin Mouette <joss@debian.org>

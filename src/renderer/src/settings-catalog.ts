@@ -56,6 +56,11 @@ export const settingCopy = {
       detail: "Choose what to capture and set up your audio.",
       keywords: "source screen monitor window application game audio microphone mic desktop volume mixer filter noise",
    },
+   systemPicker: {
+      label: "Use the desktop's screen picker",
+      detail: "Your desktop asks what to share instead of AcroClip listing it. Try this if captures come out black or glitchy.",
+      keywords: "wayland portal pipewire share region workspace linux black screen nvidia",
+   },
    autoRecord: {
       label: "Start capturing when AcroClip opens",
       detail: "Your clip shortcut works as soon as it opens. App and game sources wait until they're running.",
@@ -165,6 +170,10 @@ const shortcutGroups = shortcutGroupTests.map(({ test, ...group }): SettingGroup
    items: shortcutRegistry.filter(test).map((item) => `shortcut:${item.id}` as const),
 }));
 
+/** Which settings exist here. The picker only matters where AcroClip could do without it. */
+export function settingAvailable(id: SettingId, session: { directCapture: boolean }): boolean {
+   return id !== "systemPicker" || session.directCapture;
+}
 export const settingGroups: readonly SettingGroup[] = [
    { id: "essentials-clip", section: "essentials", title: "Clipping", items: ["shortcut:toggleRecording", "clip", "overlap"], home: false, more: "clips" },
    { id: "essentials-quality", section: "essentials", title: "Quality", items: ["qualityPreset"], home: false, more: "recording" },
@@ -173,7 +182,7 @@ export const settingGroups: readonly SettingGroup[] = [
    { id: "clips-clip", section: "clips", title: "Clip", items: ["clip", "overlap"], home: true },
    { id: "clips-saving", section: "clips", title: "Saving", items: ["folder", "grouping", "filename"], home: true },
    { id: "clips-shareables", section: "clips", title: "Shareables", items: ["shareSize", "autoShare"], home: true },
-   { id: "recording-sources", section: "recording", items: ["sources"], home: true },
+   { id: "recording-sources", section: "recording", items: ["sources", "systemPicker"], home: true },
    { id: "recording-quality", section: "recording", title: "Quality", items: ["quality"], home: true },
    { id: "games", section: "games", items: ["games"], home: true },
    { id: "notifications", section: "notifications", items: ["notifications"], home: true },

@@ -39,11 +39,11 @@ Tests run in an isolated profile automatically. For manual runs, set `ACROCLIP_P
 
 ## Building the recorder
 
-| Platform | Command                               | Requirements                                                                                                                                                                                                                                |
-| -------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Windows  | `bun run build:native`                | CMake and Visual Studio Build Tools (Desktop development with C++). Downloads the pinned OBS runtime.                                                                                                                                       |
-| Linux    | `bun scripts/build-native-linux.ts`   | x64 with the OBS PPA package `obs-studio=32.2.0-0obsproject1~noble`, plus `cmake g++ make pkg-config patch python3 libx11-dev libxcb-composite0-dev libpulse-dev libsimde-dev libwayland-dev libglib2.0-dev libpipewire-0.3-dev libdrm-dev` |
-| macOS    | `bun scripts/build-recorder-macos.ts` | Xcode command line tools                                                                                                                                                                                                                    |
+| Platform | Command                               | Requirements                                                                                                                                                                                                                                                                                    |
+| -------- | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Windows  | `bun run build:native`                | CMake and Visual Studio Build Tools (Desktop development with C++). Downloads the pinned OBS runtime.                                                                                                                                                                                           |
+| Linux    | `bun scripts/build-native-linux.ts`   | x64 with the OBS PPA package `obs-studio=32.2.0-0obsproject1~noble`, plus `cmake g++ make pkg-config patch python3 libx11-dev libxcb-composite0-dev libxcb-damage0-dev libxcb-dri3-dev libpulse-dev libsimde-dev libwayland-dev libxkbcommon-dev libglib2.0-dev libpipewire-0.3-dev libdrm-dev` |
+| macOS    | `bun scripts/build-recorder-macos.ts` | Xcode command line tools                                                                                                                                                                                                                                                                        |
 
 ## FFmpeg
 
@@ -58,9 +58,9 @@ Release builds use FFmpeg compiled from source:
 
 Releases are cut from `main` by bumping the version in `package.json`. Not every change needs a new version.
 
-Every push to `main` builds and tests all five targets as a private candidate. Once a commit's `Release candidate` status passes, `bun run release <major|minor|patch>` pushes a commit that changes only the version. That release builds the targets again and checks the package bytes and sources, but skips the suites the candidate already passed.
+Every push to `main` builds and tests all four targets as a private candidate. Once a commit's `Release candidate` status passes, `bun run release <major|minor|patch>` pushes a commit that changes only the version. That release builds the targets again and checks the package bytes and sources, but skips the suites the candidate already passed.
 
-When a new version lands on `main` together with other changes, the Release workflow builds and tests Windows x64, Linux x64 and arm64, and macOS x64 and Apple Silicon. It also assembles and verifies the corresponding-source kits for the bundled GPL components. If every check passes, it publishes one release with the app downloads, the updater feeds, and an `AcroClip-sources-<platform>.zip` per platform, and tags it.
+When a new version lands on `main` together with other changes, the Release workflow builds and tests Windows x64, Linux x64, and macOS x64 and Apple Silicon. It also assembles and verifies the corresponding-source kits for the bundled GPL components. If every check passes, it publishes one release with the app downloads, the updater feeds, and an `AcroClip-sources-<platform>.zip` per platform, and tags it.
 
 If a release fails before it's published, fix the problem and push again with the same version. Published releases and tags can't be changed, so any later fix needs a new version.
 

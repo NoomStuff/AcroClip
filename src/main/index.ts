@@ -4,9 +4,12 @@ import { applicationId, applicationLabel, normalizeApplicationLabel } from "./ap
 import { isPackagedApp, registerWindowsIdentity, windowsAppId } from "./identity";
 import { app, BrowserWindow, dialog, globalShortcut, ipcMain, nativeImage, protocol, shell, Tray, session, systemPreferences, screen } from "electron";
 import { mkdirSync, realpathSync } from "node:fs";
+import { portalTokenStore } from "./portal-token";
+import { HyprlandShortcuts } from "./hyprland-shortcuts";
+import { PortalShortcuts } from "./portal-shortcuts";
 import { mkdir, realpath, rm, stat, statfs, writeFile } from "node:fs/promises";
 import { arch, availableParallelism, cpus, freemem, homedir, release, totalmem, version as kernelVersion } from "node:os";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
@@ -38,6 +41,7 @@ import { mergePreferenceChanges, readPreferences, requiresCaptureRestart, splitH
 import type { PreferenceCapture } from "./preferences";
 import { CollectionService, withinRoot } from "./collection";
 import { isValidShortcut, recordingDestination, recordingSourceLabel, samePath } from "./safety";
+import { functionKeyNames, x11Reachable } from "./x11-shortcuts";
 import { bindingFor, globalShortcutProblem, shortcutRegistry, shortcutConflict } from "../shared/shortcuts";
 import type { ShortcutAction } from "../shared/shortcuts";
 import { CaptureClosed, CaptureTimeout, Recorder } from "./recorder";
@@ -62,7 +66,8 @@ import { BACKGROUND_CHECK_INTERVAL, Updates } from "./updates";
 import { testUpdateServer } from "./update-manager";
 import { fadeForExit, launcherPath, releaseSplash } from "./splash";
 import { isWaylandSession } from "./linux-session";
-import { linuxDesktopIdentity, linuxStartup, linuxDesktopName, xdgDirectory } from "./startup";
+import { linuxAutostart, linuxDesktopIdentity, linuxStartup, linuxDesktopName, removeLinuxDesktopIdentity, xdgDirectory } from "./startup";
+import { spawn, spawnSync } from "node:child_process";
 import { pendingExitDecision } from "./lifecycle";
 import { Feedback, type FeedbackDetails } from "./feedback";
 import { captureErrorReport, feedbackRequest, routeNotice, type NoticeKind, type NoticeSurface } from "./notice-routing";
@@ -90,6 +95,9 @@ protocol.registerSchemesAsPrivileged([
 ]);
 // The player switches and mixes a clip's audio tracks in place, instead of preparing a copy per selection.
 app.commandLine.appendSwitch("enable-blink-features", "AudioVideoTracks");
+// Wayland has no global key grabs. Desktops offer shortcuts through the portal instead. Hyprland's
+// portal needs a hand-written bind per shortcut, so AcroClip adds Hyprland binds itself (see below).
+const portalDesktop = process.platform === "linux" && !!process.env["WAYLAND_DISPLAY"] && !process.env["HYPRLAND_INSTANCE_SIGNATURE"];
 const here = dirname(fileURLToPath(import.meta.url));
 const testProfile = process.env["ACROCLIP_PROFILE"];
 if (testProfile) app.setPath("userData", resolve(testProfile));
@@ -124,6 +132,18 @@ let collectionReady: Promise<void> = Promise.resolve();
 let startingCapture: Promise<void> | null = null;
 let previewSourceId: string | null = null;
 let previewOwner: string | null = null;
+/** The preview comes from the recorder's own frames, not a second screen share. */
+let previewFromRecorder = false;
+/** The window hasn't handled the last preview frame. Newer ones are dropped, so a stalled window can't pile them up. */
+let previewFramePending = false;
+/** The recorder renders preview frames only while the Capture page shows them. */
+function syncRecorderPreview(): void {
+   const source = captureSources.cached.find((item) => item.id === previewSourceId);
+   recorder.setPreview(
+      previewFromRecorder && !!previewSourceId && windowShown() && !closingRequested,
+      source ? { sourceKind: source.kind, sourceId: source.id, ...(source.processId ? { pid: source.processId } : {}) } : null
+   );
+}
 let playbackRequest: { id: string; controller: AbortController } | undefined;
 function currentPreferenceCapture(): PreferenceCapture {
    return {
@@ -417,9 +437,9 @@ function capturedArtwork(kind: RecordingNoticeKind): FeedbackDetails {
    const icon = kind === "game-found" || kind === "recording-resumed" ? lastRecordingArtwork?.application.icon : undefined;
    return icon ? { artwork: icon, artworkIcon: true } : { recordingStatus: recordingStatus[kind] };
 }
-/** Linux capture follows the chosen window's process, which cannot come back once it exits. */
+/** Linux capture follows the chosen window's process. Only an application AcroClip can name is found again after that exits. */
 function chosenApplicationClosed(): boolean {
-   if (process.platform !== "linux" || preferences.sourceKind !== "app") return false;
+   if (process.platform !== "linux" || preferences.sourceKind !== "app" || preferences.sourceApplicationId) return false;
    const pid = captureSources.processOf(preferences.sourceId);
    if (!pid) return false;
    try {
@@ -452,6 +472,8 @@ const storage = new StorageMonitor({
    onWarning: (message, detail) => notice(message, false, "info", "native", { tone: "warning", detail }),
    onUnreadable: () => log(`storage: couldn't read free space for ${collections.root}`, "warn"),
 });
+const portalToken = portalTokenStore(join(app.getPath("userData"), "portal-restore-token"), (message) => log(message, "warn"));
+const portalWindowToken = portalTokenStore(join(app.getPath("userData"), "portal-window-token"), (message) => log(message, "warn"));
 const recorder = new Recorder({
    gameCatalogPath: join(app.getPath("userData"), "game-catalog.json"),
    onDesktopGameTick: () => void watchDesktopGame().catch(() => undefined),
@@ -459,6 +481,13 @@ const recorder = new Recorder({
    onWarning: (message) => log(`recorder: ${message}`, "warn"),
    onAudioMonitorError: (monitorError, listeningError) =>
       send({ type: "audio-monitor", monitorError, ...(listeningError !== undefined ? { listeningError } : {}) }),
+   onPreviewFrame: (frame) => {
+      if (!previewFromRecorder || !previewSourceId || !windowShown()) return;
+      const contents = mainContents();
+      if (!contents || previewFramePending) return;
+      previewFramePending = true;
+      contents.send("preview-frame", frame);
+   },
    onAudioLevels: (levels) => {
       if (!metersShown || !windowShown()) return;
       // Every source reports about 30 times a second. They share one event per frame.
@@ -472,6 +501,23 @@ const recorder = new Recorder({
       }, 33);
    },
    nativePath: helperPath("acroclip-recorder"),
+   portalToken,
+   portalWindowToken,
+   portalLayout: portalTokenStore(join(app.getPath("userData"), "portal-screen-layout"), (message) => log(message, "warn")),
+   screenLayout: () =>
+      createHash("sha256")
+         .update(
+            JSON.stringify(screen.getAllDisplays().map(({ label, size, scaleFactor, rotation }) => [label, size.width, size.height, scaleFactor, rotation]))
+         )
+         .digest("hex"),
+   systemPicker: () => preferences.systemPicker,
+   onPortalPicks: () => {
+      captureSources.invalidate();
+      void captureSources
+         .list()
+         .then((sources) => send({ type: "capture-sources", sources }))
+         .catch(() => undefined);
+   },
    onOutput: (text) => diagnostics.recorderOutput(text),
    onLifecycle: (event) => {
       if (event.kind === "started") {
@@ -562,8 +608,26 @@ const captureSources = new CaptureSources(
    (sources) => {
       send({ type: "capture-sources", sources });
       void collections.enrichApplications(applicationArtwork(sources)).catch(() => undefined);
-   }
+   },
+   rasterizeIcon
 );
+/** Electron decodes no SVG outside a page, and clips and banners keep icons as PNG. */
+async function rasterizeIcon(svg: string): Promise<string | undefined> {
+   const value: unknown = await mainContents()?.executeJavaScript(
+      `new Promise((resolve) => {
+         const image = new Image();
+         image.onload = () => {
+            const canvas = document.createElement("canvas");
+            canvas.width = canvas.height = 32;
+            canvas.getContext("2d").drawImage(image, 0, 0, 32, 32);
+            resolve(canvas.toDataURL("image/png"));
+         };
+         image.onerror = () => resolve("");
+         image.src = ${JSON.stringify(svg)};
+      })`
+   );
+   return typeof value === "string" && value.startsWith("data:image/png;base64,") ? value : undefined;
+}
 function errorMessage(error: unknown): string {
    return typeof error === "string"
       ? error
@@ -832,6 +896,9 @@ function createWindow() {
       metersShown = false;
       pageHidden = false;
       recorder.setMeters(false);
+      previewSourceId = null;
+      previewFramePending = false;
+      syncRecorderPreview();
    });
    visibilityChanged = () => {
       const visible = windowShown();
@@ -842,6 +909,7 @@ function createWindow() {
       if (!visible) {
          suspendShortcuts(false);
          previewSourceId = null;
+         syncRecorderPreview();
          void recorder.monitorAudio(null).catch(() => undefined);
          void recorder.listenAudio(null).catch(() => undefined);
       }
@@ -865,6 +933,9 @@ function createWindow() {
    mainWindow.webContents.on("render-process-gone", (_event, details) => {
       log(`renderer: gone (${details.reason}, exit code ${details.exitCode})`, details.reason === "clean-exit" ? "info" : "error");
       playbackRequest?.controller.abort();
+      previewSourceId = null;
+      previewFramePending = false;
+      syncRecorderPreview();
       suspendShortcuts(false);
       void recorder.listenAudio(null).catch(() => undefined);
    });
@@ -1133,9 +1204,14 @@ async function applyStartup(enabled: boolean) {
    if (process.env["ACROCLIP_TEST"] === "1") return;
    const executable = process.env["PORTABLE_EXECUTABLE_FILE"] ?? process.env["APPIMAGE"] ?? launcherPath();
    const args = [...(isPackagedApp() ? [] : [app.getAppPath()]), startupArgument];
-   if (process.platform === "linux")
-      await linuxStartup(enabled, xdgDirectory(process.env["XDG_CONFIG_HOME"], join(app.getPath("home"), ".config")), executable, args);
-   else app.setLoginItemSettings({ openAtLogin: enabled, path: executable, args });
+   if (process.platform === "linux") {
+      const systemctl = (...command: string[]) => spawnSync("systemctl", ["--user", ...command], { stdio: "ignore", timeout: 2000 }).status === 0;
+      const autostart = linuxAutostart(process.env, (unit) => systemctl("is-active", "--quiet", unit));
+      if (enabled && autostart === "none") log("startup: this session starts no login items, so AcroClip can't start with it", "warn");
+      await linuxStartup(enabled, xdgDirectory(process.env["XDG_CONFIG_HOME"], join(app.getPath("home"), ".config")), executable, args, autostart);
+      // The user manager reads units again at the next login anyway. This makes a change count now.
+      spawn("systemctl", ["--user", "daemon-reload"], { stdio: "ignore" }).on("error", () => undefined);
+   } else app.setLoginItemSettings({ openAtLogin: enabled, path: executable, args });
 }
 interface ExitOptions {
    /** The user asked to restart into an update: only destructive choices may still prompt. */
@@ -1304,7 +1380,8 @@ function releaseServices() {
    storage.close();
    feedback.close();
    presence.close();
-   globalShortcut.unregisterAll();
+   globalKeys.unregisterAll();
+   hyprlandShortcuts?.close();
 }
 async function requestExit() {
    try {
@@ -1347,6 +1424,9 @@ const collectionIndependent = new Set([
    "record-start",
    "record-stop",
    "record-save",
+   "portal-choose",
+   "portal-restore",
+   "portal-forget",
    "recording-capabilities",
    "capture-shortcut",
    "preview-source",
@@ -1414,6 +1494,48 @@ function handle(channel: string, fn: (...args: unknown[]) => unknown) {
    });
 }
 let hotkeysSuspended = false;
+const hyprlandShortcuts = HyprlandShortcuts.detect(process.env, (message) => log(message, "warn"));
+const portalShortcuts =
+   portalDesktop && process.env["ACROCLIP_TEST"] !== "1"
+      ? new PortalShortcuts(() => PortalShortcuts.spawn(helperPath("acroclip-notifier")), {
+           asking: () => notice("Your desktop is asking about AcroClip's shortcuts. Allow them to save clips from any window.", false, "info", "action"),
+           refused: (labels) => {
+              log(`shortcuts: the desktop set no key for ${labels.join(", ")}`, "warn");
+              // Desktops remember a cleared key, so a missing start and stop key is a choice. Without this one, saving needs the window.
+              if (labels.includes(shortcutLabel("saveClip"))) notice("Save clip has no key. Set one in your desktop's shortcut settings.", true);
+           },
+           missing: (labels) => {
+              for (const label of labels)
+                 notice(`${label}: your keyboard layout doesn't offer that key to apps. Choose another in Settings.`, true, "info", "action");
+           },
+           unavailable: (reason) => {
+              log(`shortcuts: unavailable: ${reason}`, "error");
+              notice(
+                 `Your desktop doesn't offer apps global shortcuts. To save clips, set a key in its settings that runs ${process.env["APPIMAGE"] ?? "acroclip"} --clip`,
+                 true
+              );
+           },
+           warning: (message) => log(message, "warn"),
+        })
+      : null;
+interface GlobalKeys {
+   register: (accelerator: string, callback: () => void, label?: string) => boolean;
+   unregister: (accelerator: string) => void;
+   unregisterAll: () => void;
+}
+const globalKeys: GlobalKeys = hyprlandShortcuts ??
+   portalShortcuts ?? {
+      register: (accelerator, callback) =>
+         (process.platform !== "linux" || x11Reachable(accelerator, () => functionKeyNames(helperPath("acroclip-notifier")))) &&
+         globalShortcut.register(accelerator, callback),
+      unregister: (accelerator) => globalShortcut.unregister(accelerator),
+      unregisterAll: () => globalShortcut.unregisterAll(),
+   };
+// Hyprland keeps runtime binds after AcroClip ends, for example on a signal from the session.
+app.on("will-quit", () => {
+   hyprlandShortcuts?.close();
+   portalShortcuts?.close();
+});
 const installedShortcuts = new Map<ShortcutAction, string>();
 function globalAction(id: ShortcutAction): void {
    const active = capturing();
@@ -1432,8 +1554,8 @@ function suspendShortcuts(enabled: boolean): void {
    if (hotkeysSuspended === enabled) return;
    hotkeysSuspended = enabled;
    for (const [id, key] of installedShortcuts) {
-      if (enabled) globalShortcut.unregister(key);
-      else if (!globalShortcut.register(key, () => globalAction(id)))
+      if (enabled) globalKeys.unregister(key);
+      else if (!globalKeys.register(key, () => globalAction(id), shortcutLabel(id)))
          notice(`${shortcutLabel(id)} shortcut is unavailable. Choose another in Settings.`, true, "info", "action");
    }
 }
@@ -1443,6 +1565,9 @@ function suspendShortcuts(enabled: boolean): void {
  * instead of blocking unrelated settings, and is tried again on each save.
  */
 function installShortcuts(next: Preferences, current: Preferences | null): () => void {
+   // The desktop asks the user to allow the shortcuts. Before setup its window would open behind
+   // AcroClip's, asking about shortcuts the user hasn't picked yet.
+   if (portalShortcuts && !next.setupComplete) return () => {};
    const desired = new Map(
       shortcutRegistry
          .filter((item) => item.scope === "global")
@@ -1452,16 +1577,16 @@ function installShortcuts(next: Preferences, current: Preferences | null): () =>
    if (JSON.stringify([...desired]) === JSON.stringify([...installedShortcuts])) return () => {};
    const previous = new Map(installedShortcuts);
    const clear = () => {
-      for (const key of installedShortcuts.values()) globalShortcut.unregister(key);
+      for (const key of installedShortcuts.values()) globalKeys.unregister(key);
       installedShortcuts.clear();
    };
    const restore = () => {
       clear();
-      for (const [id, key] of previous) if (globalShortcut.register(key, () => globalAction(id))) installedShortcuts.set(id, key);
+      for (const [id, key] of previous) if (globalKeys.register(key, () => globalAction(id), shortcutLabel(id))) installedShortcuts.set(id, key);
    };
    clear();
    for (const [id, key] of desired) {
-      if (globalShortcut.register(key, () => globalAction(id))) installedShortcuts.set(id, key);
+      if (globalKeys.register(key, () => globalAction(id), shortcutLabel(id))) installedShortcuts.set(id, key);
       else if (!current) notice(`${shortcutLabel(id)} shortcut is unavailable. Choose another in Settings.`, true);
       else if (bindingFor(current, id) !== key) {
          restore();
@@ -1499,16 +1624,21 @@ function registerIPC() {
          if (owner && owner !== previewOwner) return;
          previewOwner = null;
          previewSourceId = null;
+         syncRecorderPreview();
          return;
       }
-      if (requested === portalScreenId) throw new Error("System-selected capture doesn't have a separate live preview.");
-      if (process.platform === "linux" && (await recorder.capabilities()).captureBackend === "wayland-portal")
-         throw new Error("Live preview is unavailable in this Wayland session. Capture uses the selected application directly.");
+      // Wayland sessions show the recorder's own frames. A second screen share would open another picker.
+      const capabilities = process.platform === "linux" ? await recorder.capabilities() : null;
+      const fromRecorder = !!capabilities?.captureBackend;
+      if (fromRecorder && !capabilities?.nativePreview) throw new Error("Live preview is unavailable in this Wayland session.");
+      if (requested === portalScreenId && !fromRecorder) throw new Error("System-selected capture doesn't have a separate live preview.");
       if (!windowShown() || !preferences.setupComplete) throw new Error("Open Capture to preview the capture source.");
       const selected = previewCaptureSource(captureSources.cached, preferences, recorder.status);
       if (!selected || selected.id !== requested) throw new Error("The selected preview source is unavailable.");
       previewSourceId = requested;
       previewOwner = owner ?? null;
+      previewFromRecorder = fromRecorder;
+      syncRecorderPreview();
    });
    handle("listen-audio", async (source) => {
       const id = z.string().max(200).nullable().parse(source);
@@ -1637,9 +1767,17 @@ function registerIPC() {
                      await recorder.setAudio({ source: source.id, volume: source.volume, muted: source.muted, filters: source.filters }).catch(() => undefined);
                throw e;
             }
-            if (next.sourceId !== preferences.sourceId || next.sourceKind !== preferences.sourceKind) previewSourceId = null;
+            if (next.sourceId !== preferences.sourceId || next.sourceKind !== preferences.sourceKind) {
+               previewSourceId = null;
+               syncRecorderPreview();
+            }
             const changed = (Object.keys(next) as Array<keyof Preferences>).filter((key) => JSON.stringify(next[key]) !== JSON.stringify(preferences[key]));
             preferences = next;
+            if (changed.includes("systemPicker")) {
+               // The recorder decides how to capture when it starts. Capture is off, or this change would still be waiting.
+               await recorder.close();
+               captureSources.invalidate();
+            }
             feedbackUpdates = feedbackUpdates.then(refreshNotificationVisibility).catch(() => undefined);
             if (changed.length) stats.record({ type: "settings", keys: changed.slice(0, 80) });
             recorder.updatePreferences(next);
@@ -1664,6 +1802,13 @@ function registerIPC() {
       });
    });
    handle("record-start", () => startRecording());
+   const portalKind = z.enum(["screen", "app"]);
+   handle("portal-choose", async (value, reuse) => {
+      const kind = portalKind.parse(value);
+      const chosen = await recorder.choosePortal(kind, preferences, await captureSources.list(), z.boolean().parse(reuse));
+      captureSources.invalidate();
+      return chosen;
+   });
    handle("record-stop", () => stopRecording());
    handle("record-save", () => saveClip("app"));
    handle("share", (id, target) => {
@@ -2034,6 +2179,19 @@ function registerIPC() {
       pageHidden = hidden;
       visibilityChanged();
    });
+   handle("portal-restore", () =>
+      recorder.restorePortal().catch((error: unknown) => {
+         log(`portal: couldn't share the last pick again: ${errorMessage(error)}`, "warn");
+         return false;
+      })
+   );
+   handle("portal-forget", async (value) => {
+      await recorder.forgetPortal(portalKind.parse(value));
+      captureSources.invalidate();
+   });
+   ipcMain.on("preview-frame-done", (event) => {
+      if (event.sender === mainContents()) previewFramePending = false;
+   });
    ipcMain.on("meters", (event, shown) => {
       if (event.sender !== mainContents()) return;
       metersShown = shown === true;
@@ -2054,12 +2212,27 @@ function registerIPC() {
 }
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
+   // Before Chromium reaches the portal, which only knows apps that have a desktop entry.
+   let desktopIdentityError = "";
+   if (process.platform === "linux" && isPackagedApp() && process.env["ACROCLIP_TEST"] !== "1") {
+      try {
+         const data = xdgDirectory(process.env["XDG_DATA_HOME"], join(app.getPath("home"), ".local", "share"));
+         const appImage = process.env["APPIMAGE"];
+         // Outside an AppImage, a package such as acroclip-bin installs the desktop entry.
+         if (appImage) linuxDesktopIdentity(data, appImage, iconPath());
+         else removeLinuxDesktopIdentity(data);
+      } catch (error) {
+         desktopIdentityError = errorMessage(error);
+      }
+   }
    app.on("second-instance", (_event, arguments_) => {
       if (closingRequested || quitting) return;
       if (arguments_.includes("--clip")) {
          void saveClip("command").catch(captureActionError);
          return;
       }
+      // A second login item, like the autostart entry and the systemd unit both, finds AcroClip running.
+      if (arguments_.includes(startupArgument)) return;
       if (!mainWindow || mainWindow.isDestroyed()) {
          if (app.isReady()) createWindow();
          return;
@@ -2186,13 +2359,7 @@ else {
          });
          updateTray();
          updatePresence();
-         if (process.platform === "linux" && isPackagedApp() && process.env["ACROCLIP_TEST"] !== "1") {
-            await linuxDesktopIdentity(
-               xdgDirectory(process.env["XDG_DATA_HOME"], join(app.getPath("home"), ".local", "share")),
-               process.env["APPIMAGE"] ?? process.execPath,
-               iconPath()
-            ).catch((error: unknown) => notice(errorMessage(error), true));
-         }
+         if (desktopIdentityError) notice(desktopIdentityError, true);
          // AppImage updates can replace the versioned executable path, and older login items lack the startup argument.
          if (isPackagedApp() && preferences.startWithOS) await applyStartup(true).catch((error: unknown) => notice(errorMessage(error), true));
          installShortcuts(preferences, null);

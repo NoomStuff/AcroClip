@@ -4,11 +4,13 @@ import type { DesktopCapturerSource } from "electron";
 import { createHash, randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { CaptureSource, GameCandidate } from "../shared/types";
-import { portalSources } from "../shared/capture-policy";
+import type { CaptureSource, GameCandidate, RecordingCapabilities } from "../shared/types";
+import { waylandSources } from "../shared/capture-policy";
+import { DesktopEntries, type RasterizeIcon } from "./desktop-entries";
 import type { Recorder } from "./recorder";
 import { applicationId as stableApplicationId, applicationLabel, executableLabel, previousApplicationIds } from "./application-identity";
-type SourceRecorder = Pick<Recorder, "capabilities" | "applicationCandidates" | "capturableApplications"> & Partial<Pick<Recorder, "identifyGames">>;
+type SourceRecorder = Pick<Recorder, "capabilities" | "applicationCandidates" | "capturableApplications"> &
+   Partial<Pick<Recorder, "identifyGames" | "waylandScreens" | "portalPicks">>;
 
 export class CaptureSources {
    private sources: CaptureSource[] = [];
@@ -47,10 +49,17 @@ export class CaptureSources {
    private readonly stableWindowIcons = new Map<string, string>();
    private readonly icons = new Map<string, Promise<string | undefined>>();
    private genericIcon: Promise<string | undefined> | undefined;
+   private readonly entries: DesktopEntries;
    private readonly recorder: SourceRecorder;
    private readonly ownWindow: () => string;
    private readonly onChange: (sources: CaptureSource[]) => void;
-   constructor(recorder: SourceRecorder, ownWindow: () => string, onChange: (sources: CaptureSource[]) => void = () => undefined) {
+   constructor(
+      recorder: SourceRecorder,
+      ownWindow: () => string,
+      onChange: (sources: CaptureSource[]) => void = () => undefined,
+      rasterizeIcon: RasterizeIcon = async () => undefined
+   ) {
+      this.entries = new DesktopEntries(rasterizeIcon);
       this.recorder = recorder;
       this.ownWindow = ownWindow;
       this.onChange = onChange;
@@ -79,9 +88,7 @@ export class CaptureSources {
    private async load(): Promise<CaptureSource[]> {
       if (process.platform === "linux") {
          const capabilities = await this.recorder.capabilities();
-         const candidates = capabilities.applicationBackend === "xwayland" ? await this.recorder.applicationCandidates() : [];
-         const choices = portalSources(capabilities, candidates);
-         if (choices !== null) return (this.cached = choices);
+         if (capabilities.captureBackend) return (this.cached = await this.loadWayland(capabilities));
          // Electron's independent portal session would ask twice and cannot name the native selection.
          if (isWaylandSession()) return (this.cached = []);
       }
@@ -175,6 +182,41 @@ export class CaptureSources {
       this.hydrateNames(nativeWindows);
       return this.cached;
    }
+   private async loadWayland(capabilities: RecordingCapabilities): Promise<CaptureSource[]> {
+      const [screens, listed] = await Promise.all([
+         capabilities.captureBackend === "wayland-direct" ? (this.recorder.waylandScreens?.() ?? []) : [],
+         capabilities.applicationBackend ? this.recorder.applicationCandidates() : [],
+      ]);
+      // A catalog that can't load only means names fall back to the desktop entry.
+      const candidates = (await this.recorder.identifyGames?.(listed).catch(() => listed)) ?? listed;
+      const byId = new Map(candidates.map((candidate) => [candidate.id, candidate]));
+      const sources = waylandSources(capabilities, candidates, screens, this.recorder.portalPicks?.()) ?? [];
+      return Promise.all(
+         sources.map(async (source) => {
+            const candidate = byId.get(source.id);
+            if (!candidate?.executable) return source;
+            const applicationId = stableApplicationId(candidate.executable, candidate.gameId);
+            const desktopId = candidate.desktopId ?? "";
+            const [entry, icon] = await Promise.all([this.entries.find(desktopId), this.entries.icon(desktopId)]);
+            if (icon) {
+               this.stableWindowIcons.delete(applicationId);
+               this.stableWindowIcons.set(applicationId, icon);
+               while (this.stableWindowIcons.size > 128) this.stableWindowIcons.delete(this.stableWindowIcons.keys().next().value!);
+            }
+            return {
+               ...source,
+               applicationId,
+               previousApplicationIds: previousApplicationIds(candidate.executable, candidate.gameId),
+               applicationName: candidate.gameName ?? entry?.name ?? executableLabel(candidate.executable),
+               ...(icon ? { appIcon: icon } : {}),
+            };
+         })
+      );
+   }
+   /** The next listing asks again. A pick or a lost source must not wait out the reuse window. */
+   invalidate(): void {
+      this.loadedAt = 0;
+   }
    private async enumerate(native: Promise<GameCandidate[]>): Promise<[GameCandidate[], DesktopCapturerSource[]]> {
       const options = { thumbnailSize: { width: 0, height: 0 }, fetchWindowIcons: true };
       // Only Windows and Linux list every capturable window natively, so elsewhere a change could go unseen.
@@ -226,7 +268,7 @@ export class CaptureSources {
       });
    }
    private async loadThumbnails(): Promise<CaptureSource[]> {
-      if (this.cached.some((source) => source.id.startsWith("portal:")) || isWaylandSession()) return this.cached;
+      if (isWaylandSession()) return this.cached;
       const snapshot = new Map(this.cached.map((source) => [source.id, source]));
       const frames = await desktopCapturer.getSources({ types: ["screen", "window"], thumbnailSize: { width: 320, height: 180 }, fetchWindowIcons: false });
       const images = new Map(frames.map((source) => [source.id, source]));
