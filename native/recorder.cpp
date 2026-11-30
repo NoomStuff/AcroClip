@@ -565,6 +565,8 @@ private:
   uint64_t microphoneOpenedAt = 0;
   std::atomic<bool> captureAudioEnabled{true};
   std::atomic<bool> screenCapture{true};
+  // A window the Linux portal shares has no known process, so it records like a screen.
+  std::atomic<bool> portalWindow{false};
   std::mutex displayIdentityMutex;
   std::string selectedDisplayIdentity;
   uint64_t displayIdentityChecked = 0;
@@ -593,8 +595,6 @@ private:
   std::shared_ptr<acroclip::wayland::Capture> parkedPortal;
   // A portal request made while nothing records, until the user answers it.
   std::shared_ptr<acroclip::wayland::Capture> choosingPortal;
-  // A window the portal shares has no known process, so it records like a screen.
-  std::atomic<bool> portalWindow{false};
   /** The app's Capture page shows the preview. */
   bool previewWanted = false;
   // While nothing records, the preview shows the chosen screen or window on its own.
