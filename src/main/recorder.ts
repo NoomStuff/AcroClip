@@ -17,6 +17,7 @@ import type {
    CustomGame,
    GameCandidate,
    Preferences,
+   PreviewFrame,
    RecorderState,
    RecordingCapabilities,
    SourceKind,
@@ -28,6 +29,7 @@ import type { AudioFilter } from "../shared/audio-filters";
 import { missingAudioIssues, resolveAudioSources } from "./audio-sources";
 import { resolveReplayMemoryMB } from "../shared/replay-memory";
 import { POLL_TICK_MS, pollDue, type PollState } from "./poll-plan";
+import { PreviewFrameReader } from "./preview-frames";
 
 export type RecorderErrorContext = "capture" | "save" | "saved-clip";
 /** The helper never answered. Unlike a refusal, the request may still complete. */
@@ -56,6 +58,8 @@ interface RecorderOptions {
    onWarning?: (message: string) => void;
    onAudioMonitorError?: (message: string, listeningError?: string) => void;
    onAudioLevels?: (levels: AudioLevels) => void;
+   /** A frame of the recorder's own preview. Frames arrive only between setPreview(true) and setPreview(false). */
+   onPreviewFrame?: (frame: PreviewFrame) => void;
    /** The helper's own log (OBS's), for the local recorder log. Never shown to the user. */
    onOutput?: (text: string) => void;
    /**
@@ -96,6 +100,7 @@ interface NativeMessage {
    applicationBackend?: string;
    sourceKinds?: unknown;
    portalPicker?: boolean;
+   preview?: boolean;
    audioMonitor?: boolean;
    audioListen?: boolean;
    monitorMessage?: string;
@@ -172,6 +177,8 @@ export class Recorder {
    private applicationBackend: "xwayland" | undefined;
    private sourceKinds: SourceKind[] = ["screen", "app", "auto"];
    private portalPicker = false;
+   /** The recorder streams its own preview frames (Linux). */
+   private nativePreview = false;
    private audioMonitor = false;
    private audioListen = false;
    private monitorKey = "";
@@ -250,6 +257,7 @@ export class Recorder {
             message: hardwareEncoders.length ? "" : "No supported hardware encoder was found. Software encoding uses your CPU.",
             sourceKinds: [...this.sourceKinds],
             portalPicker: this.portalPicker,
+            ...(this.nativePreview ? { nativePreview: true } : {}),
             memoryBytes: totalmem(),
             ...(this.captureBackend ? { captureBackend: this.captureBackend } : {}),
             ...(this.applicationBackend ? { applicationBackend: this.applicationBackend } : {}),
@@ -372,6 +380,22 @@ export class Recorder {
       if (!this.process?.stdin.writable || this.readyResolve || this.metersSent === this.metersWanted) return;
       this.metersSent = this.metersWanted;
       this.send({ action: "meters", shown: this.metersWanted });
+   }
+   private previewWanted = false;
+   private previewSent = false;
+   /**
+    * Asks the recorder for its own preview frames, or stops them. The recorder renders nothing for
+    * the preview until asked, and drops frames the app reads too slowly.
+    */
+   setPreview(shown: boolean): void {
+      this.previewWanted = shown;
+      this.sendPreview();
+   }
+   private sendPreview(): void {
+      const wanted = this.previewWanted && this.nativePreview;
+      if (!this.process?.stdin.writable || this.readyResolve || this.previewSent === wanted) return;
+      this.previewSent = wanted;
+      this.send({ action: "preview", shown: wanted });
    }
    /** The recorder is running, ready, and has no command in flight that discovery could wait behind. */
    private recorderIdle(): boolean {
@@ -587,13 +611,27 @@ export class Recorder {
          if (problem) throw new Error(problem);
       }
       this.expectedExit = false;
+      // Linux recorders send preview frames on a fourth descriptor, away from the JSON channel.
+      const linux = process.platform === "linux";
       const child = spawn(executable, [root], {
          cwd: root,
          windowsHide: true,
-         stdio: "pipe",
-         env: process.platform === "linux" ? linuxRecorderEnvironment(root) : process.env,
+         stdio: linux ? ["pipe", "pipe", "pipe", "pipe"] : "pipe",
+         env: linux ? { ...linuxRecorderEnvironment(root), ACROCLIP_PREVIEW_FD: "3" } : process.env,
       });
       this.process = child;
+      const previewStream = linux ? child.stdio[3] : null;
+      if (previewStream) {
+         const reader = new PreviewFrameReader(
+            (frame) => {
+               // A frame already in the pipe when the preview stopped belongs to nobody.
+               if (this.previewSent && this.process === child) this.options.onPreviewFrame?.(frame);
+            },
+            (reason) => this.options.onWarning?.(reason)
+         );
+         previewStream.on("data", (chunk: Buffer) => reader.push(chunk));
+         previewStream.on("error", () => undefined);
+      }
       this.options.onLifecycle?.({ kind: "started", executable });
       this.ready = new Promise<void>((resolve, reject) => {
          this.readyResolve = resolve;
@@ -733,9 +771,13 @@ export class Recorder {
          this.readyResolve?.();
          this.readyResolve = null;
          this.readyReject = null;
+         this.nativePreview = value.preview === true;
          // A new recorder sends level messages until it hears otherwise.
          this.metersSent = null;
          this.sendMeters();
+         // ...and sends no preview until asked.
+         this.previewSent = false;
+         this.sendPreview();
       }
       if (value.event === "windows" && Array.isArray(value.windows)) {
          this.windows = value.windows;

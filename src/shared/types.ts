@@ -66,7 +66,15 @@ export interface RecordingCapabilities {
    applicationBackend?: "xwayland";
    sourceKinds?: SourceKind[];
    portalPicker?: boolean;
+   /** The recorder sends its own preview frames while it captures. Wayland sessions use it in place of a second screen share. */
+   nativePreview?: boolean;
    memoryBytes?: number;
+}
+/** One frame of the recorder's own preview: RGBA, at most 640x360. */
+export interface PreviewFrame {
+   width: number;
+   height: number;
+   pixels: Uint8Array<ArrayBuffer>;
 }
 export interface AdditionalAudioSource {
    id: string;
@@ -412,6 +420,8 @@ export interface DesktopAPI {
    window(action: "minimize" | "maximize" | "close"): void;
    exit(): Promise<void>;
    onEvent(listener: (event: AppEvent) => void): () => void;
+   /** Frames of the recorder's own preview, while `previewSource` asked for one. */
+   onPreviewFrame(listener: (frame: PreviewFrame) => void): () => void;
 }
 
 /** An app the system offers to open a file with. `icon` is a data URL, or empty. */

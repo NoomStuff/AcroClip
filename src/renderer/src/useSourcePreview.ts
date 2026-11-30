@@ -4,7 +4,14 @@ import { useVideoReveal } from "./useVideoReveal";
 
 type PreviewStatus = "idle" | "connecting" | "live" | "error";
 
-export function useSourcePreview(sourceId: string | undefined, visible: boolean, nativeScreen = false, scope = "", identity = "") {
+/**
+ * Live preview of the capture source on the Capture page.
+ *
+ * Most sessions open a screen share of their own (getDisplayMedia). With `fromRecorder`, the
+ * recorder sends small frames of what it is already capturing instead, so a Wayland session
+ * never opens a second portal picker or PipeWire stream. Those frames draw to `canvas`.
+ */
+export function useSourcePreview(sourceId: string | undefined, visible: boolean, nativeScreen = false, scope = "", identity = "", fromRecorder = false) {
    const video = useRef<HTMLVideoElement>(null);
    const canvas = useRef<HTMLCanvasElement>(null);
    const still = useRef<HTMLCanvasElement>(null);
@@ -69,16 +76,26 @@ export function useSourcePreview(sourceId: string | undefined, visible: boolean,
       let stream: MediaStream | undefined;
       let frame: number | undefined;
       let painted = false;
+      let stopFrames: (() => void) | undefined;
       const element = video.current;
+      const snapshotSource = (): { image: CanvasImageSource; width: number; height: number } | undefined => {
+         if (fromRecorder) {
+            const surface = canvas.current;
+            return surface?.width && surface.height ? { image: surface, width: surface.width, height: surface.height } : undefined;
+         }
+         if (!stream || element?.srcObject !== stream || !element.videoWidth || !element.videoHeight || element.readyState < 2) return undefined;
+         return { image: nativeScreen && canvas.current?.width ? canvas.current : element, width: element.videoWidth, height: element.videoHeight };
+      };
       const snapshot = () => {
-         if (!sourceId || !painted || !stream || element?.srcObject !== stream || !element.videoWidth || !element.videoHeight || element.readyState < 2) return;
+         const source = sourceId && painted ? snapshotSource() : undefined;
+         if (!source) return;
          const surface = document.createElement("canvas");
-         const scale = Math.min(1, 960 / element.videoWidth, 540 / element.videoHeight);
-         surface.width = Math.max(1, Math.round(element.videoWidth * scale));
-         surface.height = Math.max(1, Math.round(element.videoHeight * scale));
+         const scale = Math.min(1, 960 / source.width, 540 / source.height);
+         surface.width = Math.max(1, Math.round(source.width * scale));
+         surface.height = Math.max(1, Math.round(source.height * scale));
          const context = surface.getContext("2d", { alpha: false });
          if (!context) return;
-         context.drawImage(nativeScreen && canvas.current?.width ? canvas.current : element, 0, 0, surface.width, surface.height);
+         context.drawImage(source.image, 0, 0, surface.width, surface.height);
          departing.current = { key: cacheKey, scope, canvas: surface };
          images.current.delete(cacheKey);
          images.current.set(cacheKey, { canvas: surface, at: Date.now() });
@@ -95,6 +112,8 @@ export function useSourcePreview(sourceId: string | undefined, visible: boolean,
       };
       const stop = (remember = true) => {
          if (remember) snapshot();
+         stopFrames?.();
+         stopFrames = undefined;
          if (frame !== undefined) element?.cancelVideoFrameCallback(frame);
          stream?.getTracks().forEach((track) => track.stop());
          if (element && element.srcObject === stream) {
@@ -143,6 +162,25 @@ export function useSourcePreview(sourceId: string | undefined, visible: boolean,
             await api.previewSource(sourceId, owner);
             if (disposed) {
                await api.previewSource(null, owner);
+               return;
+            }
+            if (fromRecorder) {
+               const surface = canvas.current;
+               const context = surface?.getContext("2d", { alpha: false, desynchronized: true });
+               if (!surface || !context) throw new Error("The preview couldn't start.");
+               stopFrames = api.onPreviewFrame((next) => {
+                  if (disposed || next.pixels.byteLength !== next.width * next.height * 4) return;
+                  if (surface.width !== next.width || surface.height !== next.height) {
+                     surface.width = next.width;
+                     surface.height = next.height;
+                  }
+                  const pixels = new Uint8ClampedArray(next.pixels.buffer, next.pixels.byteOffset, next.pixels.byteLength);
+                  context.putImageData(new ImageData(pixels, next.width, next.height), 0, 0);
+                  if (!painted) {
+                     painted = true;
+                     setStatus("live");
+                  }
+               });
                return;
             }
             const captured = await navigator.mediaDevices.getDisplayMedia({
@@ -225,10 +263,10 @@ export function useSourcePreview(sourceId: string | undefined, visible: boolean,
          media.removeEventListener("change", reduce);
          void api.previewSource(null, owner).catch(() => undefined);
       };
-   }, [sourceId, visible, retry, nativeScreen, scope, cacheKey]);
+   }, [sourceId, visible, retry, nativeScreen, scope, cacheKey, fromRecorder]);
 
    const currentStatus: PreviewStatus = statusSource.current === cacheKey ? status : sourceId && visible ? "connecting" : "idle";
-   useVideoReveal(nativeScreen ? canvas : video, currentStatus === "live", cacheKey, () => {
+   useVideoReveal(nativeScreen || fromRecorder ? canvas : video, currentStatus === "live", cacheKey, () => {
       if (statusSource.current !== cacheKey) return;
       setCachedSource(null);
       setRevealed(true);
