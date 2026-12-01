@@ -376,7 +376,8 @@ function endCaptureSession(ended: "stopped" | "error" | "exit" | "collection") {
 let loggedCapture = "";
 function logCaptureState(current: RecorderState) {
    const source = current.sourceKind ? ` ${current.sourceKind}${current.sourceName ? ` "${current.sourceName}"` : ""}` : "";
-   const line = `${current.state}${source}${current.message ? `: ${current.message}` : ""}${current.audioWarning ? ` (audio: ${current.audioWarning})` : ""}`;
+   const audio = [current.audioWarning, ...Object.entries(current.audioIssues ?? {}).map(([id, issue]) => `${id}: ${issue}`)].filter(Boolean).join("; ");
+   const line = `${current.state}${source}${current.message ? `: ${current.message}` : ""}${audio ? ` (audio: ${audio})` : ""}`;
    if (line === loggedCapture) return;
    loggedCapture = line;
    log(`capture: ${line}`, current.state === "error" ? "error" : "info");

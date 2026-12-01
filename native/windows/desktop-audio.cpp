@@ -107,6 +107,10 @@ struct DesktopAudio {
   static constexpr std::chrono::seconds movedListInterval{1};
   /** Child health and anything Windows reported are handled at least this often. */
   static constexpr std::chrono::milliseconds round{250};
+  std::string missingOutput() const {
+    return device.empty() || device == "default" ? "No audio output is connected. This track starts when one is."
+                                                 : "This audio output isn't connected. This track starts when it is.";
+  }
   void forgetRouting() {
     sessions.stop();
     otherManagers.clear();
@@ -115,10 +119,27 @@ struct DesktopAudio {
     outputsWatched = false;
     endpoint.Reset();
     endpointId.clear();
+    outputMissing = false;
     routing.reset();
+  }
+  /** There is no output to hear. Windows reports one connecting, and the routing stays to hear that. */
+  bool outputMissing = false;
+  void leaveOutput() {
+    clear();
+    active.clear();
+    sessions.stop();
+    otherSessions.clear();
+    otherManagersStale = true;
+    endpoint.Reset();
+    endpointId.clear();
   }
   std::string update(AudioChanges::Pending pending) {
     const auto now = std::chrono::steady_clock::now();
+    if (outputMissing && !pending.outputs) {
+      if (now - endpointAt < listInterval) return missingOutput();
+      // A restarted audio service can leave the old routing finding nothing for good.
+      forgetRouting();
+    }
     if (!routing) {
       routing = std::make_unique<ListenRouting>();
       routing->watch(changes.Get());
@@ -127,9 +148,17 @@ struct DesktopAudio {
     }
     if (pending.outputs) otherManagersStale = true;
     if (pending.outputs || !endpoint || now - endpointAt >= endpointInterval) {
-      auto found = routing->device(device.empty() ? "default" : device);
-      const auto id = ListenRouting::identity(found.Get());
       endpointAt = now;
+      Microsoft::WRL::ComPtr<IMMDevice> found;
+      try {
+        found = routing->device(device.empty() ? "default" : device);
+      } catch (const DeviceUnavailable &) {
+        leaveOutput();
+        outputMissing = true;
+        return missingOutput();
+      }
+      outputMissing = false;
+      const auto id = ListenRouting::identity(found.Get());
       if (id != endpointId || !sessions.started()) {
         endpoint = found;
         endpointId = id;

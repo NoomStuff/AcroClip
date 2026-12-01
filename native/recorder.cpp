@@ -29,6 +29,8 @@
 #include "windows/desktop-audio.hpp"
 #include "windows/listen-safety.hpp"
 #include "windows/frame-pacing.hpp"
+#include "windows/screen-recovery.hpp"
+#include "windows/screen-state.hpp"
 #endif
 #ifdef __APPLE__
 #include "macos/platform.hpp"
@@ -484,6 +486,8 @@ private:
     uint32_t mixerMask = 0, outputChannel = 0;
     bool managedInput = false;
     uint64_t openedAt = 0;
+    /** Why the source didn't open. Its track stays silent until it does. */
+    std::string setupFailure;
     // An application source follows its executable, so it outlives the window and process it opened with.
     std::string executable;
     // The app was heard at least once, so losing it means it closed rather than that it is still starting.
@@ -530,6 +534,14 @@ private:
   std::atomic<bool> captureImageReady{false};
   std::atomic<uint64_t> captureImageSince{0};
   uint64_t captureImageChecked = 0;
+#ifdef _WIN32
+  acroclip::windows::ScreenRecovery screenRecovery;
+  acroclip::windows::MissingSince hookMissing;
+  std::mutex blackWatchMutex;
+  acroclip::windows::BlackWatch blackWatch;
+  /** A security screen, like a UAC prompt or the lock screen, covers the desktop. */
+  bool desktopCovered = false;
+#endif
   acroclip::RecordingSize initialSize{0, 0};
   uint64_t initialSizeSince = 0;
   std::mutex captureSourceMutex;
@@ -537,8 +549,6 @@ private:
   uint64_t gameStarted = 0;
   json gameConfig;
   std::string refreshFailure;
-  // The first audio source that couldn't open, for the audio warning. Its track stays silent.
-  std::string audioSetupWarning;
   // After a hook timeout, a hidden game capture keeps trying to hook while
   // window capture records. Games that load slowly return to game capture.
   obs_source_t *hookProbe = nullptr;
@@ -969,6 +979,9 @@ private:
     if (gameCapture && !gameReady)
       return false;
 #ifdef _WIN32
+    // Asked first, so a screen source that's reopening isn't asked for its size meanwhile.
+    if (!captureImageReady)
+      return false;
     {
       std::lock_guard<std::mutex> sourceLock(captureSourceMutex);
       if (!capture || !obs_source_get_width(capture) || !obs_source_get_height(capture)) {
@@ -977,42 +990,14 @@ private:
         return false;
       }
     }
-    if (!captureImageReady)
-      return false;
     if (screenCapture) {
       std::lock_guard<std::mutex> lock(displayIdentityMutex);
       if (!selectedDisplayIdentity.empty()) {
         uint64_t now = os_gettime_ns();
         if (now - displayIdentityChecked < 200000000)
           return displayIdentityAvailable;
-        struct Match {
-          const std::string *wanted;
-          bool found = false;
-        } match{&selectedDisplayIdentity};
-        EnumDisplayMonitors(
-            nullptr, nullptr,
-            [](HMONITOR monitor, HDC, LPRECT, LPARAM data) -> BOOL {
-              auto *match = reinterpret_cast<Match *>(data);
-              MONITORINFOEXA info{};
-              info.cbSize = sizeof(info);
-              if (GetMonitorInfoA(monitor, &info)) {
-                DISPLAY_DEVICEA device{};
-                device.cb = sizeof(device);
-                std::string identity =
-                    EnumDisplayDevicesA(info.szDevice, 0, &device,
-                                        EDD_GET_DEVICE_INTERFACE_NAME)
-                        ? device.DeviceID
-                        : info.szDevice;
-                if (identity == *match->wanted) {
-                  match->found = true;
-                  return FALSE;
-                }
-              }
-              return TRUE;
-            },
-            reinterpret_cast<LPARAM>(&match));
         displayIdentityChecked = now;
-        displayIdentityAvailable = match.found;
+        displayIdentityAvailable = monitorHandle(selectedDisplayIdentity) != nullptr;
         if (!displayIdentityAvailable)
           return false;
       }
@@ -1050,6 +1035,7 @@ private:
   }
   void refreshCapture() {
 #ifdef _WIN32
+    desktopCovered = acroclip::windows::desktopCovered();
     refreshImageState();
 #endif
     if (active && waitingForPresetSize && capture && obs_source_get_width(capture) >= 64 && obs_source_get_height(capture) >= 64) {
@@ -1105,6 +1091,9 @@ private:
         configureVideoOutput();
         captureImageSince = 0;
         captureImageReady = false;
+#ifdef _WIN32
+        resetBlackWatch();
+#endif
         vec2 bounds{float(width),float(height)},pos{width/2.f,height/2.f};
         obs_sceneitem_set_bounds(item,&bounds);obs_sceneitem_set_pos(item,&pos);
         waitingForPresetSize=false;
@@ -1120,16 +1109,7 @@ private:
       return;
     refreshImageState();
     if (screenCapture) {
-      if (!captureImageSince && os_gettime_ns() - gameStarted > 3000000000ULL &&
-          !gameConfig.contains("screenCaptureMethod")) {
-        json fallback = gameConfig;
-        fallback["screenCaptureMethod"] = 2;
-        source(fallback);
-        emit({{"event", "capture-method"},
-              {"method", "screen"},
-              {"reason",
-               "Trying another capture method for the selected screen"}});
-      }
+      recoverScreen();
       return;
     }
     // A chosen window that closed is the app's to follow: Auto moves on to the next game or
@@ -1172,7 +1152,8 @@ private:
             {"reason", "This game renders on another GPU. Using multi-adapter game capture"}});
       return;
     }
-    if (!gameReady && os_gettime_ns() - gameStarted > 3000000000ULL) {
+    // A game that ran fine and is hooking again, as after a resolution change, gets the full wait too.
+    if (hookMissing.missingFor(std::chrono::seconds(3), gameReady, desktopCovered, std::chrono::steady_clock::now())) {
       json fallback = gameConfig;
       fallback["captureMethod"] = "window";
       fallback["hookFallback"] = true;
@@ -1251,6 +1232,7 @@ private:
     captureImageSince = os_gettime_ns();
     captureImageReady = true;
     gameStarted = os_gettime_ns();
+    hookMissing.reset(std::chrono::steady_clock::now());
     gameConfig["captureMethod"] = "game";
     gameConfig.erase("hookFallback");
     if (hookProbeMultiAdapter)
@@ -1278,17 +1260,18 @@ private:
     obs_sceneitem_set_pos(item, &pos);
   }
 #ifdef _WIN32
-  bool sourceDrawsImage(obs_source_t *source, uint32_t sourceWidth, uint32_t sourceHeight) {
-    if (!sourceWidth || !sourceHeight) return false;
+  /** Draws the source small and reads it back. Empty when it drew nothing. */
+  std::optional<acroclip::windows::PictureSamples> sampleSource(obs_source_t *source, uint32_t sourceWidth, uint32_t sourceHeight) {
+    if (!sourceWidth || !sourceHeight) return std::nullopt;
     // A drawable black frame is valid. Clearing to a distinct transparent color
     // lets us detect drawing without mistaking a missing texture for black video.
-    constexpr uint32_t side = 16;
-    bool drawn = false;
+    constexpr uint32_t side = acroclip::windows::PictureSamples::side;
+    std::optional<acroclip::windows::PictureSamples> result;
     obs_enter_graphics();
     {
       std::unique_ptr<gs_texrender_t, decltype(&gs_texrender_destroy)> target(gs_texrender_create(GS_RGBA, GS_ZS_NONE), &gs_texrender_destroy);
       std::unique_ptr<gs_stagesurf_t, decltype(&gs_stagesurface_destroy)> surface(gs_stagesurface_create(side, side, GS_RGBA), &gs_stagesurface_destroy);
-      if (target && surface) for (int pass = 0; pass < 2 && !drawn; ++pass) {
+      if (target && surface) for (int pass = 0; pass < 2 && !result; ++pass) {
         gs_texrender_reset(target.get());
         if (!gs_texrender_begin(target.get(), side, side)) break;
         vec4 clear;
@@ -1304,17 +1287,43 @@ private:
         uint8_t *pixels = nullptr;
         uint32_t stride = 0;
         if (gs_stagesurface_map(surface.get(), &pixels, &stride)) {
-          for (uint32_t y = 0; y < side && !drawn; ++y)
+          bool drawn = false;
+          acroclip::windows::PictureSamples samples;
+          for (uint32_t y = 0; y < side; ++y)
             for (uint32_t x = 0; x < side; ++x) {
               const auto *pixel = pixels + y * stride + x * 4;
-              if (pixel[0] != (pass == 0 ? 255 : 0) || pixel[1] != (pass == 0 ? 0 : 255) || pixel[2] != 255 || pixel[3] != 0) { drawn = true; break; }
+              if (pixel[0] == (pass == 0 ? 255 : 0) && pixel[1] == (pass == 0 ? 0 : 255) && pixel[2] == 255 && pixel[3] == 0) continue;
+              drawn = true;
+              samples.add(pixel[0], pixel[1], pixel[2]);
             }
+          if (drawn) result = samples;
           gs_stagesurface_unmap(surface.get());
         }
       }
     }
     obs_leave_graphics();
-    return drawn;
+    return result;
+  }
+  bool sourceDrawsImage(obs_source_t *source, uint32_t sourceWidth, uint32_t sourceHeight) {
+    return sampleSource(source, sourceWidth, sourceHeight).has_value();
+  }
+  std::string displayIdentity() {
+    std::lock_guard<std::mutex> lock(displayIdentityMutex);
+    return selectedDisplayIdentity;
+  }
+  /**
+   * The capture is black while Windows plainly shows something on that screen. A loading screen or
+   * a black desktop is black in both. The capture is sampled on both sides of the screen, so a
+   * picture that changes in between never counts. This reads the screen back, so it isn't cheap.
+   */
+  bool falselyBlack(obs_source_t *source) {
+    const auto black = [&] {
+      const auto samples = sampleSource(source, obs_source_get_width(source), obs_source_get_height(source));
+      return samples && samples->black();
+    };
+    if (!black()) return false;
+    const auto shown = acroclip::windows::screenSamples(monitorHandle(displayIdentity()));
+    return shown && shown->plainlyLit() && black();
   }
   void refreshImageState() {
     const uint64_t now = os_gettime_ns();
@@ -1333,10 +1342,60 @@ private:
     captureImageChecked = now;
     // Never hold captureSourceMutex while acquiring the graphics context.
     // Encoder callbacks may check availability from a graphics-owned thread.
-    if (sourceDrawsImage(source.get(), obs_source_get_width(source.get()), obs_source_get_height(source.get()))) {
-      captureImageSince = now;
-      captureImageReady = true;
+    const auto samples = sampleSource(source.get(), obs_source_get_width(source.get()), obs_source_get_height(source.get()));
+    if (!samples) return;
+    // Accepting a picture starts a new history, so a false one would also cost the good footage.
+    if (screenCapture && samples->black() && (desktopCovered || falselyBlack(source.get()))) return;
+    captureImageSince = now;
+    captureImageReady = true;
+  }
+  /** Stops taking footage from the capture until it shows a picture again. */
+  void forgetPicture() {
+    std::lock_guard<std::mutex> sourceLock(captureSourceMutex);
+    captureImageReady = false;
+    captureImageSince = 0;
+    captureImageChecked = 0;
+  }
+  void resetBlackWatch() {
+    std::lock_guard<std::mutex> lock(blackWatchMutex);
+    blackWatch.reset();
+  }
+  bool blackLookDue() {
+    std::lock_guard<std::mutex> lock(blackWatchMutex);
+    return blackWatch.due(std::chrono::steady_clock::now());
+  }
+  void recoverScreen() {
+    using acroclip::windows::ScreenMethod;
+    using acroclip::windows::ScreenStep;
+    const auto now = std::chrono::steady_clock::now();
+    HMONITOR monitor = nullptr;
+    const auto connected = [&] { return (monitor = monitorHandle(displayIdentity())) != nullptr; };
+    // A disconnected screen has nothing to reopen. The source finds it again by its identity.
+    if (!captureImageReady && !desktopCovered && !connected()) return;
+    if (captureImageReady && !desktopCovered && blackLookDue() && falselyBlack(capture)) {
+      blog(LOG_WARNING, "The screen capture is black but the screen isn't. Opening it again");
+      forgetPicture();
+      resetBlackWatch();
+      screenRecovery.distrust(now);
     }
+    const auto step = screenRecovery.next(captureImageReady, desktopCovered, now, [&] { return connected() && duplicable(monitor); });
+    if (step == ScreenStep::none) return;
+    // Only an upgrade. Windows can leave a screen out for a moment while displays change.
+    if (step == ScreenStep::reopen && screenMethod(monitor) == ScreenMethod::duplication) screenRecovery.prefer(ScreenMethod::duplication);
+    const ScreenMethod method = screenRecovery.method();
+    // Updating the source reopens it where it is. Replacing it would also reset its audio and canvas.
+    forgetPicture();
+    resetBlackWatch();
+    std::unique_ptr<obs_data_t, decltype(&obs_data_release)> settings(obs_data_create(), &obs_data_release);
+    obs_data_set_int(settings.get(), "method", int(method));
+    obs_source_update(capture, settings.get());
+    if (step == ScreenStep::reopen) return;
+    blog(LOG_INFO, "Screen capture %s %s", step == ScreenStep::fallBack ? "falls back to" : "returns to",
+         method == ScreenMethod::graphics ? "Windows Graphics Capture" : "desktop duplication");
+    emit({{"event", "capture-method"},
+          {"method", "screen"},
+          {"reason", step == ScreenStep::fallBack ? "Trying another capture method for the selected screen"
+                                                  : "Returning to the selected screen's usual capture method"}});
   }
   struct ScreenMonitor {
     std::string identity;
@@ -1375,9 +1434,24 @@ private:
   }
   // OBS's automatic choice uses WGC on any battery-powered multi-GPU system.
   // WGC repeated about 15% of frames at 60 fps where DXGI repeated under 1%,
-  // so use DXGI whenever this monitor is attached to libOBS's adapter. A
-  // source without an image still falls back to WGC after three seconds.
-  static int preferredScreenMethod(const std::string &identity) {
+  // so use DXGI whenever this monitor is attached to libOBS's adapter.
+  // ScreenRecovery decides when a screen without an image tries the other.
+  static acroclip::windows::ScreenMethod screenMethod(HMONITOR monitor) {
+    obs_enter_graphics();
+    const int index = gs_duplicator_get_monitor_index(monitor);
+    obs_leave_graphics();
+    return index == -1 ? acroclip::windows::ScreenMethod::graphics : acroclip::windows::ScreenMethod::duplication;
+  }
+  /** Windows would duplicate this screen now. Only for a screen this process isn't duplicating yet. */
+  static bool duplicable(HMONITOR monitor) {
+    obs_enter_graphics();
+    const int index = gs_duplicator_get_monitor_index(monitor);
+    gs_duplicator_t *duplicator = index == -1 ? nullptr : gs_duplicator_create(index);
+    if (duplicator) gs_duplicator_destroy(duplicator);
+    obs_leave_graphics();
+    return duplicator != nullptr;
+  }
+  static HMONITOR monitorHandle(const std::string &identity) {
     struct Match {
       const std::string *wanted;
       HMONITOR handle = nullptr;
@@ -1397,11 +1471,7 @@ private:
           return FALSE;
         },
         reinterpret_cast<LPARAM>(&match));
-    if (!match.handle) return 0;
-    obs_enter_graphics();
-    const int index = gs_duplicator_get_monitor_index(match.handle);
-    obs_leave_graphics();
-    return index == -1 ? 2 : 1;
+    return match.handle;
   }
   static bool selectedWindowFullscreen(HWND window) {
     RECT rect{};
@@ -1418,7 +1488,8 @@ private:
            rect.bottom >= monitor.rcMonitor.bottom;
   }
 #endif
-  obs_source_t *openMicrophone(const std::string &device, const std::string &name) {
+  /** `present` requires the device to be connected now. Otherwise Windows capture waits for it to connect. */
+  obs_source_t *openMicrophone(const std::string &device, const std::string &name, bool present = true) {
     const char *type = microphoneType();
     if (device == "test-tone" && std::getenv("ACROCLIP_NATIVE_TEST_LIFECYCLE")) {
       auto *source = obs_source_create_private("acroclip_test_tone", name.c_str(), nullptr);
@@ -1436,7 +1507,12 @@ private:
       for (size_t index = 0; index < obs_property_list_item_count(devices); ++index)
         if (device == obs_property_list_item_string(devices, index) &&
             !obs_property_list_item_disabled(devices, index)) found = true;
-    if (!found) throw std::runtime_error("The microphone is unavailable. Choose an available input device");
+#ifdef _WIN32
+    if (!found && !present) blog(LOG_INFO, "Microphone %s isn't connected. Its track starts when it is", name.c_str());
+#else
+    present = true;
+#endif
+    if (!found && present) throw std::runtime_error("The microphone is unavailable. Choose an available input device");
     std::unique_ptr<obs_data_t, decltype(&obs_data_release)> settings(obs_data_create(), &obs_data_release);
     obs_data_set_string(settings.get(), "device_id", device.c_str());
     auto *source = obs_source_create_private(type, name.c_str(), settings.get());
@@ -1533,11 +1609,14 @@ public:
         if (muted) {
           releasedInput = found->source != nullptr;
           closeMicrophone(found->source, found->metering ? found->metering->meter : nullptr, found->outputChannel, found->id);
+          found->setupFailure.clear();
           if (found->metering) found->metering->pendingPeak = 0;
           emit({{"event", "audio-levels"}, {"capture", captureHeard()}, {"microphone", microphoneHeard()}, {"additional", {{found->id, 0.f}}}});
         } else if (!found->source) {
           found->source = openMicrophone(found->deviceId, found->name);
           found->openedAt = os_gettime_ns();
+          found->setupFailure.clear();
+          if (!found->metering) found->metering = createMeter(found->id);
           obs_source_set_volume(found->source, volume);
           obs_source_set_audio_mixers(found->source, found->mixerMask);
           if (found->metering) obs_volmeter_attach_source(found->metering->meter, found->source);
@@ -1646,7 +1725,10 @@ private:
       if (!error.empty()) found["capture"] = error;
     }
     for (auto &extra : additionalAudio) {
-      if (!extra.source) continue;
+      if (!extra.source) {
+        if (!extra.setupFailure.empty()) found[extra.id] = extra.setupFailure;
+        continue;
+      }
       // Retain a silent encoded track while its source is unavailable. Recovery
       // restores routing, without pausing video or changing the user's mute.
       const auto error = obs_source_muted(extra.source) ? std::string{} : additionalSourceError(extra);
@@ -1802,6 +1884,7 @@ public:
       extra->pid = pid;
       extra->executable = executable;
       extra->source = created;
+      extra->setupFailure.clear();
       obs_source_set_audio_mixers(created, extra->mixerMask);
       audioHealth.watch(created);
       if (!extra->metering) extra->metering = createMeter(extra->id);
@@ -1856,7 +1939,6 @@ private:
     if(!automatic || config.value("sourceAudioPresent",false))audioNames.emplace_back(config.value("sourceKind",std::string("screen")) == "screen" ? "Desktop" : "Application");
     if (config.value("microphone", false))
       audioNames.emplace_back("Microphone");
-    audioSetupWarning.clear();
     for (const auto &settings : sources) {
       auto add = [&]() {
         AdditionalAudio extra;
@@ -1947,7 +2029,7 @@ private:
         } else if (kind == "input") {
           // Reserve the track without opening a microphone while muted.
           if (!settings.value("muted", false)) {
-            extra.source = openMicrophone(extra.deviceId, extra.name);
+            extra.source = openMicrophone(extra.deviceId, extra.name, false);
             extra.openedAt = os_gettime_ns();
           }
         } else if (kind == "output") {
@@ -1956,10 +2038,10 @@ private:
           extra.source = acroclip::macos::createSystemAudio(extra.name);
 #else
           type = desktopType();
+#ifndef _WIN32
+          // Windows Desktop audio waits for its output itself, so a missing one still opens there.
           auto *properties = obs_get_source_properties(
-#ifdef _WIN32
-              "wasapi_output_capture"
-#elif defined(__linux__)
+#ifdef __linux__
               linuxOutputAudioType()
 #else
               type
@@ -1973,6 +2055,7 @@ private:
                   !obs_property_list_item_disabled(devices, index)) found = true;
           obs_properties_destroy(properties);
           if (!found) throw std::runtime_error("The additional audio device is unavailable");
+#endif
           obs_data_set_string(data.get(), "device_id", extra.deviceId.c_str());
 #endif
         } else {
@@ -2047,8 +2130,10 @@ private:
         // footage or the other sources. Its track stays silent and the warning names it.
         const std::string name = settings.value("name", std::string("An audio source"));
         blog(LOG_WARNING, "Audio source %s is silent: %s", name.c_str(), error.what());
-        if (audioSetupWarning.empty()) audioSetupWarning = name + ": " + error.what();
-        if (additionalAudio.size() != added) continue;
+        if (additionalAudio.size() != added) {
+          additionalAudio.back().setupFailure = error.what();
+          continue;
+        }
         AdditionalAudio silent;
         silent.id = settings.at("id").get<std::string>();
         silent.name = name;
@@ -2059,6 +2144,7 @@ private:
         silent.outputChannel = uint32_t(additionalAudio.size() + 3);
         // Unmuting a microphone opens it again, so one plugged back in recovers.
         silent.managedInput = silent.kind == "input";
+        silent.setupFailure = error.what();
         additionalAudio.push_back(std::move(silent));
       }
     }
@@ -2213,6 +2299,10 @@ public:
 #ifdef _WIN32
     if (p->sys_dts_usec < int64_t(captureImageSince / 1000))
       return;
+    if (screenCapture && p->type == OBS_ENCODER_VIDEO && p->keyframe) {
+      std::lock_guard<std::mutex> lock(blackWatchMutex);
+      blackWatch.keyframe(p->size, width, height);
+    }
 #endif
     std::lock_guard<std::mutex> lock(mutex);
     if (!active)
@@ -2544,6 +2634,9 @@ public:
     obs_source_t *next = nullptr;
     bool compatibility = false;
     std::string nextDisplayIdentity;
+#ifdef _WIN32
+    auto nextScreenMethod = acroclip::windows::ScreenMethod::duplication;
+#endif
 #ifdef __linux__
     std::shared_ptr<acroclip::wayland::Capture> nextPortal;
     std::shared_ptr<acroclip::wayland::DirectCapture> nextDirect;
@@ -2575,7 +2668,8 @@ public:
       if (monitor.empty())
         throw std::runtime_error("The selected screen is unavailable");
       obs_data_set_string(s, "monitor_id", monitor.c_str());
-      obs_data_set_int(s, "method", c.contains("screenCaptureMethod") ? c.value("screenCaptureMethod", 0) : preferredScreenMethod(monitor));
+      nextScreenMethod = screenMethod(monitorHandle(monitor));
+      obs_data_set_int(s, "method", int(nextScreenMethod));
       nextDisplayIdentity = monitor;
       obs_data_set_bool(s, "capture_cursor", true);
       obs_data_set_bool(s, "force_sdr", true);
@@ -2892,6 +2986,11 @@ public:
     gameStarted = os_gettime_ns();
     gameConfig = c;
     screenCapture = kind == "screen";
+#ifdef _WIN32
+    screenRecovery.start(nextScreenMethod, std::chrono::steady_clock::now());
+    hookMissing.reset(std::chrono::steady_clock::now());
+    resetBlackWatch();
+#endif
 #ifdef __linux__
     portalWindow = sharedWindow;
 #endif
@@ -3319,7 +3418,6 @@ public:
 #endif
     std::map<std::string, std::string> audioIssues;
     std::string audioWarning = additionalAudioError(&audioIssues);
-    if (audioWarning.empty()) audioWarning = audioSetupWarning;
 #ifdef __linux__
     const auto sourceAudioError = captureAudioError();
     if (!sourceAudioError.empty()) audioIssues.emplace("capture", sourceAudioError);
@@ -3362,7 +3460,7 @@ public:
       captureError = "Waiting for recording to resume";
 #ifdef _WIN32
     if (captureError.empty() && active && captureEnabled && !captureImageReady)
-      captureError = "Waiting for an image from the selected source";
+      captureError = desktopCovered ? "Waiting for the Windows security screen to close" : "Waiting for an image from the selected source";
 #endif
     // The canvas settles on the first frames' size before footage starts. That is still startup,
     // not a lost screen.
@@ -3395,6 +3493,9 @@ public:
           {"captureMethod", windowCompatibility ? "compatibility"
                             : gameCapture       ? "game"
                                                   : "window"},
+#ifdef _WIN32
+          {"desktopCovered", desktopCovered},
+#endif
           {"waiting",
            active && (!targetAvailable() || captureInterrupted)},
           {"availableSeconds", std::min(double(seconds), available)},

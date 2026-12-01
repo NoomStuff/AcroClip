@@ -164,6 +164,11 @@ export class RecordingNotices {
          }
          return;
       }
+      if (current.desktopCovered && current.state === "waiting") {
+         // A UAC prompt or the lock screen. The user knows, and capture resumes once it closes.
+         this.idleSince = this.lostSince = undefined;
+         return;
+      }
       // A game in Auto, or the chosen source otherwise. Auto's screen fallback is not a game.
       const target = idle(current) ? "" : this.mode === "auto" ? (footage && current.sourceKind === "app" ? name : "") : footage ? name : this.held;
       if (!this.confirmed) this.beforeConfirmed(current, footage, target);

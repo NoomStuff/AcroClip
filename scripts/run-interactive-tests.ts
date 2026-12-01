@@ -14,7 +14,7 @@ const commands = {
    update: [["scripts/test-update-restart.ts"]],
    native: [["scripts/smoke-recorder.ts"]],
    lifecycle: [["scripts/smoke-start-lifecycle.ts", "resources/recorder/acroclip-recorder.exe"]],
-   "capture-loss": [["scripts/smoke-capture-loss.ts"]],
+   "capture-loss": [["scripts/smoke-capture-loss.ts"], ["scripts/smoke-screen-loss.ts"]],
    fullscreen: [["scripts/smoke-fullscreen.ts"]],
    feedback: [["scripts/smoke-feedback.ts"]],
    audio: [["scripts/smoke-audio.ts"]],

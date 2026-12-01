@@ -153,6 +153,8 @@ interface NativeMessage {
    bufferedSourceId?: string;
    bufferedSourceKind?: "screen" | "app";
    portalRestoreToken?: string;
+   /** A Windows security screen covers the desktop. */
+   desktopCovered?: boolean;
    /** The system picker is open and nobody has chosen a screen yet. */
    portalPicking?: boolean;
 }
@@ -185,7 +187,7 @@ export class Recorder {
    /** Application sources that weren't open when capture started. Windows attaches each once its app opens. */
    private pendingAudio: AdditionalAudioSource[] = [];
    /** The window each pending source was last refused for, by source id. A new window of the app is tried again. */
-   private refusedAudio = new Map<string, string>();
+   private refusedAudio = new Map<string, { target: string; pause: number; until: number }>();
    private attachingAudio = false;
    private requests = new Map<string, string>();
    private fullscreen = false;
@@ -236,6 +238,8 @@ export class Recorder {
    private audioMonitor = false;
    private audioListen = false;
    private monitorKey = "";
+   /** The monitor settings last sent, so asking again for apps that opened doesn't resend every level. */
+   private monitorSent = "";
    private requestArtwork = new Map<string, { application: ApplicationArtwork; sourceId: string }>();
    private sourceAudioId: string | null = null;
    private monitorGeneration = 0;
@@ -634,8 +638,8 @@ export class Recorder {
    /**
     * Gives a silent application track its audio once the app opens, without restarting capture. Only
     * runs while a source is still waiting, so it costs nothing otherwise. A window the helper refuses,
-    * such as one still opening, isn't tried again every tick. The source stays pending, and the app's
-    * next window gets its own try.
+    * such as one still opening, is tried again after a pause that grows to a minute, and the app's
+    * next window gets its own try at once.
     */
    private async attachPendingAudio(): Promise<void> {
       if (this.attachingAudio || !this.pendingAudio.length || process.platform !== "win32" || !["recording", "waiting"].includes(this.current.state)) return;
@@ -644,13 +648,17 @@ export class Recorder {
          const { sources } = resolveAudioSources(this.pendingAudio, await this.capturableApplications());
          for (const source of sources.filter((item) => item.enabled)) {
             const target = `${source.sourceId}:${source.pid ?? ""}`;
-            if (this.refusedAudio.get(source.id) === target) continue;
+            const refused = this.refusedAudio.get(source.id);
+            if (refused?.target === target && Date.now() < refused.until) continue;
             try {
                await this.command({ action: "attach-audio", settings: source });
                this.pendingAudio = this.pendingAudio.filter((item) => item.id !== source.id);
                this.refusedAudio.delete(source.id);
             } catch (error) {
-               this.refusedAudio.set(source.id, target);
+               const pause = refused?.target === target ? Math.min(refused.pause * 2, 60_000) : 2000;
+               this.refusedAudio.set(source.id, { target, pause, until: Date.now() + pause });
+               // Trying the same window again isn't news.
+               if (refused?.target === target) continue;
                this.options.onWarning?.(`${source.name} opened, but its audio couldn't be added: ${error instanceof Error ? error.message : String(error)}`);
             }
          }
@@ -665,8 +673,18 @@ export class Recorder {
    private configurationKey(configuration: Record<string, unknown>): string {
       return `${configuration["resolvedKind"]}:${configuration["sourceId"]}:${configuration["pid"] ?? ""}`;
    }
+   /** Apps capture was waiting for. Once it ends nothing attaches them, so their issues end too. */
+   private forgetPendingAudio(): void {
+      this.missingAudio = {};
+      this.pendingAudio = [];
+      this.refusedAudio.clear();
+   }
+   /** Meters use their own ids for Source audio and the microphone while nothing records. The mixer knows the tracks. */
+   private trackIssues(issues: Record<string, string>): Record<string, string> {
+      return { ...this.missingAudio, ...Object.fromEntries(Object.entries(issues).map(([id, issue]) => [id.replace(/^monitor-/, ""), issue])) };
+   }
    private updateAudioIssues(issues: Record<string, string>): void {
-      const next = { ...this.missingAudio, ...issues };
+      const next = this.trackIssues(issues);
       if (JSON.stringify(next) !== JSON.stringify(this.current.audioIssues ?? {})) this.update({ audioIssues: next });
    }
    private update(value: Partial<RecorderState>): void {
@@ -865,7 +883,8 @@ export class Recorder {
       const capturing = ["recording", "waiting"].includes(this.current.state);
       return {
          background: this.background,
-         fastStatus: Date.now() < this.fastStatusUntil,
+         // Status drives a lost screen's recovery, so footage waits on every slow poll until it's back.
+         fastStatus: Date.now() < this.fastStatusUntil || (this.current.state === "waiting" && this.current.sourceKind === "screen"),
          capturing,
          following: !!this.autoPreferences || !!this.waitingApp,
          searching: (!!this.autoPreferences && (this.current.state === "waiting" || !!this.autoFailure)) || !!this.waitingApp,
@@ -1019,6 +1038,7 @@ export class Recorder {
             bufferedSourceName: "",
             bufferedSourceId: "",
          });
+      if (value.event === "stopped" || value.event === "fatal") this.forgetPendingAudio();
       if (value.event === "stopped")
          this.update({
             state: "stopped",
@@ -1065,12 +1085,13 @@ export class Recorder {
             ...(value.source !== undefined ? { sourceName: value.source } : {}),
             ...(value.sourceKind !== undefined ? { sourceKind: value.sourceKind } : {}),
             ...(value.audioWarning !== undefined ? { audioWarning: value.audioWarning } : {}),
-            ...(value.audioIssues !== undefined ? { audioIssues: { ...this.missingAudio, ...value.audioIssues } } : {}),
+            ...(value.audioIssues !== undefined ? { audioIssues: this.trackIssues(value.audioIssues) } : {}),
             ...(value.historyWarning !== undefined ? { historyWarning: value.historyWarning } : {}),
             ...(value.bufferedSource !== undefined ? { bufferedSourceName: value.bufferedSource } : {}),
             ...(value.bufferedSourceId !== undefined ? { bufferedSourceId: value.bufferedSourceId } : {}),
             ...(value.bufferedSourceKind !== undefined ? { bufferedSourceKind: value.bufferedSourceKind } : {}),
             portalPicking: value.portalPicking === true,
+            desktopCovered: value.desktopCovered === true,
          });
          this.awaitClosedApp();
       }
@@ -1248,7 +1269,9 @@ export class Recorder {
                   filters: audio.captureFilters,
                });
          }
-         const live = new Set(["volume", "muted", "filters"]);
+         // Windows follows an app by its executable, so another window of the same process changes nothing.
+         const live = new Set(["volume", "muted", "filters", ...(process.platform === "win32" ? ["sourceId"] : [])]);
+         const sent = JSON.stringify(sources);
          const key = JSON.stringify(sources.map((source) => Object.fromEntries(Object.entries(source).filter(([key]) => !live.has(key)))));
          if (["starting", "recording", "waiting"].includes(this.current.state)) return [];
          if (generation !== this.monitorGeneration) return [];
@@ -1258,7 +1281,8 @@ export class Recorder {
             await this.command({ action: "monitor-audio", enabled: true, audioSources: sources, applicationPid: process.pid });
             if (generation !== this.monitorGeneration) return [];
             this.monitorKey = key;
-         } else
+            this.monitorSent = sent;
+         } else if (sent !== this.monitorSent) {
             for (const source of sources)
                await this.command({
                   action: "audio",
@@ -1267,6 +1291,8 @@ export class Recorder {
                   muted: source["muted"],
                   filters: source["filters"] ?? [],
                });
+            this.monitorSent = sent;
+         }
          return sources.map((source) => String(source["id"]).replace("monitor-", ""));
       } catch (error) {
          if (generation === this.monitorGeneration && !["starting", "recording", "waiting"].includes(this.current.state)) {
@@ -1281,9 +1307,7 @@ export class Recorder {
       // Capture takes over an open picker, and reports its answer.
       this.endPortalChoice();
       this.autoFailure = "";
-      this.missingAudio = {};
-      this.pendingAudio = [];
-      this.refusedAudio.clear();
+      this.forgetPendingAudio();
       this.monitorGeneration++;
       this.monitorKey = "";
       this.monitorLevels = { capture: 0, microphone: 0 };

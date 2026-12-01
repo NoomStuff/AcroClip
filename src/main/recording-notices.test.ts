@@ -388,3 +388,30 @@ it("never says capture started for a screen that gives no image", () => {
    after(1000, screen);
    expect(notices.at(-1)).toMatchObject({ kind: "recording-resumed", message: "Now capturing", detail: "Desktop" });
 });
+
+it("says nothing about a UAC prompt or lock screen, and still reports a screen that stays lost after it", () => {
+   const { notices, after, kinds, start } = fixture();
+   const screen = { state: "recording", availableSeconds: 5, sourceKind: "screen", sourceName: "Desktop" } as const;
+   const covered = { ...screen, state: "waiting", desktopCovered: true, message: "Waiting for the Windows security screen to close" } as const;
+   start("Screen 1", "screen");
+   after(0, screen);
+   const before = notices.length;
+   after(1000, covered);
+   after(15 * 60_000, covered);
+   after(1000, { ...covered, desktopCovered: false, message: "Waiting for an image from the selected source" });
+   after(1000, screen);
+   expect(notices).toHaveLength(before);
+   after(1000, { ...covered, desktopCovered: false });
+   after(PAUSE_AFTER_MS, { ...covered, desktopCovered: false });
+   expect(kinds().slice(before)).toEqual(["recording-paused"]);
+});
+it("waits out a security screen during startup instead of calling the screen lost", () => {
+   const { after, kinds, start } = fixture();
+   const covered = { state: "waiting", sourceKind: "screen", sourceName: "Desktop", desktopCovered: true, message: "" } as const;
+   start("Screen 1", "screen");
+   after(0, covered);
+   after(SOURCE_READY_MS * 6, covered);
+   expect(kinds()).toEqual(["recording-starting"]);
+   after(1000, { state: "recording", availableSeconds: 1, sourceKind: "screen", sourceName: "Desktop" });
+   expect(kinds()).toEqual(["recording-starting", "recording-started"]);
+});

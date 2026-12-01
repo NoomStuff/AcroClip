@@ -272,6 +272,9 @@ export function Recording({
       state.preferences.microphoneMuted,
       state.preferences.audioSources,
    ]);
+   const meteredApps = JSON.stringify(
+      state.preferences.audioSources.filter((source) => source.enabled && source.kind === "application").map((source) => source.id)
+   );
    useEffect(() => {
       if (!visible || active || state.recorder.state === "starting" || (sourcePhase !== "ready" && !knownSources.current.length)) return;
       let disposed = false;
@@ -280,8 +283,12 @@ export function Recording({
       setMonitorError("");
       const configure = async (attempt: number) => {
          try {
-            await api.monitorAudio(true);
-            if (!disposed) setMonitorSetupError("");
+            const heard = await api.monitorAudio(true);
+            if (disposed) return;
+            setMonitorSetupError("");
+            // An app that isn't open gets its meter once it is.
+            const unopened = (JSON.parse(meteredApps) as string[]).some((id) => !heard.includes(id));
+            if (unopened) timer = window.setTimeout(() => void configure(0), 2000);
          } catch (error) {
             if (disposed) return;
             if (attempt < 2) timer = window.setTimeout(() => void configure(attempt + 1), attempt === 0 ? 500 : 1500);
@@ -293,7 +300,7 @@ export function Recording({
          disposed = true;
          window.clearTimeout(timer);
       };
-   }, [visible, active, state.recorder.state, monitorConfiguration, captureAvailable, sourcePhase]);
+   }, [visible, active, state.recorder.state, monitorConfiguration, meteredApps, captureAvailable, sourcePhase]);
    useEffect(() => {
       const message = visible && !active && state.recorder.state !== "starting" ? monitorSetupError || monitorError : "";
       reportFeedback({ kind: "audio-status", message });

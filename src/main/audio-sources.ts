@@ -1,5 +1,17 @@
 import type { AdditionalAudioSource, GameCandidate } from "../shared/types";
 
+/**
+ * An executable with the version folders in its path left open. Squirrel apps like Discord run
+ * from Discord\app-1.0.9270, and every update moves them to a new folder.
+ */
+function unversioned(executable: string): string {
+   return executable
+      .replaceAll("\\", "/")
+      .split("/")
+      .map((part, index, parts) => (index < parts.length - 1 && /^(?:app-|v)?\d+(?:\.\d+)+$/i.test(part) ? "*" : part))
+      .join("/")
+      .toLowerCase();
+}
 // A window ID can change after an application restarts. The executable remains
 // the saved binding, and the current candidate supplies its verified PID.
 // An application that isn't open keeps its track silent rather than holding up capture or the
@@ -11,7 +23,10 @@ export function resolveAudioSources(
    const missing: AdditionalAudioSource[] = [];
    const resolved = sources.map((source) => {
       if (!source.enabled || source.kind !== "application") return { ...source };
-      const matches = candidates.filter((candidate) => candidate.executable === source.executable && candidate.pid > 0);
+      const running = candidates.filter((candidate) => candidate.pid > 0);
+      const exact = running.filter((candidate) => candidate.executable === source.executable);
+      const wanted = unversioned(source.executable);
+      const matches = exact.length || !source.executable ? exact : running.filter((candidate) => unversioned(candidate.executable) === wanted);
       const target = matches.find((candidate) => candidate.id === source.sourceId) ?? matches.find((candidate) => candidate.foreground) ?? matches[0];
       if (!target) {
          missing.push(source);

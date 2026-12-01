@@ -29,7 +29,9 @@ async function fixture(
       | "hang-exit"
       | "save-failure"
       | "slow-save"
-      | "app-opens",
+      | "app-opens"
+      | "audio-refused"
+      | "screen-lost",
    invalidExecutable = false,
    rejectRegistration = false
 ) {
@@ -64,13 +66,19 @@ readline.createInterface({input:process.stdin}).on('line',line=>{
   fs.appendFileSync(looks,'look\\n');
   const opened=fs.readFileSync(looks,'utf8').trim().split('\\n').length>=3;
   emit({event:'candidates',windows:opened?[{id:'window:4242:0',name:'Fixture game',executable:'C:/Games/fixture/game.exe',pid:4242,foreground:true,fullscreen:false,pixelSize:{width:1280,height:720}}]:[]});
+ } else if(v.action==='candidates'&&mode==='audio-refused') {
+  // Nothing is open when capture starts.
+  emit({event:'candidates',windows:active?[{id:'window:77:0',name:'Discord',executable:'C:/Discord/app-1.0.2/Discord.exe',pid:77,foreground:true,fullscreen:false}]:[]});
  } else if(v.action==='candidates'&&!mode.startsWith('candidates-')) emit({event:'candidates',windows:[]});
+ if(v.action==='attach-audio'&&mode==='audio-refused'&&!globalThis.refused){globalThis.refused=true;emit({event:'error',id:v.id,message:'The window is still opening'});return;}
+ if(v.action==='status'&&mode==='screen-lost'&&active){emit({event:'status',active,waiting:true,sourceKind:'screen',source:'Desktop',desktopCovered:true,message:'Waiting for the Windows security screen to close',availableSeconds:10});return;}
  if(v.action==='save'&&mode==='slow-save') {setTimeout(()=>emit({event:'response',id:v.id}),400);return;}
  if(v.action==='start') {
   active=true; emit({event:'recording'});
   if(mode==='crash') setTimeout(()=>process.exit(17),80);
   if(mode==='fatal') setTimeout(()=>{emit({event:'fatal',message:'Video driver stopped responding'});emit({event:'status',active:true,availableSeconds:10});setTimeout(()=>process.exit(17),30)},30);
  }
+ if(v.action==='status'&&mode==='audio-refused') {emit({event:'status',active,availableSeconds:active?10:0,audioIssues:active?{}:{'monitor-capture':'No audio output is connected'}});if(v.id)emit({event:'response',id:v.id});return;}
  if(v.action==='status') emit({event:'status',active,availableSeconds:active?10:0});
  if(v.action==='stop') {active=false;emit({event:'stopped'});}
  if(v.action==='save' && mode==='pending') setTimeout(()=>process.exit(19),80);
@@ -236,6 +244,83 @@ describe("recorder helper termination", () => {
          );
       },
       helperTestTimeout
+   );
+   it.runIf(process.platform === "win32")(
+      "tries an app's audio again after its window refused once, across an app update",
+      async () => {
+         const { child, root } = await fixture("audio-refused");
+         await child.stop();
+         await child.start(
+            {
+               ...defaultPreferences,
+               collection: root,
+               captureAudio: false,
+               audioSources: [
+                  {
+                     id: "discord",
+                     name: "Discord",
+                     kind: "application",
+                     deviceId: "",
+                     sourceId: "window:1:0",
+                     executable: "C:/Discord/app-1.0.1/Discord.exe",
+                     enabled: true,
+                     volume: 1,
+                     muted: false,
+                     includeInMaster: false,
+                     filters: [],
+                  },
+               ],
+            },
+            [{ id: "screen:0:0", kind: "screen", name: "Isolated fixture", thumbnail: "" }]
+         );
+         expect(child.status.audioIssues?.["discord"] ?? "Discord isn't open").toContain("Discord isn't open");
+         const attached = async () =>
+            (await readFile(join(root, "commands.jsonl"), "utf8"))
+               .trim()
+               .split("\n")
+               .map((line) => JSON.parse(line) as { action: string; settings?: { sourceId: string } })
+               .filter((command) => command.action === "attach-audio")
+               .map((command) => command.settings?.sourceId);
+         await vi.waitFor(async () => expect(await attached()).toEqual(["window:77:0", "window:77:0"]), { timeout: 10_000, interval: 100 });
+         await vi.waitFor(() => expect(child.status.audioIssues).toEqual({}), { timeout: 5000 });
+      },
+      helperTestTimeout
+   );
+   it.runIf(process.platform === "win32")(
+      "drops an unopened app's issue when capture stops, and shows the idle meter's issue on its track",
+      async () => {
+         const { child, root } = await fixture("audio-refused");
+         await child.stop();
+         const game = { id: "game", name: "Game", kind: "application" as const, deviceId: "", sourceId: "window:1:0", executable: "C:/Games/unopened.exe" };
+         await child.start(
+            {
+               ...defaultPreferences,
+               collection: root,
+               captureAudio: false,
+               audioSources: [{ ...game, enabled: true, volume: 1, muted: false, includeInMaster: false, filters: [] }],
+            },
+            [{ id: "screen:0:0", kind: "screen", name: "Isolated fixture", thumbnail: "" }]
+         );
+         await vi.waitFor(() => expect(child.status.audioIssues?.["game"]).toContain("isn't open"), { timeout: 5000 });
+         await child.stop();
+         await vi.waitFor(() => expect(child.status.audioIssues).toEqual({ capture: "No audio output is connected" }), { timeout: 5000 });
+      },
+      helperTestTimeout
+   );
+   it(
+      "reports a screen Windows covered, and asks about it often until it's back",
+      async () => {
+         const { child, root } = await fixture("screen-lost");
+         child.setBackground(true);
+         await vi.waitFor(() => expect(child.status).toMatchObject({ state: "waiting", desktopCovered: true, sourceName: "Desktop" }), { timeout: 5000 });
+         // Past the quick reports that follow every start, a background poll alone would be every 2 s.
+         const statuses = async () => (await readFile(join(root, "commands.jsonl"), "utf8")).split("\n").filter((line) => line.includes('"status"')).length;
+         await new Promise((resolve) => setTimeout(resolve, 8500));
+         const before = await statuses();
+         await new Promise((resolve) => setTimeout(resolve, 2000));
+         expect((await statuses()) - before).toBeGreaterThanOrEqual(4);
+      },
+      helperTestTimeout + 10_000
    );
    it(
       "sends the resolved screen id when the saved choice is empty",

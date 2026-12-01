@@ -47,6 +47,24 @@ describe("additional audio bindings", () => {
       });
       expect(missingAudioIssues([])).toEqual({});
    });
+   it("finds an app that an update moved to a new version folder, and nothing else", () => {
+      const discord = { ...source, id: "discord", executable: "C:\\Users\\Noom\\AppData\\Local\\Discord\\app-1.0.9270\\Discord.exe" };
+      const bind = (...executables: string[]) =>
+         resolveAudioSources(
+            [discord],
+            executables.map((executable, index) => ({ ...candidate, id: `window:${index}`, executable, pid: index + 1, foreground: false }))
+         ).sources[0]?.sourceId;
+      const path = (folder: string, file = "Discord.exe") => `C:\\Users\\Noom\\AppData\\Local\\Discord\\${folder}\\${file}`;
+      expect(bind(path("app-1.0.9271"))).toBe("window:0");
+      expect(bind(path("app-1.0.9271"), path("app-1.0.9270"))).toBe("window:1");
+      const missing = resolveAudioSources(
+         [discord],
+         [path("app-1.0.9271", "Update.exe"), path("canary")].map((executable) => ({ ...candidate, executable }))
+      );
+      expect(missing.missing).toEqual([discord]);
+      const unnamed = resolveAudioSources([{ ...source, executable: "" }], [{ ...candidate, executable: "Game.exe" }]);
+      expect(unnamed.missing).toHaveLength(1);
+   });
    it("permits live gain and mute but requires stopping to change track layout or master inclusion", () => {
       const original = { ...defaultPreferences, collection: "test", audioSources: [source] };
       expect(requiresCaptureRestart(original, { ...original, audioSources: [{ ...source, volume: 0.5, muted: true }] })).toBe(false);

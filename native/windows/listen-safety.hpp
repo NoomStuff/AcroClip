@@ -45,6 +45,10 @@ inline ProcessStart processStarted(DWORD pid) {
   CloseHandle(process);
   return {true, known ? (uint64_t(created.dwHighDateTime) << 32) | created.dwLowDateTime : 0};
 }
+/** The device isn't connected or is disabled, which ends when it's back. */
+struct DeviceUnavailable : std::runtime_error {
+  DeviceUnavailable() : std::runtime_error("The listening output is unavailable") {}
+};
 class ListenRouting {
   using Device = Microsoft::WRL::ComPtr<IMMDevice>;
   Microsoft::WRL::ComPtr<IMMDeviceEnumerator> enumerator;
@@ -62,7 +66,7 @@ public:
     if(id == "default")result=enumerator->GetDefaultAudioEndpoint(flow,flow==eCapture?eCommunications:eConsole,&value);
     else {int count=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,id.c_str(),-1,nullptr,0);std::wstring wide(size_t(count>0?count:1),L'\0');if(count>0)MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,id.c_str(),-1,wide.data(),count);result=count>0?enumerator->GetDevice(wide.c_str(),&value):E_INVALIDARG;}
     DWORD state=0;
-    if(FAILED(result)||FAILED(value->GetState(&state))||state!=DEVICE_STATE_ACTIVE)throw std::runtime_error("The listening output is unavailable");
+    if(FAILED(result)||FAILED(value->GetState(&state))||state!=DEVICE_STATE_ACTIVE)throw DeviceUnavailable();
     return value;
   }
   struct Session { DWORD pid; AudioSessionState state; };

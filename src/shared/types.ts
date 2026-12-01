@@ -250,6 +250,8 @@ export interface RecorderState {
    bufferedSourceKind?: "screen" | "app";
    /** A fullscreen window, usually a game, is in front. */
    foregroundFullscreen?: boolean;
+   /** A UAC prompt, the lock screen or a screen saver covers the desktop, so there is nothing to capture. */
+   desktopCovered?: boolean;
    /** The Wayland system picker is open and waiting for the user to choose a screen. */
    portalPicking?: boolean;
 }
