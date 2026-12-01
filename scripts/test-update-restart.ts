@@ -396,7 +396,17 @@ async function verify({ scope }: Variant): Promise<void> {
       for (const item of processesUnder(install)) spawnSync("taskkill", ["/PID", String(item.ProcessId), "/T", "/F"], { windowsHide: true });
       const uninstaller = join(install, `Uninstall ${product}.exe`);
       if (existsSync(uninstaller)) spawnSync(uninstaller, ["/S", ...(scope === "machine" ? ["/allusers"] : [])], { windowsHide: true, timeout: 120_000 });
-      if (existsSync(cache) && relative(localAppData, cache).startsWith(packageName)) await rm(cache, { recursive: true, force: true });
+      // The processes ended above can hold the folder a moment longer.
+      if (existsSync(cache) && relative(localAppData, cache).startsWith(packageName))
+         await until(
+            () =>
+               rm(cache, { recursive: true, force: true }).then(
+                  () => true,
+                  () => false
+               ),
+            30_000,
+            `${cache} to be removable`
+         );
    }
 }
 
