@@ -190,6 +190,8 @@ export class Recorder {
    private refusedAudio = new Map<string, { target: string; pause: number; until: number }>();
    private attachingAudio = false;
    private requests = new Map<string, string>();
+   // Saved clips reach the app one at a time and in order, so a later save never lands before an earlier one.
+   private landing: Promise<void> = Promise.resolve();
    private fullscreen = false;
    private windowsResolve: (() => void) | null = null;
    private devicesResolve: ((devices: Array<{ id: string; name: string }>) => void) | null = null;
@@ -1097,7 +1099,7 @@ export class Recorder {
       }
       if (value.event === "saved" && value.path) {
          const savedPath = value.path;
-         void (async () => {
+         const landed = this.landing.then(async () => {
             await this.options.onSaved(savedPath, value.source ?? this.source, value.requestId ?? "", {
                previousFootage: value.previousFootage ?? false,
                secondsSinceCapture: value.secondsSinceCapture ?? 0,
@@ -1107,7 +1109,9 @@ export class Recorder {
                   ? { application: this.requestArtwork.get(value.requestId)!.application }
                   : {}),
             });
-         })()
+         });
+         this.landing = landed.catch(() => undefined);
+         void landed
             .catch((error: unknown) => this.error(error instanceof Error ? error.message : "Couldn't add the saved clip to the library", "saved-clip"))
             .finally(() => {
                if (value.requestId) {

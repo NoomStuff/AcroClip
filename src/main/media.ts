@@ -25,6 +25,8 @@ export interface MediaOptions {
    onProgress?: (fraction: number) => void;
    belowNormal?: boolean;
    timeoutMs?: number;
+   /** Bytes the tool may print before it counts as runaway. */
+   maxOutput?: number;
 }
 export const ffmpegBase = ["-hide_banner", "-loglevel", "error", "-nostdin"];
 
@@ -69,7 +71,7 @@ export function runMedia(name: "ffmpeg" | "ffprobe", args: string[], options: Me
       child.stdout.on("data", (data: string) => {
          arm();
          stdout += data;
-         if (stdout.length > 16 * 1024 * 1024) {
+         if (stdout.length > (options.maxOutput ?? 16 * 1024 * 1024)) {
             error = new Error("Media analysis returned too much data.");
             stop();
          }

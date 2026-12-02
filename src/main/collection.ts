@@ -155,7 +155,7 @@ function clipRecord(
    };
 }
 
-export type MergeOutcome = { merged: true; clip: Clip; duration: number; previousKept: boolean } | { merged: false; reason: string };
+export type MergeOutcome = { merged: true; duration: number; size: number; previousKept: boolean } | { merged: false; reason: string };
 // Merges and trims write their result beside the clip before publishing it.
 const outputTemporary = /^\.acroclip-(merge|trim)-[\da-f-]{36}\.(mp4|mkv|mov|m4v|webm)$/i;
 const fileStamp = (value: BigIntStats) => `${value.dev}:${value.ino}:${value.size}:${value.mtimeNs}:${value.ctimeNs}:${value.birthtimeNs}`;
@@ -262,6 +262,8 @@ export class CollectionService {
    // Failed strips aren't retried by the background fill until the app restarts. A hover still tries.
    private stripFailed = new Set<string>();
    private activeOutputs = new Set<string>();
+   // Clips a merge is reading. Background previews skip them: the older one is about to go and the newer one to change.
+   private merging = new Set<string>();
    // Loudness envelopes for the player's peak moments, beside the thumbnails, by file identity.
    private loudnessStore: { root: string; cache: LoudnessCache } | undefined;
    private loudnessFill: ReturnType<typeof setTimeout> | undefined;
@@ -445,7 +447,7 @@ export class CollectionService {
       const storedClips = new Map(this.metadata.clips.map((stored) => [stored.id, stored]));
       for (const clip of this.clips) {
          const stored = storedClips.get(clip.id);
-         if (!stored || clip.originalMissing || !(clip.duration > 0)) continue;
+         if (!stored || this.merging.has(clip.id) || clip.originalMissing || !(clip.duration > 0)) continue;
          const output = this.stripFile(stored.identity, clip.duration);
          if (names.has(basename(output)) || this.stripFailed.has(output)) continue;
          // Below every hover, which count up from 1. Newer clips come first.
@@ -537,7 +539,7 @@ export class CollectionService {
                return;
             }
             const stored = storedClips.get(clip.id);
-            if (!stored || clip.originalMissing || !(clip.duration > 0) || this.loudnessFailed.has(stored.identity)) continue;
+            if (!stored || this.merging.has(clip.id) || clip.originalMissing || !(clip.duration > 0) || this.loudnessFailed.has(stored.identity)) continue;
             if ((await cache.get(stored.identity)) !== undefined) continue;
             const source = await this.resolveFile(stored);
             if (!source || root !== this.root) continue;
@@ -2011,10 +2013,13 @@ export class CollectionService {
       this.controllers.get(id)?.abort();
    }
    /** Stop automatic shareables of a clip about to be merged away, and wait until they settle. */
-   async cancelAutomaticShareables(clipId: string): Promise<void> {
+   /** Whether there were any to cancel. */
+   async cancelAutomaticShareables(clipId: string): Promise<boolean> {
       const pending = () => this.pendingJobs.filter((job) => job.clipId === clipId && this.automaticJobs.has(job.id));
+      const cancelled = pending().length > 0;
       for (const job of pending()) this.cancelJob(job.id);
       while (pending().length) await this.queue.catch(() => undefined);
+      return cancelled;
    }
 
    private async mark(id: string, field: "viewedAt" | "editedAt" | "sharedAt"): Promise<void> {
@@ -2058,10 +2063,22 @@ export class CollectionService {
     * either clip changing meanwhile keeps both.
     */
    async mergeRecordings(olderId: string, newerId: string, trash: (path: string) => Promise<void>): Promise<MergeOutcome> {
+      this.merging.add(olderId).add(newerId);
+      try {
+         return await this.mergeUnlocked(olderId, newerId, trash);
+      } catch (error) {
+         // Nothing is replaced before the last step, which reports for itself, so both clips are still whole.
+         return { merged: false, reason: message(error) };
+      } finally {
+         this.merging.delete(olderId);
+         this.merging.delete(newerId);
+      }
+   }
+   private async mergeUnlocked(olderId: string, newerId: string, trash: (path: string) => Promise<void>): Promise<MergeOutcome> {
       const refuse = (reason: string): MergeOutcome => ({ merged: false, reason });
       if (!this.metadataWritable) return refuse("Collection info is damaged.");
       const usable = () => this.untouched(olderId) && this.untouched(newerId) && !this.pendingJobs.some((job) => [olderId, newerId].includes(job.clipId));
-      if (!usable()) return refuse("A clip was opened, changed or is still exporting.");
+      if (!usable()) return refuse(this.touchedReason([olderId, newerId]));
       const older = this.metadata.clips.find((clip) => clip.id === olderId),
          newer = this.metadata.clips.find((clip) => clip.id === newerId);
       if (!older || !newer) return refuse("A clip is no longer in the collection.");
@@ -2084,59 +2101,81 @@ export class CollectionService {
          } catch (error) {
             return refuse(message(error));
          }
-         const outcome = await this.changeFiles(async (): Promise<MergeOutcome | { previousKept: boolean }> => {
-            // Either clip may have been opened, changed or moved while the merge was written.
-            const [olderNow, newerNow] = [await this.resolveFile(this.stored(olderId)), await this.resolveFile(this.stored(newerId))];
-            if (!usable() || !olderNow || !newerNow || normal(olderNow) !== normal(olderPath) || normal(newerNow) !== normal(newerPath))
-               return refuse("A clip was opened or changed during the merge.");
-            const stored = this.stored(newerId);
-            if (result.kind === "merged") {
-               // One atomic replace: the newer clip's path holds either its own footage or the verified merge.
-               // A just-written file is often held for a moment by antivirus or indexing on Windows.
-               let replaced = false;
-               for (let attempt = 0; !replaced; attempt++) {
+         const identity = result.kind === "merged" ? await fileIdentity(temporary) : undefined;
+         // A just-written file is often held for a while by antivirus, indexing or a player. Saves wait
+         // for file changes, so each try holds them only briefly.
+         for (let attempt = 1; ; attempt++) {
+            const outcome = await this.changeFiles(async (): Promise<MergeOutcome | { previousKept: boolean } | { busy: string }> => {
+               // Either clip may have been opened, changed or moved while the merge was written.
+               const [olderNow, newerNow] = [await this.resolveFile(this.stored(olderId)), await this.resolveFile(this.stored(newerId))];
+               if (!usable()) return refuse(`${this.touchedReason([olderId, newerId])} during the merge`);
+               if (!olderNow || !newerNow || normal(olderNow) !== normal(olderPath) || normal(newerNow) !== normal(newerPath))
+                  return refuse("A clip moved or changed during the merge.");
+               const stored = this.stored(newerId);
+               if (identity) {
+                  // One atomic replace: the newer clip's path holds either its own footage or the verified merge.
                   try {
                      await rename(temporary, newerPath);
-                     replaced = true;
                   } catch (error) {
                      const code = (error as NodeJS.ErrnoException).code ?? "";
-                     if (attempt >= 4 || !["EPERM", "EBUSY", "EACCES"].includes(code)) return refuse(`The newer clip is in use: ${message(error)}`);
-                     await new Promise((resolve) => setTimeout(resolve, 250));
+                     if (["EPERM", "EBUSY", "EACCES"].includes(code)) return { busy: message(error) };
+                     return refuse(`The newer clip couldn't be replaced: ${message(error)}`);
+                  }
+                  stored.identity = identity;
+                  stored.preview = undefined;
+                  stored.previewUnavailable = undefined;
+               }
+               const previous = this.stored(olderId);
+               stored.mergedFrom = (previous.mergedFrom ?? 1) + (stored.mergedFrom ?? 1);
+               // Never fall back to deleting: a clip that can't go to the trash stays where it is.
+               const files = [olderPath];
+               for (const share of previous.shareables) {
+                  const path = await this.resolveFile(share).catch(() => undefined);
+                  if (path && withinRoot(this.root, path)) files.push(path);
+               }
+               const trashed = new Set<string>();
+               for (const file of files) {
+                  try {
+                     await trash(file);
+                     trashed.add(normal(resolve(file)));
+                  } catch {
+                     if (file === olderPath) break;
                   }
                }
-               stored.identity = await fileIdentity(newerPath);
-               stored.preview = undefined;
-               stored.previewUnavailable = undefined;
+               previous.shareables = previous.shareables.filter((share) => !trashed.has(normal(resolve(this.root, share.relativePath))));
+               const previousKept = !trashed.has(normal(resolve(olderPath)));
+               if (!previousKept && !previous.shareables.length) this.metadata.clips = this.metadata.clips.filter((clip) => clip.id !== olderId);
+               return { previousKept };
+            }).catch((error: unknown): MergeOutcome | { previousKept: boolean } => {
+               // The replace is the step that commits. A failure after it, like a metadata write, still merged.
+               if (identity && this.metadata.clips.some((clip) => clip.id === newerId && clip.identity === identity)) return { previousKept: true };
+               return refuse(message(error));
+            });
+            if ("busy" in outcome) {
+               if (attempt >= 20) return refuse(`The newer clip is in use: ${outcome.busy}`);
+               await new Promise((resolve) => setTimeout(resolve, 1000));
+               continue;
             }
-            const previous = this.stored(olderId);
-            stored.mergedFrom = (previous.mergedFrom ?? 1) + (stored.mergedFrom ?? 1);
-            // Never fall back to deleting: a clip that can't go to the trash stays where it is.
-            const files = [olderPath];
-            for (const share of previous.shareables) {
-               const path = await this.resolveFile(share);
-               if (path && withinRoot(this.root, path)) files.push(path);
-            }
-            const trashed = new Set<string>();
-            for (const file of files) {
-               try {
-                  await trash(file);
-                  trashed.add(normal(resolve(file)));
-               } catch {
-                  if (file === olderPath) break;
-               }
-            }
-            previous.shareables = previous.shareables.filter((share) => !trashed.has(normal(resolve(this.root, share.relativePath))));
-            const previousKept = !trashed.has(normal(resolve(olderPath)));
-            if (!previousKept && !previous.shareables.length) this.metadata.clips = this.metadata.clips.filter((clip) => clip.id !== olderId);
-            return { previousKept };
-         });
-         if ("merged" in outcome) return outcome;
-         const clip = this.visible(newerId);
-         return { merged: true, clip, duration: clip.duration || result.duration, previousKept: outcome.previousKept };
+            if ("merged" in outcome) return outcome;
+            const clip = this.clips.find((entry) => entry.id === newerId);
+            return { merged: true, duration: clip?.duration || result.duration, size: clip?.size ?? 0, previousKept: outcome.previousKept };
+         }
       } finally {
          this.activeOutputs.delete(normal(temporary));
          await rm(temporary, { force: true }).catch(() => undefined);
       }
+   }
+   /** Why a clip can't be merged away, for the log. */
+   private touchedReason(ids: string[]): string {
+      for (const id of ids) {
+         const stored = this.metadata.clips.find((clip) => clip.id === id);
+         if (!stored) return "A clip is no longer in the collection";
+         if (stored.viewedAt !== undefined) return "A clip was opened";
+         if (stored.editedAt !== undefined) return "A clip was changed";
+         if (stored.sharedAt !== undefined) return "A clip was shared";
+         if (stored.shareables.some((share) => share.automatic !== true)) return "A clip has a shareable";
+      }
+      return "A clip is still exporting";
    }
 
    async playback(path: string, track?: number | number[], signal?: AbortSignal, options: { compatible?: boolean | undefined } = {}): Promise<string> {
