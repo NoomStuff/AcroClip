@@ -165,7 +165,8 @@ run("cmake", [
    `-DOBS_PTHREADS_LIBRARY=${path.join(generated, "w32-pthreads.lib")}`,
 ]);
 run("cmake", ["--build", output, "--config", "Release"]);
-for (const name of ["acroclip-audio-health-test", "acroclip-screen-recovery-test"]) console.log(run(path.join(output, "Release", `${name}.exe`), []));
+for (const name of ["acroclip-audio-health-test", "acroclip-screen-recovery-test", "acroclip-clip-timing-test"])
+   console.log(run(path.join(output, "Release", `${name}.exe`), []));
 const controlledWasapi = await buildWindowsWasapi({ project: root, upstream: source, generated, tools, generator, obsDll: path.join(bin, "obs.dll") });
 // Only replace the generated runtime directory inside this workspace.
 if (path.resolve(runtime) !== path.join(path.resolve(root), "resources", "recorder")) throw new Error("Unexpected staging directory");
@@ -234,6 +235,8 @@ await writeFile(
                   "native/clip-writer.cpp",
                   "native/clip-writer.hpp",
                   "native/clip-tags.hpp",
+                  "native/clip-timing.hpp",
+                  "native/clip-timing-test.cpp",
                   "native/audio-filters.cpp",
                   "native/audio-filters.hpp",
                   "native/CMakeLists.txt",

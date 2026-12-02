@@ -100,6 +100,18 @@ describe("lossless clip merging", () => {
       expect(planMerge(older, parsePacketListing(clip(recorded, 7, 12)))).toMatchObject({ kind: "refuse", reason: "The clips don't share footage." });
    });
 
+   it("names the track and how far off it is when the clips disagree on timing", () => {
+      // The recorder once wrote a clip's video a frame late when its first frame number didn't divide by three.
+      const late = clip(recorded, 3, 10)
+         .split("\n")
+         .map((line) => line.replace(/^0, (\d+), (\d+),/, (_m, a: string, b: string) => `0, ${Number(a) + 512}, ${Number(b) + 512},`))
+         .join("\n");
+      expect(planMerge(older, parsePacketListing(late))).toEqual({
+         kind: "refuse",
+         reason: "The clips' tracks don't line up: audio track 1 is -9.33 ms off.",
+      });
+   });
+
    it("recognizes a newer clip that already holds all of the older one", () => {
       expect(planMerge(parsePacketListing(clip(recorded, 4, 6)), parsePacketListing(clip(recorded, 3, 10)))).toEqual({ kind: "contained" });
    });

@@ -81,6 +81,9 @@ import { trayStatus } from "./tray";
 import { CollectionRefresh } from "./collection-refresh";
 import { footageWindow, mergeCandidate } from "./merge-policy";
 import type { SavedFootage } from "./merge-policy";
+import { SaveChain } from "./save-chain";
+import type { ChainSettled } from "./save-chain";
+import type { MergeOutcome } from "./collection";
 import { saveOutcomeNotice, savingNotice } from "../shared/save-outcome";
 import type { SaveOutcome } from "../shared/save-outcome";
 import { ActivityTracker } from "./activity";
@@ -567,20 +570,25 @@ const recorder = new Recorder({
       log(
          `save: ready after ${request ? Date.now() - request[1].requestedAt : "?"} ms, ${clip.duration.toFixed(1)} s ending ${capture.secondsSinceCapture.toFixed(2)} s before the request, ${clip.width}x${clip.height}, ${clip.tracks.length} audio tracks, ${Math.round(clip.size / 1024)} KiB${capture.previousFootage ? ", from previous footage" : ""}`
       );
-      const previous = previousSave;
+      const previous = saveChain.previous;
+      // An extension is recorded once its merge settles, but as of when the clip landed.
+      const landedAt = Date.now();
       const record = (outcome: "saved" | "extended", into?: string) =>
-         stats.record({
-            type: "save",
-            clipId: clip.id,
-            ...(request ? { latencyMs: Math.max(0, Date.now() - request[1].requestedAt) } : {}),
-            seconds: clip.duration,
-            outcome,
-            ...(into ? { into } : {}),
-            ...(capture.application?.id ? { application: capture.application.id } : {}),
-            ...(clip.source ? { source: clip.source } : {}),
-            ...(request ? { trigger: request[1].trigger } : {}),
-            bufferSeconds: preferences.clipSeconds,
-         });
+         stats.record(
+            {
+               type: "save",
+               clipId: clip.id,
+               ...(request ? { latencyMs: Math.max(0, landedAt - request[1].requestedAt) } : {}),
+               seconds: clip.duration,
+               outcome,
+               ...(into ? { into } : {}),
+               ...(capture.application?.id ? { application: capture.application.id } : {}),
+               ...(clip.source ? { source: clip.source } : {}),
+               ...(request ? { trigger: request[1].trigger } : {}),
+               bufferSeconds: preferences.clipSeconds,
+            },
+            landedAt
+         );
       const candidate = mergeCandidate(previous, footage, {
          mode: preferences.overlapClips,
          clipSeconds: preferences.clipSeconds,
@@ -589,18 +597,24 @@ const recorder = new Recorder({
       // The merge keeps the newer clip's path, so its name and thumbnail describe either outcome.
       const banner: FeedbackDetails = { detail: basename(path), ...bannerArtwork(feedbackThumbnail(clip.thumbnail), capture.application?.icon) };
       if (!candidate.merge || !previous) {
-         previousSave = footage;
+         if (!candidate.merge && previous && preferences.overlapClips === "merge") log(`save: kept as its own clip, ${candidate.reason}`);
+         saveChain.saved(footage);
          record("saved");
          if (!capture.previousFootage) countRecordingClip();
          reportSave({ kind: "saved", previousFootage: capture.previousFootage, secondsSinceCapture: capture.secondsSinceCapture }, banner);
          autoShare(clip.id);
          return;
       }
-      // A chain keeps growing from the first clip's start.
-      previousSave = { ...footage, start: previous.start };
-      record("extended", previous.clipId);
       reportSave({ kind: "extended", seconds: candidate.seconds, added: candidate.added }, banner);
-      merges = merges.then(() => mergeSaves(previous.clipId, clip.id)).catch((error: unknown) => log(`merge: ${errorMessage(error)}`, "error"));
+      const olderName = basename(collections.clips.find((item) => item.id === previous.clipId)?.path ?? previous.clipId);
+      log(`merge: extending "${olderName}" with "${basename(path)}"${saveChain.busy ? " after the merges before it" : ""}`);
+      saveChain.extend(footage, (result) => {
+         const merged = !(result.outcome instanceof Error) && result.outcome.merged;
+         record(merged ? "extended" : "saved", merged ? previous.clipId : undefined);
+         reportMerge(result, olderName, basename(path));
+         if (!merged) countRecordingClip();
+         for (const id of result.share) autoShare(id);
+      });
    },
 });
 const captureSources = new CaptureSources(
@@ -809,36 +823,52 @@ function updatePresence() {
 }
 // Saves waiting for the recorder, by destination, and the last clip a new save may merge into.
 const savesRequested = new Map<string, { requestedAt: number; session: string; trigger: SaveTrigger }>();
-let previousSave: SavedFootage | undefined;
-let merges: Promise<void> = Promise.resolve();
+const saveChain = new SaveChain(async (olderId, newerId) => {
+   const sharesCancelled = await collections.cancelAutomaticShareables(olderId);
+   const outcome = await collections.mergeRecordings(olderId, newerId, (path) => shell.trashItem(path));
+   emitState();
+   return { ...outcome, sharesCancelled };
+});
 /** A merge reports after its save was announced. Its correction shows on the save banner without a second chime. */
 function reportSave(outcome: SaveOutcome, details: FeedbackDetails = {}) {
    const correction = outcome.kind === "kept-both" || outcome.kind === "extended-previous-kept";
    if (!correction) send({ type: "notice-clear", key: "save" });
    const { message, detail } = saveOutcomeNotice(outcome);
-   notice(message, false, correction ? "save-note" : "saved", "native", detail ? { detail } : {}, details);
+   // Keeping both corrects a banner that said "extended". It also waits in the app, in case the banner went by unseen.
+   const keptBoth = outcome.kind === "kept-both";
+   notice(
+      message,
+      false,
+      correction ? "save-note" : "saved",
+      keptBoth ? "background" : "native",
+      {
+         ...(detail ? { detail } : {}),
+         ...(keptBoth ? { tone: "warning" as const } : {}),
+      },
+      details
+   );
+}
+/** Every merge outcome reaches the log, so a log tells a finished merge from one that never ran. */
+function reportMerge(result: ChainSettled<MergeOutcome & { sharesCancelled: boolean }>, older: string, newer: string) {
+   const took = `${(result.milliseconds / 1000).toFixed(1)} s`;
+   const { outcome } = result;
+   if (outcome instanceof Error || !outcome.merged) {
+      const reason = outcome instanceof Error ? `${outcome.message} (unexpected)` : outcome.reason;
+      log(`merge: kept "${older}" and "${newer}" apart after ${took}: ${reason}`, outcome instanceof Error ? "error" : "warn");
+      reportSave({ kind: "kept-both" });
+      return;
+   }
+   log(
+      `merge: extended "${older}" into "${newer}" in ${took}, now ${outcome.duration.toFixed(1)} s and ${Math.round(outcome.size / 1024)} KiB${outcome.previousKept ? ", but the older clip couldn't go to the trash" : ""}`
+   );
+   if (outcome.previousKept) reportSave({ kind: "extended-previous-kept" });
+   else if (windowShown() && mainWindow?.isFocused()) notice("Extended the previous clip. The shorter version is in the trash.", false, "info", "app");
 }
 function autoShare(clipId: string) {
+   if (closingRequested) return;
    const clip = collections.clips.find((item) => item.id === clipId);
    if (!clip || !preferences.autoShare || !shareableTargetAllowed(clip.size, preferences.shareSizeMB)) return;
    void collections.createShareable(clip.id, preferences.shareSizeMB, true).catch((e) => notice(errorMessage(e), true));
-}
-/** Runs after the newer clip is saved and announced. Anything unexpected keeps both clips. */
-async function mergeSaves(olderId: string, newerId: string) {
-   await collections.cancelAutomaticShareables(olderId);
-   const outcome = await collections.mergeRecordings(olderId, newerId, (path) => shell.trashItem(path));
-   emitState();
-   if (!outcome.merged) {
-      log(`merge: kept both clips. ${outcome.reason}`);
-      if (previousSave?.clipId === newerId) {
-         const own = collections.clips.find((item) => item.id === newerId);
-         if (own) previousSave = { ...previousSave, start: previousSave.end - own.duration * 1000 };
-      }
-      reportSave({ kind: "kept-both" });
-      countRecordingClip();
-   } else if (outcome.previousKept) reportSave({ kind: "extended-previous-kept" });
-   else if (windowShown() && mainWindow?.isFocused()) notice("Extended the previous clip. The shorter version is in the trash.", false, "info", "app");
-   autoShare(newerId);
 }
 /** Only the launch itself may stay in the tray. A window made later was asked for. */
 let firstWindow = true;
@@ -1161,10 +1191,14 @@ async function saveClip(trigger: SaveTrigger) {
       void storage.check(collections.root);
       const status = recorder.status;
       const session = status.startedAt ? `${status.startedAt}:${status.bufferedSourceId || status.sourceId || ""}` : "";
-      // A save the recorder rejects never reports back, so forget requests long past any save.
-      for (const [path, request] of savesRequested) if (request.requestedAt < requestedAt - 600_000) savesRequested.delete(path);
+      // A save the recorder rejects never reports back here. One it no longer waits for is over.
+      for (const path of savesRequested.keys()) if (!recorder.pendingSavePaths.some((pending) => samePath(pending, path))) savesRequested.delete(path);
       savesRequested.set(destination, { requestedAt, session, trigger });
-      log(`save: requested by ${trigger}, ${preferences.clipSeconds} s, ${status.availableSeconds.toFixed(1)} s available from ${footage.kind ?? "unknown"}`);
+      // Saves wait for file changes such as a merge's last step, and each second of waiting is one the clip's start loses.
+      const waited = Date.now() - requestedAt;
+      log(
+         `save: requested by ${trigger}, ${preferences.clipSeconds} s, ${status.availableSeconds.toFixed(1)} s available from ${footage.kind ?? "unknown"}${waited > 500 ? `, ${waited} ms after the shortcut` : ""}`
+      );
       try {
          await recorder.save(destination, requestedAt, application);
       } catch (error) {
@@ -1176,12 +1210,12 @@ async function saveClip(trigger: SaveTrigger) {
       const extending =
          savesRequested.size === 1
             ? mergeCandidate(
-                 previousSave,
+                 saveChain.previous,
                  { clipId: "", session, ...footageWindow(requestedAt, 0, Math.min(preferences.clipSeconds, status.availableSeconds)) },
                  {
                     mode: preferences.overlapClips,
                     clipSeconds: preferences.clipSeconds,
-                    previousUntouched: !!previousSave && collections.untouched(previousSave.clipId),
+                    previousUntouched: !!saveChain.previous && collections.untouched(saveChain.previous.clipId),
                  }
               )
             : { merge: false as const };
@@ -1245,7 +1279,8 @@ async function prepareExit(options: ExitOptions = {}): Promise<boolean> {
    exiting = (async () => {
       await preferenceWrites.catch(() => undefined);
       await startingCapture?.catch(() => undefined);
-      await merges;
+      if (saveChain.busy) log("exit: waiting for clip merges to finish");
+      await saveChain.idle();
       await collections.finishFileChanges();
       phase("settled files");
       const saves = recorder.status.pendingSaves;
@@ -1255,6 +1290,8 @@ async function prepareExit(options: ExitOptions = {}): Promise<boolean> {
          if (saves) options.progress?.(`Finishing ${saves === 1 ? "clip save" : `${saves} clip saves`}`);
          exitFeedback(saves > 0);
          await recorder.close();
+         // A save that landed meanwhile may extend the previous clip.
+         await saveChain.idle();
          phase("closed the recorder");
       } else if (saves || collections.pendingJobs.length) {
          const decision = await pendingExitDecision(
@@ -1295,6 +1332,7 @@ async function prepareExit(options: ExitOptions = {}): Promise<boolean> {
             exitFeedback(true);
             await recorder.stop();
             await recorder.close();
+            await saveChain.idle();
             await collections.jobsSettled();
          }
          phase("finished work");

@@ -2,6 +2,7 @@
 // Mux protocol follows OBS Studio's ffmpeg-mux/ffmpeg-mux.h, Copyright Lain Bailey.
 #include "clip-writer.hpp"
 #include "clip-tags.hpp"
+#include "clip-timing.hpp"
 #include <algorithm>
 #include <cctype>
 #include <chrono>
@@ -22,7 +23,7 @@ struct PacketInfo {
 };
 
 bool writePacket(os_process_pipe_t *pipe, const encoder_packet &packet,
-                 int64_t origin) {
+                 int64_t offset) {
   PacketInfo info{};
   info.pts = packet.pts;
   info.dts = packet.dts;
@@ -30,11 +31,8 @@ bool writePacket(os_process_pipe_t *pipe, const encoder_packet &packet,
   info.index = uint32_t(packet.track_idx);
   info.type = packet.type == OBS_ENCODER_VIDEO ? 0 : 1;
   info.keyframe = packet.keyframe;
-  if (packet.timebase_den > 1) {
-    int64_t offset = origin * packet.timebase_den / 1000000;
-    info.pts -= offset;
-    info.dts -= offset;
-  }
+  info.pts -= offset;
+  info.dts -= offset;
   return os_process_pipe_write(pipe, reinterpret_cast<uint8_t *>(&info),
                                sizeof(info)) == sizeof(info) &&
          os_process_pipe_write(pipe, packet.data, packet.size) == packet.size;
@@ -209,7 +207,7 @@ ClipResult ClipWriter::write(ClipJob &job) {
     }
   }
   add("");
-  add("");
+  add(extension == ".mp4" ? mp4MuxerSettings : "");
   using Pipe =
       std::unique_ptr<os_process_pipe_t, decltype(&os_process_pipe_destroy)>;
   Pipe pipe(os_process_pipe_create2(arguments.get(), "w"),
@@ -226,12 +224,15 @@ ClipResult ClipWriter::write(ClipJob &job) {
       if (!writePacket(pipe.get(), packet, 0))
         okay = false;
     }
-    int64_t origin = job.packets[start].p.dts_usec;
-    for (size_t i = start; i < job.packets.size(); i++)
-      if (!writePacket(pipe.get(), job.packets[i].p, origin)) {
+    const auto &first = job.packets[start].p;
+    for (size_t i = start; i < job.packets.size(); i++) {
+      const auto &packet = job.packets[i].p;
+      if (!writePacket(pipe.get(), packet,
+                       clipOrigin(first.dts, first.timebase_den, packet.timebase_den))) {
         okay = false;
         break;
       }
+    }
     int code = os_process_pipe_destroy(pipe.release());
     okay = okay && code == 0;
   }
