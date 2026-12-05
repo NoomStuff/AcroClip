@@ -5,12 +5,15 @@
 //   acroclip-endpoint-tone list
 //   acroclip-endpoint-tone enable <endpoint id>
 //   acroclip-endpoint-tone play <endpoint id> <frequency>
+//   acroclip-endpoint-tone play-guarded <endpoint id> <frequency>
 //   acroclip-endpoint-tone default <endpoint id>
 #include <windows.h>
 #include <mmdeviceapi.h>
 #include <audioclient.h>
 #include <ksmedia.h>
 #include <wrl/client.h>
+#include <aclapi.h>
+#include <sddl.h>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -90,6 +93,19 @@ int enable(const std::wstring &id) {
   return 0;
 }
 
+// Stands in for a service or elevated app, which other apps can't get a handle to.
+int refuseHandles() {
+  PSECURITY_DESCRIPTOR descriptor = nullptr;
+  if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:P(A;;GA;;;SY)", SDDL_REVISION_1, &descriptor, nullptr))
+    return fail("The process access list could not be built", HRESULT_FROM_WIN32(GetLastError()));
+  BOOL present = FALSE, defaulted = FALSE;
+  PACL acl = nullptr;
+  GetSecurityDescriptorDacl(descriptor, &present, &acl, &defaulted);
+  const DWORD result = SetSecurityInfo(GetCurrentProcess(), SE_KERNEL_OBJECT, DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION, nullptr, nullptr, acl, nullptr);
+  LocalFree(descriptor);
+  return result == ERROR_SUCCESS ? 0 : fail("The process access list could not be set", HRESULT_FROM_WIN32(result));
+}
+
 int play(IMMDeviceEnumerator *enumerator, const std::wstring &id, double frequency) {
   ComPtr<IMMDevice> device;
   ComPtr<IAudioClient> client;
@@ -138,7 +154,7 @@ int play(IMMDeviceEnumerator *enumerator, const std::wstring &id, double frequen
 }
 
 int main(int argc, char **argv) {
-  if (argc < 2) return fail("Choose list, enable, play or default", E_INVALIDARG);
+  if (argc < 2) return fail("Choose list, enable, play, play-guarded or default", E_INVALIDARG);
   if (FAILED(CoInitializeEx(nullptr, COINIT_MULTITHREADED))) return fail("COM is unavailable", E_FAIL);
   ComPtr<IMMDeviceEnumerator> enumerator;
   const HRESULT result = CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, IID_PPV_ARGS(&enumerator));
@@ -148,5 +164,9 @@ int main(int argc, char **argv) {
   if (action == "enable" && argc == 3) return enable(wide(argv[2]));
   if (action == "default" && argc == 3) return setDefault(wide(argv[2]));
   if (action == "play" && argc == 4) return play(enumerator.Get(), wide(argv[2]), std::atof(argv[3]));
-  return fail("Choose list, enable, play or default", E_INVALIDARG);
+  if (action == "play-guarded" && argc == 4) {
+    if (const int refused = refuseHandles()) return refused;
+    return play(enumerator.Get(), wide(argv[2]), std::atof(argv[3]));
+  }
+  return fail("Choose list, enable, play, play-guarded or default", E_INVALIDARG);
 }

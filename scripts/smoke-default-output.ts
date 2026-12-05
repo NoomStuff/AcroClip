@@ -25,6 +25,7 @@ type Event = {
    message?: string;
    availableSeconds?: number;
    audioWarning?: string;
+   audioIssues?: Record<string, string>;
    processes?: number[];
    listings?: number;
    framePacing?: string;
@@ -44,8 +45,8 @@ endpoint("enable", second);
 const outputs = endpoint("list");
 assert.ok(outputs.split(/\r?\n/).includes(second), `The second private output must be active, but only these are: ${outputs}`);
 const setDefault = (id: string) => void endpoint("default", id);
-async function tone(output: string, frequency: number) {
-   const child = spawn(fixture, ["play", output, String(frequency)], { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+async function tone(output: string, frequency: number, mode: "play" | "play-guarded" = "play") {
+   const child = spawn(fixture, [mode, output, String(frequency)], { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
    tones.push(child);
    child.stderr!.on("data", (value: Buffer) => logs.push(`tone ${frequency}: ${value.toString()}`));
    await new Promise<void>((resolve, reject) => {
@@ -135,7 +136,9 @@ const save = async (name: string) => {
 // Waits out a full two-second clip window, and Desktop must stay healthy for all of it.
 const healthyWindow = async () => {
    for (let attempt = 0; attempt < 25; attempt++) {
-      assert.equal((await status()).audioWarning ?? "", "", "Desktop audio must stay healthy");
+      const current = await status();
+      assert.equal(current.audioWarning ?? "", "", "Desktop audio must stay healthy");
+      assert.equal(current.audioIssues?.["capture"] ?? "", "", "Desktop audio must stay healthy");
       await delay(100);
    }
 };
@@ -195,6 +198,15 @@ try {
    const fresh = await save("new-default");
    const freshTone = toneAt(1, 1499, fresh);
    assert.ok(freshTone > -60, `Desktop must carry an app on the new default: ${freshTone}`);
+   // Windows refuses other apps a handle to services and elevated apps. Their audio must still reach
+   // Desktop, and Desktop must never go silent over one process it can't watch.
+   await tone(second, 1307, "play-guarded");
+   await delay(1000);
+   await healthyWindow();
+   const guarded = await save("guarded-process");
+   const guardedTones = { guarded: toneAt(1, 1307, guarded), other: toneAt(1, 1499, guarded) };
+   assert.ok(guardedTones.guarded > -60, `Desktop must carry an app that refuses handles: ${JSON.stringify(guardedTones)}`);
+   assert.ok(Math.abs(guardedTones.other - freshTone) < 1.5, `Other apps must stay in Desktop beside it: ${JSON.stringify({ guardedTones, freshTone })}`);
    // Desktop audio lists sessions when Windows reports a change, not on a timer. A new app must
    // join well before the 2 s safety listing, every time, and a quiet stretch must stay quiet.
    const activity = async () => {
@@ -248,6 +260,7 @@ try {
          kept,
          lateTones,
          freshTone,
+         guardedTones,
          joins,
          quietListings,
          hiddenLevels,
