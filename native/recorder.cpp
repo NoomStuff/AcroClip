@@ -1721,7 +1721,13 @@ private:
     if (!microphoneError.empty()) warning = "Microphone: " + microphoneError;
     if (desktop && screenCapture && captureAudioEnabled) {
       const auto error = deviceAudioError(desktop);
+#ifdef _WIN32
+      // Filtered Desktop audio drops any stream it can't capture safely by itself. Unrouting it
+      // for one process it can't open silenced every other app on the track.
+      route(desktop, acroclip::windows::filteredDesktop(desktop) ? std::string{} : error, 3);
+#else
       route(desktop, error, 3);
+#endif
       if (!error.empty()) found["capture"] = error;
     }
     for (auto &extra : additionalAudio) {
