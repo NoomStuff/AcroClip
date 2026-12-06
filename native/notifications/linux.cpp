@@ -253,6 +253,12 @@ struct Banner {
   std::string status;
   Image image;
   std::string artworkData;
+  /** What is being captured, so the banner shows on that screen. Empty when nothing is. */
+  struct Target {
+    std::string window, output;
+    bool bounded = false;
+    int x = 0, y = 0, width = 0, height = 0;
+  } target;
   double started = 0, entered = 0, lifetime = 3200;
   double confirmedAt = 0, imageFromScale = 1;
   bool completing = false;
@@ -274,6 +280,20 @@ struct Banner {
   }
 
   void apply(const json &data, const std::string &request) {
+    target = Target{};
+    if (data.contains("target") && data["target"].is_object()) {
+      const auto &value = data["target"];
+      target.window = text(value, "window");
+      target.output = text(value, "output");
+      if (value.contains("bounds") && value["bounds"].is_object()) {
+        const auto &bounds = value["bounds"];
+        target.bounded = true;
+        target.x = bounds.value("x", 0);
+        target.y = bounds.value("y", 0);
+        target.width = bounds.value("width", 0);
+        target.height = bounds.value("height", 0);
+      }
+    }
     const bool wasVisible = visible;
     const double at = now();
     const bool nextError = flag(data, "error"), nextSaving = flag(data, "saving");
@@ -751,9 +771,13 @@ public:
         }).detach();
       }
     }
+    // A layer surface can't change outputs, so a capture that moved to another screen starts a new one there.
+    wl_output *wanted = targetOutput(banner.target);
+    if (surface && wanted != surfaceOutput) hide();
     // Each notice reports "shown" again once the compositor presents a frame of it.
     awaitingPresent = true;
     if (surface) return;
+    surfaceOutput = wanted;
     surface = wl_compositor_create_surface(compositor);
     frameReportsShown = false;
     wl_surface_add_listener(surface, &surfaceListener, this);
@@ -768,7 +792,7 @@ public:
     // Clicks pass through to whatever is underneath, like the Windows banner.
     wl_surface_set_input_region(surface, empty);
     wl_region_destroy(empty);
-    layer = zwlr_layer_shell_v1_get_layer_surface(shell, surface, nullptr, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, layerNamespace);
+    layer = zwlr_layer_shell_v1_get_layer_surface(shell, surface, surfaceOutput, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, layerNamespace);
     zwlr_layer_surface_v1_add_listener(layer, &layerListener, this);
     zwlr_layer_surface_v1_set_size(layer, bannerWidth, bannerHeight);
     zwlr_layer_surface_v1_set_anchor(layer, ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT);
@@ -840,7 +864,17 @@ private:
     wl_output *output;
     uint32_t name;
     int scale;
+    /** Its connector, such as "DP-1", from wl_output version 4. */
+    std::string connector;
   };
+
+  /** The output showing what is captured. Null lets the compositor choose, as for a window or the portal's pick. */
+  wl_output *targetOutput(const Banner::Target &target) const {
+    if (target.output.empty()) return nullptr;
+    for (const auto &output : outputs)
+      if (output.connector == target.output) return output.output;
+    return nullptr;
+  }
 
   wl_display *display = nullptr;
   wl_registry *registry = nullptr;
@@ -853,6 +887,7 @@ private:
   std::vector<Output> outputs;
   std::set<wl_output *> entered;
   wl_surface *surface = nullptr;
+  wl_output *surfaceOutput = nullptr;
   zwlr_layer_surface_v1 *layer = nullptr;
   wp_viewport *viewport = nullptr;
   wp_fractional_scale_v1 *fractional = nullptr;
@@ -939,9 +974,9 @@ private:
     } else if (kind == wp_fractional_scale_manager_v1_interface.name) {
       self->fractionalManager = static_cast<wp_fractional_scale_manager_v1 *>(wl_registry_bind(registry, name, &wp_fractional_scale_manager_v1_interface, 1));
     } else if (kind == wl_output_interface.name) {
-      const uint32_t bound = std::min({version, 2u, uint32_t(wl_output_interface.version)});
+      const uint32_t bound = std::min({version, 4u, uint32_t(wl_output_interface.version)});
       auto *output = static_cast<wl_output *>(wl_registry_bind(registry, name, &wl_output_interface, bound));
-      self->outputs.push_back({output, name, 1});
+      self->outputs.push_back({output, name, 1, ""});
       wl_output_add_listener(output, &outputListener, self);
     }
   }
@@ -950,6 +985,7 @@ private:
     for (auto output = self->outputs.begin(); output != self->outputs.end(); ++output) {
       if (output->name != name) continue;
       self->entered.erase(output->output);
+      if (self->surfaceOutput == output->output) self->surfaceOutput = nullptr;
       wl_output_destroy(output->output);
       self->outputs.erase(output);
       self->updateIntegerScale();
@@ -966,7 +1002,13 @@ private:
     for (auto &known : self->outputs)
       if (known.output == output) known.scale = std::max(1, factor);
   }
-  static constexpr wl_output_listener outputListener{outputGeometry, outputMode, outputDone, outputScale, nullptr, nullptr};
+  static void outputName(void *data, wl_output *output, const char *name) {
+    auto *self = static_cast<Wayland *>(data);
+    for (auto &known : self->outputs)
+      if (known.output == output) known.connector = name ? name : "";
+  }
+  static void outputDescription(void *, wl_output *, const char *) {}
+  static constexpr wl_output_listener outputListener{outputGeometry, outputMode, outputDone, outputScale, outputName, outputDescription};
 
   static void surfaceEnter(void *data, wl_surface *, wl_output *output) {
     auto *self = static_cast<Wayland *>(data);
@@ -1194,7 +1236,7 @@ private:
     int x, y, width, height;
   };
 
-  /** The monitor holding the active window, like Windows, else the primary one. */
+  /** The monitor holding what is captured, else the active window like Windows, else the primary one. */
   Area monitor() const {
     Area fallback{0, 0, DisplayWidth(display, DefaultScreen(display)), DisplayHeight(display, DefaultScreen(display))};
     int event = 0, failure = 0, major = 0, minor = 0;
@@ -1210,7 +1252,15 @@ private:
     for (int index = 0; index < count; index++)
       if (monitors[index].primary) chosen = index;
     int x = 0, y = 0;
-    if (activeCenter(x, y))
+    const Banner::Target *target = current ? &current->target : nullptr;
+    bool located = false;
+    if (target && !target->window.empty()) located = windowCenter(Window(std::strtoul(target->window.c_str(), nullptr, 10)), x, y);
+    if (!located && target && target->bounded) {
+      x = target->x + target->width / 2;
+      y = target->y + target->height / 2;
+      located = true;
+    }
+    if (located || activeCenter(x, y))
       for (int index = 0; index < count; index++) {
         const auto &item = monitors[index];
         if (x >= item.x && x < item.x + item.width && y >= item.y && y < item.y + item.height) chosen = index;
@@ -1233,6 +1283,10 @@ private:
     }
     const Window active = Window(*reinterpret_cast<unsigned long *>(data));
     XFree(data);
+    return windowCenter(active, x, y);
+  }
+
+  bool windowCenter(Window active, int &x, int &y) const {
     XWindowAttributes attributes{};
     Window child = 0;
     if (!active || !XGetWindowAttributes(display, active, &attributes) ||

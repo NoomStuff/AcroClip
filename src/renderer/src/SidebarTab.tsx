@@ -1,4 +1,5 @@
 import type { ButtonHTMLAttributes, CSSProperties, HTMLAttributes, ReactNode } from "react";
+import { Eye, EyeOff } from "lucide-react";
 
 type DataAttributes = { [attribute: `data-${string}`]: string | number | boolean | undefined };
 
@@ -16,6 +17,7 @@ export function SidebarTab({
    count,
    after,
    actions,
+   visibility,
    leading,
    tooltip,
    className = "",
@@ -35,6 +37,8 @@ export function SidebarTab({
    after?: ReactNode;
    /** Usually a Menu. Appears over the count on hover. */
    actions?: ReactNode;
+   /** Replaces the icon with an eye that turns the item on and off without opening it. */
+   visibility?: { on: boolean; label: string; onToggle: () => void };
    /** Before the tab, such as a folder's expand arrow. */
    leading?: ReactNode;
    /** Shown when the label doesn't fit. Defaults to the label. */
@@ -58,7 +62,7 @@ export function SidebarTab({
             aria-current={selection === "page" && selected ? "page" : undefined}
             onClick={onSelect}
          >
-            {icon}
+            {visibility ? <span className="sidebar-icon-slot" aria-hidden="true" /> : icon}
             <span className="sidebar-label" data-tooltip={tooltip ?? label} data-tooltip-overflow="">
                {label}
             </span>
@@ -69,6 +73,18 @@ export function SidebarTab({
                </span>
             )}
          </button>
+         {visibility && (
+            <button
+               type="button"
+               className="icon-button sidebar-visibility"
+               aria-label={`${visibility.on ? "Turn off" : "Turn on"} ${visibility.label}`}
+               data-off={!visibility.on || undefined}
+               data-tooltip={visibility.on ? "Turn off" : "Turn on"}
+               onClick={visibility.onToggle}
+            >
+               {visibility.on ? <Eye size={15} /> : <EyeOff size={15} />}
+            </button>
+         )}
          {actions}
       </div>
    );

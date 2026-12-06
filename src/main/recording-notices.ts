@@ -40,6 +40,7 @@ export class RecordingNotices {
    private active = false;
    private confirmed = false;
    private stopping = false;
+   private restarting = false;
    /** Starts from AcroClip's own launch stay quiet unless something fails. */
    private quiet = false;
    private mode: CaptureMode = "screen";
@@ -73,7 +74,7 @@ export class RecordingNotices {
 
    starting(source: string, options: { mode: CaptureMode; quiet?: boolean; appKnown?: boolean }): void {
       this.active = true;
-      this.confirmed = this.stopping = false;
+      this.confirmed = this.stopping = this.restarting = false;
       this.quiet = options.quiet === true;
       this.mode = options.mode;
       this.appKnown = options.appKnown !== false;
@@ -113,8 +114,11 @@ export class RecordingNotices {
       this.emit("recording-progress", "Starting capture…", detail);
    }
 
-   stoppingRequested(): void {
-      if (this.active) this.stopping = true;
+   /** A restart stops without a notice; the start that follows reports only failures. */
+   stoppingRequested(restart = false): void {
+      if (!this.active) return;
+      this.stopping = true;
+      this.restarting = restart;
    }
 
    stopFailed(): void {
@@ -144,7 +148,7 @@ export class RecordingNotices {
          if (exiting) this.active = false;
          else if (this.stopping) {
             this.active = false;
-            this.emit("recording-stopped", "Capture stopped");
+            if (!this.restarting) this.emit("recording-stopped", "Capture stopped");
          } else if (this.confirmed) this.fail("");
          return;
       }

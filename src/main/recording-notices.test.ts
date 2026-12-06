@@ -286,6 +286,16 @@ it("confirms intentional stops only after the recorder stops", () => {
    expect(notices.at(-1)).toEqual({ kind: "recording-stopped", message: "Capture stopped", detail: "HASTE", error: false });
    expect(notices.filter((notice) => notice.kind === "recording-stopped")).toHaveLength(1);
 });
+it("restarts for a settings change without a stop notice or a new start notice", () => {
+   const { feedback, state, kinds, start } = fixture();
+   start("HASTE");
+   state(capturing);
+   feedback.stoppingRequested(true);
+   state({ state: "stopped" });
+   feedback.starting("HASTE", { mode: "screen", quiet: true });
+   state(capturing);
+   expect(kinds()).toEqual(["recording-starting", "recording-started"]);
+});
 it("does not announce a successful start when a stop is already requested", () => {
    const { feedback, state, kinds, start } = fixture();
    start("HASTE");

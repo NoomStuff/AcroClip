@@ -54,6 +54,9 @@
    position: sticky;
    top: 0;
    z-index: 3;
+   display: flex;
+   align-items: center;
+   gap: 16px;
    padding: calc(20px + var(--workspace-padding)) 24px 16px;
    pointer-events: none;
 }
@@ -63,14 +66,41 @@
    position: absolute;
    z-index: -1;
    inset: 0 0 -64px;
-   background: color-mix(in srgb, var(--base) 68%, transparent);
+   background: linear-gradient(to bottom, var(--base) 10px, color-mix(in srgb, var(--base) 68%, transparent) 72px);
    backdrop-filter: blur(6px);
    mask-image: linear-gradient(to bottom, #000 0%, #000e 20%, #000a 40%, #0005 65%, #0001 85%, transparent 100%);
 }
 
 .settings-heading h1 {
+   flex: 1;
+   min-width: 0;
    font-size: 23px;
    text-shadow: var(--overlay-text-shadow);
+}
+
+/* Capture restarts quietly for some settings, so the header says so instead of a banner. */
+.settings-capture-note {
+   display: flex;
+   align-items: center;
+   gap: 6px;
+   flex-shrink: 0;
+   color: var(--muted);
+   font-size: 12px;
+   text-shadow: var(--overlay-text-shadow);
+   opacity: 0;
+   translate: 0 -4px;
+   transition:
+      opacity 160ms var(--ease),
+      translate 260ms var(--spring);
+}
+
+.settings-capture-note[data-shown] {
+   opacity: 1;
+   translate: 0;
+}
+
+.settings-capture-note > svg {
+   color: var(--accent);
 }
 
 .settings-scroll {

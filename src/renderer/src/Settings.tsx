@@ -22,18 +22,21 @@ import {
    Radio,
    RefreshCw,
    RotateCcw,
+   RotateCw,
    Scissors,
    ScreenShare,
    SearchX,
    Trash2,
 } from "lucide-react";
+import { requiresCaptureRestart } from "../../shared/capture-restart";
+import { captureRunning, confirmCaptureRestart } from "./capture-restart";
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { filenameFields, filenamePatterns, filenameTemplateError, filenameTemplateWarning, previewFilename } from "../../shared/filename";
 import { preferenceResetCopy, resetPartCopy, resetParts } from "../../shared/maintenance";
 import type { ShortcutAction } from "../../shared/shortcuts";
 import { bindingFor, formatBinding, shortcutClashes, shortcutConflict, shortcutRegistry } from "../../shared/shortcuts";
-import type { AppState, DiscordPresenceLevel, OverlapClips, Preferences } from "../../shared/types";
+import type { AppState, DiscordPresenceLevel, OverlapClips, Preferences, RecorderState } from "../../shared/types";
 import type { Run } from "./desktop";
 import { api, reportFeedback } from "./desktop";
 import type { Ask, DialogRequest } from "./Dialog";
@@ -62,7 +65,7 @@ import {
    settingSections,
    startWithOSDetail,
 } from "./settings-catalog";
-import { Field, Lock, Toggle } from "./SettingsControls";
+import { Field, Toggle } from "./SettingsControls";
 import { ShortcutInput } from "./ShortcutInput";
 import { SidebarTab } from "./SidebarTab";
 import { TimeInput } from "./TimeInput";
@@ -70,6 +73,7 @@ import { Button, Empty, SearchInput, Select } from "./ui";
 import { noMatchTitle } from "./empty-flavor";
 import { updateAction, updateDownloading, updateDownloadLabel } from "./update-action";
 import { useSettingsAutosave } from "./useSettingsAutosave";
+import { useDirectionalContent } from "./useDirectionalContent";
 import { WarningIcon } from "./WarningIcon";
 
 const shareSizes = [10, 20, 50, 100];
@@ -174,13 +178,31 @@ function SaveFeedback({ message, tone, action }: { message: string; tone: "error
       </div>
    );
 }
+/** Capture that went down and is coming back within moments, as a settings change restarts it, still counts as running. */
+function useCaptureRestart(recorderState: RecorderState["state"]): boolean {
+   const [restarting, setRestarting] = useState(false);
+   const liveAt = useRef(0);
+   useEffect(() => {
+      if (recorderState === "recording" || recorderState === "waiting") {
+         liveAt.current = Date.now();
+         setRestarting(false);
+         return;
+      }
+      const recent = Date.now() - liveAt.current < (recorderState === "starting" ? 15_000 : 1_000);
+      setRestarting(recent && recorderState !== "error");
+      if (!recent || recorderState === "starting") return;
+      const timer = setTimeout(() => setRestarting(false), 3000);
+      return () => clearTimeout(timer);
+   }, [recorderState]);
+   return restarting;
+}
 export interface SettingsTarget {
    section: "clips" | "games" | "shortcuts";
    request: number;
 }
 const sectionOrder = settingSections.map((item) => item.id);
-const captureLockedSettings: ReadonlySet<SettingId> = new Set(["clip", "overlap", "quality", "qualityPreset", "systemPicker"]);
-const fileLockedSettings: ReadonlySet<SettingId> = new Set(["folder", "grouping", "filename"]);
+/** Settings that rebuild the recorder, so changing one while capturing restarts capture. */
+const captureRestartSettings: ReadonlySet<SettingId> = new Set(["clip", "overlap", "quality", "qualityPreset", "systemPicker", "folder"]);
 export function Settings({
    state,
    run,
@@ -200,10 +222,9 @@ export function Settings({
    const content = useRef<HTMLDivElement>(null);
    const searchInput = useRef<HTMLInputElement>(null);
    const sidebar = usePaneSize(layout, { key: "settings.sidebar", initial: 270, min: 210, max: 400, reserve: 520, axis: "x" });
-   const [{ section, direction }, setNavigation] = useState<{ section: SettingSection; direction: "up" | "down" | null }>(() => ({
-      section: settingSections.find((item) => item.id === initialLocation("settings", "essentials"))?.id ?? "essentials",
-      direction: null,
-   }));
+   const [section, setShownSection] = useState<SettingSection>(
+      () => settingSections.find((item) => item.id === initialLocation("settings", "essentials"))?.id ?? "essentials"
+   );
    const [query, setQuery] = useState("");
    // Only a Wayland desktop that lets AcroClip list its screens can do without its own picker.
    const [directDesktop, setDirectDesktop] = useState(false);
@@ -231,9 +252,7 @@ export function Settings({
    const searching = query.trim() !== "";
    const setSection = useCallback((next: SettingSection) => {
       setQuery("");
-      setNavigation((current) =>
-         current.section === next ? current : { section: next, direction: sectionOrder.indexOf(next) < sectionOrder.indexOf(current.section) ? "up" : "down" }
-      );
+      setShownSection(next);
    }, []);
    useEffect(() => reportLocation("settings", section), [section]);
    useEffect(() => {
@@ -254,32 +273,19 @@ export function Settings({
       window.addEventListener("acroclip-shortcut", command);
       return () => window.removeEventListener("acroclip-shortcut", command);
    }, []);
-   useLayoutEffect(() => {
-      const node = content.current;
-      const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
-      if (!node || !direction || reducedMotion.matches) return;
-      const animation = node.animate(
-         [
-            { opacity: 0, transform: `translateY(${direction === "up" ? -16 : 16}px)` },
-            { opacity: 1, transform: "translateY(0)" },
-         ],
-         { duration: 280, easing: getComputedStyle(node).getPropertyValue("--ease").trim() }
-      );
-      const reduce = () => {
-         if (reducedMotion.matches) animation.cancel();
-      };
-      reducedMotion.addEventListener("change", reduce);
-      return () => {
-         animation.cancel();
-         reducedMotion.removeEventListener("change", reduce);
-      };
-   }, [section, direction]);
-   const { draft, write, status, error: saveError, retrying, retry, flush } = useSettingsAutosave(state.preferences, state.pendingPreferences);
+   useDirectionalContent(content, section, sectionOrder.indexOf(section), true, "", "y");
+   const { draft, write: autosave, status, error: saveError, retrying, retry, flush } = useSettingsAutosave(state.preferences, state.pendingPreferences);
+   /** A change that restarts capture asks first, once per session. Backing out leaves the setting as it was. */
+   const write = (next: Preferences) => {
+      const restarts = captureRunning(state.recorder.state) && (requiresCaptureRestart(draft, next) || next.collection !== draft.collection);
+      if (!restarts) return autosave(next);
+      void confirmCaptureRestart(ask).then((agreed) => {
+         if (agreed) autosave(next);
+      });
+   };
    const waiting = Object.keys(state.pendingPreferences) as Array<keyof Preferences>;
    const recording = ["recording", "waiting", "starting"].includes(state.recorder.state);
-   const pendingWork = state.recorder.pendingSaves > 0 || state.jobs.some((job) => job.state === "running" || job.state === "queued");
-   const filesLocked = recording || pendingWork;
-   const locked = (id: SettingId) => (captureLockedSettings.has(id) ? recording : fileLockedSettings.has(id) ? filesLocked : false);
+   const restarting = useCaptureRestart(state.recorder.state);
    // Search shows each matching group whole, so a match keeps its neighbours for context. Only the matches stay at full strength.
    const matched = searching ? new Set(results.flatMap(({ items }) => items)) : null;
    // Tabs with nothing to find fade back. Essentials counts when one of the settings it repeats matched.
@@ -292,7 +298,7 @@ export function Settings({
    const shown: { id: string; group: SettingGroup; items: readonly SettingId[] }[] = (
       searching ? results.map(({ group }) => group) : settingGroups.filter((group) => group.section === section)
    ).map((group) => ({ id: group.id, group, items: group.items.filter((id) => settingAvailable(id, { directCapture })) }));
-   const lockedShown = shown.some(({ items }) => items.some(locked));
+   const restartShown = (recording || restarting) && shown.some(({ items }) => items.some((id) => captureRestartSettings.has(id)));
    const collectionFolder = useRef<HTMLDivElement>(null);
    const gameSearch = useRef<HTMLInputElement>(null);
    const handledNavigationRequest = useRef(0);
@@ -460,18 +466,10 @@ export function Settings({
             return (
                <Field icon={Clock3} label={settingCopy.clip.label} detail={clipDetail()} className={clashes.length ? "shortcut-clash" : ""}>
                   <div className="clip-combo">
-                     <Lock locked={recording}>
-                        <div className="clip-length-control">
-                           <WarningIcon message={lengthWarning?.message ?? ""} error={!!lengthWarning?.error} id="clip-length-message" />
-                           <TimeInput
-                              min={5}
-                              max={1800}
-                              value={draft.clipSeconds}
-                              label="Clip length"
-                              onValueChange={(value) => change("clipSeconds", value)}
-                           />
-                        </div>
-                     </Lock>
+                     <div className="clip-length-control">
+                        <WarningIcon message={lengthWarning?.message ?? ""} error={!!lengthWarning?.error} id="clip-length-message" />
+                        <TimeInput min={5} max={1800} value={draft.clipSeconds} label="Clip length" onValueChange={(value) => change("clipSeconds", value)} />
+                     </div>
                      <ShortcutInput
                         global
                         clash={clashes.length > 0}
@@ -485,7 +483,7 @@ export function Settings({
          }
          case "overlap":
             return (
-               <Field icon={Scissors} label={settingCopy.overlap.label} detail={overlapDetail(draft.overlapClips, draft.clipSeconds)} disabled={recording}>
+               <Field icon={Scissors} label={settingCopy.overlap.label} detail={overlapDetail(draft.overlapClips, draft.clipSeconds)}>
                   <Select label={settingCopy.overlap.label} value={draft.overlapClips} onChange={(value) => change("overlapClips", value as OverlapClips)}>
                      <option value="keep">Save normally</option>
                      <option value="trim">Save what's new</option>
@@ -495,30 +493,15 @@ export function Settings({
             );
          case "quality":
             return (
-               <Lock locked={recording}>
-                  <div className="settings-quality">
-                     <RecordingPresets
-                        compact
-                        value={draft}
-                        onChange={(next) => {
-                           if (!recording) write(next);
-                        }}
-                     />
-                  </div>
-               </Lock>
+               <div className="settings-quality">
+                  <RecordingPresets compact value={draft} onChange={write} />
+               </div>
             );
          case "qualityPreset":
             return (
-               <Lock locked={recording}>
-                  <div className="settings-quality">
-                     <QualityPresets
-                        value={draft}
-                        onChange={(next) => {
-                           if (!recording) write(next);
-                        }}
-                     />
-                  </div>
-               </Lock>
+               <div className="settings-quality">
+                  <QualityPresets value={draft} onChange={write} />
+               </div>
             );
          case "sources":
             return (
@@ -531,15 +514,13 @@ export function Settings({
             );
          case "systemPicker":
             return (
-               <Lock locked={recording}>
-                  <Toggle
-                     icon={ScreenShare}
-                     label={settingCopy.systemPicker.label}
-                     detail={settingCopy.systemPicker.detail}
-                     checked={draft.systemPicker}
-                     onChange={(value) => change("systemPicker", value)}
-                  />
-               </Lock>
+               <Toggle
+                  icon={ScreenShare}
+                  label={settingCopy.systemPicker.label}
+                  detail={settingCopy.systemPicker.detail}
+                  checked={draft.systemPicker}
+                  onChange={(value) => change("systemPicker", value)}
+               />
             );
          case "autoRecord":
             return (
@@ -559,7 +540,6 @@ export function Settings({
                   path={draft.collection}
                   ref={collectionFolder}
                   className="settings-surface"
-                  disabled={filesLocked}
                   navigationHighlighted={collectionHighlighted}
                   onChoose={() => void chooseFolder()}
                   revealDisabled={draft.collection !== state.preferences.collection}
@@ -573,13 +553,12 @@ export function Settings({
                   label={settingCopy.grouping.label}
                   detail={settingCopy.grouping.detail}
                   checked={draft.folderLayout === "application"}
-                  disabled={filesLocked}
                   onChange={(enabled) => change("folderLayout", enabled ? "application" : "flat")}
                />
             );
          case "filename":
             return (
-               <fieldset className="settings-surface settings-filename-row" disabled={filesLocked}>
+               <fieldset className="settings-surface settings-filename-row">
                   <FilenameEditor
                      preset={draft.filenamePreset}
                      value={filenamePattern}
@@ -892,6 +871,10 @@ export function Settings({
             <div className="settings-scroll">
                <header className="settings-heading">
                   <h1>{title}</h1>
+                  <p className="settings-capture-note" data-shown={restartShown || undefined} aria-hidden={!restartShown || undefined}>
+                     <RotateCw size={13} aria-hidden="true" />
+                     <span>Changes here restart capture</span>
+                  </p>
                </header>
                <div className="settings-body">
                   {searching && !results.length && (
@@ -911,16 +894,7 @@ export function Settings({
                message={
                   qualityError ||
                   (!filenameError && !inlineClash && saveError ? `${saveError}${retrying ? " Retrying…" : ""}` : "") ||
-                  (waiting.length
-                     ? waiting.includes("collection") && waiting.length === 1
-                        ? "The new collection folder applies once capture stops and shareables finish."
-                        : "Your capture changes are saved and apply when capture stops."
-                     : "") ||
-                  (lockedShown
-                     ? recording
-                        ? "Stop capturing to change capture or file settings."
-                        : "Finish pending work before changing the collection."
-                     : "")
+                  (waiting.length ? "Where clips are saved changes once clips and shareables finish saving." : "")
                }
                tone={qualityError || (saveError && !filenameError && !inlineClash) ? "error" : "info"}
                action={saveError && !filenameError && !retrying ? <Button onClick={retry}>Retry save</Button> : null}

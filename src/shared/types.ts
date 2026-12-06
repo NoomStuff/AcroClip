@@ -279,6 +279,18 @@ export interface UpdateState {
    path?: string;
    indeterminate?: boolean;
 }
+/** A requested clip, from the shortcut until it lands. The library shows it as a placeholder. */
+export interface SavingClip {
+   id: string;
+   requestedAt: number;
+   /** What it captured, once known. */
+   name: string;
+   icon?: string;
+   /** The capture source's last picture, shown until the clip's own thumbnail is ready. */
+   thumbnail?: string;
+   /** Where it lands, once chosen. The clip that lands has this path. */
+   path?: string;
+}
 export interface AppState {
    storageWarning?: string;
    windowVisible: boolean;
@@ -299,6 +311,8 @@ export interface AppState {
    recorder: RecorderState;
    /** Settings changed while capture kept them from applying. They apply once capture allows. */
    pendingPreferences: Partial<Preferences>;
+   /** Clips asked for that haven't landed in the library yet, oldest first. */
+   savingClips: SavingClip[];
    update: UpdateState;
    version: string;
    platform: string;
@@ -356,7 +370,8 @@ export interface DesktopAPI {
    monitorAudio(enabled: boolean): Promise<string[]>;
    listenAudio(source: string | null): Promise<void>;
    audioDevices(kind?: "input" | "output"): Promise<{ id: string; name: string }[]>;
-   savePreferences(value: Preferences, changedKeys?: Array<keyof Preferences>): Promise<AppState>;
+   /** Refused while it would restart capture, unless `restartCapture` says the user agreed to that. */
+   savePreferences(value: Preferences, changedKeys?: Array<keyof Preferences>, options?: { restartCapture?: boolean }): Promise<AppState>;
    /** Saves what can apply now. Keys capture holds back come back in `deferred`. */
    autosavePreferences(value: Preferences, changedKeys: Array<keyof Preferences>): Promise<AutosaveResult>;
    captureShortcut(enabled: boolean): Promise<void>;

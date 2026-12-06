@@ -1139,3 +1139,56 @@
       animation: none;
    }
 }
+
+/* A clip opened while it saves: the player's own layout, waiting where the picture will be. */
+.viewer-saving .viewer-title h1 {
+   margin-bottom: 3px;
+}
+.viewer-saving-value {
+   width: 54px;
+   height: 12px;
+   align-self: center;
+}
+.viewer-saving .video-stage {
+   flex-direction: column;
+}
+.viewer-saving-picture {
+   position: absolute;
+   inset: 0;
+   width: 100%;
+   height: 100%;
+   object-fit: contain;
+   opacity: 0.3;
+   filter: blur(2px);
+}
+.viewer-saving-status {
+   position: relative;
+   display: grid;
+   justify-items: center;
+   gap: 8px;
+   color: var(--text);
+   font-size: 14px;
+   font-weight: 600;
+   text-align: center;
+   animation: skeleton-reveal 160ms both;
+}
+.viewer-saving-status > svg {
+   color: var(--accent);
+   margin-bottom: 6px;
+}
+.viewer-saving-status > small {
+   color: var(--muted);
+   font-size: 12px;
+   font-weight: 400;
+}
+.viewer-saving-controls {
+   display: flex;
+   align-items: center;
+   height: 76px;
+   padding: 0;
+}
+.viewer-saving-controls > .skeleton {
+   flex: 1;
+   height: 4px;
+   border-radius: 2px;
+}

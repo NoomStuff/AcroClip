@@ -1034,6 +1034,9 @@
 .dock-divider::after {
    display: none;
 }
+/* Hovering a line shows a faint band over everything it moves, and a handle at its middle. Pointing
+   at one arm of the line shrinks the band to that arm. Once a drag starts the band fades, so only the
+   handle follows the pointer. */
 .dock-band,
 .dock-mark,
 .dock-handle {
@@ -1041,15 +1044,15 @@
    border-radius: 3px;
    opacity: 0;
    pointer-events: none;
-   transition:
-      opacity 150ms var(--ease),
-      left 200ms var(--ease),
-      top 200ms var(--ease),
-      width 200ms var(--ease),
-      height 200ms var(--ease);
 }
 .dock-band {
-   background: color-mix(in srgb, var(--accent) 22%, transparent);
+   background: color-mix(in srgb, var(--accent) 16%, transparent);
+   transition:
+      opacity 200ms var(--ease),
+      left 160ms var(--ease),
+      top 160ms var(--ease),
+      width 160ms var(--ease),
+      height 160ms var(--ease);
 }
 .dock-divider.vertical > .dock-band {
    left: 50%;
@@ -1061,33 +1064,51 @@
    height: 2px;
    translate: 0 -50%;
 }
-.dock-mark,
+/* Faint ghosts at each arm's middle show that an arm can move on its own. */
+.dock-mark {
+   translate: -50% -50%;
+   background: #ffffff1c;
+   transition: opacity 150ms var(--ease);
+}
+.dock-divider.vertical > .dock-mark {
+   left: 50%;
+   width: 2px;
+   height: 18px;
+}
+.dock-divider.horizontal > .dock-mark {
+   top: 50%;
+   height: 2px;
+   width: 18px;
+}
 .dock-handle {
    translate: -50% -50%;
+   background: var(--accent);
+   transition:
+      opacity 150ms var(--ease),
+      left 160ms var(--ease),
+      top 160ms var(--ease);
 }
-.dock-divider.vertical > :is(.dock-mark, .dock-handle) {
+.dock-divider.vertical > .dock-handle {
    left: 50%;
    width: 3px;
-   height: 32px;
+   height: 24px;
 }
-.dock-divider.horizontal > :is(.dock-mark, .dock-handle) {
+.dock-divider.horizontal > .dock-handle {
    top: 50%;
    height: 3px;
-   width: 32px;
+   width: 24px;
 }
-.dock-mark {
-   background: #ffffff2e;
+.dock-divider:is(:not([data-settled]), [data-active]) > :is(.dock-band, .dock-handle) {
+   transition: opacity 150ms var(--ease);
 }
-.dock-handle {
-   background: var(--accent);
-   box-shadow: 0 0 0 3px var(--accent-soft);
-}
-.dock-divider:is(:hover, [data-active]) > *,
+.dock-divider:is(:hover, [data-active], [data-lit]) > .dock-band,
+.dock-divider:is(:hover, [data-active]) > .dock-handle,
+.dock-divider:hover > .dock-mark:not([data-picked]),
 :root[data-keyboard] .dock-divider:focus-visible > :is(.dock-band, .dock-handle) {
    opacity: 1;
 }
-.recording-layout[data-resizing] .dock-divider:not([data-active]) > *,
-.recording-layout[data-resizing] .dock-divider[data-active] > .dock-mark,
+.recording-layout[data-resizing] .dock-divider > :is(.dock-band, .dock-mark),
+.recording-layout[data-resizing] .dock-divider:not([data-active]) > .dock-handle,
 .recording-layout[data-resizing] .dock-crossing:not([data-active]) > span,
 .recording-layout:has(.dock-crossing[data-active]) .dock-divider > .dock-handle {
    opacity: 0;
@@ -1106,11 +1127,10 @@
    -webkit-app-region: no-drag;
 }
 .dock-crossing > span {
-   width: 8px;
-   height: 8px;
+   width: 7px;
+   height: 7px;
    border-radius: 50%;
    background: var(--accent);
-   box-shadow: 0 0 0 3px var(--accent-soft);
    opacity: 0;
    scale: 0.5;
    transition:
@@ -1130,9 +1150,17 @@
 .recording-layout[data-dragging="actions"] > .recording-main > .recording-bottom > .capture-actions,
 .recording-layout[data-dragging="sources"] > .source-panel {
    opacity: 0.35;
+   scale: 0.98;
+}
+.recording-layout :is(.preview-surface, .mixer, .capture-actions, .source-panel) {
+   transition:
+      opacity 160ms var(--ease),
+      scale 260ms var(--spring);
 }
 .recording-layout[data-settling] :is(.preview-surface, .mixer, .capture-actions, .source-panel) {
    transition:
+      opacity 160ms var(--ease),
+      scale 260ms var(--spring),
       left 260ms var(--ease),
       top 260ms var(--ease),
       width 260ms var(--ease),
@@ -1145,35 +1173,70 @@
    place-items: center;
    border-radius: 22px;
    corner-shape: squircle;
-   background: color-mix(in srgb, var(--accent) 16%, transparent);
-   box-shadow: inset 0 0 0 2px var(--accent);
+   /* Opaque enough that the panels under it don't compete with the label. */
+   background: color-mix(in srgb, var(--accent) 14%, color-mix(in srgb, var(--base) 72%, transparent));
+   backdrop-filter: blur(10px);
+   box-shadow:
+      inset 0 0 0 2px var(--accent),
+      0 12px 32px #0006;
    pointer-events: none;
+   animation: dock-drop-in 200ms var(--spring);
    transition:
-      left 140ms var(--ease),
-      top 140ms var(--ease),
-      width 140ms var(--ease),
-      height 140ms var(--ease);
+      left 160ms var(--ease),
+      top 160ms var(--ease),
+      width 160ms var(--ease),
+      height 160ms var(--ease);
+}
+@keyframes dock-drop-in {
+   from {
+      opacity: 0;
+      scale: 0.97;
+   }
 }
 .dock-drop > span {
-   padding: 6px 12px;
+   display: flex;
+   align-items: center;
+   gap: 7px;
+   padding: 8px 14px;
    border-radius: 9999px;
    background: var(--raised);
+   box-shadow: 0 4px 14px #0007;
    color: var(--text);
    font-size: 12px;
    font-weight: 650;
 }
+.dock-drop > span > svg {
+   color: var(--accent);
+}
 .dock-chip {
    position: absolute;
    z-index: 9;
-   translate: 12px 12px;
-   padding: 5px 10px;
+   display: flex;
+   align-items: center;
+   gap: 6px;
+   translate: -50% -130%;
+   padding: 6px 12px 6px 9px;
    border-radius: 9999px;
    background: var(--accent);
+   box-shadow: 0 6px 18px #0008;
    color: #17121f;
    font-size: 12px;
    font-weight: 650;
    pointer-events: none;
    white-space: nowrap;
+   animation: dock-chip-in 220ms var(--spring);
+}
+@keyframes dock-chip-in {
+   from {
+      opacity: 0;
+      scale: 0.8;
+   }
+}
+@media (prefers-reduced-motion: reduce) {
+   .dock-drop,
+   .dock-chip {
+      animation: none;
+   }
 }
 
 .mixer[data-vertical] .mixer-scroll {

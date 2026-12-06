@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { WandSparkles, Pencil, Plus, SlidersHorizontal, SlidersVertical, Trash2 } from "lucide-react";
-import type { AdditionalAudioSource, GameCandidate, Preferences } from "../../shared/types";
+import type { AdditionalAudioSource, AppState, GameCandidate, Preferences } from "../../shared/types";
 import { normalizeApplicationLabel } from "../../shared/application-label";
 import { api, describeError, reportFeedback } from "./desktop";
 import { Button, MenuItem, Select } from "./ui";
@@ -16,19 +16,20 @@ export function AdditionalAudio({
    preferences,
    captureKind = preferences.sourceKind,
    captureAvailable = true,
-   active,
    visible,
    issues = {},
    save,
+   saveValue,
 }: {
    preferences: Preferences;
    captureKind?: Preferences["sourceKind"] | "waiting" | undefined;
    captureAvailable?: boolean;
-   active: boolean;
    visible: boolean;
    /** Track problems by audio source id. Source audio uses "capture". */
    issues?: Record<string, string> | undefined;
    save: (patch: Partial<Preferences> | ((current: Preferences) => Partial<Preferences>)) => Promise<void>;
+   /** Saves a whole value and resolves to null when the user backs out of restarting capture for it. */
+   saveValue: (value: Preferences) => Promise<AppState | null>;
 }) {
    const [open, setOpen] = useState(false),
       [editing, setEditing] = useState<string | null>(null),
@@ -44,7 +45,7 @@ export function AdditionalAudio({
    const filtered = preferences.audioSources.find((source) => source.id === filtering);
    const captureName = captureKind === "screen" ? "Desktop" : captureKind === "app" ? "Application" : "Source audio";
    useEffect(() => {
-      if (!open || !visible || active) return;
+      if (!open || !visible) return;
       let cancelled = false;
       setLoading(true);
       setSelected("");
@@ -80,7 +81,7 @@ export function AdditionalAudio({
       return () => {
          cancelled = true;
       };
-   }, [open, kind, visible, active, editing, existing?.deviceId, existing?.executable, existing?.kind, existing?.sourceId]);
+   }, [open, kind, visible, editing, existing?.deviceId, existing?.executable, existing?.kind, existing?.sourceId]);
    const update = (id: string, patch: Partial<AdditionalAudioSource> | ((source: AdditionalAudioSource) => Partial<AdditionalAudioSource>)) =>
       save((current) => ({
          audioSources: current.audioSources.map((source) =>
@@ -113,11 +114,11 @@ export function AdditionalAudio({
          filters: existing?.filters ?? [],
       };
       try {
-         await api.savePreferences({
+         const saved = await saveValue({
             ...preferences,
             audioSources: editing ? preferences.audioSources.map((source) => (source.id === editing ? item : source)) : [...preferences.audioSources, item],
          });
-         setOpen(false);
+         if (saved) setOpen(false);
       } catch (reason) {
          reportFeedback({ kind: "notice", error: true, chip: true, message: describeError(reason) });
       } finally {
@@ -140,7 +141,6 @@ export function AdditionalAudio({
          muted={source.muted}
          volume={source.volume}
          captureLevel={source.kind === "source"}
-         active={active}
          issue={issues[source.kind === "source" ? "capture" : source.id]}
          onEnable={(enabled) => update(source.id, { enabled, muted: false })}
          onMute={() => update(source.id, (current) => ({ muted: !current.muted && current.volume > 0, volume: current.volume > 0 ? current.volume : 1 }))}
@@ -152,7 +152,7 @@ export function AdditionalAudio({
                   <WandSparkles size={15} />
                   Audio filters
                </MenuItem>
-               <MenuItem disabled={active} onClick={() => show(source)}>
+               <MenuItem onClick={() => show(source)}>
                   <Pencil size={15} />
                   Edit source
                </MenuItem>
@@ -160,11 +160,7 @@ export function AdditionalAudio({
                   {vertical ? <SlidersHorizontal size={15} /> : <SlidersVertical size={15} />}
                   {vertical ? "Horizontal mixer" : "Vertical mixer"}
                </MenuItem>
-               <MenuItem
-                  danger
-                  disabled={active}
-                  onClick={() => save((current) => ({ audioSources: current.audioSources.filter((item) => item.id !== source.id) }))}
-               >
+               <MenuItem danger onClick={() => save((current) => ({ audioSources: current.audioSources.filter((item) => item.id !== source.id) }))}>
                   <Trash2 size={15} />
                   Remove source
                </MenuItem>
@@ -178,30 +174,21 @@ export function AdditionalAudio({
             axis={vertical ? "x" : "y"}
             identity={vertical ? "strips" : "rows"}
             items={preferences.audioSources}
-            onReorder={
-               active
-                  ? undefined
-                  : (id, beforeId) =>
-                       save((current) => {
-                          const source = current.audioSources.find((item) => item.id === id);
-                          if (!source) return {};
-                          const audioSources = current.audioSources.filter((item) => item.id !== id);
-                          const index = beforeId === null ? audioSources.length : audioSources.findIndex((item) => item.id === beforeId);
-                          audioSources.splice(index < 0 ? audioSources.length : index, 0, source);
-                          return { audioSources };
-                       })
+            onReorder={(id, beforeId) =>
+               save((current) => {
+                  const source = current.audioSources.find((item) => item.id === id);
+                  if (!source) return {};
+                  const audioSources = current.audioSources.filter((item) => item.id !== id);
+                  const index = beforeId === null ? audioSources.length : audioSources.findIndex((item) => item.id === beforeId);
+                  audioSources.splice(index < 0 ? audioSources.length : index, 0, source);
+                  return { audioSources };
+               })
             }
          >
             {renderRow}
          </MotionList>
          {preferences.audioSources.length < 5 && (
-            <Button
-               className="audio-add"
-               aria-label="Add audio source"
-               disabled={active}
-               data-tooltip={active ? "Stop capturing to add audio sources" : "Add audio source"}
-               onClick={() => show()}
-            >
+            <Button className="audio-add" aria-label="Add audio source" data-tooltip="Add audio source" onClick={() => show()}>
                <Plus size={16} />
             </Button>
          )}
@@ -214,7 +201,7 @@ export function AdditionalAudio({
                close={() => setFiltering(null)}
             />
          )}
-         {open && !active && (
+         {open && (
             <DialogPanel title={editing ? "Edit audio source" : "Add audio source"} close={() => setOpen(false)}>
                <div className="audio-source-form">
                   <Select label="Audio source type" value={kind} onChange={(value) => setKind(value as AdditionalAudioSource["kind"])}>

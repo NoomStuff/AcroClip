@@ -16,6 +16,8 @@ export interface DialogRequest {
    title: string;
    detail?: string;
    confirm: string;
+   /** The label of the button that backs out. */
+   cancel?: string;
    initial?: string;
    /** Tickboxes under the detail. The answer is the ticked IDs, and confirming needs one. */
    choices?: DialogChoice[];
@@ -86,7 +88,7 @@ export function Dialog({ request, close }: { request: DialogRequest; close: () =
             )}
             <div className="dialog-actions">
                <Button type="button" onClick={cancel}>
-                  Cancel
+                  {request.cancel ?? "Cancel"}
                </Button>
                <Button
                   data-dialog-initial={request.initial === undefined && !request.choices ? "" : undefined}
@@ -139,6 +141,7 @@ export function DialogPanel({
             if (node.isConnected || !parent?.isConnected) return;
             snapshot.inert = true;
             snapshot.setAttribute("aria-hidden", "true");
+            snapshot.removeAttribute("role");
             snapshot.setAttribute("data-panel-exit", "");
             snapshot.style.animation = "none";
             snapshot.style.pointerEvents = "none";
@@ -162,7 +165,7 @@ export function DialogPanel({
    }, []);
    const focusable = useCallback(
       () =>
-         [...(card.current?.querySelectorAll<HTMLElement>("button,a[href],input,select,textarea,[tabindex]") ?? [])].filter(
+         [...(backdrop.current?.querySelectorAll<HTMLElement>("button,a[href],input,select,textarea,[tabindex]") ?? [])].filter(
             (node) => node.tabIndex >= 0 && !node.matches(":disabled") && node.getClientRects().length && !node.closest("[inert]")
          ),
       []
@@ -179,48 +182,45 @@ export function DialogPanel({
       <div
          ref={backdrop}
          className="modal-backdrop"
+         role="dialog"
+         aria-modal="true"
+         aria-labelledby={label ? undefined : titleId}
+         aria-label={label}
          onPointerDownCapture={(event) => {
             backdropPointer.current = event.target === event.currentTarget;
          }}
          onClick={(event) => {
             if (event.target === event.currentTarget && backdropPointer.current) close();
          }}
+         onKeyDown={(event) => {
+            if (event.key === "Escape") {
+               event.stopPropagation();
+               close();
+            }
+            if (event.key === "Tab") {
+               const nodes = focusable();
+               const first = nodes[0],
+                  last = nodes.at(-1);
+               if (event.shiftKey && document.activeElement === first) {
+                  event.preventDefault();
+                  last?.focus();
+               } else if (!event.shiftKey && document.activeElement === last) {
+                  event.preventDefault();
+                  first?.focus();
+               }
+            }
+         }}
       >
-         <div
-            ref={card}
-            className={`dialog ${className}`}
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby={label ? undefined : titleId}
-            aria-label={label}
-            onClick={(event) => event.stopPropagation()}
-            onKeyDown={(event) => {
-               if (event.key === "Escape") {
-                  event.stopPropagation();
-                  close();
-               }
-               if (event.key === "Tab") {
-                  const nodes = focusable();
-                  const first = nodes[0],
-                     last = nodes.at(-1);
-                  if (event.shiftKey && document.activeElement === first) {
-                     event.preventDefault();
-                     last?.focus();
-                  } else if (!event.shiftKey && document.activeElement === last) {
-                     event.preventDefault();
-                     first?.focus();
-                  }
-               }
-            }}
-         >
+         <div ref={card} className={`dialog ${className}`} onClick={(event) => event.stopPropagation()}>
             <h2 id={titleId} className={titleHidden ? "visually-hidden" : undefined}>
                {title}
             </h2>
             {children}
-            <IconButton label={closeLabel ?? `Close ${title.toLowerCase()}`} className="dialog-close" onClick={close}>
-               <X size={17} />
-            </IconButton>
          </div>
+         {/* The whole backdrop is the dialog, so the close button can sit outside the card, clear of a panel's own header. */}
+         <IconButton label={closeLabel ?? `Close ${title.toLowerCase()}`} className="dialog-close" onClick={close}>
+            <X size={18} />
+         </IconButton>
       </div>,
       document.fullscreenElement ?? document.body
    );

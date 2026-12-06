@@ -1,21 +1,22 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { useKeyframeScrub } from "./useKeyframeScrub";
-import { useThumbnailImage } from "./useThumbnailImage";
-import type { CSSProperties } from "react";
 import { Clapperboard, Eye, LoaderCircle, MoreHorizontal, Play, Share2, X } from "lucide-react";
-import type { Category, Clip, Job } from "../../shared/types";
+import type { CSSProperties } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { shareableTargetAllowed } from "../../shared/shareable-target";
-import { api, fileDragProps } from "./desktop";
+import type { Category, Clip, Job, SavingClip } from "../../shared/types";
+import { ApplicationIcon } from "./ApplicationIcon";
+import { CategoryMark } from "./CategoryEditor";
+import { defaultClipFile } from "./clip-files";
+import { ClipActions } from "./ClipActions";
 import type { Run } from "./desktop";
+import { api, fileDragProps } from "./desktop";
 import type { Ask } from "./Dialog";
 import { formatSize, formatTime } from "./format";
-import { ApplicationIcon } from "./ApplicationIcon";
-import { IconButton, Menu, MenuItem } from "./ui";
-import { ClipActions } from "./ClipActions";
-import { CategoryMark } from "./CategoryEditor";
 import { TagArrival, useNewTags } from "./tag-arrival";
-import { defaultClipFile } from "./clip-files";
 import type { ContextMenuRequest } from "./ui";
+import { IconButton, Menu, MenuItem } from "./ui";
+import { useKeyframeScrub } from "./useKeyframeScrub";
+import { useThumbnailImage } from "./useThumbnailImage";
+import type { Arrival } from "./saving-clips";
 
 /** The clip's length, which opens up to show the scrubbed position before it while previewing. */
 function Duration({ duration, position }: { duration: number; position: number | null }) {
@@ -71,6 +72,7 @@ export const ClipCard = memo(function ClipCard({
    moveClip,
    run,
    ask,
+   arriving,
 }: {
    clip: Clip;
    collectionRoot: string;
@@ -95,6 +97,8 @@ export const ClipCard = memo(function ClipCard({
    moveClip: (id: string) => void;
    run: Run;
    ask: Ask;
+   /** Set when this clip came from a save the library showed as a placeholder. */
+   arriving: Arrival | undefined;
 }) {
    const shareable = clip.shareables.at(-1);
    // In sidebar order, so a clip's tags always line up the same way.
@@ -107,6 +111,11 @@ export const ClipCard = memo(function ClipCard({
    const rest = watchedAt ?? null;
    const scrub = useKeyframeScrub(clip, clip.duration > 0 && !clip.originalMissing && !job, { eager: rest !== null });
    const thumbnail = useThumbnailImage(clip.thumbnail);
+   const [landing] = useState(() => !!arriving && !arriving.landed);
+   useEffect(() => {
+      if (arriving) arriving.landed = true;
+   }, [arriving]);
+   const stand = landing ? arriving?.thumbnail : undefined;
    const card = useRef<HTMLElement>(null);
    const scrubbing = scrub.position !== null;
    const { setPosition } = scrub;
@@ -143,7 +152,8 @@ export const ClipCard = memo(function ClipCard({
       <article
          ref={card}
          className="clip-card"
-         data-layout-key={clip.id}
+         data-layout-key={arriving?.layoutKey ?? clip.id}
+         data-clip-id={clip.id}
          style={{ "--application-color": applicationColor } as CSSProperties}
          // Anywhere on a grid card scrubs, mapped across the thumbnail's width. A list row is mostly
          // text, so there only the thumbnail itself does.
@@ -181,7 +191,8 @@ export const ClipCard = memo(function ClipCard({
             <div className="clip-thumbnail" data-scrubbing={scrub.shown || undefined} data-same-frame={scrub.same || undefined}>
                {/* Under the thumbnail, which zooms and fades away to reveal it. */}
                <canvas ref={scrub.canvas} className="clip-scrub" aria-hidden="true" />
-               {thumbnail.fallback && (
+               {stand && <img src={stand} alt="" data-ready="" className="arriving-thumbnail" />}
+               {thumbnail.fallback && !stand && (
                   <div className="thumbnail-fallback" data-under={thumbnail.src ? true : undefined}>
                      <Clapperboard size={34} />
                   </div>
@@ -196,10 +207,16 @@ export const ClipCard = memo(function ClipCard({
                      className={clip.height > clip.width ? "portrait-thumbnail" : undefined}
                   />
                )}
+               {landing && (
+                  <span className="viewed-overlay saving-overlay" data-landed="" aria-hidden="true">
+                     <LoaderCircle size={22} className="spin" />
+                     <span>Saving</span>
+                  </span>
+               )}
                {rest !== null && (
-                  <span className="watched-overlay">
+                  <span className="viewed-overlay">
                      <Eye size={26} aria-hidden="true" />
-                     <span>Just watched</span>
+                     <span>Just viewed</span>
                   </span>
                )}
                {clip.duration > 0 && <Duration duration={clip.duration} position={shownTime} />}
@@ -227,7 +244,7 @@ export const ClipCard = memo(function ClipCard({
                      </>
                   ) : (
                      <>
-                        {showSource && clip.source.trim() && clip.source.trim().toLowerCase() !== "unknown" && (
+                        {showSource && !["", "unknown", "desktop"].includes(clip.source.trim().toLowerCase()) && (
                            <>
                               <span className="clip-source-label">
                                  {clip.applicationId && appIcon && <ApplicationIcon src={appIcon} size={14} />}
@@ -335,5 +352,36 @@ export function ClipPlaceholder({ index }: { index: number }) {
             <span className="skeleton" />
          </span>
       </div>
+   );
+}
+
+/** A clip still saving, in the card's layout. Opening it shows the player, which plays the clip once it lands. */
+export function SavingCard({ saving, open }: { saving: SavingClip; open: (saving: SavingClip) => void }) {
+   const name = saving.name || "New clip";
+   return (
+      <article className="clip-card saving-card" data-layout-key={`saving:${saving.id}`}>
+         <button className="clip-open" onClick={() => open(saving)} aria-label={`Open ${name}, still saving`}>
+            <div className="clip-thumbnail">
+               {saving.thumbnail ? <img src={saving.thumbnail} alt="" data-ready="" /> : <span className="saving-card-shimmer skeleton" aria-hidden="true" />}
+               <span className="viewed-overlay saving-overlay">
+                  <LoaderCircle size={22} className="spin" aria-hidden="true" />
+                  <span>Saving</span>
+               </span>
+            </div>
+            <div className="clip-card-info">
+               <h3>{name}</h3>
+               <p>
+                  <span className="clip-source-label">
+                     {saving.icon && <ApplicationIcon src={saving.icon} size={14} />}
+                     <span>Just now</span>
+                  </span>
+               </p>
+            </div>
+            <span className="clip-file-facts">
+               <span />
+               <span>Saving</span>
+            </span>
+         </button>
+      </article>
    );
 }

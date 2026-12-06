@@ -160,6 +160,7 @@ try {
       jobs: [],
       recorder: { ...stoppedRecorder },
       pendingPreferences: {},
+      savingClips: [],
       update: { state: "idle", version: "", progress: 0, message: "" },
       version: "benchmark",
       platform: process.platform,

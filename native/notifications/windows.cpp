@@ -7,6 +7,7 @@
 #include <psapi.h>
 #include <shlobj.h>
 #include <shlwapi.h>
+#include <shellscalingapi.h>
 #include <algorithm>
 using std::min;
 using std::max;
@@ -352,6 +353,25 @@ void paint() {
   SelectObject(dc, previous); DeleteObject(dib); DeleteDC(dc);
 }
 
+// The banner shows on the screen being captured, so it stays put while focus moves between
+// monitors. Without a capture target it follows the foreground window as before.
+HMONITOR bannerMonitor(const json &input, HWND foreground) {
+  auto target = input.find("target");
+  if (target != input.end() && target->is_object()) {
+    if (target->contains("window") && (*target)["window"].is_string()) {
+      HWND captured = reinterpret_cast<HWND>(uintptr_t(std::strtoull((*target)["window"].get_ref<const std::string &>().c_str(), nullptr, 10)));
+      if (captured && IsWindow(captured)) return MonitorFromWindow(captured, MONITOR_DEFAULTTONEAREST);
+    }
+    if (target->contains("bounds") && (*target)["bounds"].is_object()) {
+      const auto &bounds = (*target)["bounds"];
+      const int x = bounds.value("x", 0), y = bounds.value("y", 0);
+      RECT rect{x, y, x + std::max(1, bounds.value("width", 1)), y + std::max(1, bounds.value("height", 1))};
+      return MonitorFromRect(&rect, MONITOR_DEFAULTTONEAREST);
+    }
+  }
+  return MonitorFromWindow(foreground, MONITOR_DEFAULTTOPRIMARY);
+}
+
 LRESULT CALLBACK events(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
   if (message == metricsMessage) {
     PROCESS_MEMORY_COUNTERS memory{sizeof(PROCESS_MEMORY_COUNTERS)};
@@ -415,15 +435,17 @@ LRESULT CALLBACK events(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
     if (input->contains("proofPath") && (*input)["proofPath"].is_string())
       proofPath = wide(input->value("proofPath", ""));
     lifetime = error ? 6500 : 3200;
-    delete input;
     HWND foreground = GetForegroundWindow();
+    HMONITOR screen = bannerMonitor(*input, foreground);
+    delete input;
     foregroundAtNotice = foreground;
     shownReported = false;
     MONITORINFO monitor{sizeof(MONITORINFO)};
-    GetMonitorInfo(MonitorFromWindow(foreground, MONITOR_DEFAULTTOPRIMARY), &monitor);
+    GetMonitorInfo(screen, &monitor);
     area = monitor.rcWork;
     area.right = monitor.rcMonitor.right;
-    scale = float(foreground ? GetDpiForWindow(foreground) : GetDpiForSystem()) / 96.f;
+    UINT dpiX = 96, dpiY = 96;
+    scale = float(GetDpiForMonitor(screen, MDT_EFFECTIVE_DPI, &dpiX, &dpiY) == S_OK ? dpiX : GetDpiForSystem()) / 96.f;
     BOOL animations = TRUE;
     SystemParametersInfo(SPI_GETCLIENTAREAANIMATION, 0, &animations, 0);
     animate = animations != FALSE;

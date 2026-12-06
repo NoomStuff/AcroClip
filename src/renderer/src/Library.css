@@ -27,7 +27,8 @@
    position: absolute;
    z-index: -1;
    inset: 0 0 -40px;
-   background: color-mix(in srgb, var(--surface) 80%, transparent);
+   /* Solid at the top edge, so what scrolls under fades out into the panel instead of showing through. */
+   background: linear-gradient(to bottom, var(--surface) 10px, color-mix(in srgb, var(--surface) 80%, transparent) 64px);
    backdrop-filter: blur(6px);
    mask-image: linear-gradient(to bottom, #000 0%, #000e 30%, #000a 50%, #0005 70%, #0001 88%, transparent 100%);
    pointer-events: none;
@@ -146,7 +147,7 @@
    z-index: -1;
    /* Overscan into the divider so the blur has no hard vertical edge. */
    inset: calc(-1 * var(--library-overlay-inset)) calc(-1 * var(--library-overlay-inset)) -80px calc(-1 * var(--library-overlay-inset) - 24px);
-   background: color-mix(in srgb, var(--base) 68%, transparent);
+   background: linear-gradient(to bottom, var(--base) 10px, color-mix(in srgb, var(--base) 68%, transparent) 72px);
    backdrop-filter: blur(6px);
    mask-image:
       linear-gradient(to bottom, #000 0%, #000e 20%, #000a 40%, #0005 65%, #0001 85%, transparent 100%), linear-gradient(to right, transparent, #000 32px);
@@ -201,11 +202,11 @@
    align-items: center;
 }
 .library-tools .search-input {
-   box-shadow: var(--overlay-shadow);
+   box-shadow: 0 1px 2px #0005;
 }
 /* Icon buttons have no surface of their own, so the shadow sits on the glyph. */
 .library-heading .icon-button > svg {
-   filter: drop-shadow(0 1px 2px #000) drop-shadow(0 0 8px #000c);
+   filter: drop-shadow(0 1px 2px #0008);
 }
 
 .library-view-menu {
@@ -589,7 +590,7 @@
 }
 
 /* Over the frame the player was left at: dimmed, and labelled until the pointer comes back to scrub. */
-.watched-overlay {
+.viewed-overlay {
    position: absolute;
    inset: 0;
    display: flex;
@@ -608,18 +609,18 @@
    pointer-events: none;
    transition: opacity 260ms var(--ease);
 }
-.watched-overlay svg {
+.viewed-overlay svg {
    filter: drop-shadow(0 1px 2px #000000cc) drop-shadow(0 0 6px #00000080);
 }
-.clip-grid[data-view="list"] .watched-overlay {
+.clip-grid[data-view="list"] .viewed-overlay {
    gap: 2px;
    font-size: 10px;
 }
-.clip-grid[data-view="list"] .watched-overlay > svg {
+.clip-grid[data-view="list"] .viewed-overlay > svg {
    width: 18px;
    height: 18px;
 }
-.clip-card:hover .watched-overlay {
+.clip-card:hover .viewed-overlay {
    opacity: 0;
 }
 
@@ -1201,4 +1202,42 @@
 }
 .library-results[data-emptied] {
    opacity: 0;
+}
+
+/* A clip still saving: the card's frame with a breathing thumbnail, so the real card drops into its place. */
+.saving-card .clip-thumbnail {
+   --skeleton-color: var(--surface);
+}
+.saving-card-shimmer {
+   position: absolute;
+   inset: 0;
+   border-radius: inherit;
+}
+/* A save shows the source's last picture under the same veil as Just viewed. Once the clip lands, its
+   card keeps that picture underneath, lifts the veil, and fades its own thumbnail in over it. */
+.clip-card:hover .saving-overlay {
+   opacity: 1;
+}
+.saving-overlay > svg {
+   color: var(--accent);
+}
+.saving-overlay[data-landed] {
+   animation: saving-landed 320ms var(--ease) 80ms forwards;
+}
+@keyframes saving-landed {
+   to {
+      opacity: 0;
+   }
+}
+.clip-thumbnail img.arriving-thumbnail {
+   position: absolute;
+   inset: 0;
+}
+.clip-thumbnail:has(> .arriving-thumbnail) > img:not(.arriving-thumbnail) {
+   transition:
+      opacity 320ms var(--ease),
+      transform 350ms var(--ease);
+}
+.saving-card .clip-card-info p {
+   color: var(--subtle);
 }

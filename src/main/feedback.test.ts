@@ -115,6 +115,12 @@ it("starts the helper ahead of the first banner and reuses it", () => {
    expect(mocks.spawn).toHaveBeenCalledOnce();
    expect(child.stdin.write).toHaveBeenCalledOnce();
 });
+it("tells the helper which screen is captured with every banner", () => {
+   const { feedback, child } = helper();
+   feedback.locate = () => ({ output: "DP-2" });
+   feedback.show("Clip saved");
+   expect(JSON.parse(String(vi.mocked(child.stdin.write).mock.calls[0]![0]))).toMatchObject({ message: "Clip saved", target: { output: "DP-2" } });
+});
 it("falls back on a display timeout even if the helper is alive", () => {
    fakeTimers();
    const { feedback, child } = helper();

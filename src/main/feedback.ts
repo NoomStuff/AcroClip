@@ -5,6 +5,18 @@ import { createInterface } from "node:readline";
 import { linuxRecorderEnvironment } from "./linux-runtime";
 import { nativeImage, Notification } from "electron";
 
+/**
+ * What is being captured, so the banner shows on that screen and stays there while focus moves.
+ * A window's native handle, a screen's bounds in physical pixels, a macOS display ID, or a Wayland
+ * output's connector.
+ */
+export interface BannerTarget {
+   window?: string;
+   bounds?: { x: number; y: number; width: number; height: number };
+   display?: string;
+   output?: string;
+}
+
 export interface FeedbackDetails {
    completed?: boolean;
    replay?: boolean;
@@ -53,6 +65,8 @@ export class Feedback {
    private readonly onWarning: (message: string) => void;
    private readonly icon: string;
    private readonly artwork: string;
+   /** Asked for each banner. Without a target the helper uses the screen in use, as before. */
+   locate: () => BannerTarget | undefined = () => undefined;
    constructor(executable: string, onWarning: (message: string) => void, icon: string) {
       this.executable = executable;
       this.onWarning = onWarning;
@@ -113,7 +127,7 @@ export class Feedback {
                this.visible = null;
             }
             child.stdin.write(
-               `${JSON.stringify({ id, message: message.slice(0, 4000), error, saving, ...details, sound: process.platform === "linux" ? undefined : details.sound, artwork: details.recordingStatus ? "" : artwork || this.artwork, artworkIcon: details.artworkIcon === true || !artwork })}\n`
+               `${JSON.stringify({ id, message: message.slice(0, 4000), error, saving, ...details, target: this.locate(), sound: process.platform === "linux" ? undefined : details.sound, artwork: details.recordingStatus ? "" : artwork || this.artwork, artworkIcon: details.artworkIcon === true || !artwork })}\n`
             );
             return;
          } catch (failure) {

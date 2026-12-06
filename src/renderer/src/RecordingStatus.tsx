@@ -21,6 +21,9 @@ import {
 import { closePinned, glide, pillTargets, popIn, sweepOut } from "./notification-motion";
 import { NotificationIcon } from "./NotificationToast";
 
+/** The share of the replay ring the fill can cover. The rest is the gap where the oldest footage rolls off. */
+const ringArc = 0.92;
+
 export function RecordingStatus({ state, audioMessage = "" }: { state: AppState | null; audioMessage?: string }) {
    const [sources, setSources] = useState<CaptureSource[]>([]);
    const sourceId = state?.recorder.sourceId;
@@ -128,7 +131,7 @@ export function RecordingStatus({ state, audioMessage = "" }: { state: AppState 
                   <span className="status-divider" />
                   <svg
                      className={`buffer-ring${fill >= 1 ? " rolling" : ""}`}
-                     style={{ animationDuration: `${Math.max(1, capacity) / 0.94}s` }}
+                     style={{ animationDuration: `${Math.max(1, capacity) / ringArc}s` }}
                      viewBox="0 0 20 20"
                      role="img"
                      aria-label={`Replay memory ${Math.round(fill * 100)}% full${fill >= 1 ? ", rolling" : ""}`}
@@ -145,8 +148,8 @@ export function RecordingStatus({ state, audioMessage = "" }: { state: AppState 
                         strokeOpacity={fill > 0 ? 1 : 0}
                         strokeLinecap="round"
                         pathLength="100"
-                        strokeDasharray="94 100"
-                        strokeDashoffset={94 * (1 - fill)}
+                        strokeDasharray={`${ringArc * 100} 100`}
+                        strokeDashoffset={ringArc * 100 * (1 - fill)}
                      />
                   </svg>
                   <span className="tabular">{formatTime(available)} available</span>

@@ -87,6 +87,14 @@
          {
             "to": "icons/icon.ico",
             "from": "build/icon.ico"
+         },
+         {
+            "to": "icons/icon-recording.png",
+            "from": "build/icon-recording.png"
+         },
+         {
+            "to": "icons/recording-overlay.png",
+            "from": "build/recording-overlay.png"
          }
       ],
       "win": {
