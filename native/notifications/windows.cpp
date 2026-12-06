@@ -353,8 +353,8 @@ void paint() {
   SelectObject(dc, previous); DeleteObject(dib); DeleteDC(dc);
 }
 
-// The banner shows on the screen being captured, so it stays put while focus moves between
-// monitors. Without a capture target it follows the foreground window as before.
+// A new banner shows on the screen being captured. Without a capture target it follows the
+// foreground window as before.
 HMONITOR bannerMonitor(const json &input, HWND foreground) {
   auto target = input.find("target");
   if (target != input.end() && target->is_object()) {
@@ -436,16 +436,19 @@ LRESULT CALLBACK events(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
       proofPath = wide(input->value("proofPath", ""));
     lifetime = error ? 6500 : 3200;
     HWND foreground = GetForegroundWindow();
-    HMONITOR screen = bannerMonitor(*input, foreground);
+    // A banner keeps the screen it appeared on until it hides, so its updates never jump between monitors.
+    if (!wasVisible) {
+      HMONITOR screen = bannerMonitor(*input, foreground);
+      MONITORINFO monitor{sizeof(MONITORINFO)};
+      GetMonitorInfo(screen, &monitor);
+      area = monitor.rcWork;
+      area.right = monitor.rcMonitor.right;
+      UINT dpiX = 96, dpiY = 96;
+      scale = float(GetDpiForMonitor(screen, MDT_EFFECTIVE_DPI, &dpiX, &dpiY) == S_OK ? dpiX : GetDpiForSystem()) / 96.f;
+    }
     delete input;
     foregroundAtNotice = foreground;
     shownReported = false;
-    MONITORINFO monitor{sizeof(MONITORINFO)};
-    GetMonitorInfo(screen, &monitor);
-    area = monitor.rcWork;
-    area.right = monitor.rcMonitor.right;
-    UINT dpiX = 96, dpiY = 96;
-    scale = float(GetDpiForMonitor(screen, MDT_EFFECTIVE_DPI, &dpiX, &dpiY) == S_OK ? dpiX : GetDpiForSystem()) / 96.f;
     BOOL animations = TRUE;
     SystemParametersInfo(SPI_GETCLIENTAREAANIMATION, 0, &animations, 0);
     animate = animations != FALSE;

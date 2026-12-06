@@ -771,13 +771,11 @@ public:
         }).detach();
       }
     }
-    // A layer surface can't change outputs, so a capture that moved to another screen starts a new one there.
-    wl_output *wanted = targetOutput(banner.target);
-    if (surface && wanted != surfaceOutput) hide();
     // Each notice reports "shown" again once the compositor presents a frame of it.
     awaitingPresent = true;
     if (surface) return;
-    surfaceOutput = wanted;
+    // The surface lives until the banner hides, so the banner keeps the output it appeared on.
+    surfaceOutput = targetOutput(banner.target);
     surface = wl_compositor_create_surface(compositor);
     frameReportsShown = false;
     wl_surface_add_listener(surface, &surfaceListener, this);
@@ -1164,7 +1162,8 @@ public:
 
   void show(Banner &banner) override {
     current = &banner;
-    place();
+    // A banner keeps the monitor it appeared on until it hides, so its updates never jump between screens.
+    if (!shown) place();
     if (!shown) {
       XMapRaised(display, window);
       shown = true;

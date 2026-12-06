@@ -287,8 +287,12 @@ final class Feedback {
         reducedMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         if reducedMotion { view.textTransition = false }
         lifetime = view.failure ? 6.5 : 3.2
-        guard let screen = capturedScreen(data["target"] as? [String: Any])
-            ?? NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main else { return }
+        // A banner keeps the screen it appeared on until it hides, so its updates never jump between displays.
+        if !wasVisible || bannerScreen.map({ !NSScreen.screens.contains($0) }) ?? true {
+            bannerScreen = capturedScreen(data["target"] as? [String: Any])
+                ?? NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main
+        }
+        guard let screen = bannerScreen else { return }
         let area = screen.visibleFrame
         target = NSRect(x: screen.frame.maxX - 420, y: area.maxY - 136, width: 420, height: 128)
         panel.setFrame(target, display: false)
@@ -306,7 +310,8 @@ final class Feedback {
         if tracking { metrics("entry") }
         tick()
     }
-    /// The screen showing what is captured, so the banner stays there while the pointer moves to another one.
+    var bannerScreen: NSScreen?
+    /// The screen showing what is captured, so a new banner appears there rather than where the pointer is.
     func capturedScreen(_ captured: [String: Any]?) -> NSScreen? {
         guard let captured = captured else { return nil }
         if let window = (captured["window"] as? String).flatMap({ UInt32($0) }),

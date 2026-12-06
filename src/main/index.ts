@@ -79,7 +79,7 @@ import {
 } from "./startup";
 import { spawn, spawnSync } from "node:child_process";
 import { pendingExitDecision } from "./lifecycle";
-import { Feedback, type FeedbackDetails } from "./feedback";
+import { Feedback, type BannerTarget, type FeedbackDetails } from "./feedback";
 import { captureErrorReport, feedbackRequest, routeNotice, type NoticeKind, type NoticeSurface } from "./notice-routing";
 import { RecordingNotices, type RecordingNoticeKind } from "./recording-notices";
 import { SaveFailure } from "./save-failure";
@@ -431,8 +431,19 @@ const updates = new Updates(
    (message) => log(message)
 );
 const feedback = new Feedback(helperPath("acroclip-notifier"), (message) => log(message), iconPath());
+/** The last place capture showed, so a banner just after it stops lands where the capture's banners were. */
+let lastBannerTarget: { target: BannerTarget; at: number } | null = null;
+function noteBannerTarget(): BannerTarget | undefined {
+   const target = captureActive() ? captureBannerTarget() : undefined;
+   if (target) lastBannerTarget = { target, at: Date.now() };
+   return target;
+}
 feedback.locate = () => {
-   if (!captureActive()) return undefined;
+   const target = noteBannerTarget();
+   if (!target && lastBannerTarget && Date.now() - lastBannerTarget.at < 10_000) return lastBannerTarget.target;
+   return target;
+};
+function captureBannerTarget(): BannerTarget | undefined {
    const id = bufferedCaptureSource(recorder.status).id ?? "";
    const [kind, handle = ""] = id.split(":");
    if (kind === "window" && /^\d+$/.test(handle)) return { window: handle };
@@ -442,7 +453,7 @@ feedback.locate = () => {
    const source = captureSources.cached.find((item) => item.id === id);
    if (process.platform === "darwin") return source?.displayId ? { display: source.displayId } : undefined;
    return source?.bounds ? { bounds: source.bounds } : undefined;
-};
+}
 const recordingStatus: Record<RecordingNoticeKind, NonNullable<FeedbackDetails["recordingStatus"]>> = {
    "recording-starting": "starting",
    "recording-progress": "starting",
@@ -1050,6 +1061,8 @@ function showWindowCapturing(window: BrowserWindow) {
    else if (process.platform !== "darwin") window.setIcon(appIcon(iconsCapturing ? "icon-recording.png" : "icon.png"));
 }
 function updateTray() {
+   // The recorder reports here about once a second while capturing, which keeps the last target fresh for the stop banner.
+   noteBannerTarget();
    showTrayStatus?.(recorder.status, !!startingCapture);
 }
 async function ensureMicrophoneAccess(value: Preferences): Promise<void> {
