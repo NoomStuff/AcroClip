@@ -121,7 +121,7 @@ test("Listen is one direct default-output toggle and survives gain changes with 
       expect((await page.evaluate(() => window.acroClip.state())).recorder.state).toBe("recording");
       await page.getByRole("button", { name: "Settings", exact: true }).click();
       await page.locator(".settings-sidebar").getByRole("button", { name: "Recording", exact: true }).click();
-      await expect(page.getByRole("combobox", { name: "Resolution limit", exact: true })).toBeDisabled();
+      await expect(page.getByRole("combobox", { name: "Resolution limit", exact: true })).toBeEnabled();
       await page.locator(".settings-sidebar").getByRole("button", { name: "Clips", exact: true }).click();
       await expect(page.getByRole("group", { name: "Shareable size choices", exact: true }).getByRole("button", { name: "Custom", exact: true })).toBeEnabled();
       expect((await page.evaluate(() => window.acroClip.state())).recorder.state).toBe("recording");
