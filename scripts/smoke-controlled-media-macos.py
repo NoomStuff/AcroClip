@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import platform
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -24,6 +25,12 @@ def run(binary, args):
     except subprocess.CalledProcessError as error:
         print(error.stderr.decode(errors="replace"), file=sys.stderr, flush=True)
         raise
+
+def first_frame(binary, clip):
+    output = subprocess.run([str(binary), "-hide_banner", "-nostdin", "-threads", "1", "-i", str(clip), "-map", "0:v:0", "-frames:v", "1", "-vf", "showinfo", "-f", "null", "-"], capture_output=True, timeout=120, check=True).stderr.decode(errors="replace")
+    found = re.search(r"fmt:(\S+) .*? s:(\S+) .*?checksum:([0-9A-F]+) plane_checksum:\[([0-9A-F ]+)\]", output)
+    assert found, output
+    return found.groups()
 
 fixtures = [
     ("h264-aac.mp4", "libx264", "aac", ["-preset", "ultrafast"]),
@@ -48,10 +55,9 @@ for name, video, audio, options in fixtures:
     run(controlled, ["-i", str(clip), "-map", "0:v:0", "-frames:v", "1", "-c:v", "png", "-y", str(png)])
     assert png.stat().st_size > 0, f"No PNG thumbnail: {name}"
     # Decoders are bit-exact, but swscale's conversion to RGB changes between FFmpeg releases.
-    # Comparing frames in the decoder's own format keeps a reference update from failing this.
-    video_stream = next(stream for stream in info["streams"] if stream.get("codec_type") == "video")
-    pixels = [run(binary, ["-i", str(clip), "-map", "0:v:0", "-frames:v", "1", "-pix_fmt", video_stream["pix_fmt"], "-f", "rawvideo", "pipe:1"]) for binary in (reference, controlled)]
-    assert pixels[0] == pixels[1], f"Decoded first frame differs: {name}"
+    # showinfo checksums the frame as the decoder returned it, before any conversion.
+    pixels = [first_frame(binary, clip) for binary in (reference, controlled)]
+    assert pixels[0] == pixels[1], f"Decoded first frame differs: {name} {pixels}"
     results.append({"format": name, "duration": duration, "fullDecode": True, "firstFrameMatches": True})
     print(f"Passed {name}", flush=True)
 verification = directory / "verification"
