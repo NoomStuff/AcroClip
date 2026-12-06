@@ -7,6 +7,7 @@ import {
    linuxAutostart,
    linuxDesktopIdentity,
    linuxDesktopName,
+   linuxDevelopmentDesktopIdentity,
    linuxStartup,
    removeLinuxDesktopIdentity,
    systemdExec,
@@ -46,6 +47,22 @@ describe("Linux packaged portal identity", () => {
       await writeFile(file, "[Desktop Entry]\nName=My custom launcher\n");
       removeLinuxDesktopIdentity(directory);
       expect(await readFile(file, "utf8")).toBe("[Desktop Entry]\nName=My custom launcher\n");
+   });
+   it("gives a development run a hidden entry only while nothing has installed AcroClip", async () => {
+      const [own, system] = await Promise.all([mkdtemp(join(tmpdir(), "acroclip-desktop-")), mkdtemp(join(tmpdir(), "acroclip-desktop-"))]);
+      const file = join(own, "applications", linuxDesktopName);
+      await mkdir(join(system, "applications"), { recursive: true });
+      await writeFile(join(system, "applications", linuxDesktopName), "[Desktop Entry]\nName=AcroClip\n");
+      linuxDevelopmentDesktopIdentity([own, system], "/dev/electron", ["/dev/app"], "/dev/app/build/icon.png");
+      await expect(access(file)).rejects.toThrow();
+      linuxDevelopmentDesktopIdentity([own], "/dev/electron", ["/dev/app"], "/dev/app/build/icon.png");
+      const entry = await readFile(file, "utf8");
+      expect(entry).toContain("Icon=/dev/app/build/icon.png");
+      expect(entry).toContain("NoDisplay=true");
+      linuxDesktopIdentity(own, "/apps/AcroClip.AppImage", join(system, "applications", linuxDesktopName));
+      expect(await readFile(file, "utf8")).toContain('Exec="/apps/AcroClip.AppImage"');
+      linuxDevelopmentDesktopIdentity([own], "/dev/electron", ["/dev/app"], "/dev/app/build/icon.png");
+      expect(await readFile(file, "utf8")).toContain('Exec="/apps/AcroClip.AppImage"');
    });
    it("rejects paths that inject desktop entry keys", async () => {
       const directory = await mkdtemp(join(tmpdir(), "acroclip-desktop-"));

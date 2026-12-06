@@ -1,5 +1,5 @@
 import { notificationDelivery, type NotificationAction, type NotificationPreferences } from "../shared/notifications";
-import type { NoticeOptions } from "../shared/types";
+import type { BannerOpen, NoticeOptions } from "../shared/types";
 import type { RecordingNoticeKind } from "./recording-notices";
 
 /**
@@ -38,6 +38,10 @@ const feedbackSounds: Partial<Record<NoticeKind, string>> = {
    "recording-stopped": "capture-off.wav",
    "critical-error": "critical-error.wav",
 };
+/** Capture banners open the Capture page. Saves name their clip where they are sent, and the rest only bring the app up. */
+export function bannerOpen(kind: NoticeKind): BannerOpen | undefined {
+   return kind.startsWith("recording-") || kind.startsWith("game-") ? { page: "recording" } : undefined;
+}
 /** Every shipped feedback sound, for packaging checks. */
 export const feedbackSoundFiles: readonly string[] = [...new Set(Object.values(feedbackSounds))];
 

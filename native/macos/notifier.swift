@@ -67,6 +67,14 @@ final class FeedbackView: NSView {
     var saving = false
     var phase = 0.0
     override var isOpaque: Bool { false }
+    var onClick: (() -> Void)?
+    /// The card inside the shadow margin. Clicks on the shadow do nothing.
+    let card = NSRect(x: 20, y: 20, width: 400, height: 88)
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func mouseUp(with event: NSEvent) {
+        if card.contains(convert(event.locationInWindow, from: nil)) { onClick?() }
+    }
+    override func resetCursorRects() { addCursorRect(card, cursor: .pointingHand) }
     override func draw(_ dirtyRect: NSRect) {
         let padding = AffineTransform(translationByX: 12, byY: 12)
         (padding as NSAffineTransform).concat()
@@ -213,13 +221,21 @@ final class Feedback {
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = false
-        panel.ignoresMouseEvents = true
+        panel.ignoresMouseEvents = false
         panel.hidesOnDeactivate = false
         panel.isFloatingPanel = true
         panel.worksWhenModal = true
         panel.level = .statusBar
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         // sharingType.none does not exclude windows from modern macOS capture.
+        view.onClick = { [weak self] in self?.clicked() }
+    }
+    func clicked() {
+        guard panel.isVisible, let id = messageID else { return }
+        panel.orderOut(nil)
+        timer?.invalidate(); timer = nil
+        emit(["event": "clicked", "id": id])
+        metrics("hidden")
     }
     func metrics(_ event: String, requestID: String? = nil) {
         var result: [String: Any] = [
@@ -287,7 +303,12 @@ final class Feedback {
         reducedMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         if reducedMotion { view.textTransition = false }
         lifetime = view.failure ? 6.5 : 3.2
-        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main else { return }
+        // A banner keeps the screen it appeared on until it hides, so its updates never jump between displays.
+        if !wasVisible || bannerScreen.map({ !NSScreen.screens.contains($0) }) ?? true {
+            bannerScreen = capturedScreen(data["target"] as? [String: Any])
+                ?? NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main
+        }
+        guard let screen = bannerScreen else { return }
         let area = screen.visibleFrame
         target = NSRect(x: screen.frame.maxX - 420, y: area.maxY - 136, width: 420, height: 128)
         panel.setFrame(target, display: false)
@@ -304,6 +325,26 @@ final class Feedback {
         if !wasVisible { view.backgroundOffset = reducedMotion ? 0 : 408; view.contentOffset = reducedMotion ? 0 : 96 }
         if tracking { metrics("entry") }
         tick()
+    }
+    var bannerScreen: NSScreen?
+    /// The screen showing what is captured, so a new banner appears there rather than where the pointer is.
+    func capturedScreen(_ captured: [String: Any]?) -> NSScreen? {
+        guard let captured = captured else { return nil }
+        if let window = (captured["window"] as? String).flatMap({ UInt32($0) }),
+           let info = (CGWindowListCopyWindowInfo([.optionIncludingWindow], CGWindowID(window)) as? [[String: Any]])?.first,
+           let dictionary = info[kCGWindowBounds as String] as? NSDictionary,
+           let bounds = CGRect(dictionaryRepresentation: dictionary as CFDictionary),
+           let primary = NSScreen.screens.first {
+            // Window bounds count down from the top of the primary screen. Screen frames count up from its bottom.
+            let center = NSPoint(x: bounds.midX, y: primary.frame.maxY - bounds.midY)
+            if let screen = NSScreen.screens.first(where: { $0.frame.contains(center) }) { return screen }
+        }
+        if let display = (captured["display"] as? String).flatMap({ UInt32($0) }) {
+            return NSScreen.screens.first {
+                ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value == display
+            }
+        }
+        return nil
     }
     func tick() {
         let elapsed = ProcessInfo.processInfo.systemUptime - started

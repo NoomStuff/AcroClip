@@ -57,6 +57,22 @@ export function linuxDesktopIdentity(dataDirectory: string, executable: string, 
    }
 }
 /**
+ * Docks find a window's icon through the entry named after its app ID. A development run gets a
+ * hidden one when neither a package nor an AppImage has installed AcroClip, and leaves theirs alone.
+ */
+export function linuxDevelopmentDesktopIdentity(dataDirectories: readonly string[], executable: string, args: string[], icon: string): void {
+   const [own, ...system] = dataDirectories;
+   if (!own || [own, ...system].some((directory) => ownsDesktopEntry(join(directory, "applications", linuxDesktopName)) !== "missing")) return;
+   if (/[\r\n\0]/.test(icon)) throw new Error("The app path can't be used for desktop integration.");
+   const directory = join(own, "applications");
+   mkdirSync(directory, { recursive: true });
+   writeFileSync(
+      join(directory, linuxDesktopName),
+      `[Desktop Entry]\nType=Application\nName=AcroClip (development)\nExec=${desktopExec(executable, args)}\nIcon=${icon}\nNoDisplay=true\nTerminal=false\nStartupWMClass=dev.acroclip.app\n${managedMarker}\n`,
+      { flag: "wx" }
+   );
+}
+/**
  * A distro package installs its own entry under /usr/share. The user's copy from an earlier AppImage
  * would shadow it and start the old AppImage, and one written for /opt would outlive an uninstall.
  */

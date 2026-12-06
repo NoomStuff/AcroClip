@@ -27,7 +27,7 @@ import {
    ZoomIn,
    ZoomOut,
 } from "lucide-react";
-import type { AppState, Category, Clip } from "../../shared/types";
+import type { AppState, Category, Clip, SavingClip } from "../../shared/types";
 import type { Ask } from "./Dialog";
 import { clipDragType, readCollectionDrag } from "./clip-drag";
 import { useThumbnailSize } from "./useThumbnailSize";
@@ -59,7 +59,9 @@ import { bindingFor, formatBinding } from "../../shared/shortcuts";
 import { dailyLine, emptyTitles, noMatchTitle } from "./empty-flavor";
 import type { Run } from "./desktop";
 import { ApplicationIcon } from "./ApplicationIcon";
-import { ClipCard, ClipPlaceholder } from "./ClipCard";
+import { ClipCard, ClipPlaceholder, SavingCard } from "./ClipCard";
+import { pendingSaves, useArrivals } from "./saving-clips";
+import { useDirectionalContent } from "./useDirectionalContent";
 import { FolderCard } from "./FolderCard";
 import { FolderTree } from "./FolderTree";
 import { categoryColors, categoryStyle } from "./category-color";
@@ -94,7 +96,8 @@ type LibraryItem =
    | { type: "folder"; key: string; path: string }
    | { type: "group"; key: string; group: ClipGroup; open: boolean }
    | { type: "clip"; key: string; clip: Clip }
-   | { type: "pending"; key: string; index: number };
+   | { type: "pending"; key: string; index: number }
+   | { type: "saving"; key: string; saving: SavingClip };
 const itemKey = (item: LibraryItem) => item.key;
 const itemKind = (item: LibraryItem): GridItemKind => (item.type === "group" ? "header" : item.type === "pending" ? "placeholder" : "card");
 
@@ -127,15 +130,18 @@ export function Library({
    run,
    ask,
    openClip,
+   openSaving,
    justWatched,
    openSettings,
    openGames,
 }: {
-   state: Pick<AppState, "clips" | "folders" | "applicationIcons" | "categories" | "collectionStatus" | "jobs" | "preferences" | "platform">;
+   state: Pick<AppState, "clips" | "folders" | "applicationIcons" | "categories" | "collectionStatus" | "jobs" | "preferences" | "platform" | "savingClips">;
    visible?: boolean;
    run: Run;
    ask: Ask;
    openClip: (clip: Clip, queue?: PlayQueue, options?: { trim: true } | { play: number }) => void;
+   /** Opens the player on a clip that is still saving. */
+   openSaving: (saving: SavingClip) => void;
    justWatched: JustWatched | null;
    openSettings: () => void;
    openGames: () => void;
@@ -372,6 +378,22 @@ export function Library({
       }
    }, [sectionOrder]);
    const sections = useMemo(() => orderLibrarySections(populatedSections, sectionOrder), [populatedSections, sectionOrder]);
+   // Pages in sidebar order, so moving to one further down slides the content up, like Settings. Folders follow the tree.
+   const pageOrder = useMemo(
+      () => [
+         "all",
+         ...sections.flatMap((section) =>
+            section.id === "tags"
+               ? state.categories.map((category) => `category:${category.id}`)
+               : section.id === "applications"
+                 ? sources.map((source) => `source:${source.id}`)
+                 : ["", ...folders].sort().map((path) => `folder:${path}`)
+         ),
+      ],
+      [sections, state.categories, sources, folders]
+   );
+   const content = useRef<HTMLDivElement>(null);
+   useDirectionalContent(content, filter, pageOrder.indexOf(filter), visible, collectionRoot, "y");
    const [collapsedSections, setCollapsedSections] = useState<string[]>(() => {
       try {
          // Folders start folded, since the folder tree is long and the filters above it are what most visits need.
@@ -505,8 +527,22 @@ export function Library({
    const remainingSlots = discovering && !query && discoveredCount !== undefined ? Math.max(0, discoveredCount - clips.length) : 0;
    const showPlaceholders = discovering && !clips.length && !childFolders.length && !query;
    const grid = useRef<HTMLDivElement>(null);
+   const arrivals = useArrivals(state.savingClips, state.clips, state.platform);
+   // A clip on its way shows where it will land among ungrouped clips sorted by time, so it never jumps when it arrives.
+   const saving = useMemo(
+      () =>
+         filter === "all" && folderPath === null && !query && sort.field === "date" && !groups.length
+            ? pendingSaves(state.savingClips, state.clips, state.platform).map((item): LibraryItem => ({
+                 type: "saving",
+                 key: `saving:${item.id}`,
+                 saving: item,
+              }))
+            : [],
+      [filter, folderPath, query, sort.field, groups.length, state.savingClips, state.clips, state.platform]
+   );
    const items = useMemo(() => {
       const result: LibraryItem[] = childFolders.map((path) => ({ type: "folder", key: `folder:${path}`, path }));
+      if (!sort.reversed) result.push(...[...saving].reverse());
       const card = (clip: Clip): LibraryItem => ({ type: "clip", key: clip.id, clip });
       if (groups.length)
          for (const group of groups) {
@@ -515,9 +551,10 @@ export function Library({
             if (open) for (const clip of group.clips) result.push(card(clip));
          }
       else for (const clip of clips) result.push(card(clip));
+      if (sort.reversed) result.push(...saving);
       for (let index = 0; index < remainingSlots; index++) result.push({ type: "pending", key: `pending:${index}`, index });
       return result;
-   }, [childFolders, groups, foldedKeys, clips, remainingSlots]);
+   }, [childFolders, groups, foldedKeys, clips, remainingSlots, saving, sort.reversed]);
    // A search that finds nothing keeps the last results for one fade, so they leave under the message instead of vanishing.
    const [heldItems, setHeldItems] = useState(items);
    const nextHeld = items.length || !query ? items : heldItems;
@@ -564,6 +601,8 @@ export function Library({
          </h2>
       ) : item.type === "pending" ? (
          <ClipPlaceholder key={item.key} index={item.index} />
+      ) : item.type === "saving" ? (
+         <SavingCard key={item.key} saving={item.saving} open={openSaving} />
       ) : (
          renderClip(item.clip)
       );
@@ -587,6 +626,7 @@ export function Library({
          trimClip={trimFromView}
          categories={state.categories}
          watchedAt={justWatched?.clipId === clip.id ? justWatched.position : undefined}
+         arriving={arrivals.get(clip.id)}
          moveClip={moveClip}
          run={run}
          ask={ask}
@@ -605,7 +645,7 @@ export function Library({
    // The player may have moved on through the queue, so bring the clip it ended on into view.
    useLayoutEffect(() => {
       if (!visible || !justWatched) return;
-      scrollArea.current?.querySelector(`[data-layout-key="${CSS.escape(justWatched.clipId)}"]`)?.scrollIntoView({ block: "nearest" });
+      scrollArea.current?.querySelector(`[data-clip-id="${CSS.escape(justWatched.clipId)}"]`)?.scrollIntoView({ block: "nearest" });
    }, [visible, justWatched]);
    // A new tag remembers the clip it was started from, if any, and lands on it.
    const [editingCategory, setEditingCategory] = useState<Category | { clipId: string | undefined } | null>(null);
@@ -648,7 +688,7 @@ export function Library({
          else if (id === "copyClipFile") {
             // Selected text keeps its usual copy.
             if (window.getSelection()?.toString()) return;
-            const focused = document.activeElement?.closest<HTMLElement>(".clip-card[data-layout-key]")?.dataset["layoutKey"];
+            const focused = document.activeElement?.closest<HTMLElement>(".clip-card[data-clip-id]")?.dataset["clipId"];
             const clip = clips.find((item) => item.id === focused);
             const file = clip && defaultClipFile(clip);
             if (file)
@@ -921,7 +961,7 @@ export function Library({
             </div>
          </aside>
          <PaneDivider label="Library sidebar width" pane={sidebar} />
-         <div className="library-content" style={{ "--grid-thumbnail-size": `${thumbnailSizes.grid}px` } as CSSProperties}>
+         <div className="library-content" ref={content} style={{ "--grid-thumbnail-size": `${thumbnailSizes.grid}px` } as CSSProperties}>
             <header className="library-heading" ref={headingElement}>
                <div>
                   <div className="library-title-line">

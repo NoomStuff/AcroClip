@@ -4,7 +4,7 @@ import { stoppedRecorder } from "../shared/defaults";
 import type { RecorderState } from "../shared/types";
 
 vi.mock("electron", () => ({ Menu: { buildFromTemplate: (items: Electron.MenuItemConstructorOptions[]) => items } }));
-const actions = { open: vi.fn(), toggleRecording: vi.fn(), saveClip: vi.fn(), exit: vi.fn() };
+const actions = { open: vi.fn(), toggleRecording: vi.fn(), saveClip: vi.fn(), exit: vi.fn(), showCapturing: vi.fn() };
 function update(status: RecorderState) {
    const tooltip = vi.fn();
    trayStatus({ setToolTip: tooltip, setContextMenu: vi.fn() }, actions)(status, false);
@@ -34,5 +34,14 @@ describe("actual tray status", () => {
       update({ ...stoppedRecorder, state: "recording", availableSeconds: 2 }, true);
       update({ ...stoppedRecorder, state: "waiting", message: "Waiting for game" }, false);
       expect(menu).toHaveBeenCalledTimes(3);
+   });
+   it("swaps the icons only when capture starts or stops", () => {
+      const showCapturing = vi.fn();
+      const update = trayStatus({ setToolTip: vi.fn(), setContextMenu: vi.fn() }, { ...actions, showCapturing });
+      update(stoppedRecorder, false);
+      update({ ...stoppedRecorder, state: "recording", availableSeconds: 1 }, false);
+      update({ ...stoppedRecorder, state: "recording", availableSeconds: 2 }, false);
+      update(stoppedRecorder, false);
+      expect(showCapturing.mock.calls).toEqual([[false], [true], [false]]);
    });
 });

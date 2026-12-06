@@ -18,6 +18,7 @@ function snapshot(): AppState {
       jobs: [],
       recorder: { ...stoppedRecorder },
       pendingPreferences: {},
+      savingClips: [],
       update: { state: "idle", version: "", progress: 0, message: "" },
       version: "test",
       platform: "win32",

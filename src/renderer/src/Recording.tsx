@@ -1,25 +1,27 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { AppWindow, Circle, CirclePause, CircleStop, Clapperboard, Gamepad2, LoaderCircle, Monitor, RefreshCw, ScreenShare } from "lucide-react";
 import type { CSSProperties } from "react";
-import { useApplicationColors } from "./useApplicationColors";
-import { AppWindow, Clapperboard, Circle, CirclePause, CircleStop, Gamepad2, LoaderCircle, Monitor, RefreshCw, ScreenShare } from "lucide-react";
-import type { AppState, CaptureSource, GameCandidate, Preferences, RecordingCapabilities, SourceKind } from "../../shared/types";
-import { api, describeError, reportFeedback } from "./desktop";
-import { Button, ContextHeader, Empty, Field, Segmented, Select } from "./ui";
-import type { Run } from "./desktop";
-import { DockGrip, DockOverlay, useDock } from "./DockLayout";
-import { panelMinimum } from "./dock-layout";
-import { useSourcePreview } from "./useSourcePreview";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { portalWindowId, previewCaptureSource, selectedCaptureSource, sourceChoices } from "../../shared/capture-policy";
 import { bindingFor, formatBinding } from "../../shared/shortcuts";
-import { SelectionIndicator } from "./SelectionIndicator";
-import { MotionList } from "./MotionList";
-import { useDirectionalContent } from "./useDirectionalContent";
+import type { AppState, CaptureSource, GameCandidate, Preferences, RecordingCapabilities, SourceKind } from "../../shared/types";
+import { AdditionalAudio } from "./AdditionalAudio";
 import { ApplicationIcon } from "./ApplicationIcon";
 import { AudioListening } from "./AudioListening";
-import { AdditionalAudio } from "./AdditionalAudio";
-import { useVerticalMixer } from "./useVerticalMixer";
-import { SharedSource } from "./SharedSource";
-import { portalWindowId, selectedCaptureSource, sourceChoices, previewCaptureSource } from "../../shared/capture-policy";
 import { autoCapturePresentation } from "./auto-capture-presentation";
+import type { Run } from "./desktop";
+import { api, describeError, reportFeedback } from "./desktop";
+import { panelMinimum } from "./dock-layout";
+import { DockGrip, DockOverlay, useDock } from "./DockLayout";
+import { MotionList } from "./MotionList";
+import { SelectionIndicator } from "./SelectionIndicator";
+import { SharedSource } from "./SharedSource";
+import { Button, ContextHeader, Empty, Field, Segmented, Select } from "./ui";
+import { useApplicationColors } from "./useApplicationColors";
+import { useDirectionalContent } from "./useDirectionalContent";
+import { useSourcePreview } from "./useSourcePreview";
+import { useVerticalMixer } from "./useVerticalMixer";
+import { savePreferencesConfirmed } from "./capture-restart";
+import type { Ask } from "./Dialog";
 
 // The source list loads once per session. Its skeleton has as many rows as the list had last time, so the
 // panel keeps its height when the sources arrive.
@@ -51,6 +53,7 @@ export function Recording({
    run,
    pulse,
    openGames,
+   ask,
 }: {
    state: Pick<AppState, "preferences" | "recorder" | "platform">;
    visible: boolean;
@@ -59,6 +62,7 @@ export function Recording({
    run: Run;
    pulse: number;
    openGames: () => void;
+   ask: Ask;
 }) {
    const layout = useRef<HTMLDivElement>(null);
    const sourceContent = useRef<HTMLDivElement>(null);
@@ -83,6 +87,14 @@ export function Recording({
    const [pulsing, setPulsing] = useState(false);
    const latestPreferences = useRef(state.preferences);
    latestPreferences.current = state.preferences;
+   const recorderState = useRef(state.recorder.state);
+   recorderState.current = state.recorder.state;
+   /** Saves a whole value, asking first if it restarts capture. Null when the user backed out. */
+   const saveValue = async (value: Preferences) => {
+      const next = await savePreferencesConfirmed(latestPreferences.current, value, recorderState.current, ask);
+      if (next) latestPreferences.current = next.preferences;
+      return next;
+   };
    const writes = useRef(Promise.resolve());
    const pendingPreferences = useRef<Array<Partial<Preferences> | ((current: Preferences) => Partial<Preferences>)>>([]);
    const writingPreferences = useRef(false);
@@ -316,8 +328,7 @@ export function Recording({
                   await run(async () => {
                      let value = latestPreferences.current;
                      for (const patch of patches) value = { ...value, ...(typeof patch === "function" ? patch(value) : patch) };
-                     const next = await api.savePreferences(value);
-                     latestPreferences.current = next.preferences;
+                     await saveValue(value);
                   });
                }
             } finally {
@@ -456,8 +467,8 @@ export function Recording({
                               aria-hidden={!previewPaused || undefined}
                            >
                               <CirclePause size={30} />
-                              <h3>Preview paused to save resources</h3>
-                              <p>{active ? "Capture keeps running. Click to resume." : "Click to resume."}</p>
+                              <h3>{active ? "You're still capturing!" : "Preview paused"}</h3>
+                              <p>{"This preview is paused to save resources."}</p>
                            </div>
                         )}
                         {preview.status === "error" && (
@@ -515,10 +526,10 @@ export function Recording({
                               captureKind={captureAudioKind}
                               captureAvailable={captureAvailable}
                               preferences={state.preferences}
-                              active={active || state.recorder.state === "starting"}
                               visible={live}
                               issues={state.recorder.audioIssues}
                               save={preferences}
+                              saveValue={saveValue}
                            />
                         </AudioListening>
                      </div>

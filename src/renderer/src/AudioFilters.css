@@ -10,11 +10,15 @@
    height: min(420px, calc(100dvh - 120px));
 }
 
+/* Pressed tabs spring back slightly larger than they are. The gutter keeps that from adding a
+   horizontal scrollbar or clipping the row. */
 .audio-filters-list,
 .audio-filter-settings {
    min-width: 0;
    min-height: 0;
-   overflow-y: auto;
+   overflow: hidden auto;
+   margin-inline: -6px;
+   padding-inline: 6px;
 }
 
 .audio-filters-list {
@@ -38,21 +42,8 @@
 }
 
 /* A SidebarTab like the Library rows: the row selects and drags, actions appear on hover. */
-.audio-filter[data-disabled] > .sidebar-item > :is(svg, .sidebar-label) {
+.audio-filter[data-disabled] > .sidebar-item > .sidebar-label {
    opacity: 0.45;
-}
-
-.audio-filter-state {
-   flex-shrink: 0;
-   padding: 1px 6px;
-   border-radius: 6px;
-   corner-shape: squircle;
-   background: #ffffff0d;
-   font-size: 10px;
-   font-weight: 650;
-   letter-spacing: 0.04em;
-   text-transform: uppercase;
-   color: var(--subtle);
 }
 
 .audio-filter-actions-popup {
@@ -61,6 +52,11 @@
 
 .audio-filter-add-popup {
    width: 210px;
+}
+
+.audio-filter-settings .empty {
+   min-height: 0;
+   flex: 1;
 }
 
 .audio-filter-add > .icon-button {
@@ -81,13 +77,12 @@
    min-width: 0;
 }
 
-/* Sits on the sidebar heading's title line, clear of the close button. */
+/* Sits on the sidebar heading's title line. */
 .audio-filter-settings-header {
    display: flex;
    align-items: center;
    gap: 12px;
    min-height: 28px;
-   margin-right: 40px;
 }
 
 .audio-filter-settings-header h3 {
@@ -124,13 +119,6 @@
 
 .audio-filter-parameter > .segmented {
    justify-self: start;
-}
-
-.audio-filter-none {
-   margin: auto 0;
-   align-self: center;
-   color: var(--subtle);
-   font-size: 12px;
 }
 
 .icon-button.mixer-channel-filters {

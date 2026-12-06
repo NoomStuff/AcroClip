@@ -3,7 +3,8 @@ import { dirname } from "node:path";
 import { randomUUID } from "node:crypto";
 import type { Preferences } from "../shared/types";
 import { defaultPreferences } from "../shared/defaults";
-import { audioTopology, migrateAudioSources } from "../shared/audio-model";
+import { migrateAudioSources } from "../shared/audio-model";
+export { requiresCaptureRestart } from "../shared/capture-restart";
 import type { AdditionalAudioSource } from "../shared/types";
 import { applyRecordingPreset } from "../shared/recording-presets";
 import { preferencesSchema } from "../shared/validation";
@@ -145,14 +146,14 @@ export async function writePreferences(path: string, value: Preferences): Promis
 /** What capture is doing while a settings change applies. */
 export interface PreferenceCapture {
    starting: boolean;
-   /** Changes that rebuild the recorder must wait while this is true. */
+   /** Changes that rebuild the recorder restart capture while this is true. */
    running: boolean;
-   /** The collection folder can't change while capture, saves or shareables are in progress. */
+   /** Where clips land can't change while saves or shareables are in progress. */
    busy: boolean;
 }
 /**
- * Which edited keys can apply with capture as it is, and which must wait. Keys apply in order, so a
- * key only waits when adding it to the ones before would need capture to stop.
+ * Which edited keys can apply now, and which must wait. Changes that rebuild the recorder apply by
+ * restarting capture, so only where clips land waits, for saves and shareables to finish.
  */
 export function splitHeldPreferences(
    current: Preferences,
@@ -161,30 +162,12 @@ export function splitHeldPreferences(
    capture: PreferenceCapture
 ): { applied: Array<keyof Preferences>; deferred: Array<keyof Preferences> } {
    if (capture.starting) return { applied: [], deferred: [...keys] };
-   const held = (next: Preferences) => (capture.running && requiresCaptureRestart(current, next)) || (next.collection !== current.collection && capture.busy);
    const applied: Array<keyof Preferences> = [];
    const deferred: Array<keyof Preferences> = [];
    for (const key of keys) {
-      if (held(merge([...applied, key]))) deferred.push(key);
+      const next = merge([...applied, key]);
+      if (capture.busy && (next.collection !== current.collection || next.folderLayout !== current.folderLayout)) deferred.push(key);
       else applied.push(key);
    }
    return { applied, deferred };
-}
-export function requiresCaptureRestart(a: Preferences, b: Preferences): boolean {
-   return (
-      a.clipSeconds !== b.clipSeconds ||
-      a.quality !== b.quality ||
-      a.resolutionLimit !== b.resolutionLimit ||
-      a.customWidth !== b.customWidth ||
-      a.customHeight !== b.customHeight ||
-      a.customFPS !== b.customFPS ||
-      a.customCQ !== b.customCQ ||
-      a.allowSoftwareEncoder !== b.allowSoftwareEncoder ||
-      a.systemPicker !== b.systemPicker ||
-      a.replayMemoryMB !== b.replayMemoryMB ||
-      a.microphoneDevice !== b.microphoneDevice ||
-      a.captureAudio !== b.captureAudio ||
-      (a.overlapClips === "trim") !== (b.overlapClips === "trim") ||
-      audioTopology(a) !== audioTopology(b)
-   );
 }
