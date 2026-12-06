@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, RefObject } from "react";
-import { GripHorizontal } from "lucide-react";
+import { ArrowLeftRight, GripHorizontal, PanelsTopLeft } from "lucide-react";
 import {
    defaultDock,
    dividerLimits,
@@ -88,6 +88,8 @@ export function useDock(container: RefObject<HTMLElement | null>, minimums: Pane
    const [drag, setDrag] = useState<Drag | null>(null);
    const [resizing, setResizing] = useState<DockDivider[]>([]);
    const [settling, setSettling] = useState(false);
+   /** Divider keys a hovered or focused crossing would move, so their lines show it. */
+   const [lit, setLit] = useState<readonly string[]>([]);
    const [announcement, setAnnouncement] = useState("");
    /** The divider a key press moved, so focus can follow it when its line is rebuilt. */
    const focusAfter = useRef<string | null>(null);
@@ -144,6 +146,8 @@ export function useDock(container: RefObject<HTMLElement | null>, minimums: Pane
       drag,
       resizing,
       settling,
+      lit,
+      setLit,
       style(panel: DockPanel): CSSProperties {
          const rect = placed?.panels[panel];
          if (!rect) return { visibility: "hidden" };
@@ -337,40 +341,43 @@ export function DockGrip({ dock, panel, label }: { dock: Dock; panel: DockPanel;
 
 const arrowEdges: Record<string, DockEdge> = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "top", ArrowDown: "bottom" };
 const arrows: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
-/** How far along a line the pointer may sit from an arm's middle and still pick out just that arm. */
-const armReach = 24;
 const armKey = (arm: DockSegment) => `${arm.divider.path.join(".")}:${arm.divider.index}:${arm.piece}`;
 const spanOf = (axis: DockAxis, rect: Rect): [number, number] => (axis === "row" ? [rect.y, rect.y + rect.height] : [rect.x, rect.x + rect.width]);
 
 /**
- * A straight line of dividers. It moves as one, so a grid shows one handle per line. Pointing at the
- * middle of one arm slides the handle over to it, and that arm then moves on its own.
+ * A straight line of dividers. It moves as one, so a grid shows one handle per line. The handle slides
+ * to whichever is nearest the pointer, the line's middle or one arm's, and that arm then moves on its own.
  */
 function DockLineHandle({ dock, line }: { dock: Dock; line: DockLine }) {
+   // Kept after the pointer leaves, so the handle fades out where it was instead of sliding home.
    const [picked, setPicked] = useState<number | null>(null);
+   // Set a frame after the pointer arrives. Until then the handle only fades, so it never slides in from where it last was.
+   const [settled, setSettled] = useState(false);
+   const settle = useRef(0);
+   useEffect(() => () => cancelAnimationFrame(settle.current), []);
    const upright = line.axis === "row";
    const [start, end] = spanOf(line.axis, line.rect);
    const middles = line.arms.map((arm) => {
       const [from, to] = spanOf(line.axis, arm.rect);
       return (from + to) / 2;
    });
+   /** The arm under the pointer, when its middle is nearer than the line's. Otherwise the whole line. */
    const pick = (clientX: number, clientY: number): number | null => {
       if (line.arms.length < 2) return null;
       const pointer = dock.pointerIn(clientX, clientY);
       const at = upright ? pointer.y : pointer.x;
-      const centre = Math.abs(at - (start + end) / 2);
-      let best: number | null = null;
-      middles.forEach((middle, index) => {
-         const distance = Math.abs(at - middle);
-         if (distance < armReach && distance < centre && (best === null || distance < Math.abs(at - middles[best]!))) best = index;
+      const under = line.arms.findIndex((arm) => {
+         const [from, to] = spanOf(line.axis, arm.rect);
+         return at >= from && at <= to;
       });
-      return best;
+      return under >= 0 && Math.abs(at - middles[under]!) < Math.abs(at - (start + end) / 2) ? under : null;
    };
    const moving = line.arms.filter((arm) => dock.resizing.some((divider) => sameDivider(divider, arm.divider)));
    const dividers = lineDividers(line);
    const info = dock.describe(dividers);
    const size = dividers[0]!.sizes[dividers[0]!.index]!;
-   const shown = moving.length ? moving : picked === null ? line.arms : [line.arms[picked]!];
+   const lit = dividers.some((divider) => dock.lit.includes(dividerKey(divider)));
+   const shown = moving.length ? moving : lit || picked === null ? line.arms : [line.arms[picked]!];
    const from = Math.min(...shown.map((arm) => spanOf(line.axis, arm.rect)[0])) - start;
    const to = Math.max(...shown.map((arm) => spanOf(line.axis, arm.rect)[1])) - start;
    const along = (offset: number, length: number): CSSProperties => (upright ? { top: offset, height: length } : { left: offset, width: length });
@@ -388,9 +395,24 @@ function DockLineHandle({ dock, line }: { dock: Dock; line: DockLine }) {
          className={`pane-divider dock-divider ${upright ? "vertical" : "horizontal"}`}
          data-dividers={dividers.map(dividerKey).join(" ")}
          data-active={moving.length > 0 || undefined}
+         data-lit={lit || undefined}
+         data-settled={settled || undefined}
          style={{ position: "absolute", left: line.rect.x, top: line.rect.y, width: line.rect.width, height: line.rect.height }}
-         onPointerMove={(event) => setPicked(pick(event.clientX, event.clientY))}
-         onPointerLeave={() => setPicked(null)}
+         onPointerMove={(event) => {
+            setPicked(pick(event.clientX, event.clientY));
+            if (settled || settle.current) return;
+            settle.current = requestAnimationFrame(() => {
+               settle.current = requestAnimationFrame(() => setSettled(true));
+            });
+         }}
+         onPointerLeave={() => {
+            cancelAnimationFrame(settle.current);
+            settle.current = 0;
+            setSettled(false);
+         }}
+         onFocus={(event) => {
+            if (!event.currentTarget.matches(":hover")) setPicked(null);
+         }}
          onKeyDown={(event) => {
             const [x, y] = arrows[event.key] ?? [0, 0];
             if (!(upright ? x : y)) return;
@@ -406,7 +428,14 @@ function DockLineHandle({ dock, line }: { dock: Dock; line: DockLine }) {
          }}
       >
          <span className="dock-band" style={along(from, to - from)} />
-         {line.arms.length > 1 && middles.map((middle, index) => <span key={index} className="dock-mark" style={at(middle - start)} />)}
+         {line.arms.length > 1 && (
+            <>
+               <span className="dock-mark" data-picked={picked === null || undefined} style={at((end - start) / 2)} />
+               {middles.map((middle, index) => (
+                  <span key={index} className="dock-mark" data-picked={picked === index || undefined} style={at(middle - start)} />
+               ))}
+            </>
+         )}
          <span className="dock-handle" style={at((from + to) / 2)} />
       </div>
    );
@@ -420,6 +449,8 @@ function DockCrossingHandle({ dock, crossing }: { dock: Dock; crossing: DockCros
    const moving = [crossing.upright, crossing.flat].every((line) =>
       line.arms.some((arm) => dock.resizing.some((divider) => sameDivider(divider, arm.divider)))
    );
+   const light = () => dock.setLit([crossing.upright, crossing.flat].flatMap(lineDividers).map(dividerKey));
+   const unlight = () => dock.setLit([]);
    return (
       <div
          role="separator"
@@ -428,6 +459,10 @@ function DockCrossingHandle({ dock, crossing }: { dock: Dock; crossing: DockCros
          className="dock-crossing"
          data-active={moving || undefined}
          style={{ left: rect.x + rect.width / 2, top: rect.y + rect.height / 2 }}
+         onPointerEnter={light}
+         onPointerLeave={unlight}
+         onFocus={light}
+         onBlur={unlight}
          onKeyDown={(event) => {
             const [x, y] = arrows[event.key] ?? [0, 0];
             if (!x && !y) return;
@@ -496,10 +531,14 @@ export function DockOverlay({ dock }: { dock: Dock }) {
                      data-swap={drop.side === "center" || undefined}
                      style={{ left: drop.preview.x, top: drop.preview.y, width: drop.preview.width, height: drop.preview.height }}
                   >
-                     <span>{dropLabel(drop.target, drop.side)}</span>
+                     <span>
+                        {drop.side === "center" ? <ArrowLeftRight size={14} aria-hidden="true" /> : <PanelsTopLeft size={14} aria-hidden="true" />}
+                        {dropLabel(drop.target, drop.side)}
+                     </span>
                   </div>
                )}
-               <div className="dock-chip" style={{ left: dock.drag.x, top: dock.drag.y }}>
+               <div className="dock-chip" style={{ left: `clamp(64px, ${dock.drag.x}px, calc(100% - 64px))`, top: Math.max(40, dock.drag.y) }}>
+                  <GripHorizontal size={13} strokeWidth={2.4} aria-hidden="true" />
                   {panelLabel[dock.drag.panel]}
                </div>
             </>

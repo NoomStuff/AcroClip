@@ -25,6 +25,7 @@ test("Audio filters add, adjust, reorder, disable, persist and remove per source
       await page.getByRole("menuitem", { name: "Audio filters", exact: true }).click();
       const dialog = page.getByRole("dialog", { name: "Microphone filters" });
       await expect(dialog).toBeVisible();
+      await expect(dialog.getByText("Add a filter to get started", { exact: true })).toBeVisible();
       for (const kind of ["Noise suppression", "Gain"]) {
          await dialog.getByRole("button", { name: "Add filter", exact: true }).click();
          await page.getByRole("menuitem", { name: kind, exact: true }).click();
@@ -37,6 +38,17 @@ test("Audio filters add, adjust, reorder, disable, persist and remove per source
       await expect.poll(async () => (await filters())[1]?.settings["db"]).toBe(-6);
       await dialog.getByRole("button", { name: "Gain", exact: true }).focus();
       await page.keyboard.press("Alt+ArrowUp");
+      await expect.poll(async () => (await filters()).map((item) => item.kind)).toEqual(["gain", "noise-suppression"]);
+      // The menu moves a filter through the chain too, and the eye turns one off without opening it.
+      // Right after a reorder the rows are still moving, so the row's own menu opens from a right-click.
+      await dialog.getByRole("button", { name: "Noise suppression", exact: true }).click({ button: "right" });
+      await page.getByRole("menuitem", { name: "Move earlier", exact: true }).click();
+      await expect.poll(async () => (await filters()).map((item) => item.kind)).toEqual(["noise-suppression", "gain"]);
+      await dialog.getByRole("button", { name: "Turn off Noise suppression", exact: true }).click();
+      await expect.poll(async () => (await filters()).map((item) => item.enabled)).toEqual([false, true]);
+      await dialog.getByRole("button", { name: "Turn on Noise suppression", exact: true }).click();
+      await dialog.getByRole("button", { name: "Gain", exact: true }).click({ button: "right" });
+      await page.getByRole("menuitem", { name: "Move earlier", exact: true }).click();
       await expect.poll(async () => (await filters()).map((item) => item.kind)).toEqual(["gain", "noise-suppression"]);
       // Right-click opens the same actions as the row menu.
       await dialog.getByRole("button", { name: "Noise suppression", exact: true }).click({ button: "right" });
@@ -67,7 +79,7 @@ test("Audio filters add, adjust, reorder, disable, persist and remove per source
          await page.getByRole("menuitem", { name: "Remove filter", exact: true }).click();
       }
       await expect.poll(async () => (await filters()).length).toBe(0);
-      await expect(dialog.getByText("No filters", { exact: true })).toBeVisible();
+      await expect(dialog.getByText("Add a filter to get started", { exact: true })).toBeVisible();
       await page.keyboard.press("Escape");
       await expect(page.getByRole("button", { name: /^Microphone filters/ })).toHaveCount(0);
    } finally {

@@ -4,7 +4,8 @@ import type { StartRequest } from "./Viewer";
 import { Clapperboard, LibraryBig, Play, Minus, Settings as Gear, Square, Video, X } from "lucide-react";
 import { PageBoundary } from "./PageBoundary";
 import { AppLogo } from "./AppLogo";
-import type { AppEvent, AppState, Clip, NoticeOptions } from "../../shared/types";
+import type { AppEvent, AppState, BannerOpen, Clip, NoticeOptions, SavingClip } from "../../shared/types";
+import { landedClip } from "./saving-clips";
 import { applyStatePatch } from "../../shared/state-patch";
 import { SelectionIndicator } from "./SelectionIndicator";
 import { api, describeError } from "./desktop";
@@ -120,6 +121,8 @@ export function App() {
    const [dialog, setDialog] = useState<DialogRequest | null>(null);
    const [shortcutSheet, setShortcutSheet] = useState(false);
    const [clipPulse, setClipPulse] = useState(0);
+   // A clicked desktop banner, followed once the window has a snapshot to find it in.
+   const [bannerOpen, setBannerOpen] = useState<BannerOpen | null>(null);
    const run: Run = useCallback(async (action, options) => {
       try {
          await action();
@@ -170,6 +173,7 @@ export function App() {
             else void api.state().then(publish, () => undefined);
          }
          if (event.type === "clip-action") setClipPulse((value) => value + 1);
+         if (event.type === "open") setBannerOpen(event.open);
          if (event.type === "notice" && event.message) notify(noticeInput(event));
          if (event.type === "notice-clear") clearNotification(event.key);
       });
@@ -230,7 +234,10 @@ export function App() {
       window.addEventListener("keydown", key);
       return () => window.removeEventListener("keydown", key);
    }, [shortcutPreferences, mac, page, setPage]);
-   const clip = useMemo(() => (selected === null ? state?.clips[0] : state?.clips.find((item) => item.id === selected)), [state?.clips, selected]);
+   // A clip opened while it was still saving. The player waits for it, and `lost` says its save never landed.
+   const [awaiting, setAwaiting] = useState<{ saving: SavingClip; lost: boolean } | null>(null);
+   const selectedClip = useMemo(() => (selected === null ? state?.clips[0] : state?.clips.find((item) => item.id === selected)), [state?.clips, selected]);
+   const clip = awaiting ? undefined : selectedClip;
    // The library view a clip was opened from, frozen for previous and next.
    const [queue, setQueue] = useState<PlayQueue | null>(null);
    // A clip the player should start playing as soon as it loads, such as the next one in a queue.
@@ -240,6 +247,7 @@ export function App() {
    const queueLookup = useMemo(() => (viewerOpen && allClips ? resolveQueue(allClips, queue, readLibraryView().sort) : null), [viewerOpen, allClips, queue]);
    const position = useMemo(() => (clip && queueLookup ? queueLookup(clip) : null), [clip, queueLookup]);
    const stepClip = useCallback((value: Clip, play: boolean) => {
+      setAwaiting(null);
       setSelected(value.id);
       setAutoplay(play ? value.id : null);
    }, []);
@@ -254,6 +262,7 @@ export function App() {
    const [startRequest, setStartRequest] = useState<StartRequest | null>(null);
    const openClip = useCallback(
       (value: Clip, from?: PlayQueue, options?: { trim: true } | { play: number }) => {
+         setAwaiting(null);
          setSelected(value.id);
          setQueue(from ?? null);
          setAutoplay(options && "play" in options ? value.id : null);
@@ -263,7 +272,51 @@ export function App() {
       },
       [setPage]
    );
+   const openSaving = useCallback(
+      (saving: SavingClip) => {
+         setAwaiting({ saving, lost: false });
+         setQueue(null);
+         setPage("viewer");
+      },
+      [setPage]
+   );
+   const savingClips = state?.savingClips;
+   useEffect(() => {
+      if (!bannerOpen || !state) return;
+      setBannerOpen(null);
+      if ("page" in bannerOpen) setPage(bannerOpen.page);
+      else if ("saving" in bannerOpen) {
+         const saving = state.savingClips.find((item) => item.id === bannerOpen.saving);
+         if (saving) openSaving(saving);
+      } else {
+         const clip = state.clips.find((item) => item.id === bannerOpen.clip);
+         if (clip) openClip(clip);
+      }
+   }, [bannerOpen, state, setPage, openSaving, openClip]);
+   useEffect(() => {
+      if (!awaiting || !savingClips || !state) return;
+      const live = savingClips.find((item) => item.id === awaiting.saving.id);
+      if (live && JSON.stringify(live) !== JSON.stringify(awaiting.saving)) {
+         setAwaiting({ saving: live, lost: false });
+         return;
+      }
+      const landed = landedClip(awaiting.saving, state.clips, state.platform);
+      if (landed) {
+         setAwaiting(null);
+         setSelected(landed.id);
+         setAutoplay(page === "viewer" ? landed.id : null);
+         return;
+      }
+      if (live || awaiting.lost) return;
+      // Registration can publish the clip a moment after the save leaves the list.
+      const timer = setTimeout(
+         () => setAwaiting((current) => (current && current.saving.id === awaiting.saving.id ? { ...current, lost: true } : current)),
+         1500
+      );
+      return () => clearTimeout(timer);
+   }, [awaiting, savingClips, state, page]);
    const showClip = useCallback((id: string, start?: { time: number; play: boolean }) => {
+      setAwaiting(null);
       setSelected(id);
       setAutoplay(start?.play ? id : null);
       if (start) setStartRequest({ clipId: id, ...start, at: Date.now() });
@@ -282,10 +335,10 @@ export function App() {
       version = state?.version;
    const libraryState = useMemo(
       () =>
-         clips && folders && applicationIcons && categories && collectionStatus && jobs && preferences
-            ? { clips, folders, applicationIcons, categories, collectionStatus, jobs, preferences, platform: state?.platform ?? "" }
+         clips && folders && applicationIcons && categories && collectionStatus && jobs && preferences && savingClips
+            ? { clips, folders, applicationIcons, categories, collectionStatus, jobs, preferences, savingClips, platform: state?.platform ?? "" }
             : null,
-      [clips, folders, applicationIcons, categories, collectionStatus, jobs, preferences, state?.platform]
+      [clips, folders, applicationIcons, categories, collectionStatus, jobs, preferences, savingClips, state?.platform]
    );
    const recordingState = useMemo(() => (preferences && recorder && platform ? { preferences, recorder, platform } : null), [preferences, recorder, platform]);
    const viewerState = useMemo(
@@ -375,6 +428,7 @@ export function App() {
                            run={run}
                            pulse={clipPulse}
                            openGames={openGames}
+                           ask={ask}
                         />
                      </PageBoundary>
                   </section>
@@ -388,6 +442,7 @@ export function App() {
                                  run={run}
                                  ask={ask}
                                  openClip={openClip}
+                                 openSaving={openSaving}
                                  justWatched={justWatched}
                                  openSettings={openCollectionSettings}
                                  openGames={openGames}
@@ -404,6 +459,7 @@ export function App() {
                                  ask={ask}
                                  state={viewerState}
                                  clip={clip}
+                                 saving={awaiting}
                                  queue={position}
                                  autoplay={!!clip && autoplay === clip.id}
                                  stepClip={stepClip}

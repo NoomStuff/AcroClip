@@ -77,7 +77,7 @@ describe("recording settings boundaries", () => {
       expect(preferencesSchema.safeParse({ ...defaultPreferences, unknown: true }).success).toBe(false);
    });
 });
-describe("settings capture holds back", () => {
+describe("settings held during capture", () => {
    // Main always holds normalized preferences, so the test starts from the same.
    const current = mergePreferenceChanges(defaultPreferences, { ...defaultPreferences, collection: "C:/Clips" }, undefined);
    const value = { ...current, clipSeconds: 90, shareSizeMB: 30, collection: "C:/Other" };
@@ -86,11 +86,12 @@ describe("settings capture holds back", () => {
    it("saves everything when capture is off", () => {
       expect(splitHeldPreferences(current, merge, keys, { starting: false, running: false, busy: false })).toEqual({ applied: keys, deferred: [] });
    });
-   it("holds back only what needs capture to stop, so other changes still save", () => {
+   it("applies changes that restart capture, holding only the collection while saves run", () => {
       expect(splitHeldPreferences(current, merge, keys, { starting: false, running: true, busy: true })).toEqual({
-         applied: ["shareSizeMB"],
-         deferred: ["clipSeconds", "collection"],
+         applied: ["clipSeconds", "shareSizeMB"],
+         deferred: ["collection"],
       });
+      expect(splitHeldPreferences(current, merge, keys, { starting: false, running: true, busy: false })).toEqual({ applied: keys, deferred: [] });
    });
    it("waits with every change while capture starts", () => {
       expect(splitHeldPreferences(current, merge, keys, { starting: true, running: false, busy: true }).deferred).toEqual(keys);

@@ -7,6 +7,7 @@
 #include <psapi.h>
 #include <shlobj.h>
 #include <shlwapi.h>
+#include <shellscalingapi.h>
 #include <algorithm>
 using std::min;
 using std::max;
@@ -352,6 +353,25 @@ void paint() {
   SelectObject(dc, previous); DeleteObject(dib); DeleteDC(dc);
 }
 
+// A new banner shows on the screen being captured. Without a capture target it follows the
+// foreground window as before.
+HMONITOR bannerMonitor(const json &input, HWND foreground) {
+  auto target = input.find("target");
+  if (target != input.end() && target->is_object()) {
+    if (target->contains("window") && (*target)["window"].is_string()) {
+      HWND captured = reinterpret_cast<HWND>(uintptr_t(std::strtoull((*target)["window"].get_ref<const std::string &>().c_str(), nullptr, 10)));
+      if (captured && IsWindow(captured)) return MonitorFromWindow(captured, MONITOR_DEFAULTTONEAREST);
+    }
+    if (target->contains("bounds") && (*target)["bounds"].is_object()) {
+      const auto &bounds = (*target)["bounds"];
+      const int x = bounds.value("x", 0), y = bounds.value("y", 0);
+      RECT rect{x, y, x + std::max(1, bounds.value("width", 1)), y + std::max(1, bounds.value("height", 1))};
+      return MonitorFromRect(&rect, MONITOR_DEFAULTTONEAREST);
+    }
+  }
+  return MonitorFromWindow(foreground, MONITOR_DEFAULTTOPRIMARY);
+}
+
 LRESULT CALLBACK events(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
   if (message == metricsMessage) {
     PROCESS_MEMORY_COUNTERS memory{sizeof(PROCESS_MEMORY_COUNTERS)};
@@ -415,15 +435,20 @@ LRESULT CALLBACK events(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
     if (input->contains("proofPath") && (*input)["proofPath"].is_string())
       proofPath = wide(input->value("proofPath", ""));
     lifetime = error ? 6500 : 3200;
-    delete input;
     HWND foreground = GetForegroundWindow();
+    // A banner keeps the screen it appeared on until it hides, so its updates never jump between monitors.
+    if (!wasVisible) {
+      HMONITOR screen = bannerMonitor(*input, foreground);
+      MONITORINFO monitor{sizeof(MONITORINFO)};
+      GetMonitorInfo(screen, &monitor);
+      area = monitor.rcWork;
+      area.right = monitor.rcMonitor.right;
+      UINT dpiX = 96, dpiY = 96;
+      scale = float(GetDpiForMonitor(screen, MDT_EFFECTIVE_DPI, &dpiX, &dpiY) == S_OK ? dpiX : GetDpiForSystem()) / 96.f;
+    }
+    delete input;
     foregroundAtNotice = foreground;
     shownReported = false;
-    MONITORINFO monitor{sizeof(MONITORINFO)};
-    GetMonitorInfo(MonitorFromWindow(foreground, MONITOR_DEFAULTTOPRIMARY), &monitor);
-    area = monitor.rcWork;
-    area.right = monitor.rcMonitor.right;
-    scale = float(foreground ? GetDpiForWindow(foreground) : GetDpiForSystem()) / 96.f;
     BOOL animations = TRUE;
     SystemParametersInfo(SPI_GETCLIENTAREAANIMATION, 0, &animations, 0);
     animate = animations != FALSE;
@@ -443,8 +468,15 @@ LRESULT CALLBACK events(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
     } else paint();
     return 0;
   }
-  if (message == WM_NCHITTEST) return HTTRANSPARENT;
   if (message == WM_MOUSEACTIVATE) return MA_NOACTIVATE;
+  if (message == WM_LBUTTONUP && IsWindowVisible(hwnd)) {
+    // The click is this process's input, so it may hand the foreground to the app it opens.
+    AllowSetForegroundWindow(ASFW_ANY);
+    KillTimer(hwnd, 1); ShowWindow(hwnd, SW_HIDE);
+    std::cout << json({{"event", "clicked"}, {"id", messageID}}).dump() << std::endl;
+    std::cout << json({{"event", "hidden"}, {"id", messageID}}).dump() << std::endl;
+    return 0;
+  }
   if (message == closeMessage || message == WM_CLOSE) {
     DestroyWindow(hwnd); return 0;
   }
@@ -730,10 +762,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR arguments, int) {
     GdiplusShutdown(token); return 0;
   }
   WNDCLASS cls{}; cls.lpfnWndProc = events; cls.hInstance = instance;
+  cls.hCursor = LoadCursor(nullptr, IDC_HAND);
   cls.lpszClassName = L"AcroClipNativeFeedback";
   RegisterClass(&cls);
   window = CreateWindowEx(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE |
-                         WS_EX_TOPMOST | WS_EX_TRANSPARENT,
+                         WS_EX_TOPMOST,
                          cls.lpszClassName, L"AcroClip feedback", WS_POPUP,
                          0, 0, 368, 100, nullptr, nullptr, instance, nullptr);
   if (!window) { GdiplusShutdown(token); return 1; }

@@ -4,6 +4,19 @@ import { dirname } from "node:path";
 import { createInterface } from "node:readline";
 import { linuxRecorderEnvironment } from "./linux-runtime";
 import { nativeImage, Notification } from "electron";
+import type { BannerOpen } from "../shared/types";
+
+/**
+ * What is being captured, so the banner shows on that screen and stays there while focus moves.
+ * A window's native handle, a screen's bounds in physical pixels, a macOS display ID, or a Wayland
+ * output's connector.
+ */
+export interface BannerTarget {
+   window?: string;
+   bounds?: { x: number; y: number; width: number; height: number };
+   display?: string;
+   output?: string;
+}
 
 export interface FeedbackDetails {
    completed?: boolean;
@@ -18,17 +31,19 @@ export interface FeedbackDetails {
    sound?: string;
    visual?: boolean;
    preserveBanner?: boolean;
+   open?: BannerOpen;
 }
 
 interface SystemNotice {
    title: string;
    body: string;
    busy: boolean;
+   open: BannerOpen | undefined;
 }
 /** The banner's two lines, for desktops that show a system notification instead. */
-function systemNotice(message: string, error: boolean, busy: boolean, details: FeedbackDetails): SystemNotice {
-   if (error) return { title: details.errorTitle || "AcroClip error", body: details.errorTitle ? details.detail || "" : message, busy };
-   return { title: message, body: details.detail ?? "", busy };
+function systemNotice(message: string, error: boolean, busy: boolean, details: FeedbackDetails, open?: BannerOpen): SystemNotice {
+   if (error) return { title: details.errorTitle || "AcroClip error", body: details.errorTitle ? details.detail || "" : message, busy, open };
+   return { title: message, body: details.detail ?? "", busy, open };
 }
 
 const HELPER_RESTARTS = 2;
@@ -53,6 +68,10 @@ export class Feedback {
    private readonly onWarning: (message: string) => void;
    private readonly icon: string;
    private readonly artwork: string;
+   /** Asked for each banner. Without a target the helper uses the screen in use, as before. */
+   locate: () => BannerTarget | undefined = () => undefined;
+   /** Clicking a banner or system notification brings the app up, at what the banner was about. */
+   clicked: (open: BannerOpen | undefined) => void = () => undefined;
    constructor(executable: string, onWarning: (message: string) => void, icon: string) {
       this.executable = executable;
       this.onWarning = onWarning;
@@ -84,7 +103,7 @@ export class Feedback {
          else this.onWarning("Feedback sound failed: no sound player is installed");
       });
    }
-   show(message: string, error = false, saving = false, details: FeedbackDetails = {}): void {
+   show(message: string, error = false, saving = false, { open, ...details }: FeedbackDetails = {}): void {
       if (details.visual === false && !details.sound && !this.child) return;
       if (details.sound && process.platform === "linux") {
          this.playSound(details.sound);
@@ -97,7 +116,7 @@ export class Feedback {
             const artwork = details.artwork && /^data:image\/[\w.+-]+;base64,./.test(details.artwork) ? details.artwork : "";
             if (details.visual !== false) {
                this.clearDisplayTimeout();
-               this.visible = { id, notice: systemNotice(message, error, saving, details) };
+               this.visible = { id, notice: systemNotice(message, error, saving, details, open) };
                this.awaitingShown = id;
                // A busy main thread runs this timer before it reads an acknowledgement already waiting in the pipe. setImmediate reads the pipe first.
                this.displayTimeout = setTimeout(
@@ -113,7 +132,7 @@ export class Feedback {
                this.visible = null;
             }
             child.stdin.write(
-               `${JSON.stringify({ id, message: message.slice(0, 4000), error, saving, ...details, sound: process.platform === "linux" ? undefined : details.sound, artwork: details.recordingStatus ? "" : artwork || this.artwork, artworkIcon: details.artworkIcon === true || !artwork })}\n`
+               `${JSON.stringify({ id, message: message.slice(0, 4000), error, saving, ...details, target: this.locate(), sound: process.platform === "linux" ? undefined : details.sound, artwork: details.recordingStatus ? "" : artwork || this.artwork, artworkIcon: details.artworkIcon === true || !artwork })}\n`
             );
             return;
          } catch (failure) {
@@ -124,7 +143,7 @@ export class Feedback {
             this.startFailed(failure);
          }
       }
-      if (details.visual !== false) this.system(systemNotice(message, error, saving, details));
+      if (details.visual !== false) this.system(systemNotice(message, error, saving, details, open));
    }
    private helper(): ChildProcessWithoutNullStreams {
       if (this.child) return this.child;
@@ -146,6 +165,8 @@ export class Feedback {
          if (event.event === "shown" && "visible" in event && event.visible === true) {
             this.helperShown = true;
             this.clearDisplayTimeout();
+         } else if (event.event === "clicked") {
+            this.clicked(this.visible?.notice.open);
          } else if (event.event === "hidden") {
             this.clearDisplayTimeout();
             this.visible = null;
@@ -209,6 +230,7 @@ export class Feedback {
          this.shown = notice;
          this.notification = new Notification({ title: notice.title, body: notice.body, icon: this.icon, silent: true });
          this.notification.on("failed", (_event, reason) => this.onWarning(`System feedback failed: ${reason}`));
+         this.notification.on("click", () => this.clicked(notice.open));
          this.notification.on("close", () => {
             if (this.shown === notice) this.shown = null;
          });

@@ -7,6 +7,7 @@ import {
    Copy,
    CopyPlus,
    FastForward,
+   FileWarning,
    Film,
    FolderOpen,
    LoaderCircle,
@@ -24,7 +25,7 @@ import {
 } from "lucide-react";
 import { dailyLine, emptyTitles } from "./empty-flavor";
 import type { ReactNode, RefObject, WheelEvent } from "react";
-import type { AppState, Category, Clip } from "../../shared/types";
+import type { AppState, Category, Clip, SavingClip } from "../../shared/types";
 import { api, describeError, fileDragProps, reportFeedback } from "./desktop";
 import { clipFiles, copiedMessage } from "./clip-files";
 import { Button, Empty, HeaderActions, IconButton, Menu, NumberInput, Segmented, Select } from "./ui";
@@ -81,6 +82,7 @@ function readAutoAdvance(): boolean {
 export function Viewer({
    state,
    clip,
+   saving,
    queue,
    autoplay,
    stepClip,
@@ -95,6 +97,8 @@ export function Viewer({
 }: {
    state: Pick<AppState, "applicationIcons" | "jobs" | "preferences" | "categories">;
    clip: Clip | undefined;
+   /** A clip opened while it was still saving, shown until it lands. */
+   saving: { saving: SavingClip; lost: boolean } | null;
    queue: QueuePosition | null;
    autoplay: boolean;
    stepClip: (clip: Clip, play: boolean) => void;
@@ -879,6 +883,58 @@ export function Viewer({
          if (!latest.clips.find((item) => item.id === clip.id)?.shareables.some((item) => item.id === shareable?.id)) setVersion("original");
       });
    };
+   if (!clip && saving)
+      return (
+         <div className="viewer-page viewer-saving" ref={layout}>
+            <aside className="viewer-sidebar" style={{ width: sidebar.size }} aria-busy={!saving.lost}>
+               <div className="viewer-sidebar-scroll">
+                  <header className="viewer-title">
+                     <h1>{saving.saving.name || "New clip"}</h1>
+                     <div className="viewer-metadata">
+                        {saving.saving.icon && <ApplicationIcon src={saving.saving.icon} size={14} />}
+                        <time dateTime={new Date(saving.saving.requestedAt).toISOString()}>
+                           {new Date(saving.saving.requestedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
+                        </time>
+                     </div>
+                  </header>
+                  {!saving.lost && (
+                     <div className="version-info" aria-hidden="true">
+                        {["File size", "Resolution", "Duration", "Audio tracks"].map((label) => (
+                           <div key={label}>
+                              <span>{label}</span>
+                              <span className="viewer-saving-value skeleton" />
+                           </div>
+                        ))}
+                     </div>
+                  )}
+               </div>
+            </aside>
+            <PaneDivider label="Player sidebar width" pane={sidebar} />
+            <div className="viewer-main">
+               <div className="video-stage">
+                  {saving.saving.thumbnail && !saving.lost && <img className="viewer-saving-picture" src={saving.saving.thumbnail} alt="" />}
+                  {saving.lost ? (
+                     <Empty
+                        icon={<FileWarning size={36} />}
+                        title="This clip didn't save"
+                        detail="The notification has the details. Footage still in capture can be saved again."
+                     >
+                        <Button onClick={openLibrary}>Back to library</Button>
+                     </Empty>
+                  ) : (
+                     <div className="viewer-saving-status" role="status">
+                        <LoaderCircle size={28} className="spin" aria-hidden="true" />
+                        <span>Saving your clip</span>
+                        <small>It plays here as soon as it's ready.</small>
+                     </div>
+                  )}
+               </div>
+               <div className="viewer-saving-controls" aria-hidden="true">
+                  <span className="skeleton" />
+               </div>
+            </div>
+         </div>
+      );
    if (!clip)
       return (
          <div className="viewer-page" ref={layout}>

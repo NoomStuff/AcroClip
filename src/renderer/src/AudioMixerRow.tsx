@@ -14,7 +14,6 @@ export function AudioMixerRow({
    muted,
    volume,
    captureLevel,
-   active,
    visible,
    issue = "",
    onEnable,
@@ -30,7 +29,6 @@ export function AudioMixerRow({
    muted: boolean;
    volume: number;
    captureLevel: boolean;
-   active: boolean;
    visible: boolean;
    /** Why the track records silence right now, such as its app being closed. */
    issue?: string | undefined;
@@ -46,15 +44,7 @@ export function AudioMixerRow({
    const VolumeIcon = muted || !enabled || volume === 0 ? VolumeX : volume < 0.33 ? Volume : volume < 0.67 ? Volume1 : Volume2;
    const muteLabel = ["Source audio", "Desktop", "Application", "Desktop audio", "App audio", "Microphone"].includes(name) ? name.toLowerCase() : name;
    const handle = (
-      // Track order sets the recording's tracks, so it waits for capture to stop. The handle stays in view to say so.
-      <button
-         type="button"
-         className="mixer-drag-handle"
-         data-list-control=""
-         aria-label={`Reorder ${name}`}
-         data-tooltip={active ? "Stop capturing to reorder" : undefined}
-         disabled={active}
-      >
+      <button type="button" className="mixer-drag-handle" data-list-control="" aria-label={`Reorder ${name}`}>
          <GripVertical size={15} />
       </button>
    );
@@ -77,7 +67,6 @@ export function AudioMixerRow({
       <IconButton
          className="mixer-mute"
          label={`${!enabled || muted || volume === 0 ? "Unmute" : "Mute"} ${muteLabel}`}
-         disabled={!enabled && active}
          onClick={() => (enabled ? onMute() : onEnable(true))}
       >
          <VolumeIcon size={18} />

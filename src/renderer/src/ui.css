@@ -548,6 +548,44 @@ label:active > .checkbox {
       stay on the tab. 50cqw is half the row. */
    transform-origin: calc(100% - 50cqw) 50%;
 }
+/* The eye takes the icon's place and stays visible, so an item that's off reads at a glance. It
+   squashes with a pressed tab around the row's center, like the actions. */
+.sidebar-item > .sidebar-icon-slot {
+   flex: 0 0 16px;
+   height: 16px;
+}
+.sidebar-row > .sidebar-visibility {
+   position: absolute;
+   top: 0;
+   bottom: 0;
+   left: 5px;
+   width: var(--sidebar-action-size);
+   height: var(--sidebar-action-size);
+   margin-block: auto;
+   color: var(--muted);
+   transform-origin: calc(50cqw - 5px) 50%;
+   transition:
+      transform 150ms var(--ease),
+      scale 150ms var(--ease),
+      background 160ms var(--ease),
+      color 160ms var(--ease);
+}
+.sidebar-row:hover > .sidebar-visibility {
+   color: var(--text);
+}
+.sidebar-row:has(> .sidebar-item.selected) > .sidebar-visibility {
+   color: var(--tab-color, var(--accent));
+}
+.sidebar-row > .sidebar-visibility[data-off] {
+   color: var(--subtle);
+   opacity: 0.7;
+}
+.sidebar-row:has(> .sidebar-item:active) > .sidebar-visibility {
+   scale: 0.97;
+}
+.sidebar-row > .sidebar-visibility:active {
+   transform-origin: 50% 50%;
+}
 .sidebar-row:has(> .sidebar-item:active) > .menu-wrap {
    scale: 0.97;
 }
@@ -798,7 +836,6 @@ label:active > .checkbox {
    min-height: 30px;
    display: flex;
    align-items: center;
-   padding-right: 36px;
    font-size: 17px;
    line-height: 1.3;
 }
@@ -879,11 +916,19 @@ label:active > .checkbox {
    min-width: 92px;
 }
 
-/* Sits on the title's line rather than floating in the corner. */
-.dialog-close {
+/* On the backdrop's top right, below the title bar's window controls, so it never crowds a panel. */
+.modal-backdrop > .dialog-close {
    position: absolute;
-   top: 26px;
-   right: 22px;
+   top: 12px;
+   right: 12px;
+   width: 38px;
+   height: 38px;
+   border-radius: 9999px;
+   background: #ffffff10;
+   color: var(--text);
+}
+.modal-backdrop > .dialog-close:hover:not(:disabled) {
+   background: #ffffff1c;
 }
 
 @media (prefers-reduced-motion: reduce) {

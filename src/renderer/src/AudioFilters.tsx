@@ -1,5 +1,5 @@
+import { ArrowDown, ArrowUp, AudioWaveform, MoreHorizontal, Plus, Power, PowerOff, SlidersHorizontal, Trash2, WandSparkles } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { AudioWaveform, MoreHorizontal, Plus, Power, PowerOff, Trash2, WandSparkles } from "lucide-react";
 import {
    audioFilterDefinitions,
    audioFilterKinds,
@@ -12,7 +12,8 @@ import { DialogPanel } from "./Dialog";
 import { MotionList } from "./MotionList";
 import { SidebarTab } from "./SidebarTab";
 import { Slider } from "./Slider";
-import { ContextHeader, Menu, MenuItem, Segmented, type ContextMenuRequest } from "./ui";
+import { ContextHeader, Empty, Menu, MenuItem, Segmented, type ContextMenuRequest } from "./ui";
+import { useDirectionalContent } from "./useDirectionalContent";
 
 export function filterSummary(filters: readonly AudioFilter[]): string {
    const active = filters.filter((filter) => filter.enabled);
@@ -39,6 +40,7 @@ export function AudioFilters({
    const latest = useRef(chain);
    latest.current = chain;
    const body = useRef<HTMLDivElement>(null);
+   const settings = useRef<HTMLDivElement>(null);
    const stored = JSON.stringify(filters);
    useEffect(() => {
       setChain(JSON.parse(stored) as AudioFilter[]);
@@ -71,7 +73,17 @@ export function AudioFilters({
       commit([...latest.current, filter]);
       setSelectedId(filter.id);
    };
+   const move = (id: string, by: -1 | 1) => {
+      const index = latest.current.findIndex((item) => item.id === id);
+      const target = index + by;
+      if (index < 0 || target < 0 || target >= latest.current.length) return;
+      const next = [...latest.current];
+      [next[index], next[target]] = [next[target]!, next[index]!];
+      commit(next);
+   };
    const definition = selected ? audioFilterDefinitions[selected.kind] : null;
+   const selectedIndex = selected ? chain.indexOf(selected) : -1;
+   useDirectionalContent(settings, selected?.id ?? "", selectedIndex, true, "", "y");
    return (
       <DialogPanel title={`${name} filters`} titleHidden close={close} className="dialog-panel audio-filters-panel">
          <div className="audio-filters" ref={body}>
@@ -91,6 +103,8 @@ export function AudioFilters({
                   {(filter) => {
                      const label = audioFilterDefinitions[filter.kind].label;
                      const selectedRow = filter.id === selected?.id;
+                     const index = chain.indexOf(filter);
+                     const toggle = () => commit(change(filter.id, { enabled: !filter.enabled }));
                      return (
                         <SidebarTab
                            className="audio-filter"
@@ -111,13 +125,7 @@ export function AudioFilters({
                            label={label}
                            selected={selectedRow}
                            onSelect={() => setSelectedId(filter.id)}
-                           after={
-                              !filter.enabled && (
-                                 <span className="audio-filter-state" aria-hidden="true">
-                                    Off
-                                 </span>
-                              )
-                           }
+                           visibility={{ on: filter.enabled, label, onToggle: toggle }}
                            actions={
                               <Menu
                                  className="audio-filter-actions"
@@ -126,10 +134,20 @@ export function AudioFilters({
                                  contextRequest={contextMenu?.id === filter.id ? contextMenu : undefined}
                                  onContextClose={() => setContextMenu((current) => (current?.id === filter.id ? null : current))}
                               >
-                                 <MenuItem onClick={() => commit(change(filter.id, { enabled: !filter.enabled }))}>
+                                 <MenuItem onClick={toggle}>
                                     {filter.enabled ? <PowerOff size={14} /> : <Power size={14} />}
                                     {filter.enabled ? "Turn off" : "Turn on"}
                                  </MenuItem>
+                                 <div className="menu-separator" role="separator" />
+                                 <MenuItem disabled={index <= 0} onClick={() => move(filter.id, -1)}>
+                                    <ArrowUp size={14} />
+                                    Move earlier
+                                 </MenuItem>
+                                 <MenuItem disabled={index >= chain.length - 1} onClick={() => move(filter.id, 1)}>
+                                    <ArrowDown size={14} />
+                                    Move later
+                                 </MenuItem>
+                                 <div className="menu-separator" role="separator" />
                                  <MenuItem danger onClick={() => remove(filter.id)}>
                                     <Trash2 size={14} />
                                     Remove filter
@@ -159,7 +177,7 @@ export function AudioFilters({
                   </Menu>
                )}
             </div>
-            <div className="audio-filter-settings">
+            <div className="audio-filter-settings" ref={settings}>
                {selected && definition ? (
                   <>
                      <div className="audio-filter-settings-header">
@@ -216,11 +234,13 @@ export function AudioFilters({
                               />
                            </div>
                         ))}
-                        {!definition.parameters.length && !definition.choices?.length && <p className="audio-filter-none">No settings</p>}
+                        {!definition.parameters.length && !definition.choices?.length && (
+                           <Empty icon={<SlidersHorizontal size={30} />} title="Nothing to tune" detail={`${definition.detail} It works as soon as it's on.`} />
+                        )}
                      </div>
                   </>
                ) : (
-                  <p className="audio-filter-none">No filters</p>
+                  <Empty icon={<WandSparkles size={30} />} title="Add a filter to get started" detail="Filters change this source as it's captured." />
                )}
             </div>
          </div>

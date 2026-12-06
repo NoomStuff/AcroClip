@@ -19,6 +19,7 @@ const state: AppState = {
    jobs: [],
    recorder: { ...stoppedRecorder, supported: true },
    pendingPreferences: {},
+   savingClips: [],
    update: { state: "idle", version: "", progress: 0, message: "" },
    version: "0.2.0",
    platform: "win32",

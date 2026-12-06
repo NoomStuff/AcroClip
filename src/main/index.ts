@@ -10,7 +10,7 @@ import { PortalShortcuts } from "./portal-shortcuts";
 import { mkdir, realpath, rm, stat, statfs, writeFile } from "node:fs/promises";
 import { arch, availableParallelism, cpus, freemem, homedir, release, totalmem, version as kernelVersion } from "node:os";
 import { createHash, randomUUID } from "node:crypto";
-import { basename, dirname, extname, join, resolve } from "node:path";
+import { basename, dirname, extname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import type {
@@ -18,12 +18,15 @@ import type {
    AppState,
    ApplicationArtwork,
    AutosaveResult,
+   BannerOpen,
    CaptureSource,
+   Clip,
    GameCandidate,
    NoticeOptions,
    Preferences,
    RecorderState,
    RecordingCapabilities,
+   SavingClip,
 } from "../shared/types";
 import { recordingArtwork, type RecordingArtwork } from "./recording-artwork";
 import { DISCORD_CLIENT_ID, DiscordPresence, PresenceSession, discordGameIcon, discordIpcPaths, presenceActivity, type PresenceGame } from "./discord-presence";
@@ -66,11 +69,19 @@ import { BACKGROUND_CHECK_INTERVAL, Updates } from "./updates";
 import { testUpdateServer } from "./update-manager";
 import { fadeForExit, launcherPath, releaseSplash } from "./splash";
 import { isWaylandSession } from "./linux-session";
-import { linuxAutostart, linuxDesktopIdentity, linuxStartup, linuxDesktopName, removeLinuxDesktopIdentity, xdgDirectory } from "./startup";
+import {
+   linuxAutostart,
+   linuxDesktopIdentity,
+   linuxDevelopmentDesktopIdentity,
+   linuxStartup,
+   linuxDesktopName,
+   removeLinuxDesktopIdentity,
+   xdgDirectory,
+} from "./startup";
 import { spawn, spawnSync } from "node:child_process";
 import { pendingExitDecision } from "./lifecycle";
-import { Feedback, type FeedbackDetails } from "./feedback";
-import { captureErrorReport, feedbackRequest, routeNotice, type NoticeKind, type NoticeSurface } from "./notice-routing";
+import { Feedback, type BannerTarget, type FeedbackDetails } from "./feedback";
+import { bannerOpen, captureErrorReport, feedbackRequest, routeNotice, type NoticeKind, type NoticeSurface } from "./notice-routing";
 import { RecordingNotices, type RecordingNoticeKind } from "./recording-notices";
 import { SaveFailure } from "./save-failure";
 import { bufferedCaptureSource, captureSourceFor, portalScreenId, previewCaptureSource } from "../shared/capture-policy";
@@ -152,7 +163,7 @@ function currentPreferenceCapture(): PreferenceCapture {
    return {
       starting: !!startingCapture,
       running: recorder.status.state !== "stopped" && recorder.status.state !== "error",
-      busy: recorder.status.state !== "stopped" || recorder.status.pendingSaves > 0 || collections.pendingJobs.length > 0,
+      busy: recorder.status.pendingSaves > 0 || collections.pendingJobs.length > 0,
    };
 }
 /** Edited settings that wait until capture allows them, by key. */
@@ -421,6 +432,52 @@ const updates = new Updates(
    (message) => log(message)
 );
 const feedback = new Feedback(helperPath("acroclip-notifier"), (message) => log(message), iconPath());
+/** The last place capture showed, so a banner just after it stops lands where the capture's banners were. */
+let lastBannerTarget: { target: BannerTarget; at: number } | null = null;
+/** A clip that merged into the one before it keeps its path but not its ID. */
+function bannerClip(open: Extract<BannerOpen, { clip: string }>): Clip | undefined {
+   return (
+      collections.clips.find((item) => item.id === open.clip) ?? (open.path ? collections.clips.find((item) => samePath(item.path, open.path!)) : undefined)
+   );
+}
+feedback.clicked = (open) => {
+   const created = !mainWindow || mainWindow.isDestroyed();
+   if (created) createWindow();
+   const window = mainWindow;
+   if (!window || window.isDestroyed()) return;
+   if (window.isMinimized()) window.restore();
+   window.show();
+   // The banner belongs to the helper process, so AcroClip is still in the background when it is clicked.
+   if (process.platform === "darwin") app.focus({ steal: true });
+   window.focus();
+   const clip = open && "clip" in open ? bannerClip(open) : undefined;
+   const target: BannerOpen | undefined = open && "clip" in open ? (clip ? { clip: clip.id } : undefined) : open;
+   if (!target) return;
+   const event: AppEvent = { type: "open", open: target };
+   if (window.webContents.isLoading()) window.webContents.once("did-finish-load", () => window.webContents.send("app-event", event));
+   else window.webContents.send("app-event", event);
+};
+function noteBannerTarget(): BannerTarget | undefined {
+   const target = captureActive() ? captureBannerTarget() : undefined;
+   if (target) lastBannerTarget = { target, at: Date.now() };
+   return target;
+}
+feedback.locate = () => {
+   const target = noteBannerTarget();
+   if (!target && lastBannerTarget && Date.now() - lastBannerTarget.at < 10_000) return lastBannerTarget.target;
+   return target;
+};
+function captureBannerTarget(): BannerTarget | undefined {
+   const id = bufferedCaptureSource(recorder.status).id ?? "";
+   const [kind, handle = ""] = id.split(":");
+   if (kind === "window" && /^\d+$/.test(handle)) return { window: handle };
+   if (kind !== "screen" || !handle) return undefined;
+   // Wayland screens are named by their connector, such as "DP-1", rather than a number.
+   if (process.platform === "linux" && !/^\d+$/.test(handle)) return { output: handle };
+   const source = captureSources.cached.find((item) => item.id === id);
+   if (process.platform === "darwin") return source?.displayId ? { display: source.displayId } : undefined;
+   return source?.bounds ? { bounds: source.bounds } : undefined;
+}
 const recordingStatus: Record<RecordingNoticeKind, NonNullable<FeedbackDetails["recordingStatus"]>> = {
    "recording-starting": "starting",
    "recording-progress": "starting",
@@ -541,6 +598,12 @@ const recorder = new Recorder({
       trackCaptureSession(current);
       recordingNotices.state(current, closingRequested);
       updateStorageActivity();
+      // A save the recorder rejected or dropped never lands.
+      const saving = savingClips.filter((item) => !item.path || recorder.pendingSavePaths.some((pending) => samePath(pending, item.path!)));
+      if (saving.length !== savingClips.length) {
+         savingClips = saving;
+         emitState();
+      }
       applyPendingPreferences();
       updatePresence();
       // The helper reports every second. Only a change reaches the window.
@@ -558,7 +621,12 @@ const recorder = new Recorder({
          );
       }),
    onSaved: async (path, source, _requestId, capture) => {
-      const clip = await collections.registerRecording(path, source, capture.application, preferences.folderLayout === "application");
+      let clip: Clip;
+      try {
+         clip = await collections.registerRecording(path, source, capture.application, preferences.folderLayout === "application");
+      } finally {
+         savingClips = savingClips.filter((item) => !item.path || !samePath(item.path, path));
+      }
       emitState();
       const request = [...savesRequested].find(([requested]) => samePath(requested, path));
       if (request) savesRequested.delete(request[0]);
@@ -595,7 +663,11 @@ const recorder = new Recorder({
          previousUntouched: !!previous && collections.untouched(previous.clipId),
       });
       // The merge keeps the newer clip's path, so its name and thumbnail describe either outcome.
-      const banner: FeedbackDetails = { detail: basename(path), ...bannerArtwork(feedbackThumbnail(clip.thumbnail), capture.application?.icon) };
+      const banner: FeedbackDetails = {
+         detail: basename(path),
+         open: { clip: clip.id, path },
+         ...bannerArtwork(feedbackThumbnail(clip.thumbnail), capture.application?.icon),
+      };
       if (!candidate.merge || !previous) {
          if (!candidate.merge && previous && preferences.overlapClips === "merge") log(`save: kept as its own clip, ${candidate.reason}`);
          saveChain.saved(footage);
@@ -656,6 +728,12 @@ function recorderState(): RecorderState {
    const startingDetail = recordingNotices.startingDetail;
    return startingDetail === undefined ? exposed : { ...exposed, startingDetail };
 }
+/** Requested clips that haven't landed. Each goes when its clip registers or its save fails. */
+let savingClips: SavingClip[] = [];
+function setSaving(id: string, patch: Partial<SavingClip> | null) {
+   savingClips = patch ? savingClips.map((item) => (item.id === id ? { ...item, ...patch } : item)) : savingClips.filter((item) => item.id !== id);
+   emitState();
+}
 function state(): AppState {
    return {
       windowVisible: windowShown(),
@@ -675,6 +753,7 @@ function state(): AppState {
       jobs: collections.jobs,
       recorder: recorderState(),
       pendingPreferences,
+      savingClips,
       update: updates.state,
       version: app.getVersion(),
       platform: process.platform,
@@ -759,8 +838,10 @@ function showFeedback(message: string, error: boolean, kind: NoticeKind, options
    if (request.visual) visibleNotificationAction = request.action;
    const sound =
       request.sound && !sharedDesktop ? join(isPackagedApp() ? process.resourcesPath : resolve(here, "../../resources"), "feedback", request.sound) : undefined;
+   const open = details.open ?? bannerOpen(kind);
    feedback.show(message, error, request.busy, {
       ...details,
+      ...(open ? { open } : {}),
       ...(options.detail ? { detail: options.detail } : {}),
       completed: request.completed,
       replay: request.replay,
@@ -891,6 +972,7 @@ function createWindow() {
       webPreferences: { preload: join(here, "../preload/index.cjs"), sandbox: true, contextIsolation: true, nodeIntegration: false },
    });
    if (process.platform === "linux") mainWindow.removeMenu();
+   if (iconsCapturing) showWindowCapturing(mainWindow);
    if (!isPackagedApp()) {
       const contents = mainWindow.webContents;
       contents.on("before-input-event", (event, input) => {
@@ -989,12 +1071,28 @@ function createWindow() {
    if (dev) void mainWindow.loadURL(dev);
    else void mainWindow.loadFile(join(here, "../renderer/index.html"));
 }
-function trayIcon() {
-   const image = nativeImage.createFromPath(iconFile("icon.png"));
+function appIcon(file: string) {
+   const image = nativeImage.createFromPath(iconFile(file));
    if (image.isEmpty()) throw new Error("AcroClip's app icon is missing. Rebuild the app icons.");
-   return image.resize({ width: 20, height: 20 });
+   return image;
+}
+function trayIcon(capturing = false) {
+   return appIcon(capturing ? "icon-recording.png" : "icon.png").resize({ width: 20, height: 20 });
+}
+let iconsCapturing = false;
+function showCapturing(tray: Tray, capturing: boolean) {
+   iconsCapturing = capturing;
+   tray.setImage(trayIcon(capturing));
+   if (process.platform === "darwin") app.dock?.setIcon(appIcon(capturing ? "icon-recording.png" : "icon.png"));
+   if (mainWindow) showWindowCapturing(mainWindow);
+}
+function showWindowCapturing(window: BrowserWindow) {
+   if (process.platform === "win32") window.setOverlayIcon(iconsCapturing ? appIcon("recording-overlay.png") : null, iconsCapturing ? "Capturing" : "");
+   else if (process.platform !== "darwin") window.setIcon(appIcon(iconsCapturing ? "icon-recording.png" : "icon.png"));
 }
 function updateTray() {
+   // The recorder reports here about once a second while capturing, which keeps the last target fresh for the stop banner.
+   noteBannerTarget();
    showTrayStatus?.(recorder.status, !!startingCapture);
 }
 async function ensureMicrophoneAccess(value: Preferences): Promise<void> {
@@ -1075,9 +1173,10 @@ async function switchCaptureSource(value: Preferences, sources: CaptureSource[])
       recordingNotices.switched();
    }
 }
-async function stopRecording() {
+/** A restart for a settings change stops without telling the user, and starts again quietly. */
+async function stopRecording(options: { restart?: boolean } = {}) {
    if (!startingCapture && !["starting", "recording", "waiting"].includes(recorder.status.state)) return;
-   recordingNotices.stoppingRequested();
+   recordingNotices.stoppingRequested(options.restart === true);
    await startingCapture?.catch(() => undefined);
    try {
       await recorder.stop();
@@ -1156,9 +1255,13 @@ async function saveClip(trigger: SaveTrigger) {
       return;
    }
    if (!collections.root) throw new Error("The collection folder is still opening. Try saving again when it is available.");
+   const saving = randomUUID();
+   const footage = bufferedCaptureSource(recorder.status);
+   const picture = captureSources.cached.find((source) => source.id === footage.id)?.thumbnail;
+   savingClips = [...savingClips, { id: saving, requestedAt, name: "", ...(picture && picture.length > 64 ? { thumbnail: picture } : {}) }];
    try {
       send({ type: "clip-action" });
-      const footage = bufferedCaptureSource(recorder.status);
+      emitState();
       const shownGame = footage.kind === "screen" ? desktopCaptureGame(footage.id) : Promise.resolve(undefined);
       await collections.finishFileChanges();
       lastRecordingArtwork = recordingArtwork(footage, captureSources.cached, lastRecordingArtwork);
@@ -1185,6 +1288,7 @@ async function saveClip(trigger: SaveTrigger) {
          recorder.pendingSavePaths,
          collections.applicationFolder(application?.id, applicationName)
       );
+      setSaving(saving, { name: applicationName, ...(application?.icon ? { icon: application.icon } : {}) });
       mkdirSync(dirname(destination), { recursive: true });
       if (!withinRoot(collections.root, realpathSync(dirname(destination))))
          throw new Error("The capture folder points outside this collection. Choose another folder.");
@@ -1205,6 +1309,8 @@ async function saveClip(trigger: SaveTrigger) {
          savesRequested.delete(destination);
          throw error;
       }
+      // Only now does the recorder list it, which is what keeps it from being pruned.
+      setSaving(saving, { path: destination });
       // The status bar shows saves in progress, so this only reaches the desktop banner. A save that
       // will extend the last clip says so up front. Behind another pending save, the outcome isn't known yet.
       const extending =
@@ -1225,9 +1331,10 @@ async function saveClip(trigger: SaveTrigger) {
          "saving",
          "native",
          { detail: applicationName },
-         bannerArtwork(captureSources.cached.find((source) => source.id === footage.id)?.thumbnail, application?.icon)
+         { open: { saving }, ...bannerArtwork(captureSources.cached.find((source) => source.id === footage.id)?.thumbnail, application?.icon) }
       );
    } catch (error) {
+      setSaving(saving, null);
       log(`save: refused: ${errorMessage(error)}`, "error");
       throw new SaveFailure(errorMessage(error), { cause: error });
    }
@@ -1704,20 +1811,23 @@ function registerIPC() {
     */
    async function autosavePreferences(value: unknown, keys: Array<keyof Preferences>): Promise<AutosaveResult> {
       let deferred: Array<keyof Preferences> = [];
-      const result = await applyPreferences((capture) => {
-         const incoming = mergePreferenceChanges(preferences, value, keys);
-         const merge = (applied: Array<keyof Preferences>) => synchronizeLegacyAudio(preferences, mergePreferenceChanges(preferences, value, applied));
-         const split = splitHeldPreferences(preferences, merge, keys, capture);
-         deferred = split.deferred;
-         // A newer save of a held key replaces the waiting value. One that applies clears it.
-         const pending: Partial<Preferences> = { ...pendingPreferences };
-         for (const key of keys) {
-            if (deferred.includes(key)) Object.assign(pending, { [key]: incoming[key] });
-            else delete pending[key];
-         }
-         pendingPreferences = pending;
-         return merge(split.applied);
-      });
+      const result = await applyPreferences(
+         (capture) => {
+            const incoming = mergePreferenceChanges(preferences, value, keys);
+            const merge = (applied: Array<keyof Preferences>) => synchronizeLegacyAudio(preferences, mergePreferenceChanges(preferences, value, applied));
+            const split = splitHeldPreferences(preferences, merge, keys, capture);
+            deferred = split.deferred;
+            // A newer save of a held key replaces the waiting value. One that applies clears it.
+            const pending: Partial<Preferences> = { ...pendingPreferences };
+            for (const key of keys) {
+               if (deferred.includes(key)) Object.assign(pending, { [key]: incoming[key] });
+               else delete pending[key];
+            }
+            pendingPreferences = pending;
+            return merge(split.applied);
+         },
+         { restartCapture: true }
+      );
       if (deferred.length) log(`preferences: ${deferred.join(", ")} wait for capture to allow them`);
       return { state: result, deferred };
    }
@@ -1743,8 +1853,13 @@ function registerIPC() {
             applyingPendingPreferences = false;
          });
    };
-   /** Every settings change goes through here, one at a time, and rolls back as a whole. */
-   function applyPreferences(build: (capture: PreferenceCapture) => Preferences): Promise<AppState> {
+   /**
+    * Every settings change goes through here, one at a time, and rolls back as a whole. A change
+    * that needs capture restarted is refused unless the caller says the user agreed to the restart.
+    */
+   function applyPreferences(build: (capture: PreferenceCapture) => Preferences, options: { restartCapture?: boolean } = {}): Promise<AppState> {
+      // Set once capture stopped for this change, so it starts again whether the change applied or rolled back.
+      let resume = false;
       const operation = preferenceWrites
          .catch(() => undefined)
          .then(async () => {
@@ -1755,13 +1870,10 @@ function registerIPC() {
             if (!next.collection.trim()) throw new Error("Choose a collection folder.");
             if (next.shortcut && !isValidShortcut(next.shortcut))
                throw new Error("That key combination isn't supported. Try a letter, number or function key.");
-            if (recorder.status.state !== "stopped" && recorder.status.state !== "error" && requiresCaptureRestart(preferences, next))
-               throw new Error("Stop capturing to apply these changes. Footage you haven't saved will be discarded.");
-            if (
-               next.collection !== preferences.collection &&
-               (recorder.status.state !== "stopped" || recorder.status.pendingSaves || collections.pendingJobs.length)
-            )
-               throw new Error("Stop capturing and finish shareables before changing the collection folder.");
+            if (next.collection !== preferences.collection && (recorder.status.pendingSaves || collections.pendingJobs.length))
+               throw new Error("Wait for clips and shareables to finish saving before changing the collection folder.");
+            const restart = capture.running && (requiresCaptureRestart(preferences, next) || next.collection !== preferences.collection);
+            if (restart && !options.restartCapture) throw new Error("Stop capturing to apply these changes. Footage you haven't saved will be discarded.");
             const conflict = shortcutConflict(next, process.platform === "darwin");
             if (conflict) throw new Error(conflict);
             for (const item of shortcutRegistry) {
@@ -1781,6 +1893,13 @@ function registerIPC() {
             const openCollection = next.setupComplete && (next.collection !== preferences.collection || !collections.root);
             try {
                if (needsMicrophonePermission(next) && !needsMicrophonePermission(preferences)) await ensureMicrophoneAccess(next);
+               if (restart) {
+                  log(
+                     `preferences: restarting capture to apply ${(Object.keys(next) as Array<keyof Preferences>).filter((key) => JSON.stringify(next[key]) !== JSON.stringify(preferences[key])).join(", ")}`
+                  );
+                  await stopRecording({ restart: true });
+                  resume = true;
+               }
                if (openCollection) {
                   // Events belong to the collection they happened in.
                   endCaptureSession("collection");
@@ -1825,10 +1944,17 @@ function registerIPC() {
             return state();
          });
       preferenceWrites = operation;
+      void operation
+         .catch(() => undefined)
+         .then(() => {
+            if (resume) void startRecording({ quiet: true }).catch(() => undefined);
+         });
       return operation;
    }
-   handle("preferences", (value, changedKeys) =>
-      applyPreferences(() => synchronizeLegacyAudio(preferences, mergePreferenceChanges(preferences, value, changedKeys)))
+   handle("preferences", (value, changedKeys, options) =>
+      applyPreferences(() => synchronizeLegacyAudio(preferences, mergePreferenceChanges(preferences, value, changedKeys)), {
+         restartCapture: z.object({ restartCapture: z.boolean().optional() }).optional().parse(options)?.restartCapture === true,
+      })
    );
    handle("preferences-autosave", (value, changedKeys) => autosavePreferences(value, preferenceKeysSchema.parse(changedKeys)));
    // Applies live like any other change, so nothing needs a restart.
@@ -2253,12 +2379,14 @@ if (!app.requestSingleInstanceLock()) app.quit();
 else {
    // Before Chromium reaches the portal, which only knows apps that have a desktop entry.
    let desktopIdentityError = "";
-   if (process.platform === "linux" && isPackagedApp() && process.env["ACROCLIP_TEST"] !== "1") {
+   if (process.platform === "linux" && process.env["ACROCLIP_TEST"] !== "1") {
       try {
          const data = xdgDirectory(process.env["XDG_DATA_HOME"], join(app.getPath("home"), ".local", "share"));
          const appImage = process.env["APPIMAGE"];
+         const systemData = (process.env["XDG_DATA_DIRS"] || "/usr/local/share:/usr/share").split(":").filter(isAbsolute);
+         if (!isPackagedApp()) linuxDevelopmentDesktopIdentity([data, ...systemData], process.execPath, [app.getAppPath()], iconPath());
          // Outside an AppImage, a package such as acroclip-bin installs the desktop entry.
-         if (appImage) linuxDesktopIdentity(data, appImage, iconPath());
+         else if (appImage) linuxDesktopIdentity(data, appImage, iconPath());
          else removeLinuxDesktopIdentity(data);
       } catch (error) {
          desktopIdentityError = errorMessage(error);
@@ -2395,6 +2523,7 @@ else {
             toggleRecording: () => void (capturing() ? stopRecording() : startRecording()).catch(captureActionError),
             saveClip: () => void saveClip("tray").catch(captureActionError),
             exit: () => void requestExit(),
+            showCapturing: (capturing) => showCapturing(tray, capturing),
          });
          updateTray();
          updatePresence();

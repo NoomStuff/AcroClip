@@ -6,6 +6,8 @@ interface TrayActions {
    toggleRecording: () => void;
    saveClip: () => void;
    exit: () => void;
+   /** Swaps the app's icons for their capturing look. Called only when capture starts or stops. */
+   showCapturing: (capturing: boolean) => void;
 }
 
 /**
@@ -14,7 +16,12 @@ interface TrayActions {
  */
 export function trayStatus(tray: Pick<Tray, "setToolTip" | "setContextMenu">, actions: TrayActions): (status: RecorderState, starting: boolean) => void {
    let shown = "";
+   let capturing: boolean | undefined;
    return (status, starting) => {
+      if ((status.state === "recording") !== capturing) {
+         capturing = status.state === "recording";
+         actions.showCapturing(capturing);
+      }
       const active = status.state === "recording" || status.state === "waiting";
       const detail = status.portalPicking
          ? `Choosing a ${status.sourceKind === "app" ? "window" : "screen"} in the system picker`

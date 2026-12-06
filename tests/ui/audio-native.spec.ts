@@ -74,7 +74,7 @@ test("extra audio rows persist, obey recording boundaries and produce named isol
       expect(source.name).not.toBe(audioTitle);
       await page.getByRole("button", { name: "Start capturing", exact: true }).click();
       await expect.poll(async () => (await page.evaluate(() => window.acroClip.state())).recorder.availableSeconds, { timeout: 20_000 }).toBeGreaterThan(3);
-      await expect(page.getByRole("button", { name: "Add audio source", exact: true })).toBeDisabled();
+      await expect(page.getByRole("button", { name: "Add audio source", exact: true })).toBeEnabled();
       await page.getByRole("slider", { name: `${source.name} level`, exact: true }).fill("0.5");
       await page.getByRole("button", { name: `Mute ${source.name}`, exact: true }).click();
       await expect

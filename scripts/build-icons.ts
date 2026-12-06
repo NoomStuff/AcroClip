@@ -14,6 +14,25 @@ await writeFile("build/icon.svg", svg);
 const png = await sharp(Buffer.from(svg)).png().toBuffer();
 await writeFile("build/icon.png", png);
 await writeFile("build/icon.ico", await pngToIco(await sharp(png).resize(256, 256).toBuffer()));
+// While capturing, the tray, the Linux window and the macOS dock show the icon with a red dot, and
+// Windows lays the dot over the taskbar button.
+const dot = `<circle cx="198" cy="58" r="46" fill="#ff5c5c" stroke="#18171b" stroke-width="16" paint-order="stroke"/>`;
+await writeFile(
+   "build/icon-recording.png",
+   await sharp(Buffer.from(svg.replace(/<\/svg>$/, `${dot}</svg>`)))
+      .png()
+      .toBuffer()
+);
+await writeFile(
+   "build/recording-overlay.png",
+   await sharp(
+      Buffer.from(
+         `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><circle cx="16" cy="16" r="13" fill="#ff5c5c" stroke="#18171b" stroke-width="3"/></svg>`
+      )
+   )
+      .png()
+      .toBuffer()
+);
 const element = Buffer.alloc(8);
 element.write("ic10");
 element.writeUInt32BE(png.length + 8, 4);
