@@ -527,6 +527,13 @@ private:
   int sessionCQ = 23;
   bool presetRecording = false;
   std::atomic<bool> encoderFailed{false};
+  /**
+   * OBS times video by frames encoded. After a sleep it encodes every missed frame as a copy of
+   * the last one, which can take an hour. Packets meanwhile carry times from before the sleep, so
+   * no recovery check would pass until the encoder caught up.
+   */
+  std::atomic<bool> encoderBehind{false};
+  static constexpr int64_t encoderLagLimitUs = 5000000;
   std::atomic<uintptr_t> targetWindow{0};
   std::atomic<uint32_t> targetProcess{0};
   std::atomic<bool> captureEnabled{false};
@@ -939,6 +946,7 @@ public:
       historyLimitedAt = 0;
       streamHeaders.clear();
       encoderFailed = false;
+      encoderBehind = false;
       captureInterrupted = false;
       deliveryInterrupted = false;
       lastVideoClock = 0;
@@ -1033,6 +1041,42 @@ private:
 #endif
     return true;
   }
+  /**
+   * Starts the encoders and the video loop over. Footage from before can't share the new stream
+   * headers, so accepted saves take it now and the history starts again.
+   */
+  void restartEncoding(acroclip::RecordingSize size) {
+    active=false;
+    if(output && obs_output_active(output))obs_output_force_stop(output);
+    {
+      std::lock_guard<std::mutex> lock(mutex);
+      for (auto &request : requests) snapshot(request);
+      requests.clear();
+      ring.clear();
+      bytes = 0;
+      historyLimitedAt = 0;
+      streamHeaders.clear();
+      captureInterrupted = false;
+      deliveryInterrupted = false;
+      lastVideoClock = 0;
+      recoveryBoundary = 0;
+      bufferedSourceName.clear();
+      bufferedSourceId.clear();
+    }
+    encoderBehind = false;
+    releaseEncoders();
+    obs_wait_for_destroy_queue();
+    width=size.width;height=size.height;
+    configureVideoOutput();
+    captureImageSince = 0;
+    captureImageReady = false;
+#ifdef _WIN32
+    resetBlackWatch();
+#endif
+    vec2 bounds{float(width),float(height)},pos{width/2.f,height/2.f};
+    obs_sceneitem_set_bounds(item,&bounds);obs_sceneitem_set_pos(item,&pos);
+    startEncoding(sessionConfiguration,sessionCQ);
+  }
   void refreshCapture() {
 #ifdef _WIN32
     desktopCovered = acroclip::windows::desktopCovered();
@@ -1067,41 +1111,19 @@ private:
           waitingForPresetSize = false;
           return;
         }
-        active=false;
-        if(output && obs_output_active(output))obs_output_force_stop(output);
-        {
-          // Footage from the previous canvas cannot share the new stream headers.
-          std::lock_guard<std::mutex> lock(mutex);
-          for (auto &request : requests) snapshot(request);
-          requests.clear();
-          ring.clear();
-          bytes = 0;
-          historyLimitedAt = 0;
-          streamHeaders.clear();
-          captureInterrupted = false;
-          deliveryInterrupted = false;
-          lastVideoClock = 0;
-          recoveryBoundary = 0;
-          bufferedSourceName.clear();
-          bufferedSourceId.clear();
-        }
-        releaseEncoders();
-        obs_wait_for_destroy_queue();
-        width=size.width;height=size.height;
-        configureVideoOutput();
-        captureImageSince = 0;
-        captureImageReady = false;
-#ifdef _WIN32
-        resetBlackWatch();
-#endif
-        vec2 bounds{float(width),float(height)},pos{width/2.f,height/2.f};
-        obs_sceneitem_set_bounds(item,&bounds);obs_sceneitem_set_pos(item,&pos);
         waitingForPresetSize=false;
-        startEncoding(sessionConfiguration,sessionCQ);
+        restartEncoding(size);
       } catch(const std::exception &error) {
         const std::string message=error.what();stop();emit({{"event","fatal"},{"message",message}});
       }
       if (imageReady) return;
+    }
+    if (active && encoderBehind) try {
+      blog(LOG_WARNING, "The encoder fell behind real time, likely after sleep. Starting it again");
+      restartEncoding({width, height});
+    } catch(const std::exception &error) {
+      const std::string message=error.what();stop();emit({{"event","fatal"},{"message",message}});
+      return;
     }
 
 #ifdef _WIN32
@@ -2288,6 +2310,10 @@ public:
       return;
     }
     if (!active)
+      return;
+    if (p->type == OBS_ENCODER_VIDEO && int64_t(os_gettime_ns() / 1000) - p->sys_dts_usec > encoderLagLimitUs)
+      encoderBehind = true;
+    if (encoderBehind)
       return;
     // Keep failed audio out of subsequent mixes between status polls. Audio
     // health never controls whether video packets enter the replay history.

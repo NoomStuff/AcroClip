@@ -62,6 +62,22 @@ try {
    const code = await new Promise<number | null>((resolve) => child.once("exit", resolve));
    assert.equal(code, 0, failure);
 }
+/** Suspends every thread of a process for a while. */
+async function freeze(pid: number, seconds: number): Promise<void> {
+   const child = powerShell(`
+$ErrorActionPreference = 'Stop'
+Add-Type 'using System; using System.Runtime.InteropServices; public static class Freeze {
+  [DllImport("ntdll.dll")] public static extern int NtSuspendProcess(IntPtr process);
+  [DllImport("ntdll.dll")] public static extern int NtResumeProcess(IntPtr process);
+}'
+$process = [System.Diagnostics.Process]::GetProcessById(${pid})
+if ([Freeze]::NtSuspendProcess($process.Handle) -ne 0) { throw 'The recorder could not be suspended' }
+try { Start-Sleep -Seconds ${seconds} } finally { [Freeze]::NtResumeProcess($process.Handle) | Out-Null }`);
+   let failure = "";
+   child.stderr.on("data", (value: Buffer) => (failure += value.toString()));
+   const code = await new Promise<number | null>((resolve) => child.once("exit", resolve));
+   assert.equal(code, 0, failure);
+}
 const helper = spawn(path.join(runtime, "acroclip-recorder.exe"), [runtime], { cwd: runtime, windowsHide: true, stdio: "pipe" });
 helper.stderr.on("data", (value: Buffer) => logs.push(value.toString()));
 createInterface({ input: helper.stdout }).on("line", (line) => events.push(JSON.parse(line) as Event));
@@ -171,6 +187,14 @@ try {
       assert.equal((await status()).desktopCovered, false);
       assert.ok(!events.slice(mark).some((event) => event.event === "capture-method"), "A takeover must not change the capture method");
    }
+   // A frozen process misses frames the way a sleeping computer does, and OBS encodes each of them
+   // once it runs again. After a night's sleep that took longer than an hour.
+   await delay(3500);
+   const mark = logs.length;
+   await freeze(helper.pid!, 8);
+   await footage(10);
+   assert.match(logs.slice(mark).join(""), /encoder fell behind real time/, "A frozen recorder must start its encoders again");
+   await verify("after-freeze");
    await command({ action: "stop" });
    helper.stdin.end('{"action":"exit"}\n');
    await new Promise<void>((resolve, reject) => helper.once("exit", (code) => (code === 0 ? resolve() : reject(new Error(`Native exit ${code}`)))));
