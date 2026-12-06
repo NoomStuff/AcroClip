@@ -67,6 +67,14 @@ final class FeedbackView: NSView {
     var saving = false
     var phase = 0.0
     override var isOpaque: Bool { false }
+    var onClick: (() -> Void)?
+    /// The card inside the shadow margin. Clicks on the shadow do nothing.
+    let card = NSRect(x: 20, y: 20, width: 400, height: 88)
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func mouseUp(with event: NSEvent) {
+        if card.contains(convert(event.locationInWindow, from: nil)) { onClick?() }
+    }
+    override func resetCursorRects() { addCursorRect(card, cursor: .pointingHand) }
     override func draw(_ dirtyRect: NSRect) {
         let padding = AffineTransform(translationByX: 12, byY: 12)
         (padding as NSAffineTransform).concat()
@@ -213,13 +221,21 @@ final class Feedback {
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = false
-        panel.ignoresMouseEvents = true
+        panel.ignoresMouseEvents = false
         panel.hidesOnDeactivate = false
         panel.isFloatingPanel = true
         panel.worksWhenModal = true
         panel.level = .statusBar
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         // sharingType.none does not exclude windows from modern macOS capture.
+        view.onClick = { [weak self] in self?.clicked() }
+    }
+    func clicked() {
+        guard panel.isVisible, let id = messageID else { return }
+        panel.orderOut(nil)
+        timer?.invalidate(); timer = nil
+        emit(["event": "clicked", "id": id])
+        metrics("hidden")
     }
     func metrics(_ event: String, requestID: String? = nil) {
         var result: [String: Any] = [

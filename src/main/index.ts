@@ -18,6 +18,7 @@ import type {
    AppState,
    ApplicationArtwork,
    AutosaveResult,
+   BannerOpen,
    CaptureSource,
    Clip,
    GameCandidate,
@@ -80,7 +81,7 @@ import {
 import { spawn, spawnSync } from "node:child_process";
 import { pendingExitDecision } from "./lifecycle";
 import { Feedback, type BannerTarget, type FeedbackDetails } from "./feedback";
-import { captureErrorReport, feedbackRequest, routeNotice, type NoticeKind, type NoticeSurface } from "./notice-routing";
+import { bannerOpen, captureErrorReport, feedbackRequest, routeNotice, type NoticeKind, type NoticeSurface } from "./notice-routing";
 import { RecordingNotices, type RecordingNoticeKind } from "./recording-notices";
 import { SaveFailure } from "./save-failure";
 import { bufferedCaptureSource, captureSourceFor, portalScreenId, previewCaptureSource } from "../shared/capture-policy";
@@ -433,6 +434,29 @@ const updates = new Updates(
 const feedback = new Feedback(helperPath("acroclip-notifier"), (message) => log(message), iconPath());
 /** The last place capture showed, so a banner just after it stops lands where the capture's banners were. */
 let lastBannerTarget: { target: BannerTarget; at: number } | null = null;
+/** A clip that merged into the one before it keeps its path but not its ID. */
+function bannerClip(open: Extract<BannerOpen, { clip: string }>): Clip | undefined {
+   return (
+      collections.clips.find((item) => item.id === open.clip) ?? (open.path ? collections.clips.find((item) => samePath(item.path, open.path!)) : undefined)
+   );
+}
+feedback.clicked = (open) => {
+   const created = !mainWindow || mainWindow.isDestroyed();
+   if (created) createWindow();
+   const window = mainWindow;
+   if (!window || window.isDestroyed()) return;
+   if (window.isMinimized()) window.restore();
+   window.show();
+   // The banner belongs to the helper process, so AcroClip is still in the background when it is clicked.
+   if (process.platform === "darwin") app.focus({ steal: true });
+   window.focus();
+   const clip = open && "clip" in open ? bannerClip(open) : undefined;
+   const target: BannerOpen | undefined = open && "clip" in open ? (clip ? { clip: clip.id } : undefined) : open;
+   if (!target) return;
+   const event: AppEvent = { type: "open", open: target };
+   if (window.webContents.isLoading()) window.webContents.once("did-finish-load", () => window.webContents.send("app-event", event));
+   else window.webContents.send("app-event", event);
+};
 function noteBannerTarget(): BannerTarget | undefined {
    const target = captureActive() ? captureBannerTarget() : undefined;
    if (target) lastBannerTarget = { target, at: Date.now() };
@@ -639,7 +663,11 @@ const recorder = new Recorder({
          previousUntouched: !!previous && collections.untouched(previous.clipId),
       });
       // The merge keeps the newer clip's path, so its name and thumbnail describe either outcome.
-      const banner: FeedbackDetails = { detail: basename(path), ...bannerArtwork(feedbackThumbnail(clip.thumbnail), capture.application?.icon) };
+      const banner: FeedbackDetails = {
+         detail: basename(path),
+         open: { clip: clip.id, path },
+         ...bannerArtwork(feedbackThumbnail(clip.thumbnail), capture.application?.icon),
+      };
       if (!candidate.merge || !previous) {
          if (!candidate.merge && previous && preferences.overlapClips === "merge") log(`save: kept as its own clip, ${candidate.reason}`);
          saveChain.saved(footage);
@@ -810,8 +838,10 @@ function showFeedback(message: string, error: boolean, kind: NoticeKind, options
    if (request.visual) visibleNotificationAction = request.action;
    const sound =
       request.sound && !sharedDesktop ? join(isPackagedApp() ? process.resourcesPath : resolve(here, "../../resources"), "feedback", request.sound) : undefined;
+   const open = details.open ?? bannerOpen(kind);
    feedback.show(message, error, request.busy, {
       ...details,
+      ...(open ? { open } : {}),
       ...(options.detail ? { detail: options.detail } : {}),
       completed: request.completed,
       replay: request.replay,
@@ -1301,7 +1331,7 @@ async function saveClip(trigger: SaveTrigger) {
          "saving",
          "native",
          { detail: applicationName },
-         bannerArtwork(captureSources.cached.find((source) => source.id === footage.id)?.thumbnail, application?.icon)
+         { open: { saving }, ...bannerArtwork(captureSources.cached.find((source) => source.id === footage.id)?.thumbnail, application?.icon) }
       );
    } catch (error) {
       setSaving(saving, null);

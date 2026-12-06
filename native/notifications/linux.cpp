@@ -1,5 +1,5 @@
 // AcroClip's Linux feedback banner. It reads one JSON notice per line on stdin and
-// reports "shown", "hidden" and "failed" on stdout, like the Windows helper.
+// reports "shown", "clicked", "hidden" and "failed" on stdout, like the Windows helper.
 //
 // Geometry, motion and graphics follow native/notifications/windows.cpp so both
 // platforms show the same banner. Times are milliseconds, sizes logical pixels.
@@ -28,6 +28,7 @@
 #include <X11/Xlib.h>
 #include <X11/Xresource.h>
 #include <X11/Xutil.h>
+#include <X11/cursorfont.h>
 #include <X11/extensions/Xrandr.h>
 #include <X11/extensions/shape.h>
 
@@ -63,6 +64,9 @@ using json = nlohmann::json;
 
 namespace {
 constexpr int bannerWidth = 420, bannerHeight = 128, topMargin = 8;
+/** The card inside the banner's shadow margin. Only the card takes clicks. */
+constexpr int cardX = 20, cardY = 20, cardWidth = 400, cardHeight = 88;
+constexpr uint32_t leftButton = 0x110;
 constexpr double tau = 6.283185307179586;
 constexpr const char *layerNamespace = "acroclip-feedback";
 
@@ -685,6 +689,8 @@ public:
   virtual void hide() = 0;
   virtual void render(Banner &banner) = 0;
   virtual bool mapped() const = 0;
+  /** A click on the card. */
+  std::function<void()> onClicked;
 };
 
 // Wayland ---------------------------------------------------------------------------------
@@ -728,6 +734,8 @@ public:
     hide();
     for (auto &buffer : buffers) release(buffer);
     for (auto &output : outputs) wl_output_destroy(output.output);
+    if (pointer) wl_pointer_destroy(pointer);
+    if (seat) wl_seat_destroy(seat);
     if (fractionalManager) wp_fractional_scale_manager_v1_destroy(fractionalManager);
     if (viewporter) wp_viewporter_destroy(viewporter);
     if (shell) zwlr_layer_shell_v1_destroy(shell);
@@ -786,10 +794,11 @@ public:
     }
     entered.clear();
     if (!fractional) scale = preferredScale ? preferredScale : largestOutputScale();
-    wl_region *empty = wl_compositor_create_region(compositor);
-    // Clicks pass through to whatever is underneath, like the Windows banner.
-    wl_surface_set_input_region(surface, empty);
-    wl_region_destroy(empty);
+    // The shadow lets clicks through to whatever is underneath.
+    wl_region *card = wl_compositor_create_region(compositor);
+    wl_region_add(card, cardX, cardY, cardWidth, cardHeight);
+    wl_surface_set_input_region(surface, card);
+    wl_region_destroy(card);
     layer = zwlr_layer_shell_v1_get_layer_surface(shell, surface, surfaceOutput, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, layerNamespace);
     zwlr_layer_surface_v1_add_listener(layer, &layerListener, this);
     zwlr_layer_surface_v1_set_size(layer, bannerWidth, bannerHeight);
@@ -812,6 +821,7 @@ public:
     fractional = nullptr;
     viewport = nullptr;
     surface = nullptr;
+    pointing = false;
     configured = presented = awaitingPresent = false;
     if (display) wl_display_flush(display);
   }
@@ -883,6 +893,10 @@ private:
   wp_viewporter *viewporter = nullptr;
   wp_fractional_scale_manager_v1 *fractionalManager = nullptr;
   std::vector<Output> outputs;
+  wl_seat *seat = nullptr;
+  wl_pointer *pointer = nullptr;
+  /** The pointer is over the banner, so a button release there is a click on it. */
+  bool pointing = false;
   std::set<wl_output *> entered;
   wl_surface *surface = nullptr;
   wl_output *surfaceOutput = nullptr;
@@ -971,6 +985,10 @@ private:
       self->viewporter = static_cast<wp_viewporter *>(wl_registry_bind(registry, name, &wp_viewporter_interface, 1));
     } else if (kind == wp_fractional_scale_manager_v1_interface.name) {
       self->fractionalManager = static_cast<wp_fractional_scale_manager_v1 *>(wl_registry_bind(registry, name, &wp_fractional_scale_manager_v1_interface, 1));
+    } else if (kind == wl_seat_interface.name && !self->seat) {
+      // Version 1 sends only the pointer events handled here.
+      self->seat = static_cast<wl_seat *>(wl_registry_bind(registry, name, &wl_seat_interface, 1));
+      wl_seat_add_listener(self->seat, &seatListener, self);
     } else if (kind == wl_output_interface.name) {
       const uint32_t bound = std::min({version, 4u, uint32_t(wl_output_interface.version)});
       auto *output = static_cast<wl_output *>(wl_registry_bind(registry, name, &wl_output_interface, bound));
@@ -1007,6 +1025,47 @@ private:
   }
   static void outputDescription(void *, wl_output *, const char *) {}
   static constexpr wl_output_listener outputListener{outputGeometry, outputMode, outputDone, outputScale, outputName, outputDescription};
+
+  static void seatCapabilities(void *data, wl_seat *seat, uint32_t capabilities) {
+    auto *self = static_cast<Wayland *>(data);
+    const bool hasPointer = capabilities & WL_SEAT_CAPABILITY_POINTER;
+    if (hasPointer && !self->pointer) {
+      self->pointer = wl_seat_get_pointer(seat);
+      wl_pointer_add_listener(self->pointer, pointerListener(), self);
+    } else if (!hasPointer && self->pointer) {
+      wl_pointer_destroy(self->pointer);
+      self->pointer = nullptr;
+      self->pointing = false;
+    }
+  }
+  static void seatName(void *, wl_seat *, const char *) {}
+  static constexpr wl_seat_listener seatListener{seatCapabilities, seatName};
+
+  // The seat is bound at version 1, so the later pointer events never arrive.
+  static void pointerEnter(void *data, wl_pointer *, uint32_t, wl_surface *surface, wl_fixed_t, wl_fixed_t) {
+    auto *self = static_cast<Wayland *>(data);
+    self->pointing = surface && surface == self->surface;
+  }
+  static void pointerLeave(void *data, wl_pointer *, uint32_t, wl_surface *) { static_cast<Wayland *>(data)->pointing = false; }
+  static void pointerMotion(void *, wl_pointer *, uint32_t, wl_fixed_t, wl_fixed_t) {}
+  static void pointerButton(void *data, wl_pointer *, uint32_t, uint32_t, uint32_t button, uint32_t state) {
+    auto *self = static_cast<Wayland *>(data);
+    if (self->pointing && self->surface && button == leftButton && state == WL_POINTER_BUTTON_STATE_RELEASED && self->onClicked) self->onClicked();
+  }
+  static void pointerAxis(void *, wl_pointer *, uint32_t, uint32_t, wl_fixed_t) {}
+  /** Hosts' headers list different later events, so only the version 1 members are set by name. */
+  static const wl_pointer_listener *pointerListener() {
+    static const wl_pointer_listener listener = [] {
+      wl_pointer_listener events{};
+      events.enter = pointerEnter;
+      events.leave = pointerLeave;
+      events.motion = pointerMotion;
+      events.button = pointerButton;
+      events.axis = pointerAxis;
+      return events;
+    }();
+    return &listener;
+  }
 
   static void surfaceEnter(void *data, wl_surface *, wl_output *output) {
     auto *self = static_cast<Wayland *>(data);
@@ -1107,7 +1166,7 @@ public:
     attributes.colormap = result->colormap;
     attributes.background_pixel = 0;
     attributes.border_pixel = 0;
-    attributes.event_mask = StructureNotifyMask | ExposureMask;
+    attributes.event_mask = StructureNotifyMask | ExposureMask | ButtonPressMask | ButtonReleaseMask;
     result->window = XCreateWindow(display, result->root, 0, 0, bannerWidth, bannerHeight, 0, 32, InputOutput, visual.visual,
                                    CWOverrideRedirect | CWColormap | CWBackPixel | CWBorderPixel | CWEventMask, &attributes);
     XStoreName(display, result->window, "AcroClip feedback");
@@ -1127,11 +1186,10 @@ public:
                     XInternAtom(display, "_NET_WM_STATE_SKIP_PAGER", False)};
     XChangeProperty(display, result->window, XInternAtom(display, "_NET_WM_STATE", False), XA_ATOM, 32, PropModeReplace,
                     reinterpret_cast<unsigned char *>(state), 3);
-    // Clicks pass through to whatever is underneath, like the Windows banner.
     int shapeEvent = 0, shapeError = 0;
-    if (XShapeQueryExtension(display, &shapeEvent, &shapeError))
-      XShapeCombineRectangles(display, result->window, ShapeInput, 0, 0, nullptr, 0, ShapeSet, Unsorted);
-    else warnOnce("x11-shape", "Banner input passthrough unavailable: X11 has no shape extension");
+    result->shaped = XShapeQueryExtension(display, &shapeEvent, &shapeError);
+    result->hand = XCreateFontCursor(display, XC_hand2);
+    XDefineCursor(display, result->window, result->hand);
     result->graphics = XCreateGC(display, result->window, 0, nullptr);
     XFlush(display);
     return result;
@@ -1140,6 +1198,7 @@ public:
   ~X11() override {
     if (!display) return;
     if (graphics) XFreeGC(display, graphics);
+    if (hand) XFreeCursor(display, hand);
     if (window) XDestroyWindow(display, window);
     if (colormap) XFreeColormap(display, colormap);
     XCloseDisplay(display);
@@ -1156,6 +1215,9 @@ public:
       if (event.type == MapNotify && event.xmap.window == window) isMapped = true;
       else if (event.type == UnmapNotify && event.xunmap.window == window) isMapped = false;
       else if (event.type == Expose && event.xexpose.window == window && current && current->visible) render(*current);
+      else if (event.type == ButtonRelease && event.xbutton.window == window && event.xbutton.button == Button1 && shown && inCard(event.xbutton.x, event.xbutton.y) &&
+               onClicked)
+        onClicked();
     }
     return true;
   }
@@ -1211,8 +1273,14 @@ private:
   Window root = 0, window = 0;
   Colormap colormap = 0;
   GC graphics = nullptr;
-  bool shown = false, isMapped = false;
+  Cursor hand = 0;
+  bool shown = false, isMapped = false, shaped = false;
   int width = bannerWidth, height = bannerHeight;
+
+  bool inCard(int x, int y) const {
+    const double factor = double(width) / bannerWidth;
+    return x >= cardX * factor && x < (cardX + cardWidth) * factor && y >= cardY * factor && y < (cardY + cardHeight) * factor;
+  }
   Banner *current = nullptr;
 
   /** Xft.dpi carries the desktop's text scale, which GNOME and KDE also set for XWayland. */
@@ -1318,6 +1386,12 @@ private:
     height = int(std::lround(bannerHeight * factor));
     const Area area = monitor();
     XMoveResizeWindow(display, window, area.x + area.width - width, workTop(area) + int(std::lround(topMargin * factor)), unsigned(width), unsigned(height));
+    // The shadow lets clicks through to whatever is underneath.
+    if (shaped) {
+      XRectangle card{short(std::lround(cardX * factor)), short(std::lround(cardY * factor)), static_cast<unsigned short>(std::lround(cardWidth * factor)),
+                      static_cast<unsigned short>(std::lround(cardHeight * factor))};
+      XShapeCombineRectangles(display, window, ShapeInput, 0, 0, &card, 1, ShapeSet, Unsorted);
+    }
   }
 };
 
@@ -1326,6 +1400,13 @@ private:
 class Helper {
 public:
   explicit Helper(std::unique_ptr<Backend> output) : display(std::move(output)) {
+    display->onClicked = [this] {
+      if (!banner.visible) return;
+      const std::string id = banner.messageID;
+      hide();
+      emit("clicked", id);
+      emit("hidden", id);
+    };
     if (auto *wayland = dynamic_cast<Wayland *>(display.get())) {
       wayland->onPresented = [this] { acknowledge(); };
       wayland->onClosed = [this] {

@@ -468,8 +468,15 @@ LRESULT CALLBACK events(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
     } else paint();
     return 0;
   }
-  if (message == WM_NCHITTEST) return HTTRANSPARENT;
   if (message == WM_MOUSEACTIVATE) return MA_NOACTIVATE;
+  if (message == WM_LBUTTONUP && IsWindowVisible(hwnd)) {
+    // The click is this process's input, so it may hand the foreground to the app it opens.
+    AllowSetForegroundWindow(ASFW_ANY);
+    KillTimer(hwnd, 1); ShowWindow(hwnd, SW_HIDE);
+    std::cout << json({{"event", "clicked"}, {"id", messageID}}).dump() << std::endl;
+    std::cout << json({{"event", "hidden"}, {"id", messageID}}).dump() << std::endl;
+    return 0;
+  }
   if (message == closeMessage || message == WM_CLOSE) {
     DestroyWindow(hwnd); return 0;
   }
@@ -755,10 +762,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR arguments, int) {
     GdiplusShutdown(token); return 0;
   }
   WNDCLASS cls{}; cls.lpfnWndProc = events; cls.hInstance = instance;
+  cls.hCursor = LoadCursor(nullptr, IDC_HAND);
   cls.lpszClassName = L"AcroClipNativeFeedback";
   RegisterClass(&cls);
   window = CreateWindowEx(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE |
-                         WS_EX_TOPMOST | WS_EX_TRANSPARENT,
+                         WS_EX_TOPMOST,
                          cls.lpszClassName, L"AcroClip feedback", WS_POPUP,
                          0, 0, 368, 100, nullptr, nullptr, instance, nullptr);
   if (!window) { GdiplusShutdown(token); return 1; }

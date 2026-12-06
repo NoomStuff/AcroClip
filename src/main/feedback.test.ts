@@ -5,7 +5,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { Feedback } from "./feedback";
 import { feedbackSoundFiles } from "./notice-routing";
 
-const mocks = vi.hoisted(() => ({ spawn: vi.fn(), exists: vi.fn(() => true), supported: vi.fn(() => true), show: vi.fn(), created: vi.fn() }));
+const mocks = vi.hoisted(() => ({ spawn: vi.fn(), exists: vi.fn(() => true), supported: vi.fn(() => true), show: vi.fn(), created: vi.fn(), on: vi.fn() }));
 vi.mock("node:child_process", () => ({ spawn: mocks.spawn }));
 vi.mock("node:fs", () => ({ existsSync: mocks.exists }));
 vi.mock("electron", () => ({
@@ -15,7 +15,7 @@ vi.mock("electron", () => ({
       constructor(options: unknown) {
          mocks.created(options);
       }
-      on = vi.fn();
+      on = mocks.on;
       close = vi.fn();
       show = mocks.show;
    },
@@ -120,6 +120,27 @@ it("tells the helper which screen is captured with every banner", () => {
    feedback.locate = () => ({ output: "DP-2" });
    feedback.show("Clip saved");
    expect(JSON.parse(String(vi.mocked(child.stdin.write).mock.calls[0]![0]))).toMatchObject({ message: "Clip saved", target: { output: "DP-2" } });
+});
+it("opens what the clicked banner is about, without telling the helper", async () => {
+   const { feedback, child } = helper();
+   const clicked = vi.fn();
+   feedback.clicked = clicked;
+   feedback.show("Saving clip", false, true, { open: { saving: "pending" } });
+   feedback.show("Clip saved", false, false, { open: { clip: "clip-1" } });
+   expect(String(vi.mocked(child.stdin.write).mock.calls[1]![0])).not.toContain("open");
+   child.stdout.write('{"event":"clicked","id":"1"}\n{"event":"clicked","id":"2"}\n');
+   await new Promise((done) => setImmediate(done));
+   expect(clicked.mock.calls).toEqual([[{ clip: "clip-1" }]]);
+});
+it("opens what a clicked system notification is about", () => {
+   const { feedback } = helper();
+   mocks.exists.mockReturnValue(false);
+   const clicked = vi.fn();
+   feedback.clicked = clicked;
+   feedback.show("Capture started", false, false, { open: { page: "recording" } });
+   const click = mocks.on.mock.calls.find(([name]) => name === "click")?.[1] as () => void;
+   click();
+   expect(clicked).toHaveBeenCalledWith({ page: "recording" });
 });
 it("falls back on a display timeout even if the helper is alive", () => {
    fakeTimers();

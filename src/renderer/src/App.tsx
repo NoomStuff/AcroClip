@@ -4,7 +4,7 @@ import type { StartRequest } from "./Viewer";
 import { Clapperboard, LibraryBig, Play, Minus, Settings as Gear, Square, Video, X } from "lucide-react";
 import { PageBoundary } from "./PageBoundary";
 import { AppLogo } from "./AppLogo";
-import type { AppEvent, AppState, Clip, NoticeOptions, SavingClip } from "../../shared/types";
+import type { AppEvent, AppState, BannerOpen, Clip, NoticeOptions, SavingClip } from "../../shared/types";
 import { landedClip } from "./saving-clips";
 import { applyStatePatch } from "../../shared/state-patch";
 import { SelectionIndicator } from "./SelectionIndicator";
@@ -121,6 +121,8 @@ export function App() {
    const [dialog, setDialog] = useState<DialogRequest | null>(null);
    const [shortcutSheet, setShortcutSheet] = useState(false);
    const [clipPulse, setClipPulse] = useState(0);
+   // A clicked desktop banner, followed once the window has a snapshot to find it in.
+   const [bannerOpen, setBannerOpen] = useState<BannerOpen | null>(null);
    const run: Run = useCallback(async (action, options) => {
       try {
          await action();
@@ -171,6 +173,7 @@ export function App() {
             else void api.state().then(publish, () => undefined);
          }
          if (event.type === "clip-action") setClipPulse((value) => value + 1);
+         if (event.type === "open") setBannerOpen(event.open);
          if (event.type === "notice" && event.message) notify(noticeInput(event));
          if (event.type === "notice-clear") clearNotification(event.key);
       });
@@ -278,6 +281,18 @@ export function App() {
       [setPage]
    );
    const savingClips = state?.savingClips;
+   useEffect(() => {
+      if (!bannerOpen || !state) return;
+      setBannerOpen(null);
+      if ("page" in bannerOpen) setPage(bannerOpen.page);
+      else if ("saving" in bannerOpen) {
+         const saving = state.savingClips.find((item) => item.id === bannerOpen.saving);
+         if (saving) openSaving(saving);
+      } else {
+         const clip = state.clips.find((item) => item.id === bannerOpen.clip);
+         if (clip) openClip(clip);
+      }
+   }, [bannerOpen, state, setPage, openSaving, openClip]);
    useEffect(() => {
       if (!awaiting || !savingClips || !state) return;
       const live = savingClips.find((item) => item.id === awaiting.saving.id);

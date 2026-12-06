@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { defaultPreferences } from "../shared/defaults";
-import { captureErrorReport, feedbackRequest, feedbackSoundFiles, routeNotice, type NoticeKind } from "./notice-routing";
+import { bannerOpen, captureErrorReport, feedbackRequest, feedbackSoundFiles, routeNotice, type NoticeKind } from "./notice-routing";
 
 const context = { preferences: defaultPreferences, focused: false };
 
@@ -110,6 +110,12 @@ describe("banner requests", () => {
       const quiet = { ...defaultPreferences, notificationPauseBanner: false, notificationResumeBanner: false, notificationGameBanner: false };
       for (const kind of ["game-found", "recording-paused", "recording-resumed"] as const)
          expect(feedbackRequest(false, kind, {}, quiet, null).visual).toBe(false);
+   });
+
+   it("opens the Capture page from capture banners and only brings the app up for the rest", () => {
+      for (const kind of ["recording-started", "recording-stopped", "recording-paused", "game-found"] as const)
+         expect(bannerOpen(kind)).toEqual({ page: "recording" });
+      for (const kind of ["info", "saving", "saved", "critical-error"] as const) expect(bannerOpen(kind)).toBeUndefined();
    });
 
    it("names six distinct sounds", () => {

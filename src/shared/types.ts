@@ -342,6 +342,8 @@ export interface ClipChanges {
    upsert: Clip[];
    order?: string[];
 }
+/** Where clicking a desktop banner takes the app: a clip in the player, a save still in progress, or the Capture page. */
+export type BannerOpen = { clip: string; path?: string } | { saving: string } | { page: "recording" };
 export type AppEvent =
    | { type: "capture-sources"; sources: CaptureSource[] }
    | { type: "state"; state: AppState }
@@ -351,6 +353,7 @@ export type AppEvent =
    | ({ type: "notice"; message: string; error: boolean } & NoticeOptions)
    | { type: "notice-clear"; key: string }
    | { type: "clip-action" }
+   | { type: "open"; open: BannerOpen }
    | { type: "audio-levels"; levels: AudioLevels }
    | { type: "audio-monitor"; monitorError: string; listeningError?: string }
    | { type: "visibility"; visible: boolean };
