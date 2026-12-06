@@ -37,11 +37,13 @@ for name, video, audio, options in fixtures:
     assert 1.2 <= duration <= 1.4, (name, duration)
     assert any(stream.get("codec_type") == "audio" for stream in info["streams"]), name
     run(controlled, ["-xerror", "-i", str(clip), "-map", "0:v:0", "-map", "0:a:0", "-f", "null", "/dev/null"])
-    pixels = []
-    for label, binary in [("reference", reference), ("controlled", controlled)]:
-        png = temporary / f"{name}.{label}.png"
-        run(binary, ["-i", str(clip), "-map", "0:v:0", "-frames:v", "1", "-c:v", "png", "-y", str(png)])
-        pixels.append(run(reference, ["-i", str(png), "-frames:v", "1", "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1"]))
+    png = temporary / f"{name}.png"
+    run(controlled, ["-i", str(clip), "-map", "0:v:0", "-frames:v", "1", "-c:v", "png", "-y", str(png)])
+    assert png.stat().st_size > 0, f"No PNG thumbnail: {name}"
+    # Decoders are bit-exact, but swscale's conversion to RGB changes between FFmpeg releases.
+    # Comparing frames in the decoder's own format keeps a reference update from failing this.
+    video_stream = next(stream for stream in info["streams"] if stream.get("codec_type") == "video")
+    pixels = [run(binary, ["-i", str(clip), "-map", "0:v:0", "-frames:v", "1", "-pix_fmt", video_stream["pix_fmt"], "-f", "rawvideo", "pipe:1"]) for binary in (reference, controlled)]
     assert pixels[0] == pixels[1], f"Decoded first frame differs: {name}"
     results.append({"format": name, "duration": duration, "fullDecode": True, "firstFrameMatches": True})
     print(f"Passed {name}", flush=True)
