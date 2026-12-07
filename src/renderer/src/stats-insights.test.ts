@@ -40,13 +40,7 @@ describe("stats insights", () => {
       const events = [save(at(1, 23), "a"), save(at(1, 23, 1), "b"), save(at(1, 23, 9), "c"), save(at(6, 1), "d"), save(at(7, 0), "e")];
       const summary = summarizeStats(events, [clip("a", { categories: ["t"] }), clip("b"), clip("c", { relativePath: "c.mp4" })], { now: at(8, 12) });
       expect(summary.records).toEqual({ bestDay: { date: "2026-06-01", moments: 3 }, quickestFollowUpSeconds: 60, longestBreakDays: 4 });
-      expect(summary.library.resolutions).toEqual([{ height: 1440, clips: 3 }]);
       expect(summary.week[1]![23]).toBe(3);
-      expect(summary.library.frameRates).toEqual([{ fps: 60, clips: 3 }]);
-      expect(summary.library.folders).toEqual([
-         { folder: "Game", clips: 2 },
-         { folder: "", clips: 1 },
-      ]);
 
       expect(clipperTraits(summary).map((trait) => trait.id)).toEqual(["night"]);
       const insights = statsInsights(summary);
@@ -54,6 +48,19 @@ describe("stats insights", () => {
       expect(value("best-day")).toBe("3 clips");
       expect(value("follow-up")).toBe("1m");
       expect(value("break")).toBe("4 days");
+   });
+
+   it("counts each saved clip once, by the furthest it got", () => {
+      const events: StatsEvent[] = [
+         ...["a", "b", "c", "d", "e"].map((id, index) => save(at(1, 12, index), id)),
+         { v: 1, at: at(2, 12), type: "view", clipId: "b", seconds: 30, duration: 30, watched: [], completed: true },
+         { v: 1, at: at(2, 12), type: "view", clipId: "c", seconds: 30, duration: 30, watched: [], completed: true },
+         { v: 1, at: at(2, 13), type: "copy", clipId: "c", file: "clip", method: "drag" },
+         { v: 1, at: at(2, 13), type: "copy", clipId: "d", file: "clip", method: "drag" },
+         { v: 1, at: at(3, 12), type: "delete", clipId: "d", scope: "clip", clipCreatedAt: at(1, 12, 3), duration: 30, watched: true },
+      ];
+      const summary = summarizeStats(events, [clip("a"), clip("b"), clip("c"), clip("e", { watched: true })], { now: at(4, 12) });
+      expect(summary.fates).toEqual({ deleted: 1, shared: 1, watched: 2, untouched: 1 });
    });
 
    it("says nothing about style before a handful of saves", () => {

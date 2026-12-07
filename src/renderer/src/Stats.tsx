@@ -20,7 +20,7 @@ import {
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { Category, Clip } from "../../shared/types";
-import type { StatsSummary } from "../../shared/stats-summary";
+import type { ClipFate, StatsSummary } from "../../shared/stats-summary";
 import { api, describeError } from "./desktop";
 import { ApplicationIcon } from "./ApplicationIcon";
 import { Button, Empty, Segmented } from "./ui";
@@ -135,16 +135,14 @@ export function Stats({ state, visible, openClip, openCapture }: { state: StatsS
          <div className="stats-scroll">
             <header className="stats-heading">
                <h1>Stats</h1>
+               {!empty && <Segmented label="Page" value={page} values={pages} onChange={choosePage} />}
                {!empty && (
-                  <div className="stats-nav">
-                     <Tabs value={page} onChange={choosePage} />
-                     <div className="stats-range">
-                        {page === "library" ? (
-                           <span>Your library as it is now</span>
-                        ) : (
-                           <Segmented label="Time range" value={range} values={ranges} onChange={setRange} />
-                        )}
-                     </div>
+                  <div className="stats-range">
+                     {page === "library" ? (
+                        <span>Your library as it is now</span>
+                     ) : (
+                        <Segmented label="Time range" value={range} values={ranges} onChange={setRange} />
+                     )}
                   </div>
                )}
             </header>
@@ -161,23 +159,11 @@ export function Stats({ state, visible, openClip, openCapture }: { state: StatsS
                   <div key={page} className="stats-view" data-direction={direction}>
                      {page === "overview" && <Overview data={data} icons={state.applicationIcons} looks={looks} setRange={setRange} />}
                      {page === "highlights" && <Highlights summary={summary} range={data.range} clips={state.clips} openClip={openClip} />}
-                     {page === "library" && <Library summary={summary} categories={state.categories} looks={looks} />}
+                     {page === "library" && <Library summary={summary} clips={state.clips} categories={state.categories} looks={looks} openClip={openClip} />}
                   </div>
                )}
             </div>
          </div>
-      </div>
-   );
-}
-
-function Tabs({ value, onChange }: { value: Page; onChange: (page: Page) => void }) {
-   return (
-      <div className="stats-tabs" role="tablist" aria-label="Stats pages">
-         {pages.map((item) => (
-            <button key={item.value} role="tab" aria-selected={value === item.value} onClick={() => onChange(item.value)}>
-               {item.label}
-            </button>
-         ))}
       </div>
    );
 }
@@ -270,14 +256,23 @@ function Overview({ data, icons, looks, setRange }: { data: Data; icons: Record<
       () => ({
          clips: bucketSums(buckets, summary.days, (entry) => entry.moments),
          capture: bucketSums(buckets, summary.days, (entry) => entry.captureSeconds),
+         saved: bucketSums(buckets, summary.days, (entry) => entry.savedSeconds),
          watch: bucketSums(buckets, summary.days, (entry) => entry.watchSeconds),
-         shared: bucketSums(buckets, summary.days, (entry) => entry.shareables + entry.copies),
       }),
       [buckets, summary.days]
    );
    const days = rangeDays(range) ?? Math.max(1, Math.round((Date.now() - (summary.since ?? Date.now())) / day) + 1);
-   const shared = summary.sharing.copies.clipboard + summary.sharing.copies.drag + summary.sharing.shareables;
    const unit = range === "all" ? "month" : "day";
+   const ticks = buckets.flatMap((bucket, index) => (bucket.tick ? [{ index, label: bucket.tick }] : []));
+   const chart = !summary.saves.moments
+      ? "blank"
+      : range === "week"
+        ? "dots"
+        : range === "year"
+          ? "heatmap"
+          : range === "all" && buckets.length >= 3
+            ? "area"
+            : "bars";
    return (
       <>
          <section className="stats-hero">
@@ -290,8 +285,9 @@ function Overview({ data, icons, looks, setRange }: { data: Data; icons: Record<
                </span>
                {previous !== null && <Change current={summary.saves.moments} previous={previous} against={previousText(range)} />}
             </div>
-            <div className="stats-hero-chart">
-               {summary.saves.moments === 0 ? (
+            {/* Keyed by the kind of chart, so a new kind fades in while the same kind glides to its new values. */}
+            <div key={chart} className="stats-hero-chart">
+               {chart === "blank" && (
                   <div className="stats-blank">
                      <strong>No clips {scopeText(range, summary.since)}</strong>
                      {range !== "all" && (
@@ -300,17 +296,12 @@ function Overview({ data, icons, looks, setRange }: { data: Data; icons: Record<
                         </button>
                      )}
                   </div>
-               ) : range === "year" ? (
-                  <Heatmap days={summary.days} />
-               ) : (
-                  <BarChart
-                     label={`Clips per ${unit}`}
-                     values={series.clips}
-                     names={names}
-                     ticks={buckets.flatMap((bucket, index) => (bucket.tick ? [{ index, label: bucket.tick }] : []))}
-                     format={clipCount}
-                     average={unit}
-                  />
+               )}
+               {chart === "dots" && <DotColumns buckets={buckets} days={summary.days} looks={looks} />}
+               {chart === "heatmap" && <Heatmap days={summary.days} />}
+               {chart === "area" && <AreaChart label="Clips per month" values={series.clips} names={names} ticks={ticks} format={clipCount} />}
+               {chart === "bars" && (
+                  <BarChart label={`Clips per ${unit}`} values={series.clips} names={names} ticks={ticks} format={clipCount} average={unit} />
                )}
             </div>
          </section>
@@ -318,11 +309,15 @@ function Overview({ data, icons, looks, setRange }: { data: Data; icons: Record<
             <Tile label="Captured" value={formatDuration(summary.capture.seconds)} detail={plural(summary.capture.sessions, "session")}>
                <Sparkline values={series.capture} names={names} format={formatDuration} />
             </Tile>
+            <Tile
+               label="Saved"
+               value={formatDuration(summary.saves.savedSeconds)}
+               detail={summary.saves.averageClipSeconds ? `${formatDuration(summary.saves.averageClipSeconds)} a clip on average` : "No clips yet"}
+            >
+               <Sparkline values={series.saved} names={names} format={formatDuration} />
+            </Tile>
             <Tile label="Watched" value={formatDuration(summary.watching.seconds)} detail={plural(summary.watching.views, "view")}>
                <Sparkline values={series.watch} names={names} format={formatDuration} />
-            </Tile>
-            <Tile label="Shared" value={shared.toLocaleString()} detail={`${plural(summary.sharing.shareables, "shareable")} made`}>
-               <Sparkline values={series.shared} names={names} format={(value) => value.toLocaleString()} />
             </Tile>
             <Tile
                label="Active days"
@@ -332,6 +327,7 @@ function Overview({ data, icons, looks, setRange }: { data: Data; icons: Record<
                <Ring fraction={Math.min(1, summary.activeDays / days)} label={`${percent(Math.min(1, summary.activeDays / days))} of days`} />
             </Tile>
          </section>
+         <Fates summary={summary} range={range} />
          <Rhythm summary={summary} />
          <Games summary={summary} icons={icons} looks={looks} />
       </>
@@ -440,7 +436,7 @@ function Rhythm({ summary }: { summary: StatsSummary }) {
                            className="stats-punch-cell"
                            data-tooltip={`${weekdayNames[weekday]} ${pad(hour)}:00: ${count ? clipCount(count) : "No clips"}`}
                         >
-                           {count > 0 && <span style={{ "--size": Math.sqrt(count / max), "--index": hour + row } as CSSProperties} />}
+                           <span style={{ "--size": Math.sqrt(count / max), "--on": count ? 1 : 0, "--index": hour + row } as CSSProperties} />
                         </span>
                      ))}
                   </div>
@@ -454,6 +450,112 @@ function Rhythm({ summary }: { summary: StatsSummary }) {
             </div>
          </div>
       </section>
+   );
+}
+
+const fates: Array<{ key: ClipFate; label: string; color: string }> = [
+   { key: "shared", label: "Shared", color: "var(--accent)" },
+   { key: "watched", label: "Watched", color: "color-mix(in srgb, var(--accent) 45%, var(--raised))" },
+   { key: "untouched", label: "Not watched yet", color: "color-mix(in srgb, var(--muted) 30%, var(--raised))" },
+   { key: "deleted", label: "Deleted", color: "repeating-linear-gradient(135deg, var(--raised) 0 3px, transparent 3px 6px)" },
+];
+
+/** Each clip saved in the range, by the furthest it got. */
+function Fates({ summary, range }: { summary: StatsSummary; range: Range }) {
+   const total = fates.reduce((sum, fate) => sum + summary.fates[fate.key], 0);
+   return (
+      <section className="stats-section">
+         <SectionHeading title="Where your clips went">
+            {total > 0 && (
+               <span>
+                  {clipCount(total)} saved {scopeText(range, summary.since)}
+               </span>
+            )}
+         </SectionHeading>
+         {total === 0 ? (
+            <p className="stats-sentence">Save clips and this shows how many you went on to watch, share or delete.</p>
+         ) : (
+            <>
+               <ShareBar
+                  className="stats-fates-bar"
+                  segments={fates.flatMap((fate) =>
+                     summary.fates[fate.key] ? [{ key: fate.key, name: fate.label, value: summary.fates[fate.key], color: fate.color }] : []
+                  )}
+                  format={clipCount}
+               />
+               <ul className="stats-fates">
+                  {fates.map((fate) => {
+                     const value = summary.fates[fate.key];
+                     return (
+                        <li key={fate.key} style={{ "--color": fate.color } as CSSProperties} data-empty={!value || undefined}>
+                           <span>{fate.label}</span>
+                           <strong>{percent(value / total)}</strong>
+                           <small>{clipCount(value)}</small>
+                        </li>
+                     );
+                  })}
+               </ul>
+            </>
+         )}
+      </section>
+   );
+}
+
+/** A week as columns of blocks, one per clip, colored by game. Past a dozen in a day, a block stands for more. */
+function DotColumns({ buckets, days, looks }: { buckets: Bucket[]; days: StatsSummary["days"]; looks: GameLooks }) {
+   const byDate = new Map(days.map((entry) => [entry.date, entry]));
+   const columns = buckets.map((bucket) => {
+      const date = new Date(bucket.start);
+      const entry = byDate.get(dayKey(date));
+      const games = Object.entries(entry?.games ?? {}).sort((a, b) => b[1] - a[1]);
+      return { bucket, date, total: entry?.moments ?? 0, games };
+   });
+   const per = Math.max(1, Math.ceil(Math.max(...columns.map((column) => column.total)) / 12));
+   const tallest = Math.max(1, ...columns.map((column) => column.games.reduce((sum, [, count]) => sum + Math.ceil(count / per), 0)));
+   return (
+      <figure className="stats-bars">
+         <figcaption>
+            <span>Clips per day</span>
+            {per > 1 && (
+               <span className="stats-bars-key">
+                  <span className="stats-block-key" aria-hidden="true" />
+                  {per} clips each
+               </span>
+            )}
+         </figcaption>
+         <div
+            className="stats-blocks"
+            style={{ "--blocks": tallest } as CSSProperties}
+            role="img"
+            aria-label={columns.map((column) => `${column.bucket.name}: ${clipCount(column.total)}`).join(", ")}
+         >
+            {columns.map((column, index) => {
+               const blocks = column.games.flatMap(([name, count]) => Array<string>(Math.ceil(count / per)).fill(name));
+               return (
+                  <div
+                     key={index}
+                     className="stats-blocks-day"
+                     data-tooltip={
+                        column.total
+                           ? `${column.bucket.name}: ${column.games.map(([name, count]) => `${name} ${count.toLocaleString()}`).join(", ")}`
+                           : `${column.bucket.name}: No clips`
+                     }
+                  >
+                     <span className="stats-blocks-stack">
+                        {blocks.map((name, block) => (
+                           <span key={block} style={{ background: looks.color(name) ?? otherColor, "--index": index * 3 + block } as CSSProperties} />
+                        ))}
+                        <strong>{column.total || ""}</strong>
+                     </span>
+                     <span className="stats-blocks-label">
+                        {index === columns.length - 1 ? "Today" : weekdayNames[column.date.getDay()]}
+                        <small>{column.date.getDate()}</small>
+                     </span>
+                  </div>
+               );
+            })}
+         </div>
+      </figure>
    );
 }
 
@@ -503,10 +605,18 @@ function Games({ summary, icons, looks }: { summary: StatsSummary; icons: Record
    );
 }
 
-function ShareBar({ segments, format }: { segments: Array<{ key: string; name: string; value: number; color: string }>; format: (value: number) => string }) {
+function ShareBar({
+   segments,
+   format,
+   className = "",
+}: {
+   segments: Array<{ key: string; name: string; value: number; color: string }>;
+   format: (value: number) => string;
+   className?: string;
+}) {
    const total = segments.reduce((sum, segment) => sum + segment.value, 0);
    return (
-      <div className="stats-share" role="img" aria-label={segments.map((segment) => `${segment.name}: ${format(segment.value)}`).join(", ")}>
+      <div className={`stats-share ${className}`} role="img" aria-label={segments.map((segment) => `${segment.name}: ${format(segment.value)}`).join(", ")}>
          {segments.map((segment, index) => (
             <span
                key={segment.key}
@@ -644,56 +754,30 @@ function ClipCard({ clip, entry, rank, openClip }: { clip: Clip; entry: StatsSum
 
 /* Library */
 
-function Library({ summary, categories, looks }: { summary: StatsSummary; categories: Category[]; looks: GameLooks }) {
+function Library({
+   summary,
+   clips,
+   categories,
+   looks,
+   openClip,
+}: {
+   summary: StatsSummary;
+   clips: Clip[];
+   categories: Category[];
+   looks: GameLooks;
+   openClip: OpenClip;
+}) {
    const { library } = summary;
    const months = useMemo(() => libraryMonths(library.months), [library.months]);
-   const tagNames = new Map(categories.map((category) => [category.id, category.name]));
-   const shade = (index: number) => `color-mix(in srgb, var(--accent) ${Math.max(20, 100 - index * 24)}%, var(--raised))`;
    const games = library.applications.filter((entry) => looks.color(entry.name));
    const otherGames = library.applications.filter((entry) => !looks.color(entry.name));
-   const breakdowns = [
-      {
-         title: "Games",
-         segments: [
-            ...games.map((entry) => ({ key: entry.key, name: entry.name, value: entry.clips, color: looks.color(entry.name)! })),
-            ...(otherGames.length
-               ? [
-                    {
-                       key: "other",
-                       name: plural(otherGames.length, "other game"),
-                       value: otherGames.reduce((sum, entry) => sum + entry.clips, 0),
-                       color: otherColor,
-                    },
-                 ]
-               : []),
-         ],
-         single: (name: string) => (name === "Unknown" ? "None of these clips know their game yet." : `Every clip is from ${name}.`),
-      },
-      {
-         title: "Resolution",
-         segments: library.resolutions.map((entry, index) => ({
-            key: String(entry.height),
-            name: `${entry.height}p`,
-            value: entry.clips,
-            color: shade(index),
-         })),
-         single: (name: string) => `Every clip is ${name}.`,
-      },
-      {
-         title: "Frame rate",
-         segments: library.frameRates.map((entry, index) => ({ key: String(entry.fps), name: `${entry.fps} fps`, value: entry.clips, color: shade(index) })),
-         single: (name: string) => `Every clip runs at ${name}.`,
-      },
-      {
-         title: "Folders",
-         segments: library.folders
-            .slice(0, 5)
-            .map((entry, index) => ({ key: entry.folder, name: entry.folder || "Collection folder", value: entry.clips, color: shade(index) })),
-         single: (name: string) => `Every clip is in ${name === "Collection folder" ? "the collection folder" : name}.`,
-      },
-   ].filter((breakdown) => breakdown.segments.length > 0);
-   const tags = library.tags.flatMap((entry) => (tagNames.has(entry.id) ? [{ id: entry.id, name: tagNames.get(entry.id)!, clips: entry.clips }] : []));
-   const tagMax = Math.max(1, ...tags.map((tag) => tag.clips));
+   const gameSegments = [
+      ...games.map((entry) => ({ key: entry.key, name: entry.name, value: entry.clips, color: looks.color(entry.name)! })),
+      ...(otherGames.length
+         ? [{ key: "other", name: plural(otherGames.length, "other game"), value: otherGames.reduce((sum, entry) => sum + entry.clips, 0), color: otherColor }]
+         : []),
+   ];
+   const share = (count: number) => (library.clips ? count / library.clips : 0);
    return (
       <>
          <section className="stats-hero">
@@ -737,60 +821,92 @@ function Library({ summary, categories, looks }: { summary: StatsSummary; catego
                value={library.unwatched.toLocaleString()}
                detail={library.unwatched ? "Clips you haven't opened" : "You've seen every clip"}
             >
-               <Ring
-                  fraction={library.clips ? library.unwatched / library.clips : 0}
-                  label={library.clips ? `${percent(library.unwatched / library.clips)} unwatched` : "No clips"}
-               />
+               <Ring fraction={share(library.unwatched)} label={`${percent(share(library.unwatched))} unwatched`} />
             </Tile>
-            <Tile label="Tagged" value={library.tagged.toLocaleString()} detail={library.clips ? `${percent(library.tagged / library.clips)} of clips` : ""}>
-               <Ring
-                  fraction={library.clips ? library.tagged / library.clips : 0}
-                  label={library.clips ? `${percent(library.tagged / library.clips)} tagged` : "No clips"}
-               />
+            <Tile label="Shareable" value={library.withShareables.toLocaleString()} detail="Clips with a shareable made">
+               <Ring fraction={share(library.withShareables)} label={`${percent(share(library.withShareables))} of clips`} />
             </Tile>
          </section>
+         <Tags clips={clips} categories={categories} openClip={openClip} />
          <section className="stats-section">
-            <SectionHeading title="What's in it" />
-            <div className="stats-breakdowns">
-               {breakdowns.map((breakdown) => (
-                  <div key={breakdown.title} className="stats-breakdown">
-                     <h3>{breakdown.title}</h3>
-                     {breakdown.segments.length === 1 ? (
-                        <p className="stats-sentence">{breakdown.single(breakdown.segments[0]!.name)}</p>
+            <SectionHeading title="Games">{gameSegments.length > 1 && <span>{plural(library.applications.length, "game")}</span>}</SectionHeading>
+            {gameSegments.length === 1 ? (
+               <p className="stats-sentence">
+                  {gameSegments[0]!.name === "Unknown" ? (
+                     "None of these clips know their game yet."
+                  ) : (
+                     <>
+                        Every clip is from <strong>{gameSegments[0]!.name}</strong>.
+                     </>
+                  )}
+               </p>
+            ) : (
+               <>
+                  <ShareBar segments={gameSegments} format={clipCount} />
+                  <ul className="stats-legend">
+                     {gameSegments.map((segment) => (
+                        <li key={segment.key} style={{ "--color": segment.color } as CSSProperties}>
+                           <span>{segment.name}</span>
+                           <span className="stats-muted">{percent(share(segment.value))}</span>
+                        </li>
+                     ))}
+                  </ul>
+               </>
+            )}
+         </section>
+      </>
+   );
+}
+
+/** Every tag with its newest clips, biggest first. */
+function Tags({ clips, categories, openClip }: { clips: Clip[]; categories: Category[]; openClip: OpenClip }) {
+   const tags = useMemo(
+      () =>
+         categories
+            .map((category) => ({ category, clips: clips.filter((clip) => clip.categories.includes(category.id)).sort((a, b) => b.createdAt - a.createdAt) }))
+            .sort((a, b) => b.clips.length - a.clips.length),
+      [clips, categories]
+   );
+   const untagged = clips.filter((clip) => clip.categories.length === 0).length;
+   return (
+      <section className="stats-section">
+         <SectionHeading title="Tags">
+            {tags.length > 0 && clips.length > 0 && <span>{untagged ? `${clipCount(untagged)} without a tag` : "Every clip has a tag"}</span>}
+         </SectionHeading>
+         {tags.length === 0 ? (
+            <div className="stats-blank stats-blank-short">
+               <strong>No tags yet</strong>
+               <span>Tag clips in the library to group them. Each tag gets a card here.</span>
+            </div>
+         ) : (
+            <div className="stats-tags">
+               {tags.map(({ category, clips: tagged }, index) => (
+                  <div key={category.id} className="stats-tag" style={{ "--color": category.color, "--index": index } as CSSProperties}>
+                     <div className="stats-tag-head">
+                        <strong data-tooltip={category.name} data-tooltip-overflow="">
+                           {category.name}
+                        </strong>
+                        <span className="stats-muted">{clips.length ? `${percent(tagged.length / clips.length)} of clips` : ""}</span>
+                     </div>
+                     <span className="stats-tag-count">{clipCount(tagged.length)}</span>
+                     <Meter fraction={clips.length ? tagged.length / clips.length : 0} />
+                     {tagged.length > 0 ? (
+                        <div className="stats-tag-clips">
+                           {tagged.slice(0, tagged.length > 4 ? 3 : 4).map((clip) => (
+                              <button key={clip.id} className="stats-tag-clip" onClick={() => openClip(clip)} data-tooltip={clip.name}>
+                                 {clip.thumbnail ? <img src={clip.thumbnail} alt="" draggable={false} /> : <Clapperboard size={16} aria-hidden="true" />}
+                              </button>
+                           ))}
+                           {tagged.length > 4 && <span className="stats-tag-more">+{(tagged.length - 3).toLocaleString()}</span>}
+                        </div>
                      ) : (
-                        <>
-                           <ShareBar segments={breakdown.segments} format={clipCount} />
-                           <ul className="stats-legend">
-                              {breakdown.segments.map((segment) => (
-                                 <li key={segment.key} style={{ "--color": segment.color } as CSSProperties}>
-                                    <span>{segment.name}</span>
-                                    <span className="stats-muted">{percent(segment.value / library.clips)}</span>
-                                 </li>
-                              ))}
-                           </ul>
-                        </>
+                        <span className="stats-tag-none">No clips tagged yet</span>
                      )}
                   </div>
                ))}
-               <div className="stats-breakdown">
-                  <h3>Tags</h3>
-                  {tags.length ? (
-                     <ul className="stats-tag-bars">
-                        {tags.slice(0, 6).map((tag, index) => (
-                           <li key={tag.id} style={{ "--fill": tag.clips / tagMax, "--index": index } as CSSProperties}>
-                              <span>{tag.name}</span>
-                              <span className="stats-muted">{tag.clips.toLocaleString()}</span>
-                              <span className="stats-meter" aria-hidden="true" />
-                           </li>
-                        ))}
-                     </ul>
-                  ) : (
-                     <p className="stats-sentence">No tags yet. Tag clips in the library to group them.</p>
-                  )}
-               </div>
             </div>
-         </section>
-      </>
+         )}
+      </section>
    );
 }
 
@@ -983,6 +1099,103 @@ function BarChart({
                      data-peak={(value > 0 && index === peak) || undefined}
                   >
                      <span style={{ "--fill": value / top, "--index": index } as CSSProperties} />
+                  </span>
+               ))}
+            </div>
+            <div className="stats-bars-axis" aria-hidden="true" style={{ gridTemplateColumns: `repeat(${values.length}, 1fr)` }}>
+               {ticks.map((tick) => (
+                  <span key={tick.index} style={{ gridColumn: tick.index + 1 }}>
+                     {tick.label}
+                  </span>
+               ))}
+            </div>
+         </div>
+      </figure>
+   );
+}
+
+/** A monotone curve through the points, so it never swings past a neighbouring value or below zero. */
+function smoothPath(points: Array<[number, number]>) {
+   const slopes = points.slice(1).map(([x, y], index) => (y - points[index]![1]) / (x - points[index]![0]));
+   const tangents = points.map((_, index) => {
+      if (index === 0) return slopes[0] ?? 0;
+      if (index === points.length - 1) return slopes[index - 1]!;
+      const [before, after] = [slopes[index - 1]!, slopes[index]!];
+      return before * after <= 0 ? 0 : (before + after) / 2;
+   });
+   slopes.forEach((slope, index) => {
+      if (slope === 0) {
+         tangents[index] = 0;
+         tangents[index + 1] = 0;
+         return;
+      }
+      const [a, b] = [tangents[index]! / slope, tangents[index + 1]! / slope];
+      const length = Math.hypot(a, b);
+      if (length > 3) {
+         tangents[index] = (3 / length) * a * slope;
+         tangents[index + 1] = (3 / length) * b * slope;
+      }
+   });
+   return points.reduce((path, [x, y], index) => {
+      if (index === 0) return `M${x} ${y}`;
+      const [px, py] = points[index - 1]!;
+      const third = (x - px) / 3;
+      return `${path} C${px + third} ${py + tangents[index - 1]! * third} ${x - third} ${y - tangents[index]! * third} ${x} ${y}`;
+   }, "");
+}
+
+function AreaChart({
+   label,
+   values,
+   names,
+   ticks,
+   format,
+}: {
+   label: string;
+   values: number[];
+   names: string[];
+   ticks: Array<{ index: number; label: string }>;
+   format: (value: number) => string;
+}) {
+   const top = niceCeiling(Math.max(...values));
+   const lines = top >= 2 && top % 2 === 0 ? [top, top / 2] : [top];
+   const peak = values.indexOf(Math.max(...values));
+   const points = values.map((value, index): [number, number] => [((index + 0.5) / values.length) * 100, 100 - (value / top) * 100]);
+   const line = smoothPath(points);
+   const area = `${line} L${points.at(-1)![0]} 100 L${points[0]![0]} 100Z`;
+   return (
+      <figure className="stats-bars">
+         <figcaption>
+            <span>{label}</span>
+            <span className="stats-bars-key">
+               Best: {names[peak]}, {format(values[peak]!)}
+            </span>
+         </figcaption>
+         <div className="stats-bars-frame">
+            <div className="stats-bars-scale" aria-hidden="true">
+               {[...lines, 0].map((line) => (
+                  <span key={line} style={{ bottom: `${(line / top) * 100}%` }}>
+                     {line.toLocaleString()}
+                  </span>
+               ))}
+            </div>
+            <div
+               className="stats-bars-plot stats-area"
+               role="img"
+               aria-label={`${label}. ${values.map((value, index) => `${names[index]}: ${format(value)}`).join(", ")}`}
+            >
+               {lines.map((line) => (
+                  <span key={line} className="stats-bars-grid" style={{ bottom: `${(line / top) * 100}%` }} aria-hidden="true" />
+               ))}
+               <svg className="stats-area-fill" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+                  <path d={area} />
+               </svg>
+               <svg className="stats-area-line" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+                  <path d={line} vectorEffect="non-scaling-stroke" />
+               </svg>
+               {values.map((value, index) => (
+                  <span key={index} className="stats-area-point" data-tooltip={`${names[index]}: ${format(value)}`} data-peak={index === peak || undefined}>
+                     <span style={{ bottom: `${(value / top) * 100}%` }} />
                   </span>
                ))}
             </div>

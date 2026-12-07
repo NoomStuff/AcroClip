@@ -22,6 +22,8 @@ interface DayStats {
    watchSeconds: number;
    shareables: number;
    copies: number;
+   /** Saves per game name. */
+   games: Record<string, number>;
 }
 
 interface ApplicationStats {
@@ -49,6 +51,8 @@ interface ClipStats {
    /** How often playback passed each stretch of the clip, start to end. */
    heat: number[];
 }
+
+export type ClipFate = "deleted" | "shared" | "watched" | "untouched";
 
 export interface StatsSummary {
    generatedAt: number;
@@ -138,6 +142,8 @@ export interface StatsSummary {
    /** Saves by weekday (Sunday first) and then by local hour. */
    week: number[][];
    applications: ApplicationStats[];
+   /** What became of the clips saved in the range. Each counts once, by the furthest it got: deleted, then shared, then watched. */
+   fates: Record<ClipFate, number>;
    library: {
       clips: number;
       bytes: number;
@@ -155,13 +161,6 @@ export interface StatsSummary {
       applications: Array<{ key: string; name: string; clips: number; seconds: number }>;
       /** Clips created per month, YYYY-MM. */
       months: Array<{ month: string; clips: number }>;
-      /** By frame height, such as 1080. Clips not read yet are left out. */
-      resolutions: Array<{ height: number; clips: number }>;
-      frameRates: Array<{ fps: number; clips: number }>;
-      /** Clips per tag ID. */
-      tags: Array<{ id: string; clips: number }>;
-      /** Clips per folder, relative to the collection. The collection root is "". */
-      folders: Array<{ folder: string; clips: number }>;
    };
 }
 
@@ -214,7 +213,7 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
       const key = dayKey(at);
       let entry = days.get(key);
       if (!entry) {
-         entry = { date: key, captureSeconds: 0, appSeconds: 0, moments: 0, savedSeconds: 0, views: 0, watchSeconds: 0, shareables: 0, copies: 0 };
+         entry = { date: key, captureSeconds: 0, appSeconds: 0, moments: 0, savedSeconds: 0, views: 0, watchSeconds: 0, shareables: 0, copies: 0, games: {} };
          days.set(key, entry);
       }
       return entry;
@@ -291,6 +290,7 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
       weekdays: { moments: zeros(7), captureSeconds: zeros(7) },
       week: Array.from({ length: 7 }, () => zeros(24)),
       applications: [],
+      fates: { deleted: 0, shared: 0, watched: 0, untouched: 0 },
       library: librarySummary(clips),
    };
    const latencies: number[] = [];
@@ -300,6 +300,7 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
    let bufferSeconds = 0;
    let bufferedSaves = 0;
    let lastSave: number | undefined;
+   const reached = { saved: new Set<string>(), watched: new Set<string>(), shared: new Set<string>(), deleted: new Set<string>() };
    for (const event of inRange) {
       switch (event.type) {
          case "launch":
@@ -337,7 +338,10 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
          case "save": {
             summary.saves.moments++;
             if (event.outcome === "extended") summary.saves.extensions++;
-            else summary.saves.newClips++;
+            else {
+               summary.saves.newClips++;
+               reached.saved.add(event.clipId);
+            }
             summary.saves.savedSeconds += event.seconds;
             if (lastSave !== undefined) {
                const gap = (event.at - lastSave) / 1000;
@@ -359,6 +363,7 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
             const entry = day(event.at);
             entry.moments++;
             entry.savedSeconds += event.seconds;
+            entry.games[owner.name] = (entry.games[owner.name] ?? 0) + 1;
             const date = new Date(event.at);
             summary.hours.moments[date.getHours()]!++;
             summary.weekdays.moments[date.getDay()]!++;
@@ -368,6 +373,7 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
          case "view": {
             summary.watching.views++;
             summary.watching.seconds += event.seconds;
+            reached.watched.add(event.clipId);
             if (event.completed) summary.watching.completions++;
             const entry = clipEntry(event.clipId);
             entry.views++;
@@ -386,6 +392,7 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
          }
          case "shareable":
             summary.sharing.shareables++;
+            reached.shared.add(event.clipId);
             if (event.automatic) summary.sharing.automatic++;
             summary.sharing.bytes += event.bytes;
             summary.sharing.bytesSaved += Math.max(0, event.sourceBytes - event.bytes);
@@ -394,6 +401,7 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
             break;
          case "copy":
             summary.sharing.copies[event.method]++;
+            reached.shared.add(event.clipId);
             summary.sharing.copies[event.file]++;
             clipEntry(event.clipId).copies++;
             day(event.at).copies++;
@@ -402,6 +410,8 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
             summary.cleanup.deleted++;
             if (event.scope === "clip") {
                summary.cleanup.deletedClips++;
+               reached.deleted.add(event.clipId);
+               if (event.watched) reached.watched.add(event.clipId);
                if (!event.watched) summary.cleanup.deletedUnwatched++;
                if (from === undefined || event.clipCreatedAt >= from) deletedForKeepRate[event.watched ? "watched" : "unwatched"]++;
                if (event.clipCreatedAt) deletedAges.push((event.at - event.clipCreatedAt) / 86_400_000);
@@ -433,6 +443,17 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
       unwatched: keepRate(kept.unwatched, deletedForKeepRate.unwatched),
    };
    if (deletedAges.length) summary.cleanup.averageAgeDays = round(deletedAges.reduce((sum, age) => sum + age, 0) / deletedAges.length);
+
+   for (const clipId of reached.saved) {
+      const fate: ClipFate = reached.deleted.has(clipId)
+         ? "deleted"
+         : reached.shared.has(clipId)
+           ? "shared"
+           : reached.watched.has(clipId) || clipById.get(clipId)?.watched
+             ? "watched"
+             : "untouched";
+      summary.fates[fate]++;
+   }
 
    const clipsSeen = [...clipStats.values()];
    summary.watching.clipsViewed = clipsSeen.filter((entry) => entry.views > 0).length;
@@ -532,12 +553,6 @@ function longestBreak(dates: string[]): number | null {
    return longest;
 }
 
-const tally = <K>(values: Iterable<K>) => {
-   const counts = new Map<K, number>();
-   for (const value of values) counts.set(value, (counts.get(value) ?? 0) + 1);
-   return [...counts].sort((a, b) => b[1] - a[1]);
-};
-
 function librarySummary(clips: Clip[]): StatsSummary["library"] {
    const applications = new Map<string, { key: string; name: string; clips: number; seconds: number }>();
    const months = new Map<string, number>();
@@ -580,9 +595,5 @@ function librarySummary(clips: Clip[]): StatsSummary["library"] {
          .map((entry) => ({ ...entry, seconds: round(entry.seconds) }))
          .sort((a, b) => b.clips - a.clips || a.name.localeCompare(b.name)),
       months: [...months].map(([month, count]) => ({ month, clips: count })).sort((a, b) => a.month.localeCompare(b.month)),
-      resolutions: tally(clips.filter((clip) => clip.height > 0).map((clip) => clip.height)).map(([height, count]) => ({ height, clips: count })),
-      frameRates: tally(clips.filter((clip) => clip.frameRate).map((clip) => Math.round(clip.frameRate!))).map(([fps, count]) => ({ fps, clips: count })),
-      tags: tally(clips.flatMap((clip) => clip.categories)).map(([id, count]) => ({ id, clips: count })),
-      folders: tally(clips.map((clip) => clip.relativePath.split(/[\\/]/).slice(0, -1).join("/"))).map(([folder, count]) => ({ folder, clips: count })),
    };
 }
