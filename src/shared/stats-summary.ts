@@ -121,6 +121,14 @@ export interface StatsSummary {
    activeDays: number;
    averages: { momentsPerActiveDay: number | null; captureSecondsPerActiveDay: number | null };
    streaks: { current: number; longest: number };
+   records: {
+      /** The local day with the most saves. */
+      bestDay: { date: string; moments: number } | null;
+      /** The shortest time between two saves. */
+      quickestFollowUpSeconds: number | null;
+      /** The longest run of days without a save, between two days with one. */
+      longestBreakDays: number | null;
+   };
    /** Local hour of day, 0 to 23. */
    hours: { moments: number[]; captureSeconds: number[] };
    /** Sunday first, like Date.getDay(). */
@@ -143,6 +151,13 @@ export interface StatsSummary {
       applications: Array<{ key: string; name: string; clips: number; seconds: number }>;
       /** Clips created per month, YYYY-MM. */
       months: Array<{ month: string; clips: number }>;
+      /** By frame height, such as 1080. Clips not read yet are left out. */
+      resolutions: Array<{ height: number; clips: number }>;
+      frameRates: Array<{ fps: number; clips: number }>;
+      /** Clips per tag ID. */
+      tags: Array<{ id: string; clips: number }>;
+      /** Clips per folder, relative to the collection. The collection root is "". */
+      folders: Array<{ folder: string; clips: number }>;
    };
 }
 
@@ -267,6 +282,7 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
       activeDays: 0,
       averages: { momentsPerActiveDay: null, captureSecondsPerActiveDay: null },
       streaks: { current: 0, longest: 0 },
+      records: { bestDay: null, quickestFollowUpSeconds: null, longestBreakDays: null },
       hours: { moments: zeros(24), captureSeconds: zeros(24) },
       weekdays: { moments: zeros(7), captureSeconds: zeros(7) },
       applications: [],
@@ -278,6 +294,7 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
    const deletedForKeepRate = { watched: 0, unwatched: 0 };
    let bufferSeconds = 0;
    let bufferedSaves = 0;
+   let lastSave: number | undefined;
    for (const event of inRange) {
       switch (event.type) {
          case "launch":
@@ -317,6 +334,12 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
             if (event.outcome === "extended") summary.saves.extensions++;
             else summary.saves.newClips++;
             summary.saves.savedSeconds += event.seconds;
+            if (lastSave !== undefined) {
+               const gap = (event.at - lastSave) / 1000;
+               if (summary.records.quickestFollowUpSeconds === null || gap < summary.records.quickestFollowUpSeconds)
+                  summary.records.quickestFollowUpSeconds = round(gap);
+            }
+            lastSave = event.at;
             if (event.latencyMs !== undefined) latencies.push(event.latencyMs);
             if (event.trigger) summary.saves.triggers[event.trigger]++;
             if (event.bufferSeconds) {
@@ -441,6 +464,11 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
       summary.days.filter((entry) => entry.moments > 0).map((entry) => entry.date),
       now
    );
+   summary.records.bestDay = summary.days.reduce<StatsSummary["records"]["bestDay"]>(
+      (best, entry) => (entry.moments > (best?.moments ?? 0) ? { date: entry.date, moments: entry.moments } : best),
+      null
+   );
+   summary.records.longestBreakDays = longestBreak(summary.days.filter((entry) => entry.moments > 0).map((entry) => entry.date));
    summary.hours.captureSeconds = summary.hours.captureSeconds.map((value) => round(value));
    summary.weekdays.captureSeconds = summary.weekdays.captureSeconds.map((value) => round(value));
    summary.capture.seconds = round(summary.capture.seconds);
@@ -484,6 +512,26 @@ function streaks(dates: string[], now: number): StatsSummary["streaks"] {
    return { current, longest };
 }
 
+const dayIndex = (date: string) => {
+   const [year, month, dayOfMonth] = date.split("-").map(Number) as [number, number, number];
+   return Math.round(Date.UTC(year, month - 1, dayOfMonth) / 86_400_000);
+};
+
+function longestBreak(dates: string[]): number | null {
+   let longest: number | null = null;
+   for (let index = 1; index < dates.length; index++) {
+      const gap = dayIndex(dates[index]!) - dayIndex(dates[index - 1]!) - 1;
+      if (gap > 0 && (longest === null || gap > longest)) longest = gap;
+   }
+   return longest;
+}
+
+const tally = <K>(values: Iterable<K>) => {
+   const counts = new Map<K, number>();
+   for (const value of values) counts.set(value, (counts.get(value) ?? 0) + 1);
+   return [...counts].sort((a, b) => b[1] - a[1]);
+};
+
 function librarySummary(clips: Clip[]): StatsSummary["library"] {
    const applications = new Map<string, { key: string; name: string; clips: number; seconds: number }>();
    const months = new Map<string, number>();
@@ -526,5 +574,9 @@ function librarySummary(clips: Clip[]): StatsSummary["library"] {
          .map((entry) => ({ ...entry, seconds: round(entry.seconds) }))
          .sort((a, b) => b.clips - a.clips || a.name.localeCompare(b.name)),
       months: [...months].map(([month, count]) => ({ month, clips: count })).sort((a, b) => a.month.localeCompare(b.month)),
+      resolutions: tally(clips.filter((clip) => clip.height > 0).map((clip) => clip.height)).map(([height, count]) => ({ height, clips: count })),
+      frameRates: tally(clips.filter((clip) => clip.frameRate).map((clip) => Math.round(clip.frameRate!))).map(([fps, count]) => ({ fps, clips: count })),
+      tags: tally(clips.flatMap((clip) => clip.categories)).map(([id, count]) => ({ id, clips: count })),
+      folders: tally(clips.map((clip) => clip.relativePath.split(/[\\/]/).slice(0, -1).join("/"))).map(([folder, count]) => ({ folder, clips: count })),
    };
 }

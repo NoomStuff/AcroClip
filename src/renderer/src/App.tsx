@@ -1,7 +1,7 @@
 import { memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { JustWatched } from "./Library";
 import type { StartRequest } from "./Viewer";
-import { Clapperboard, LibraryBig, Play, Minus, Settings as Gear, Square, Video, X } from "lucide-react";
+import { ChartNoAxesColumn, Clapperboard, LibraryBig, Play, Minus, Settings as Gear, Square, Video, X } from "lucide-react";
 import { PageBoundary } from "./PageBoundary";
 import { AppLogo } from "./AppLogo";
 import type { AppEvent, AppState, BannerOpen, Clip, NoticeOptions, SavingClip } from "../../shared/types";
@@ -21,7 +21,8 @@ import { UpdateChip } from "./UpdateChip";
 import { clearNotification, notify, type NotificationInput } from "./notifications";
 import { NotificationToast } from "./NotificationToast";
 import { TooltipLayer } from "./Tooltip";
-import { useNavigationHistory } from "./navigation-history";
+import { appPages, useNavigationHistory } from "./navigation-history";
+import type { AppPage } from "./navigation-history";
 import type { Ask } from "./Dialog";
 import { preloadedPage } from "./preloaded-page";
 import { ShortcutSheet } from "./ShortcutSheet";
@@ -30,7 +31,7 @@ import type { PlayQueue } from "./play-queue";
 import { readLibraryView } from "./library-view";
 import { markShortcut } from "./keyboard-mode";
 
-type Page = "recording" | "library" | "viewer" | "settings";
+type Page = AppPage;
 // Capture is the first screen. Other pages load after it paints and preload
 // while the window is idle, so switching to them never waits.
 /** Shortcuts that repeat while their key is held. */
@@ -38,13 +39,14 @@ const repeatable: ReadonlySet<string> = new Set(["seekBack", "seekForward", "vol
 const library = preloadedPage(() => import("./Library").then((module) => module.Library));
 const viewer = preloadedPage(() => import("./Viewer").then((module) => module.Viewer));
 const settings = preloadedPage(() => import("./Settings").then((module) => module.Settings));
+const stats = preloadedPage(() => import("./Stats").then((module) => module.Stats));
 const onboarding = preloadedPage(() => import("./Onboarding").then((module) => module.Onboarding));
 const LibraryPage = library.Page;
 const ViewerPage = viewer.Page;
 const SettingsPage = settings.Page;
+const StatsPage = stats.Page;
 const Onboarding = onboarding.Page;
 const RecordingPage = memo(Recording);
-const pageOrder: readonly Page[] = ["recording", "library", "viewer", "settings"];
 function noticeInput({ message, error, tone, ...options }: { message: string; error: boolean } & NoticeOptions): NotificationInput {
    return { ...options, message, tone: tone ?? (error ? "error" : "success") };
 }
@@ -62,7 +64,7 @@ export function App() {
             ? current
             : {
                  page: next,
-                 direction: pageOrder.indexOf(next) < pageOrder.indexOf(current.page) ? "up" : "down",
+                 direction: appPages.indexOf(next) < appPages.indexOf(current.page) ? "up" : "down",
                  visited: current.visited.includes(next) ? current.visited : [...current.visited, next],
               }
       );
@@ -98,7 +100,7 @@ export function App() {
    const loaded = !!state;
    useEffect(() => {
       if (!loaded) return;
-      const idle = requestIdleCallback(() => [library, viewer, settings].forEach((page) => void page.preload()), { timeout: 1500 });
+      const idle = requestIdleCallback(() => [library, viewer, settings, stats].forEach((page) => void page.preload()), { timeout: 1500 });
       return () => cancelIdleCallback(idle);
    }, [loaded]);
    const [selected, setSelected] = useState<string | null>(null);
@@ -228,7 +230,7 @@ export function App() {
          event.preventDefault();
          markShortcut(event);
          if (action.id === "shortcutHelp") setShortcutSheet(true);
-         else if (["recording", "library", "viewer", "settings"].includes(action.id)) setPage(action.id as Page);
+         else if ((appPages as readonly string[]).includes(action.id)) setPage(action.id as Page);
          else window.dispatchEvent(new CustomEvent("acroclip-shortcut", { detail: action.id }));
       };
       window.addEventListener("keydown", key);
@@ -352,10 +354,18 @@ export function App() {
             : null,
       [preferences, pendingPreferences, recorder, jobs, update, version, state?.platform]
    );
+   const statsState = useMemo(
+      () => (clips && applicationIcons && categories ? { clips, applicationIcons, categories } : null),
+      [clips, applicationIcons, categories]
+   );
    const pages = [
       { id: "recording", title: "Capture", icon: Video },
       { id: "library", title: "Library", icon: LibraryBig },
       { id: "viewer", title: "Player", icon: Play },
+   ] as const;
+   const utilityPages = [
+      { id: "stats", title: "Stats", icon: ChartNoAxesColumn },
+      { id: "settings", title: "Settings", icon: Gear },
    ] as const;
    return (
       <div className="app-shell">
@@ -364,7 +374,7 @@ export function App() {
                <Clapperboard size={17} aria-hidden="true" />
                <span>AcroClip</span>
             </div>
-            <span className="window-page">{page === "settings" ? "Settings" : pages.find((item) => item.id === page)?.title}</span>
+            <span className="window-page">{[...pages, ...utilityPages].find((item) => item.id === page)?.title}</span>
             <div className="titlebar-drag" />
             {state?.update.version && state.update.mode && !["idle", "checking"].includes(state.update.state) && <UpdateChip state={state.update} run={run} />}
             {state?.platform === "win32" && (
@@ -403,21 +413,26 @@ export function App() {
                   </button>
                ))}
             </div>
-            <button
-               data-tooltip="Settings"
-               data-tooltip-side="right"
-               aria-label="Settings"
-               aria-current={page === "settings" ? "page" : undefined}
-               className={`rail-button ${page === "settings" ? "selected" : ""}`}
-               onClick={() => setPage("settings")}
-            >
-               <span className="rail-marker" aria-hidden="true" />
-               <Gear size={23} strokeWidth={1.65} />
-               <span>Settings</span>
-            </button>
+            <div className="rail-main">
+               {utilityPages.map((item) => (
+                  <button
+                     key={item.id}
+                     data-tooltip={item.title}
+                     data-tooltip-side="right"
+                     aria-label={item.title}
+                     aria-current={page === item.id ? "page" : undefined}
+                     className={`rail-button ${page === item.id ? "selected" : ""}`}
+                     onClick={() => setPage(item.id)}
+                  >
+                     <span className="rail-marker" aria-hidden="true" />
+                     <item.icon size={23} strokeWidth={1.65} />
+                     <span>{item.title}</span>
+                  </button>
+               ))}
+            </div>
          </nav>
          <main className="workspace" data-direction={direction} inert={!!state && !state.preferences.setupComplete}>
-            {state && libraryState && recordingState && viewerState && settingsState ? (
+            {state && libraryState && recordingState && viewerState && settingsState && statsState ? (
                <>
                   <section className="page" hidden={page !== "recording"}>
                      <PageBoundary>
@@ -470,6 +485,20 @@ export function App() {
                                  showClip={showClip}
                                  left={leftViewer}
                                  openLibrary={() => setPage("library")}
+                              />
+                           </Suspense>
+                        </PageBoundary>
+                     )}
+                  </section>
+                  <section className="page" hidden={page !== "stats"}>
+                     {visited.includes("stats") && (
+                        <PageBoundary>
+                           <Suspense fallback={null}>
+                              <StatsPage
+                                 state={statsState}
+                                 visible={page === "stats" && windowVisible}
+                                 openClip={openClip}
+                                 openCapture={() => setPage("recording")}
                               />
                            </Suspense>
                         </PageBoundary>

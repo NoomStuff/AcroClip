@@ -3,8 +3,8 @@ import type { Preferences } from "../../shared/types";
 import { bindingFor, formatBinding, shortcutRegistry } from "../../shared/shortcuts";
 import { DialogPanel } from "./Dialog";
 import { Button } from "./ui";
+import type { AppPage } from "./navigation-history";
 
-type Page = "recording" | "library" | "viewer" | "settings";
 const sections = [
    { id: "global", title: "While you play", test: (item: (typeof shortcutRegistry)[number]) => item.scope === "global" },
    { id: "all", title: "Anywhere in AcroClip", test: (item: (typeof shortcutRegistry)[number]) => item.scope === "local" && item.page === "all" },
@@ -40,7 +40,7 @@ export function ShortcutSheet({
    openSettings,
 }: {
    preferences: Preferences;
-   page: Page;
+   page: AppPage;
    mac: boolean;
    close: () => void;
    openSettings: () => void;

@@ -1,6 +1,8 @@
 import { useEffect, useRef } from "react";
 
-export type AppPage = "recording" | "library" | "viewer" | "settings";
+/** In rail order, top to bottom. */
+export const appPages = ["recording", "library", "viewer", "stats", "settings"] as const;
+export type AppPage = (typeof appPages)[number];
 export interface NavigationLocation {
    page: AppPage;
    clipId: string | null;
@@ -34,12 +36,7 @@ export function useNavigationHistory(page: AppPage, clipId: string | null, resto
       };
       const pop = (event: PopStateEvent) => {
          const state = event.state as Partial<NavigationLocation> | null;
-         if (
-            !state ||
-            !["recording", "library", "viewer", "settings"].includes(state.page ?? "") ||
-            typeof state.library !== "string" ||
-            typeof state.settings !== "string"
-         )
+         if (!state || !(appPages as readonly string[]).includes(state.page ?? "") || typeof state.library !== "string" || typeof state.settings !== "string")
             return;
          const next = {
             page: state.page as AppPage,
