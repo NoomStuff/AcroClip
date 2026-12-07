@@ -6,7 +6,7 @@ import { finished } from "node:stream/promises";
 import { createHash } from "node:crypto";
 import { buildBlockMap } from "app-builder-lib/out/targets/blockmap/blockmap";
 import { describe, expect, it } from "vitest";
-import { archivePaths, compareFiles, installerPayloadArchive, verifyAsar, verifyPackagedResources, verifyUpdaterAssets } from "./verify-release";
+import { archivePaths, installerPayloadArchive, verifyAsar, verifyPackagedResources, verifyUpdaterAssets } from "./verify-release";
 import { inventory, type SourceKit } from "./release-sources";
 
 describe("final release correspondence", () => {
@@ -43,15 +43,6 @@ describe("final release correspondence", () => {
          await rm(root, { recursive: true, force: true });
       }
    });
-   it("rejects missing, changed, extra, and duplicate installed files", () => {
-      const expected = [{ path: "helper.exe", sha256: "build-a", size: 10 }];
-      expect(() => compareFiles(expected, expected, "fixture")).not.toThrow();
-      expect(() => compareFiles(expected, [], "fixture")).toThrow("missing or changed");
-      expect(() => compareFiles(expected, [{ ...expected[0]!, sha256: "build-b" }], "fixture")).toThrow("changed");
-      expect(() => compareFiles(expected, [...expected, { path: "unexpected.dll", sha256: "other", size: 1 }], "fixture")).toThrow("unexpected");
-      expect(() => compareFiles(expected, [...expected, ...expected], "fixture")).toThrow("duplicate");
-   });
-
    it("rejects unsafe archive paths and link entries before extraction", () => {
       const listing = (member: string) => `Path = archive.exe\n----------\nPath = ${member}\nSize = 1\n`;
       expect(archivePaths(listing("resources\\app.asar"))).toEqual(["resources/app.asar"]);

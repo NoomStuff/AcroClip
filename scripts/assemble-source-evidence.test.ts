@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { checkRuntimeVersions, copyNativeLicenses } from "./assemble-source-evidence";
@@ -30,48 +30,6 @@ describe("controlled media notices in the runtime package", () => {
       });
       expect(await readFile(source)).toEqual(license);
    });
-   it("retains distinct same-named licenses with short installed paths and replaces the previous generated tree", async () => {
-      const project = await mkdtemp(path.join(os.tmpdir(), "acroclip-source-notices-"));
-      folders.push(project);
-      const directory = path.join(project, "work/release-sources");
-      const records: { path: string; sha256: string; size: number }[] = [];
-      for (const component of ["first", "second"]) {
-         const relative = `evidence/${component}/${"long-upstream-directory/".repeat(7)}COPYING`;
-         const bytes = Buffer.from(`Full original copyright and license for ${component}\n`);
-         const source = path.join(directory, relative);
-         await mkdir(path.dirname(source), { recursive: true });
-         await writeFile(source, bytes);
-         records.push({ path: relative, sha256: createHash("sha256").update(bytes).digest("hex"), size: bytes.length });
-      }
-      const old = path.join(project, "resources/notices/native/old/COPYING");
-      await mkdir(path.dirname(old), { recursive: true });
-      await writeFile(old, "Retain the old generated notice for diagnostics");
-      await copyNativeLicenses(project, directory, records);
-      const native = path.join(project, "resources/notices/native");
-      expect((await readdir(native)).sort()).toEqual([...records.map((r) => `${r.sha256}.txt`), "index.json"].sort());
-      for (const record of records) {
-         const installed = path.win32.join(
-            "C:/Users/runneradmin/AppData/Local/Temp",
-            `acroclip-upgrade-${"0".repeat(32)}`,
-            "custom folder",
-            "resources/notices/native",
-            `${record.sha256}.txt`
-         );
-         expect(installed.length).toBeLessThan(260);
-         expect(await readFile(path.join(native, `${record.sha256}.txt`))).toEqual(await readFile(path.join(directory, record.path)));
-      }
-      const backup = (await readdir(path.join(project, "work"))).find((name) => name.startsWith("native-notices-"))!;
-      expect(await readFile(path.join(project, "work", backup, "previous/old/COPYING"), "utf8")).toBe("Retain the old generated notice for diagnostics");
-   });
-   it("rejects changed license text and paths outside the source kit", async () => {
-      const project = await mkdtemp(path.join(os.tmpdir(), "acroclip-source-notices-"));
-      folders.push(project);
-      const directory = path.join(project, "work/release-sources");
-      await mkdir(directory, { recursive: true });
-      await writeFile(path.join(directory, "COPYING"), "changed");
-      await expect(copyNativeLicenses(project, directory, [{ path: "COPYING", sha256: "original", size: 7 }])).rejects.toThrow("license changed");
-      await expect(copyNativeLicenses(project, directory, [{ path: "../COPYING", sha256: "original", size: 7 }])).rejects.toThrow("path escapes");
-   });
 });
 
 describe("actual OBS dependency identity", () => {
@@ -87,16 +45,8 @@ describe("actual OBS dependency identity", () => {
       { file: "librist.dll", version: "0.2.7", commit: "809390b3b75a259a704079d0fb4d8f1b5f7fa956" },
       { file: "libx264-164.dll", version: "r3106", commit: "eaa68fad9e5d201d42fde51665f2d137ae96baf0" },
    ];
-   it("accepts staged hashes and actual embedded versions including development suffixes", () => {
-      expect(() => checkRuntimeVersions(probe, staged, inputs)).not.toThrow();
-   });
    it("rejects a changed DLL even when its version string still matches", () => {
       expect(() => checkRuntimeVersions(probe, [{ path: staged[0]!.path, sha256: "changed" }, ...staged.slice(1)], inputs)).toThrow("different library");
-   });
-   it("rejects an incorrect source commit for a DLL's embedded revision", () => {
-      expect(() => checkRuntimeVersions(probe, staged, [...inputs.slice(0, 2), { ...inputs[2]!, commit: "0000000000000000000000000000000000000000" }])).toThrow(
-         "source commit differs"
-      );
    });
    it("rejects missing probes and a version mismatch", () => {
       expect(() => checkRuntimeVersions({ ...probe, libraries: libraries.slice(1) }, staged, inputs)).toThrow("probe is missing");

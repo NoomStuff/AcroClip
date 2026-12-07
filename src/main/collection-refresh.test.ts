@@ -1,55 +1,57 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { CollectionRefresh, FALLBACK_POLL_MS, UNWATCHED_POLL_MS } from "./collection-refresh";
 
-const roots: string[] = [];
 const refreshers: CollectionRefresh[] = [];
-afterEach(async () => {
+afterEach(() => {
    vi.useRealTimers();
    for (const refresher of refreshers.splice(0)) refresher.close();
-   for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
 });
-async function collection() {
-   const root = await mkdtemp(join(tmpdir(), "acroclip-refresh-"));
-   roots.push(root);
-   await mkdir(join(root, ".acroclip", "thumbnails"), { recursive: true });
-   await mkdir(join(root, "Nested"));
-   return root;
-}
 function refresher(options: Partial<ConstructorParameters<typeof CollectionRefresh>[0]> = {}) {
    const refresh = vi.fn(async () => undefined);
    const value = new CollectionRefresh({ refresh, busy: () => false, log: () => undefined, ...options });
    refreshers.push(value);
    return { value, refresh };
 }
+function fakeWatcher() {
+   const state: { open: number; emit: (name: string) => void } = { open: 0, emit: () => undefined };
+   const watch = ((_root: string, _options: unknown, listener: (event: string, name: string) => void) => {
+      state.open++;
+      state.emit = (name) => listener("rename", name);
+      return { on: () => undefined, close: () => state.open-- };
+   }) as never;
+   return { state, watch };
+}
 
-it("refreshes when shown, follows real file changes, and ignores AcroClip's own writes", async () => {
-   const root = await collection();
-   const { value, refresh } = refresher();
-   value.update(root, true);
-   await vi.waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
-   await writeFile(join(root, ".acroclip", "collection.json"), "{}");
-   await writeFile(join(root, ".acroclip", "thumbnails", "a.jpg"), "image");
-   await writeFile(join(root, "Nested", ".acroclip-export.mp4"), "temporary");
-   await new Promise((resolve) => setTimeout(resolve, 600));
+it("refreshes when shown, follows file changes, and ignores AcroClip's own writes", async () => {
+   vi.useFakeTimers();
+   const { state, watch } = fakeWatcher();
+   const { value, refresh } = refresher({ watch });
+   value.update("/collection", true);
+   await vi.advanceTimersByTimeAsync(0);
    expect(refresh).toHaveBeenCalledTimes(1);
-   await writeFile(join(root, "Nested", "Moment.mp4"), "video");
-   await vi.waitFor(() => expect(refresh).toHaveBeenCalledTimes(2), { timeout: 3000 });
+   for (const name of [".acroclip/collection.json", ".acroclip\\thumbnails\\a.jpg", "Nested/.acroclip-export.mp4"]) state.emit(name);
+   await vi.advanceTimersByTimeAsync(1000);
+   expect(refresh).toHaveBeenCalledTimes(1);
+   state.emit("Nested/Moment.mp4");
+   state.emit("Nested/Moment 2.mp4");
+   await vi.advanceTimersByTimeAsync(1000);
+   expect(refresh).toHaveBeenCalledTimes(2);
 });
 
 it("does no filesystem work while hidden and catches up when shown again", async () => {
-   const root = await collection();
-   const { value, refresh } = refresher();
-   value.update(root, true);
-   await vi.waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
-   value.update(root, false);
-   await writeFile(join(root, "Moment.mp4"), "video");
-   await new Promise((resolve) => setTimeout(resolve, 600));
+   vi.useFakeTimers();
+   const { state, watch } = fakeWatcher();
+   const { value, refresh } = refresher({ watch });
+   value.update("/collection", true);
+   await vi.advanceTimersByTimeAsync(0);
+   value.update("/collection", false);
+   expect(state.open).toBe(0);
+   await vi.advanceTimersByTimeAsync(FALLBACK_POLL_MS * 2);
    expect(refresh).toHaveBeenCalledTimes(1);
-   value.update(root, true);
-   await vi.waitFor(() => expect(refresh).toHaveBeenCalledTimes(2));
+   value.update("/collection", true);
+   await vi.advanceTimersByTimeAsync(0);
+   expect(refresh).toHaveBeenCalledTimes(2);
+   expect(state.open).toBe(1);
 });
 
 it("polls slowly beside a watcher, quickly without one, and waits for exports", async () => {

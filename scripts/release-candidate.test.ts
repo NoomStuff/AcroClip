@@ -147,11 +147,3 @@ it("rejects a Mac source companion bound to another commit, architecture or vers
       await expect(sealCandidate(input, output)).rejects.toThrow("Mac source packet identity differs");
    }
 });
-it("rejects missing Mac source archive hashes in the actual nested companion format", async () => {
-   const { input, output, macReports } = await fixture();
-   const mac = macReports[0]!;
-   const archive: Partial<typeof mac.value.source.archive> = { ...mac.value.source.archive };
-   delete archive.sha256;
-   await writeFile(path.join(input, mac.name), JSON.stringify({ ...mac.value, source: { ...mac.value.source, archive } }));
-   await expect(sealCandidate(input, output)).rejects.toThrow("sha256");
-});

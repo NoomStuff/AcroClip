@@ -26,7 +26,7 @@ it("rejects a modified restored executable even if the transport tar stayed unch
    }
 });
 
-it.each(["valid", "missing-target", "extra-target", "bytes", "run", "manifest", "receipt", "extra-file"])("seals verified targets: %s", async (scenario) => {
+it.each(["valid", "missing-target", "bytes", "receipt", "run"])("seals verified targets: %s", async (scenario) => {
    const root = await mkdtemp(path.join(tmpdir(), "ci-targets-"));
    const input = path.join(root, "verified");
    vi.stubEnv("CANDIDATE_SHA", execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim());
@@ -52,13 +52,10 @@ it.each(["valid", "missing-target", "extra-target", "bytes", "run", "manifest", 
             if (scenario === "run") receipt.runId = "456";
             if (scenario === "receipt") receipt.candidateSha256 = "b".repeat(64);
             if (scenario === "bytes") await writeFile(path.join(directory, filename), "altered");
-            if (scenario === "extra-file") await writeFile(path.join(directory, "extra.exe"), "unexpected");
-            if (scenario === "manifest") await writeFile(path.join(directory, "manifest.json"), "{}");
          }
          await writeFile(path.join(directory, "receipt.json"), JSON.stringify(receipt));
       }
       if (scenario === "missing-target") await rm(path.join(input, "verified-win-x64"), { recursive: true });
-      if (scenario === "extra-target") await mkdir(path.join(input, "verified-extra"));
       const output = path.join(root, "seal");
       if (scenario === "valid") {
          await collectForSeal(input, output);

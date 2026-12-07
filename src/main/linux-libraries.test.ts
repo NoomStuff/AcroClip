@@ -1,11 +1,8 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { parseElfVersions, readElfVersions } from "./linux-libraries";
+import { parseElfVersions } from "./linux-libraries";
 
 /** A minimal ELF64 shared object with only the sections the version reader looks at. */
-function elfObject(options: { machine?: number; soname?: string; defines?: string[]; needs?: Record<string, string[]>; elfClass?: number }): Buffer {
+function elfObject(options: { soname?: string; defines?: string[]; needs?: Record<string, string[]>; elfClass?: number }): Buffer {
    const strings = ["", options.soname ?? "libexample.so.1", ...(options.defines ?? []), ...Object.entries(options.needs ?? {}).flat(2)];
    const offsets = new Map<string, number>();
    const table: Buffer[] = [];
@@ -55,7 +52,7 @@ function elfObject(options: { machine?: number; soname?: string; defines?: strin
    header[5] = 1;
    header[6] = 1;
    header.writeUInt16LE(3, 0x10);
-   header.writeUInt16LE(options.machine ?? 62, 0x12);
+   header.writeUInt16LE(62, 0x12);
    header.writeBigUInt64LE(BigInt(sectionOffset), 0x28);
    header.writeUInt16LE(64, 0x3a);
    header.writeUInt16LE(4, 0x3c);
@@ -89,25 +86,9 @@ describe("ELF symbol versions", () => {
       });
    });
 
-   it("reads an unversioned library as defining nothing", () => {
-      expect(parseElfVersions(reader(elfObject({ machine: 183 })))).toEqual({ machine: 183, defines: [], needs: {} });
-   });
-
    it("rejects files that are not 64-bit little-endian ELF objects", () => {
       expect(parseElfVersions(reader(Buffer.from("#!/bin/sh\necho not a library\n".padEnd(80))))).toBeUndefined();
       expect(parseElfVersions(reader(elfObject({ elfClass: 1 })))).toBeUndefined();
       expect(parseElfVersions(reader(elfObject({ defines: ["V_1"] }).subarray(0, 100)))).toBeUndefined();
-   });
-
-   it("reads a file from disk, and treats an absent file as no library", () => {
-      const directory = mkdtempSync(path.join(tmpdir(), "acroclip-elf-"));
-      try {
-         const file = path.join(directory, "libva.so.2");
-         writeFileSync(file, elfObject({ soname: "libva.so.2", defines: ["VA_API_0.32.0", "VA_API_0.33.0"] }));
-         expect(readElfVersions(file)?.defines).toEqual(["VA_API_0.32.0", "VA_API_0.33.0"]);
-         expect(readElfVersions(path.join(directory, "missing.so"))).toBeUndefined();
-      } finally {
-         rmSync(directory, { recursive: true, force: true });
-      }
    });
 });

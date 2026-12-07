@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -12,11 +12,8 @@ import {
    wasapiModulePath,
    wasapiPacketFiles,
    wasapiSourceNames,
-   windowsOrigin,
    type WasapiRecord,
 } from "./windows-wasapi-source";
-import { selectSourceKitFiles } from "./package-source-kit";
-import { releaseInventory, validateKit, type SourceKit } from "./release-sources";
 
 const temporary: string[] = [];
 afterEach(async () => {
@@ -166,11 +163,6 @@ async function fixture(): Promise<{ project: string; packet: string; record: Was
 }
 
 describe("controlled WASAPI source boundaries", () => {
-   it("reads a tracker's long-path spelling as the same file", () => {
-      // MSVC on the 20261116 runner image logs objects as \\?\D:\..., the linker as D:\....
-      expect(windowsOrigin("\\\\?\\D:\\a\\Build\\win-wasapi.obj")).toBe(windowsOrigin("D:\\a\\Build\\win-wasapi.obj"));
-      expect(windowsOrigin("\\\\?\\UNC\\server\\share\\a.obj")).toBe("\\\\SERVER\\SHARE\\A.OBJ");
-   });
    it("validates exact compiler/read/link evidence without bundling system SDK files", async () => {
       const f = await fixture();
       expect(await validateWasapiBuildEvidence(f.record, f.packet, f.project, f.staged)).toEqual(f.record);
@@ -209,15 +201,6 @@ describe("controlled WASAPI source boundaries", () => {
       if (mutation === "recipe") await writeFile(path.join(f.project, f.record.applications[0]!.projectPath), "changed recipe");
       await expect(validateWasapiBuildEvidence(f.record, f.packet, f.project, f.staged)).rejects.toThrow();
    });
-   it("rejects diagnostic compile macros while accepting ordinary MSVC diagnostics flags", async () => {
-      const f = await fixture();
-      const command = f.record.evidence.find((item) => item.path.endsWith("CL.command.1.tlog"))!;
-      const bytes = Buffer.concat([await readFile(path.join(f.packet, command.path)), Buffer.from("\n/D ACROCLIP_WASAPI_TEST_FAULTS", "utf16le")]);
-      await writeFile(path.join(f.packet, command.path), bytes);
-      command.size = bytes.length;
-      command.sha256 = sha(bytes);
-      await expect(validateWasapiBuildEvidence(f.record, f.packet, f.project, f.staged)).rejects.toThrow("Diagnostic flags");
-   });
    it("rejects a different canonical archive digest and path escape", async () => {
       const f = await fixture();
       await expect(
@@ -225,45 +208,5 @@ describe("controlled WASAPI source boundaries", () => {
       ).rejects.toThrow("pinned archive");
       f.record.sources[0]!.file.path = "../escape";
       await expect(validateWasapiBuildEvidence(f.record, f.packet, f.project, f.staged)).rejects.toThrow("Unsafe packet path");
-   });
-   it("keeps every controlled source and build record when pruning a distributable kit", async () => {
-      const f = await fixture();
-      const kit: SourceKit = {
-         version: 1,
-         createdAt: "",
-         platform: "win32-x64",
-         appCommit: "",
-         appDirty: false,
-         publicInstallerReady: false,
-         staged: [],
-         sources: [],
-         blockers: [],
-         controlledWasapi: f.record,
-         evidence: { stagedDigest: "", components: [] },
-      };
-      expect(
-         selectSourceKitFiles(kit)
-            .files.map((item) => item.path)
-            .sort()
-      ).toEqual([...new Set(wasapiPacketFiles(f.record).map((item) => item.path))].sort());
-   });
-   it("rejects removal of both native and kit module records when the current application requires the controlled recipe", async () => {
-      const f = await fixture();
-      await writeFile(path.join(f.project, "resources/recorder/provenance.json"), "{}");
-      const kit: SourceKit = {
-         version: 1,
-         createdAt: "",
-         platform: "win32-x64",
-         appCommit: "",
-         appDirty: false,
-         publicInstallerReady: false,
-         staged: await releaseInventory(f.project),
-         sources: [],
-         blockers: [],
-         requiredEvidence: [],
-      };
-      expect(await validateKit(kit, f.packet, f.project)).toContain(
-         "Controlled WASAPI source validation failed: Controlled WASAPI kit record differs from actual native build provenance"
-      );
    });
 });

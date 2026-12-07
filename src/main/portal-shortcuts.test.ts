@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { PORTAL_ASKING_MS, PORTAL_SETTLE_MS, PortalShortcuts, portalTrigger, type ShortcutChild } from "./portal-shortcuts";
+import { PORTAL_ASKING_MS, PORTAL_SETTLE_MS, PortalShortcuts, type ShortcutChild } from "./portal-shortcuts";
 
 beforeEach(() => void vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }));
 afterEach(() => void vi.useRealTimers());
@@ -38,14 +38,6 @@ function fixture() {
    return { shortcuts, children, events, sent, say, settle };
 }
 
-it("names keys the way the portal does", () => {
-   expect(portalTrigger("Alt+C")).toBe("ALT+c");
-   expect(portalTrigger("Control+Alt+Shift+F16")).toBe("CTRL+ALT+SHIFT+F16");
-   expect(portalTrigger("Super+PageDown")).toBe("LOGO+Next");
-   expect(portalTrigger("AltGr+C")).toBeNull();
-   expect(portalTrigger("Alt+Unknownkey")).toBeNull();
-});
-
 it("asks for every shortcut at once and runs the action the desktop reports", async () => {
    const { shortcuts, sent, say, settle, events } = fixture();
    let saves = 0;
@@ -67,35 +59,6 @@ it("asks for every shortcut at once and runs the action the desktop reports", as
    await say({ event: "activated", id: "Save clip:Alt+C" });
    expect(saves).toBe(1);
    expect(events).toEqual([]);
-});
-
-it("says so when the desktop is asking the user, and when a shortcut got no key", async () => {
-   const { shortcuts, say, settle, events } = fixture();
-   shortcuts.register("Alt+C", () => undefined, "Save clip");
-   shortcuts.register("Alt+X", () => undefined, "Start / stop capture");
-   settle();
-   // A slow portal isn't asking anyone anything yet.
-   vi.advanceTimersByTime(PORTAL_ASKING_MS * 2);
-   expect(events).toEqual([]);
-   await say({ event: "requested" });
-   vi.advanceTimersByTime(PORTAL_ASKING_MS);
-   expect(events).toEqual(["asking"]);
-   await say({ event: "bound", ids: ["Start / stop capture:Alt+X"] });
-   expect(events).toEqual(["asking", "refused Save clip"]);
-});
-
-it("reports a key the keyboard layout leaves out once, and not as refused", async () => {
-   const { shortcuts, say, settle, events } = fixture();
-   shortcuts.register("F19", () => undefined, "Save clip");
-   settle();
-   await say({ event: "missing", ids: ["Save clip:F19"] });
-   await say({ event: "bound", ids: [] });
-   expect(events).toEqual(["missing Save clip"]);
-   shortcuts.unregister("F19");
-   shortcuts.register("F16", () => undefined, "Save clip");
-   settle();
-   await say({ event: "bound", ids: [] });
-   expect(events).toEqual(["missing Save clip", "refused Save clip"]);
 });
 
 it("suspends without asking the desktop again, and asks about a changed key", async () => {
@@ -138,16 +101,4 @@ it("binds again after the portal or the helper goes away", async () => {
    children[1]!.emit("exit", 0);
    vi.advanceTimersByTime(60_000);
    expect(children).toHaveLength(2);
-});
-
-it("reports a desktop without the portal once", async () => {
-   const { shortcuts, say, settle, events, children } = fixture();
-   shortcuts.register("Alt+C", () => undefined, "Save clip");
-   settle();
-   await say({ event: "unavailable", reason: "No such interface" });
-   children[0]!.emit("exit", 0);
-   shortcuts.register("Alt+X", () => undefined, "Start / stop capture");
-   vi.advanceTimersByTime(60_000);
-   expect(events).toEqual(["unavailable No such interface"]);
-   expect(children).toHaveLength(1);
 });

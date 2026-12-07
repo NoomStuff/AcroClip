@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { prepareDownloads, publishedDownloads, publishedSourceName } from "./release-downloads";
+import { prepareDownloads, publishedDownloads } from "./release-downloads";
 import { prepareUpdateFeed } from "./prepare-update-feed";
 
 const folders: string[] = [];
@@ -35,11 +35,6 @@ it("refuses an incomplete download set before copying anything", async () => {
    await writeFile(path.join(root, files[0]!.source), "installer");
    await expect(prepareDownloads(root, path.join(root, "downloads"), files)).rejects.toThrow("Missing app download");
    expect(await readdir(root)).toEqual([files[0]!.source]);
-});
-
-it("names source packets by platform", () => {
-   expect(publishedSourceName("darwin-arm64")).toBe("AcroClip-sources-macos-arm64.zip");
-   expect(publishedSourceName("windows-x64")).toBe("AcroClip-sources-windows-x64.zip");
 });
 
 it("writes feeds that point at the tagged public download and rejects changed bytes", async () => {

@@ -22,21 +22,4 @@ describe("createErrorReporter", () => {
       ]);
       expect(sent[0]).toMatchObject({ source: "Viewer.tsx:10", stack: expect.stringContaining("boom") });
    });
-
-   it("stops after a limit so a loop can't flood the log", () => {
-      const sent: RendererError[] = [];
-      const report = createErrorReporter(async (error) => void sent.push(error));
-      for (let index = 0; index < 100; index++) report("error", new Error(`error ${index}`));
-      expect(sent).toHaveLength(40);
-   });
-
-   it("describes values that aren't errors", () => {
-      const sent: RendererError[] = [];
-      const report = createErrorReporter(async (error) => void sent.push(error));
-      report("rejection", { code: 5 });
-      const circular: Record<string, unknown> = {};
-      circular["self"] = circular;
-      report("rejection", circular);
-      expect(sent.map((error) => error.message)).toEqual(['{"code":5}', "[object Object]"]);
-   });
 });

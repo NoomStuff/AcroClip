@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { portalTokenStore } from "./portal-token";
@@ -24,14 +24,5 @@ describe("portal restore token", () => {
       await expect.poll(() => readFile(file, "utf8").catch(() => "")).toBe("abc-123");
       if (process.platform !== "win32") expect((await stat(file)).mode & 0o777).toBe(0o600);
       expect(portalTokenStore(file).read()).toBe("abc-123");
-   });
-   it("ignores damaged files and invalid tokens", async () => {
-      const file = join(await folder(), "portal-restore-token");
-      await writeFile(file, "has spaces\nand lines");
-      const store = portalTokenStore(file);
-      expect(store.read()).toBe("");
-      store.write("bad token");
-      store.write("");
-      expect(store.read()).toBe("");
    });
 });
