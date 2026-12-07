@@ -17,12 +17,14 @@ interface DayStats {
    appSeconds: number;
    /** New clips plus extensions of earlier ones: each is a moment the user asked to keep. */
    moments: number;
+   /** New clips only, without extensions, so it matches what the library gained. */
+   clips: number;
    savedSeconds: number;
    views: number;
    watchSeconds: number;
    shareables: number;
    copies: number;
-   /** Saves per game name. */
+   /** New clips per game name. */
    games: Record<string, number>;
 }
 
@@ -57,8 +59,10 @@ export type ClipFate = "deleted" | "shared" | "watched" | "untouched";
 export interface StatsSummary {
    generatedAt: number;
    range: { from: number | null; to: number };
-   /** The first recorded event, or null without any history. */
+   /** The first recorded event in the range, or null without any. */
    since: number | null;
+   /** The first recorded event at all, so a range can tell how much of it was tracked. */
+   historyStart: number | null;
    app: {
       launches: number;
       /** Runs that ended without closing cleanly. */
@@ -213,7 +217,19 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
       const key = dayKey(at);
       let entry = days.get(key);
       if (!entry) {
-         entry = { date: key, captureSeconds: 0, appSeconds: 0, moments: 0, savedSeconds: 0, views: 0, watchSeconds: 0, shareables: 0, copies: 0, games: {} };
+         entry = {
+            date: key,
+            captureSeconds: 0,
+            appSeconds: 0,
+            moments: 0,
+            clips: 0,
+            savedSeconds: 0,
+            views: 0,
+            watchSeconds: 0,
+            shareables: 0,
+            copies: 0,
+            games: {},
+         };
          days.set(key, entry);
       }
       return entry;
@@ -257,6 +273,7 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
       generatedAt: now,
       range: { from: from ?? null, to: now },
       since: inRange[0]?.at ?? null,
+      historyStart: events.reduce<number | null>((first, event) => (first === null || event.at < first ? event.at : first), null),
       app: { launches: 0, uncleanExits: 0, updates: [], windowOpens: 0, windowSeconds: 0, settingsChanges: 0, topSettings: [], setupCompletedAt: null },
       capture: { sessions: 0, seconds: 0, longestSessionSeconds: 0, endedByError: 0, bySourceKind: { screen: 0, app: 0 } },
       saves: {
@@ -363,7 +380,10 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
             const entry = day(event.at);
             entry.moments++;
             entry.savedSeconds += event.seconds;
-            entry.games[owner.name] = (entry.games[owner.name] ?? 0) + 1;
+            if (event.outcome !== "extended") {
+               entry.clips++;
+               entry.games[owner.name] = (entry.games[owner.name] ?? 0) + 1;
+            }
             const date = new Date(event.at);
             summary.hours.moments[date.getHours()]!++;
             summary.weekdays.moments[date.getDay()]!++;

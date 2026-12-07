@@ -46,7 +46,6 @@ describe("stats insights", () => {
       const insights = statsInsights(summary);
       const value = (id: string) => insights.find((insight) => insight.id === id)?.value;
       expect(value("best-day")).toBe("3 clips");
-      expect(value("follow-up")).toBe("1m");
    });
 
    it("counts each saved clip once, by the furthest it got", () => {

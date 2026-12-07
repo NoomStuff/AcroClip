@@ -1,5 +1,5 @@
 import type { StatsSummary } from "../../shared/stats-summary";
-import { formatDuration, formatSize } from "./format";
+import { formatDuration } from "./format";
 
 /**
  * Readings of the stats summary that no single counter answers: a profile of how someone clips,
@@ -52,12 +52,10 @@ export function clipperTraits(summary: StatsSummary): Trait[] {
    const top = summary.applications[0];
    const loyalty = top ? top.moments / saves.moments : 0;
    if (top && loyalty >= 0.75 && saves.moments >= 10) add(loyalty * 0.9, "loyal", "Loyalist", `${percent(loyalty)} of your clips come from ${top.name}.`);
-   const games = summary.applications.filter((entry) => entry.moments >= 3).length;
-   if (games >= 5) add(Math.min(1, games / 10), "variety", "Variety player", `You've clipped ${games} different games.`);
    if (cleanup.keepRate.all !== null && cleanup.keepRate.all >= 0.95 && library.clips >= 20)
       add(0.5, "archivist", "Archivist", "You keep almost every clip you save.");
    if (cleanup.keepRate.all !== null && cleanup.keepRate.all <= 0.5)
-      add(1 - cleanup.keepRate.all, "tidy", "Declutterer", `You've deleted ${percent(1 - cleanup.keepRate.all)} of the clips you saved.`);
+      add(1 - cleanup.keepRate.all, "tidy", "Ruthless editor", `Only ${percent(cleanup.keepRate.all)} of your clips make the cut. The rest get deleted.`);
    const shared = summary.sharing.shareables + summary.sharing.copies.clipboard + summary.sharing.copies.drag;
    if (shared >= saves.moments * 0.5 && saves.moments >= 10) add(0.7, "sharer", "Sharer", `You've shared or copied ${plural(shared, "clip")}.`);
    return traits.sort((a, b) => b.strength - a.strength).map((entry) => entry.trait);
@@ -65,7 +63,7 @@ export function clipperTraits(summary: StatsSummary): Trait[] {
 
 /** Records and readings from the usage history inside the range. The library's state lives elsewhere. */
 export function statsInsights(summary: StatsSummary): Insight[] {
-   const { capture, saves, watching, records, sharing, cleanup } = summary;
+   const { capture, records } = summary;
    const insights: Insight[] = [];
    const add = (id: string, label: string, value: string, detail: string) => insights.push({ id, label, value, detail });
 
@@ -77,35 +75,8 @@ export function statsInsights(summary: StatsSummary): Insight[] {
       .map((entry) => ({ entry, rate: entry.moments / (entry.captureSeconds / 3600) }))
       .sort((a, b) => b.rate - a.rate)[0];
    if (worthy && summary.applications.filter((entry) => entry.captureSeconds >= 1800).length > 1)
-      add("worthy", "Most clip-worthy", worthy.entry.name, `${worthy.rate.toFixed(1)} clips per hour played, more than any other game.`);
+      add("worthy", "Most clips per hour", worthy.entry.name, `${worthy.rate.toFixed(1)} clips for every hour played, more than any other game.`);
    if (capture.longestSessionSeconds >= 60) add("session", "Longest session", formatDuration(capture.longestSessionSeconds), "Capturing without a break.");
-   if (records.quickestFollowUpSeconds !== null && records.quickestFollowUpSeconds < 3600)
-      add(
-         "follow-up",
-         "Back to back",
-         records.quickestFollowUpSeconds < 1 ? "<1s" : formatDuration(records.quickestFollowUpSeconds),
-         "The shortest gap between two saves."
-      );
-   if (capture.seconds >= 600 && saves.savedSeconds > 0)
-      add(
-         "kept",
-         "Capture kept",
-         percent(Math.min(1, saves.savedSeconds / capture.seconds)),
-         `${formatDuration(saves.savedSeconds)} saved out of ${formatDuration(capture.seconds)} captured.`
-      );
-   if (saves.savedSeconds > 0 && watching.seconds >= saves.savedSeconds)
-      add(
-         "rewatch",
-         "Watched over",
-         multiplier(watching.seconds / saves.savedSeconds),
-         `${formatDuration(watching.seconds)} watching ${formatDuration(saves.savedSeconds)} of clips.`
-      );
-
-   if (cleanup.deletedUnwatched > 0) add("unseen", "Deleted unseen", cleanup.deletedUnwatched.toLocaleString(), "Clips deleted without watching them first.");
-   if (sharing.bytesSaved > 0) add("shrunk", "Shrunk for sharing", formatSize(sharing.bytesSaved), `Saved across ${plural(sharing.shareables, "shareable")}.`);
-   const { clipboard, drag } = sharing.copies;
-   if (clipboard + drag >= 3)
-      add("style", "Sharing style", drag > clipboard ? "Drag and drop" : "Clipboard", `${plural(drag, "drag")} and ${plural(clipboard, "copy", "copies")}.`);
    return insights;
 }
 

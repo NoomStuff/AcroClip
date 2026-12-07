@@ -6,6 +6,7 @@ import {
    ChartNoAxesColumn,
    Clapperboard,
    Flame,
+   Gamepad2,
    Gem,
    Heart,
    Lock,
@@ -43,7 +44,7 @@ type Range = "week" | "month" | "year" | "all";
 const ranges: { value: Range; label: string; days?: number }[] = [
    { value: "week", label: "7 days", days: 7 },
    { value: "month", label: "30 days", days: 30 },
-   { value: "year", label: "Year", days: 365 },
+   { value: "year", label: "12 months", days: 365 },
    { value: "all", label: "All time" },
 ];
 const day = 86_400_000;
@@ -62,7 +63,7 @@ const dayKey = (date: Date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)
 const monthKey = (date: Date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}`;
 const plural = (count: number, one: string, many = `${one}s`) => `${count.toLocaleString()} ${count === 1 ? one : many}`;
 const clipCount = (count: number) => plural(count, "clip");
-const percent = (fraction: number) => `${Math.round(fraction * 100)}%`;
+const percent = (fraction: number) => (fraction > 0 && fraction < 0.005 ? "<1%" : `${Math.round(fraction * 100)}%`);
 const weekdayOrder = [1, 2, 3, 4, 5, 6, 0];
 const weekdayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const weekdayLong = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -87,7 +88,7 @@ const traitIcons: Record<string, LucideIcon> = {
    sharer: Send,
 };
 /** Below these many saves, a section says what it needs instead of drawing noise. */
-const minimums = { style: 5, rhythm: 8 };
+const minimums = { style: 5, rhythm: 8, fates: 5, records: 10 };
 
 export interface StatsState {
    clips: Clip[];
@@ -118,7 +119,7 @@ export function Stats({ state, visible, openClip, openCapture }: { state: StatsS
             if (!current) return;
             // A history younger than the doubled window has no full period before the range to compare with.
             const complete = both?.since != null && doubled !== undefined && both.since < doubled + day;
-            setData({ range, summary, previous: both && complete ? both.saves.moments - summary.saves.moments : null });
+            setData({ range, summary, previous: both && complete ? both.saves.newClips - summary.saves.newClips : null });
             setError("");
          })
          .catch((reason: unknown) => current && setError(describeError(reason)));
@@ -147,7 +148,7 @@ export function Stats({ state, visible, openClip, openCapture }: { state: StatsS
                      {page === "library" ? (
                         <span>Your library as it is now</span>
                      ) : (
-                        <Segmented label="Time range" value={range} values={ranges} onChange={setRange} />
+                        <Segmented compact label="Time range" value={range} values={ranges} onChange={setRange} />
                      )}
                   </div>
                )}
@@ -313,36 +314,38 @@ function Overview({ data, icons, looks, setRange }: { data: Data; icons: Record<
    const names = buckets.map((bucket) => bucket.name);
    const series = useMemo(
       () => ({
-         clips: bucketSums(buckets, summary.days, (entry) => entry.moments),
+         clips: bucketSums(buckets, summary.days, (entry) => entry.clips),
          capture: bucketSums(buckets, summary.days, (entry) => entry.captureSeconds),
          saved: bucketSums(buckets, summary.days, (entry) => entry.savedSeconds),
          watch: bucketSums(buckets, summary.days, (entry) => entry.watchSeconds),
       }),
       [buckets, summary.days]
    );
-   const days = rangeDays(range) ?? Math.max(1, Math.round((Date.now() - (summary.since ?? Date.now())) / day) + 1);
+   // Only days since the history began count, so a young history isn't measured against a whole year.
+   const tracked = Math.max(1, Math.round((today().getTime() - new Date(summary.historyStart ?? Date.now()).setHours(0, 0, 0, 0)) / day) + 1);
+   const days = Math.min(rangeDays(range) ?? tracked, tracked);
+   const clips = summary.saves.newClips;
    const unit = range === "all" ? "month" : "day";
    const ticks = buckets.flatMap((bucket, index) => (bucket.tick ? [{ index, label: bucket.tick }] : []));
-   const chart = !summary.saves.moments
-      ? "blank"
-      : range === "week"
-        ? "dots"
-        : range === "year"
-          ? "heatmap"
-          : range === "all" && buckets.length >= 3
-            ? "area"
-            : "bars";
+   const chart = !clips ? "blank" : range === "week" ? "dots" : range === "year" ? "heatmap" : range === "all" && buckets.length >= 3 ? "area" : "bars";
    return (
       <>
          <section className="stats-hero">
             <div className="stats-hero-total">
                <strong className="stats-hero-number">
-                  <CountUp value={summary.saves.moments} />
+                  <CountUp value={clips} />
                </strong>
                <span className="stats-hero-label">
-                  {summary.saves.moments === 1 ? "clip" : "clips"} saved {scopeText(range, summary.since)}
+                  {clips === 1 ? "clip" : "clips"} saved {scopeText(range, summary.since)}
+                  {summary.saves.extensions > 0 && `, ${plural(summary.saves.extensions, "extended", "extended")} later`}
                </span>
-               {previous !== null && <Change current={summary.saves.moments} previous={previous} against={previousText(range)} />}
+               {previous !== null && <Change current={clips} previous={previous} against={previousText(range)} />}
+               {days >= 3 && (
+                  <span className="stats-hero-note">
+                     Active on {summary.activeDays.toLocaleString()} of {plural(days, "day")} ({percent(Math.min(1, summary.activeDays / days))})
+                     {summary.streaks.longest > 1 && <>, best streak {plural(summary.streaks.longest, "day")}</>}
+                  </span>
+               )}
             </div>
             {/* Keyed by the kind of chart, so a new kind fades in while the same kind glides to its new values. */}
             <div key={chart} className="stats-hero-chart">
@@ -358,7 +361,7 @@ function Overview({ data, icons, looks, setRange }: { data: Data; icons: Record<
                )}
                {chart === "dots" && <DotColumns buckets={buckets} days={summary.days} looks={looks} />}
                {chart === "heatmap" && <Heatmap days={summary.days} />}
-               {chart === "area" && <AreaChart label="Clips per month" values={series.clips} names={names} ticks={ticks} format={clipCount} />}
+               {chart === "area" && <AreaChart label="Clips per month" values={series.clips} names={names} ticks={ticks} format={clipCount} partial />}
                {chart === "bars" && (
                   <BarChart label={`Clips per ${unit}`} values={series.clips} names={names} ticks={ticks} format={clipCount} average={unit} />
                )}
@@ -369,21 +372,20 @@ function Overview({ data, icons, looks, setRange }: { data: Data; icons: Record<
                <Sparkline values={series.capture} names={names} format={formatDuration} />
             </Tile>
             <Tile
-               label="Saved"
+               label="Footage kept"
                value={formatDuration(summary.saves.savedSeconds)}
-               detail={summary.saves.averageClipSeconds ? `${formatDuration(summary.saves.averageClipSeconds)} a clip on average` : "No clips yet"}
+               detail={
+                  summary.capture.seconds >= 60 && summary.saves.savedSeconds
+                     ? `${percent(Math.min(1, summary.saves.savedSeconds / summary.capture.seconds))} of what you captured`
+                     : summary.saves.averageClipSeconds
+                       ? `${formatDuration(summary.saves.averageClipSeconds)} a clip on average`
+                       : "No clips yet"
+               }
             >
                <Sparkline values={series.saved} names={names} format={formatDuration} />
             </Tile>
             <Tile label="Watched" value={formatDuration(summary.watching.seconds)} detail={plural(summary.watching.views, "view")}>
                <Sparkline values={series.watch} names={names} format={formatDuration} />
-            </Tile>
-            <Tile
-               label="Active days"
-               value={summary.activeDays.toLocaleString()}
-               detail={summary.streaks.longest > 1 ? `Best streak ${plural(summary.streaks.longest, "day")}` : `Of ${days.toLocaleString()}`}
-            >
-               <Ring fraction={Math.min(1, summary.activeDays / days)} label={`${percent(Math.min(1, summary.activeDays / days))} of days`} />
             </Tile>
          </section>
          <Fates summary={summary} range={range} />
@@ -432,20 +434,6 @@ function Sparkline({ values, names, format }: { values: number[]; names: string[
    );
 }
 
-function Ring({ fraction, label }: { fraction: number; label: string }) {
-   const radius = 19;
-   const length = 2 * Math.PI * radius;
-   return (
-      <span className="stats-ring">
-         <svg viewBox="0 0 48 48" aria-hidden="true">
-            <circle cx="24" cy="24" r={radius} />
-            <circle cx="24" cy="24" r={radius} style={{ "--length": length, "--offset": length * (1 - fraction) } as CSSProperties} />
-         </svg>
-         <span>{label}</span>
-      </span>
-   );
-}
-
 const dayPart = (hour: number) => (hour < 5 ? "nights" : hour < 12 ? "mornings" : hour < 17 ? "afternoons" : hour < 22 ? "evenings" : "nights");
 
 /** When saves happen, weekday by hour, with the busiest stretch said in words. */
@@ -470,10 +458,8 @@ function Rhythm({ summary }: { summary: StatsSummary }) {
             <div className="stats-rhythm-text">
                {sparse || !peak ? (
                   <>
-                     <strong>Not enough clips yet</strong>
-                     <p>
-                        This fills in after {minimums.rhythm} saves. {saves ? `${clipCount(saves)} so far.` : "None in this range yet."}
-                     </p>
+                     <strong>{saves ? `${clipCount(saves)} so far` : "No clips yet"}</strong>
+                     <p>Your busiest time shows once you've saved {minimums.rhythm} in this range.</p>
                      <Meter fraction={saves / minimums.rhythm} />
                   </>
                ) : (
@@ -532,8 +518,8 @@ function Fates({ summary, range }: { summary: StatsSummary; range: Range }) {
                </span>
             )}
          </SectionHeading>
-         {total === 0 ? (
-            <p className="stats-sentence">Save clips and this shows how many you went on to watch, share or delete.</p>
+         {total < minimums.fates ? (
+            <p className="stats-sentence">Once you've saved {minimums.fates} clips in this range, this shows how many you went on to watch, share or delete.</p>
          ) : (
             <>
                <ShareBar
@@ -544,16 +530,18 @@ function Fates({ summary, range }: { summary: StatsSummary; range: Range }) {
                   format={clipCount}
                />
                <ul className="stats-fates">
-                  {fates.map((fate) => {
-                     const value = summary.fates[fate.key];
-                     return (
-                        <li key={fate.key} style={{ "--color": fate.color } as CSSProperties} data-empty={!value || undefined}>
-                           <span>{fate.label}</span>
-                           <strong>{percent(value / total)}</strong>
-                           <small>{clipCount(value)}</small>
-                        </li>
-                     );
-                  })}
+                  {fates
+                     .filter((fate) => summary.fates[fate.key] > 0)
+                     .map((fate) => {
+                        const value = summary.fates[fate.key];
+                        return (
+                           <li key={fate.key} style={{ "--color": fate.color } as CSSProperties}>
+                              <span>{fate.label}</span>
+                              <strong>{value.toLocaleString()}</strong>
+                              <small>{percent(value / total)}</small>
+                           </li>
+                        );
+                     })}
                </ul>
             </>
          )}
@@ -568,20 +556,26 @@ function DotColumns({ buckets, days, looks }: { buckets: Bucket[]; days: StatsSu
       const date = new Date(bucket.start);
       const entry = byDate.get(dayKey(date));
       const games = Object.entries(entry?.games ?? {}).sort((a, b) => b[1] - a[1]);
-      return { bucket, date, total: entry?.moments ?? 0, games };
+      return { bucket, date, total: entry?.clips ?? 0, games };
    });
    const per = Math.max(1, Math.ceil(Math.max(...columns.map((column) => column.total)) / 12));
    const tallest = Math.max(1, ...columns.map((column) => column.games.reduce((sum, [, count]) => sum + Math.ceil(count / per), 0)));
+   const weekTotals = new Map<string, number>();
+   for (const column of columns) for (const [name, count] of column.games) weekTotals.set(name, (weekTotals.get(name) ?? 0) + count);
+   const weekGames = [...weekTotals].sort((a, b) => b[1] - a[1]).map(([name]) => name);
    return (
       <figure className="stats-bars">
          <figcaption>
             <span>Clips per day</span>
-            {per > 1 && (
-               <span className="stats-bars-key">
-                  <span className="stats-block-key" aria-hidden="true" />
-                  {per} clips each
-               </span>
-            )}
+            <span className="stats-blocks-legend">
+               {weekGames.slice(0, 4).map((name) => (
+                  <span key={name} style={{ "--color": looks.color(name) ?? otherColor } as CSSProperties}>
+                     {name}
+                  </span>
+               ))}
+               {weekGames.length > 4 && <span style={{ "--color": otherColor } as CSSProperties}>{plural(weekGames.length - 4, "other")}</span>}
+               {per > 1 && <span className="stats-blocks-per">A block is {per} clips</span>}
+            </span>
          </figcaption>
          <div
             className="stats-blocks"
@@ -609,7 +603,7 @@ function DotColumns({ buckets, days, looks }: { buckets: Bucket[]; days: StatsSu
                      </span>
                      <span className="stats-blocks-label">
                         {index === columns.length - 1 ? "Today" : weekdayNames[column.date.getDay()]}
-                        <small>{column.date.getDate()}</small>
+                        <small>{shortDate.format(column.date)}</small>
                      </span>
                   </div>
                );
@@ -684,7 +678,10 @@ function ShareBar({
 
 /* Highlights */
 
-const spotlightIcons: Record<string, LucideIcon> = { "best-day": Trophy, streak: Flame, session: Timer };
+const recordIcons: Record<string, LucideIcon> = { "best-day": Trophy, streak: Flame, session: Timer, worthy: Gamepad2 };
+const clipTime = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+/** A name the app stamped with a date reads as the game and when; a name the user chose stays as it is. */
+const clipTitle = (clip: Clip) => (/\d{4}-\d{2}-\d{2}/.test(clip.name) ? `${clip.source || "Clip"}, ${clipTime.format(clip.createdAt)}` : clip.name);
 
 function Highlights({ summary, range, clips, openClip }: { summary: StatsSummary; range: Range; clips: Clip[]; openClip: OpenClip }) {
    const insights = useMemo(() => statsInsights(summary), [summary]);
@@ -693,8 +690,9 @@ function Highlights({ summary, range, clips, openClip }: { summary: StatsSummary
       const clip = clipById.get(entry.clipId);
       return clip ? [{ entry, clip }] : [];
    });
-   const spotlight = insights.filter((insight) => spotlightIcons[insight.id]);
-   const records = insights.filter((insight) => !spotlightIcons[insight.id]);
+   const bestDay = summary.records.bestDay?.date;
+   const bestDayClips = bestDay ? clips.filter((clip) => dayKey(new Date(clip.createdAt)) === bestDay && clip.thumbnail).slice(0, 4) : [];
+   const saves = summary.saves.newClips;
    return (
       <>
          <Style summary={summary} range={range} />
@@ -704,23 +702,17 @@ function Highlights({ summary, range, clips, openClip }: { summary: StatsSummary
                <>
                   <TopClip clip={top[0]!.clip} entry={top[0]!.entry} openClip={openClip} />
                   {top.length > 1 && (
-                     <ol className="stats-ranking">
+                     <ol className="stats-backlog stats-runners">
                         {top.slice(1, 5).map(({ entry, clip }, index) => (
-                           <li key={clip.id} style={{ "--fill": entry.views / top[0]!.entry.views, "--index": index } as CSSProperties}>
-                              <button className="stats-ranking-row" onClick={() => openClip(clip, undefined, playFrom(entry))}>
-                                 <span className="stats-ranking-rank">{index + 2}</span>
+                           <li key={clip.id} style={{ "--index": index } as CSSProperties}>
+                              <button className="stats-backlog-clip" onClick={() => openClip(clip, undefined, playFrom(entry))}>
                                  <span className="stats-ranking-thumb">
-                                    {clip.thumbnail ? <img src={clip.thumbnail} alt="" draggable={false} /> : <Clapperboard size={16} aria-hidden="true" />}
-                                    <Play size={16} className="stats-clip-play" aria-hidden="true" />
+                                    {clip.thumbnail ? <img src={clip.thumbnail} alt="" draggable={false} /> : <Clapperboard size={18} aria-hidden="true" />}
+                                    <span className="stats-clip-rank">{index + 2}</span>
+                                    <Play size={20} className="stats-clip-play" aria-hidden="true" />
                                  </span>
-                                 <span className="stats-ranking-text">
-                                    <strong>{clip.name}</strong>
-                                    <span className="stats-ranking-bar" aria-hidden="true" />
-                                 </span>
-                                 <span className="stats-ranking-count">
-                                    <strong>{entry.views.toLocaleString()}</strong>
-                                    <small>{entry.views === 1 ? "view" : "views"}</small>
-                                 </span>
+                                 <strong data-tooltip={clip.name}>{clipTitle(clip)}</strong>
+                                 <small>{plural(entry.views, "view")}</small>
                               </button>
                            </li>
                         ))}
@@ -733,18 +725,27 @@ function Highlights({ summary, range, clips, openClip }: { summary: StatsSummary
          </section>
          <section className="stats-section">
             <SectionHeading title="Records" />
-            {insights.length === 0 && <p className="stats-sentence">Records like your best day and longest streak fill in as you save clips.</p>}
-            {spotlight.length > 0 && (
-               <div className="stats-spotlight">
-                  {spotlight.map((insight, index) => {
-                     const Icon = spotlightIcons[insight.id]!;
+            {saves < minimums.records ? (
+               <Locked
+                  title={`Records start at ${minimums.records} clips`}
+                  detail={`${clipCount(saves)} ${scopeText(range, summary.since)} so far.`}
+                  fraction={saves / minimums.records}
+               />
+            ) : insights.length === 0 ? (
+               <p className="stats-sentence">No records stand out {scopeText(range, summary.since)} yet.</p>
+            ) : (
+               <div className="stats-spotlight" data-count={insights.length}>
+                  {insights.map((insight, index) => {
+                     const Icon = recordIcons[insight.id] ?? Sparkles;
                      return (
                         <div key={insight.id} className="stats-spot" style={{ "--index": index } as CSSProperties}>
                            <span className="stats-spot-icon" aria-hidden="true">
                               <Icon size={20} />
                            </span>
                            <span className="stats-spot-label">{insight.label}</span>
-                           <strong>{insight.value}</strong>
+                           <strong data-tooltip={insight.value} data-tooltip-overflow="">
+                              {insight.value}
+                           </strong>
                            <small>{insight.detail}</small>
                            {insight.id === "streak" && (
                               <span className="stats-streak" aria-hidden="true">
@@ -753,26 +754,37 @@ function Highlights({ summary, range, clips, openClip }: { summary: StatsSummary
                                  ))}
                               </span>
                            )}
+                           {insight.id === "best-day" && bestDayClips.length > 0 && (
+                              <span className="stats-spot-clips">
+                                 {bestDayClips.map((clip) => (
+                                    <button key={clip.id} onClick={() => openClip(clip)} data-tooltip={clipTitle(clip)}>
+                                       <img src={clip.thumbnail} alt="" draggable={false} />
+                                    </button>
+                                 ))}
+                              </span>
+                           )}
                         </div>
                      );
                   })}
                </div>
             )}
-            {records.length > 0 && (
-               <dl className="stats-records">
-                  {records.map((insight, index) => (
-                     <div key={insight.id} className="stats-record" style={{ "--index": index } as CSSProperties}>
-                        <dt>{insight.label}</dt>
-                        <dd className="stats-record-value" data-tooltip={insight.value} data-tooltip-overflow="">
-                           {insight.value}
-                        </dd>
-                        <dd className="stats-record-detail">{insight.detail}</dd>
-                     </div>
-                  ))}
-               </dl>
-            )}
          </section>
       </>
+   );
+}
+
+function Locked({ title, detail, fraction }: { title: string; detail: string; fraction: number }) {
+   return (
+      <div className="stats-locked">
+         <span className="stats-trait-icon" aria-hidden="true">
+            <Lock size={18} />
+         </span>
+         <div>
+            <strong>{title}</strong>
+            <span>{detail}</span>
+         </div>
+         {fraction < 1 && <Meter fraction={fraction} />}
+      </div>
    );
 }
 
@@ -786,20 +798,15 @@ function Style({ summary, range }: { summary: StatsSummary; range: Range }) {
       return (
          <section className="stats-section">
             <SectionHeading title="Your style" />
-            <div className="stats-locked">
-               <span className="stats-trait-icon" aria-hidden="true">
-                  <Lock size={18} />
-               </span>
-               <div>
-                  <strong>{missing > 0 ? `Save ${missing} more ${missing === 1 ? "clip" : "clips"} to see your style` : "No clear style yet"}</strong>
-                  <span>
-                     {missing > 0
-                        ? `Your style reads at least ${minimums.style} saves ${scopeText(range, summary.since)}.`
-                        : "Your habits are nicely mixed. A longer range may show more."}
-                  </span>
-               </div>
-               {missing > 0 && <Meter fraction={saves / minimums.style} />}
-            </div>
+            <Locked
+               title={missing > 0 ? `Save ${missing} more ${missing === 1 ? "clip" : "clips"} to see your style` : "No clear style yet"}
+               detail={
+                  missing > 0
+                     ? `${clipCount(saves)} of ${minimums.style} ${scopeText(range, summary.since)} so far.`
+                     : "Your habits are nicely mixed. A longer range may show more."
+               }
+               fraction={missing > 0 ? saves / minimums.style : 1}
+            />
          </section>
       );
    const MainIcon = traitIcons[main.id] ?? Sparkles;
@@ -844,14 +851,14 @@ function TopClip({ clip, entry, openClip }: { clip: Clip; entry: TopEntry; openC
    const play = () => openClip(clip, undefined, playFrom(entry));
    return (
       <div className="stats-feature">
-         <button className="stats-feature-thumb" onClick={play} aria-label={`Play ${clip.name}`}>
+         <button className="stats-feature-thumb" onClick={play} aria-label={`Play ${clipTitle(clip)}`}>
             {clip.thumbnail ? <img src={clip.thumbnail} alt="" draggable={false} /> : <Clapperboard size={28} aria-hidden="true" />}
             <span className="stats-clip-rank">1</span>
             <Play size={28} className="stats-clip-play" aria-hidden="true" />
          </button>
          <div className="stats-feature-text">
-            <strong className="stats-feature-name" data-tooltip={clip.name} data-tooltip-overflow="">
-               {clip.name}
+            <strong className="stats-feature-name" data-tooltip={clip.name}>
+               {clipTitle(clip)}
             </strong>
             <dl className="stats-feature-figures">
                <div>
@@ -863,8 +870,10 @@ function TopClip({ clip, entry, openClip }: { clip: Clip; entry: TopEntry; openC
                   <dd>{formatDuration(entry.watchSeconds)}</dd>
                </div>
                <div>
-                  <dt>Played through</dt>
-                  <dd>{entry.completions.toLocaleString()}</dd>
+                  <dt>Watched to the end</dt>
+                  <dd>
+                     {entry.completions.toLocaleString()} <small>of {entry.views.toLocaleString()}</small>
+                  </dd>
                </div>
             </dl>
             {Math.max(...entry.heat) > 0 && clip.duration > 0 && <ReplayChart heat={entry.heat} duration={clip.duration} peak={entry.replayPeak} />}
@@ -1031,9 +1040,7 @@ function Library({
                               {clip.thumbnail ? <img src={clip.thumbnail} alt="" draggable={false} /> : <Clapperboard size={18} aria-hidden="true" />}
                               <Play size={20} className="stats-clip-play" aria-hidden="true" />
                            </span>
-                           <strong data-tooltip={clip.name} data-tooltip-overflow="">
-                              {clip.name}
-                           </strong>
+                           <strong data-tooltip={clip.name}>{clipTitle(clip)}</strong>
                            <small>Saved {age(clip.createdAt)}</small>
                         </button>
                      ))}
@@ -1095,7 +1102,6 @@ function TopTags({ clips, categories }: { clips: Clip[]; categories: Category[] 
       [clips, categories]
    );
    const untagged = clips.filter((clip) => clip.categories.length === 0).length;
-   const largest = tags[0]?.count ?? 1;
    return (
       <section className="stats-section">
          <SectionHeading title="Top tags">
@@ -1107,31 +1113,21 @@ function TopTags({ clips, categories }: { clips: Clip[]; categories: Category[] 
             </p>
          ) : (
             <ol className="stats-top-tags">
-               {tags.slice(0, 5).map(({ category, count }, index) => {
+               {tags.slice(0, 8).map(({ category, count }, index) => {
                   const colors = categoryColors(category.color);
                   return (
-                     <li
-                        key={category.id}
-                        style={{ "--color": colors.ink, "--tint": colors.tint, "--fill": count / largest, "--index": index } as CSSProperties}
-                     >
-                        <span className="stats-top-tag-rank">{index + 1}</span>
-                        <span className="stats-top-tag-mark">
-                           <CategoryMark category={category} size={16} />
-                        </span>
+                     <li key={category.id} style={{ "--color": colors.ink, "--tint": colors.tint, "--index": index } as CSSProperties}>
+                        <CategoryMark category={category} size={16} />
                         <strong data-tooltip={category.name} data-tooltip-overflow="">
                            {category.name}
                         </strong>
-                        <span className="stats-top-tag-bar" aria-hidden="true" />
-                        <span className="stats-top-tag-count">
-                           {clipCount(count)}
-                           <small>{percent(count / Math.max(1, clips.length))}</small>
-                        </span>
+                        <span data-tooltip={`${percent(count / Math.max(1, clips.length))} of your clips`}>{count.toLocaleString()}</span>
                      </li>
                   );
                })}
             </ol>
          )}
-         {tags.length > 5 && <p className="stats-sentence stats-after">Plus {plural(tags.length - 5, "more tag")}.</p>}
+         {tags.length > 8 && <p className="stats-sentence stats-after">Plus {plural(tags.length - 8, "more tag")}.</p>}
       </section>
    );
 }
@@ -1314,8 +1310,9 @@ function BarChart({
    const top = niceCeiling(Math.max(...values));
    const lines = top >= 2 && top % 2 === 0 ? [top, top / 2] : [top];
    const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
-   const peak = values.indexOf(Math.max(...values));
-   const showMean = average !== undefined && values.filter(Boolean).length > 1;
+   const highest = Math.max(...values);
+   const peak = values.filter((value) => value === highest).length === 1 ? values.indexOf(highest) : -1;
+   const showMean = average !== undefined && values.filter(Boolean).length > 1 && mean >= 0.5;
    return (
       <figure className="stats-bars">
          <figcaption>
@@ -1400,6 +1397,7 @@ function AreaChart({
    ticks,
    format,
    note,
+   partial = false,
 }: {
    label: string;
    values: number[];
@@ -1408,6 +1406,8 @@ function AreaChart({
    format: (value: number) => string;
    /** Replaces the best value in the caption. */
    note?: string;
+   /** The last point is a period still running, drawn dashed so its dip doesn't read as a drop. */
+   partial?: boolean;
 }) {
    const top = niceCeiling(Math.max(...values));
    const lines = top >= 2 && top % 2 === 0 ? [top, top / 2] : [top];
@@ -1417,6 +1417,8 @@ function AreaChart({
    const points = values.map((value, index): [number, number] => [((index + 0.5) / values.length) * 100, 100 - (value / top) * 100]);
    const line = smoothPath(points);
    const area = `${line} L${points.at(-1)![0]} 100 L${points[0]![0]} 100Z`;
+   const open = partial && points.length > 2;
+   const tip = (index: number) => `${names[index]}${open && index === values.length - 1 ? " so far" : ""}: ${format(values[index]!)}`;
    return (
       <figure className="stats-bars">
          <figcaption>
@@ -1444,13 +1446,14 @@ function AreaChart({
                   <path d={area} />
                </svg>
                <svg className="stats-area-line" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-                  <path d={line} vectorEffect="non-scaling-stroke" />
+                  <path d={open ? smoothPath(points.slice(0, -1)) : line} vectorEffect="non-scaling-stroke" />
+                  {open && <path className="stats-area-open" d={smoothPath(points.slice(-2))} vectorEffect="non-scaling-stroke" />}
                </svg>
                {/* One cursor that glides from point to point, rather than a dot per point. */}
                <span className="stats-area-guide" style={{ left: `${points[shown]![0]}%` }} data-active={hovered !== null || undefined} aria-hidden="true" />
                <span className="stats-area-cursor" style={{ left: `${points[shown]![0]}%`, bottom: `${100 - points[shown]![1]}%` }} aria-hidden="true" />
                {values.map((value, index) => (
-                  <span key={index} className="stats-area-point" data-tip={`${names[index]}: ${format(value)}`} onPointerEnter={() => setHovered(index)}>
+                  <span key={index} className="stats-area-point" data-tip={tip(index)} onPointerEnter={() => setHovered(index)}>
                      <span data-tip-anchor="" style={{ bottom: `${(value / top) * 100}%` }} />
                   </span>
                ))}

@@ -200,8 +200,43 @@
 }
 
 /* A new kind of chart fades in place; the same kind keeps its marks and moves them. */
+.stats-hero-note {
+   margin-top: 10px;
+   color: var(--subtle);
+   font-size: 12px;
+   line-height: 1.5;
+}
+
+.stats-blocks-legend {
+   display: flex;
+   flex-wrap: wrap;
+   justify-content: flex-end;
+   gap: 4px 12px;
+   color: var(--muted);
+   font-size: 11px;
+}
+
+.stats-blocks-legend > span {
+   display: inline-flex;
+   align-items: center;
+   gap: 5px;
+}
+
+.stats-blocks-legend > span:not(.stats-blocks-per)::before {
+   content: "";
+   width: 8px;
+   height: 8px;
+   border-radius: 2px;
+   background: var(--color);
+}
+
+.stats-blocks-per {
+   color: var(--subtle);
+}
+
 .stats-hero-chart {
    min-width: 0;
+   min-height: 180px;
    animation: stats-fade 420ms var(--stats-ease) both;
 }
 
@@ -492,7 +527,7 @@
 /* Tiles */
 .stats-tiles {
    display: grid;
-   grid-template-columns: repeat(4, minmax(0, 1fr));
+   grid-template-columns: repeat(3, minmax(0, 1fr));
    gap: 12px;
 }
 
@@ -577,42 +612,6 @@
 
 .stats-spark > span:hover > span {
    background: var(--accent);
-}
-
-.stats-ring {
-   display: flex;
-   align-items: center;
-   gap: 12px;
-   color: var(--muted);
-   font-size: 12px;
-   font-weight: 600;
-}
-
-.stats-ring > svg {
-   width: 40px;
-   height: 40px;
-   rotate: -90deg;
-}
-
-.stats-ring circle {
-   fill: none;
-   stroke-width: 6;
-   stroke: var(--raised);
-}
-
-.stats-ring circle:last-child {
-   stroke: var(--accent);
-   stroke-linecap: round;
-   stroke-dasharray: var(--length);
-   stroke-dashoffset: var(--offset);
-   transition: stroke-dashoffset 700ms var(--stats-ease);
-   animation: stats-ring-in 900ms var(--stats-ease) both;
-}
-
-@keyframes stats-ring-in {
-   from {
-      stroke-dashoffset: var(--length);
-   }
 }
 
 /* When you clip */
@@ -819,64 +818,7 @@
       scale 300ms var(--spring);
 }
 
-/* Records */
-.stats-records {
-   margin: 0;
-   display: grid;
-   grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-   gap: 12px;
-}
-
-.stats-record {
-   display: flex;
-   flex-direction: column;
-   min-width: 0;
-   padding: 16px 18px 18px;
-   border-radius: var(--radius-panel);
-   corner-shape: squircle;
-   background: var(--surface);
-   animation: stats-rise 560ms var(--stats-ease) both;
-   animation-delay: calc(var(--index) * 35ms);
-}
-
-.stats-record dt {
-   color: var(--muted);
-   font-size: 12px;
-   font-weight: 600;
-}
-
-.stats-record dd {
-   margin: 0;
-}
-
-.stats-record-value {
-   order: 2;
-   margin-top: 4px !important;
-   font-size: 22px;
-   font-weight: 750;
-   letter-spacing: -0.01em;
-   white-space: nowrap;
-   overflow: hidden;
-   text-overflow: ellipsis;
-   font-variant-numeric: tabular-nums;
-}
-
-.stats-record-detail {
-   order: 3;
-   margin-top: 4px !important;
-   color: var(--subtle);
-   font-size: 12px;
-   line-height: 1.4;
-}
-
 /* Week: a block per clip */
-.stats-block-key {
-   width: 10px;
-   height: 6px;
-   border-radius: 2px;
-   background: var(--muted);
-}
-
 .stats-blocks {
    display: grid;
    grid-template-columns: repeat(7, minmax(0, 1fr));
@@ -967,6 +909,10 @@
    fill: var(--accent);
    opacity: 0.32;
    mask-image: linear-gradient(to bottom, black, transparent);
+}
+
+.stats-area-open {
+   stroke-dasharray: 4 4;
 }
 
 .stats-area-line {
@@ -1248,7 +1194,6 @@
 }
 
 .stats-feature-thumb:hover > img,
-.stats-ranking-row:hover .stats-ranking-thumb > img,
 .stats-backlog-clip:hover .stats-ranking-thumb > img {
    scale: 1.05;
    filter: brightness(0.7);
@@ -1256,7 +1201,6 @@
 
 .stats-feature-thumb:hover .stats-clip-play,
 .stats-feature-thumb:focus-visible .stats-clip-play,
-.stats-ranking-row:hover .stats-clip-play,
 .stats-backlog-clip:hover .stats-clip-play {
    opacity: 1;
    scale: 1;
@@ -1349,101 +1293,54 @@
 }
 
 /* Most watched: the runners-up */
-.stats-ranking {
+.stats-runners {
    list-style: none;
-   margin: 8px 0 0;
+   grid-template-columns: repeat(4, minmax(0, 1fr));
+   margin: 16px 0 0;
    padding: 0;
-   display: grid;
-   gap: 4px;
 }
 
-.stats-ranking > li {
-   animation: stats-rise 560ms var(--stats-ease) both;
-   animation-delay: calc(80ms + var(--index) * 50ms);
+.stats-runners > li {
+   display: flex;
+   min-width: 0;
 }
 
-.stats-ranking-row {
-   display: grid;
-   grid-template-columns: 24px 96px minmax(0, 1fr) 64px;
-   align-items: center;
-   gap: 16px;
-   width: 100%;
-   padding: 8px 12px 8px 8px;
-   border-radius: 12px;
-   text-align: left;
-   transition: background 150ms var(--stats-ease);
+.stats-runners .stats-backlog-clip {
+   flex: 1;
 }
 
-.stats-ranking-row:hover {
-   background: var(--surface);
-}
-
-.stats-ranking-rank {
-   color: var(--subtle);
-   font-size: 14px;
+.stats-clip-rank {
+   position: absolute;
+   top: 6px;
+   left: 6px;
+   min-width: 22px;
+   padding: 2px 6px;
+   border-radius: 6px;
+   background: #000a;
+   color: #fff;
+   font-size: 11px;
    font-weight: 700;
    text-align: center;
    font-variant-numeric: tabular-nums;
 }
 
-.stats-ranking-thumb {
-   border-radius: 8px;
-}
-
-.stats-ranking-text {
-   display: flex;
-   flex-direction: column;
-   gap: 8px;
-   min-width: 0;
-}
-
-.stats-ranking-text > strong {
-   overflow: hidden;
-   font-size: 13px;
-   font-weight: 600;
-   white-space: nowrap;
-   text-overflow: ellipsis;
-}
-
-.stats-ranking-bar,
-.stats-playing-bar,
-.stats-top-tag-bar {
+.stats-playing-bar {
    position: relative;
    height: 6px;
    border-radius: 3px;
    background: var(--raised);
 }
 
-.stats-ranking-bar::after,
-.stats-playing-bar::after,
-.stats-top-tag-bar::after {
+.stats-playing-bar::after {
    content: "";
    position: absolute;
    inset: 0 auto 0 0;
    width: calc(var(--fill) * 100%);
    border-radius: inherit;
    background: var(--color, var(--accent));
-   transform-origin: left;
    transition: width 600ms var(--stats-ease);
    animation: stats-reach 800ms var(--stats-ease) both;
    animation-delay: calc(100ms + var(--index) * 50ms);
-}
-
-.stats-ranking-count {
-   display: flex;
-   flex-direction: column;
-   align-items: flex-end;
-}
-
-.stats-ranking-count > strong {
-   font-size: 18px;
-   font-weight: 750;
-   font-variant-numeric: tabular-nums;
-}
-
-.stats-ranking-count > small {
-   color: var(--subtle);
-   font-size: 11px;
 }
 
 /* Records: the spotlight */
@@ -1451,7 +1348,6 @@
    display: grid;
    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
    gap: 12px;
-   margin-bottom: 12px;
 }
 
 .stats-spot {
@@ -1496,6 +1392,32 @@
 .stats-spot > small {
    color: var(--subtle);
    font-size: 12px;
+}
+
+.stats-spot-clips {
+   display: flex;
+   gap: 6px;
+   margin-top: 14px;
+}
+
+.stats-spot-clips > button {
+   width: 56px;
+   aspect-ratio: 16 / 9;
+   padding: 0;
+   border-radius: 6px;
+   overflow: hidden;
+   background: var(--raised);
+   transition: filter 150ms var(--stats-ease);
+}
+
+.stats-spot-clips > button:hover {
+   filter: brightness(1.2);
+}
+
+.stats-spot-clips img {
+   width: 100%;
+   height: 100%;
+   object-fit: cover;
 }
 
 .stats-streak {
@@ -1644,7 +1566,7 @@
 
 .stats-shelf-bar {
    position: relative;
-   height: 4px;
+   height: 6px;
    background: color-mix(in srgb, var(--color) 20%, transparent);
 }
 
@@ -1664,62 +1586,48 @@
    list-style: none;
    margin: 0;
    padding: 0;
-   display: grid;
-   gap: 6px;
+   display: flex;
+   flex-wrap: wrap;
+   gap: 8px;
 }
 
 .stats-top-tags > li {
-   display: grid;
-   grid-template-columns: 20px 34px minmax(80px, 180px) minmax(0, 1fr) 96px;
+   display: flex;
    align-items: center;
-   gap: 14px;
-   padding: 8px 12px;
-   border-radius: 12px;
-   background: var(--surface);
-   animation: stats-rise 560ms var(--stats-ease) both;
-   animation-delay: calc(var(--index) * 50ms);
-}
-
-.stats-top-tag-rank {
-   color: var(--subtle);
-   font-size: 13px;
-   font-weight: 700;
-   text-align: center;
-}
-
-.stats-top-tag-mark {
-   display: grid;
-   place-items: center;
-   width: 34px;
-   height: 34px;
-   border-radius: 10px;
+   gap: 8px;
+   max-width: 100%;
+   min-width: 0;
+   padding: 8px 8px 8px 12px;
+   border-radius: 9999px;
    corner-shape: squircle;
    background: var(--tint);
+   color: var(--color);
+   animation: stats-rise 560ms var(--stats-ease) both;
+   animation-delay: calc(var(--index) * 40ms);
+}
+
+.stats-top-tags > li > svg {
+   flex: none;
 }
 
 .stats-top-tags strong {
    overflow: hidden;
+   max-width: 220px;
+   color: var(--text);
    font-size: 13px;
-   font-weight: 650;
+   font-weight: 600;
    white-space: nowrap;
    text-overflow: ellipsis;
 }
 
-.stats-top-tag-count {
-   display: flex;
-   align-items: baseline;
-   justify-content: flex-end;
-   gap: 8px;
-   font-size: 13px;
-   font-weight: 650;
-   white-space: nowrap;
+.stats-top-tags > li > span {
+   padding: 2px 8px;
+   border-radius: 9999px;
+   background: color-mix(in srgb, var(--color) 18%, transparent);
+   color: var(--text);
+   font-size: 12px;
+   font-weight: 700;
    font-variant-numeric: tabular-nums;
-}
-
-.stats-top-tag-count > small {
-   color: var(--subtle);
-   font-size: 11px;
-   font-weight: 500;
 }
 
 /* Library: not watched yet */
@@ -1832,9 +1740,6 @@
    .stats-playing > li {
       grid-template-columns: minmax(100px, 160px) minmax(0, 1fr) 110px;
    }
-   .stats-tiles {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-   }
    .stats-hero,
    .stats-rhythm {
       grid-template-columns: minmax(0, 1fr);
@@ -1862,13 +1767,11 @@
 
 @media (prefers-reduced-motion: reduce) {
    .stats-view,
-   .stats-record,
    .stats-heatmap > .stats-heatmap-cell,
    .stats-punch-cell > span,
    .stats-bar > span,
    .stats-spark > span > span,
    .stats-share > span,
-   .stats-ring circle:last-child,
    .stats-progress::after,
    .stats-hero-chart,
    .stats-blocks-stack > span,
@@ -1878,7 +1781,6 @@
    .stats-style-more > li,
    .stats-feature,
    .stats-replay-plot > svg,
-   .stats-ranking > li,
    .stats-spot,
    .stats-streak > span,
    .stats-shelf,
@@ -1886,9 +1788,7 @@
    .stats-top-tags > li,
    .stats-backlog-clip,
    .stats-playing > li,
-   .stats-ranking-bar::after,
-   .stats-playing-bar::after,
-   .stats-top-tag-bar::after {
+   .stats-playing-bar::after {
       animation: none;
    }
    .stats-tip,
