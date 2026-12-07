@@ -2,18 +2,22 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { seedDemo } from "./demo-data";
+import { demoScenarios, isDemoScenario, seedDemo } from "./demo-data";
 import { windowsDevExecutable } from "./windows-dev-identity";
 
-// --demo runs on a profile and collection of its own in .cache/demo, filled with a year of clips and
-// history. --fresh rebuilds it.
+// --demo runs on a profile and collection of its own in .cache/demo/<scenario>, filled with clips and
+// history. Name a scenario to pick one; --fresh rebuilds it.
 const demo = process.argv.includes("--demo");
-const demoHome = resolve(".cache/demo");
+const named = process.argv.find((arg) => !arg.startsWith("-") && isDemoScenario(arg));
+const unknown = process.argv.slice(2).find((arg) => !arg.startsWith("-"));
+if (demo && unknown && !named) throw new Error(`No demo called "${unknown}". Try one of: ${Object.keys(demoScenarios).join(", ")}.`);
+const scenario = isDemoScenario(named) ? named : "year";
+const demoHome = resolve(".cache/demo", scenario);
 const demoPaths = { profile: join(demoHome, "profile"), collection: join(demoHome, "collection") };
 if (demo && process.argv.includes("--fresh")) await rm(demoHome, { recursive: true, force: true });
-if (demo && !existsSync(demoPaths.collection)) {
-   console.log("Making the demo collection...");
-   await seedDemo(demoPaths);
+if (demo && !existsSync(join(demoPaths.collection, ".acroclip", "collection.json"))) {
+   console.log(`Making the ${scenario} demo: ${demoScenarios[scenario].description}...`);
+   await seedDemo(demoPaths, scenario);
 }
 
 const executable = await windowsDevExecutable(process.cwd());

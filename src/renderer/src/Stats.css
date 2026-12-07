@@ -211,6 +211,28 @@
    }
 }
 
+.stats-quiet {
+   min-height: 320px;
+   padding: 32px;
+   color: var(--subtle);
+}
+
+.stats-quiet > strong {
+   margin-top: 10px;
+   color: var(--text);
+   font-size: 16px;
+}
+
+.stats-quiet > span {
+   max-width: 420px;
+   line-height: 1.5;
+}
+
+.stats-quiet-actions {
+   display: flex;
+   gap: 8px;
+}
+
 .stats-blank-short {
    min-height: 120px;
 }
@@ -1558,7 +1580,7 @@
    flex-direction: column;
    justify-content: flex-end;
    min-width: 0;
-   aspect-ratio: 16 / 10;
+   height: 150px;
    border-radius: var(--radius-panel);
    corner-shape: squircle;
    background: var(--surface);
@@ -1567,7 +1589,7 @@
    animation-delay: calc(var(--index) * 50ms);
 }
 
-/* The biggest game leads, which also fills the rows evenly for the usual six. */
+/* The biggest game leads, two columns wide, which fills two rows of four with seven games. */
 .stats-shelf:first-child {
    grid-column: span 2;
 }

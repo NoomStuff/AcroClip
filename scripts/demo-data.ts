@@ -1,7 +1,8 @@
 /**
- * A demo profile and collection: real clips across a year, with the collection metadata and usage
- * history a regular player would build up. Used by `bun run dev:demo` and `agent-app start --demo`.
- * The randomness is seeded, so every library has the same shape.
+ * Demo profiles and collections: real clips with the collection metadata and usage history a player
+ * would build up. Each scenario stresses the stats and library in its own way. Used by
+ * `bun run dev:demo [scenario]` and `agent-app start --demo [scenario]`. The randomness is seeded,
+ * so a scenario always has the same shape.
  */
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -15,28 +16,100 @@ import { statsFileName, statsVersion, watchedBuckets } from "../src/shared/stats
 import type { StatsEventInput } from "../src/shared/stats-log";
 
 const day = 86_400_000;
-const games = [
+const allGames = [
    { id: "valorant", name: "Valorant", weight: 5, folder: "Valorant" },
    { id: "rocketleague", name: "Rocket League", weight: 3, folder: "Rocket League" },
    { id: "minecraft", name: "Minecraft", weight: 2 },
    { id: "eldenring", name: "Elden Ring", weight: 0 },
    { id: "apexlegends", name: "Apex Legends", weight: 1 },
    { id: "celeste", name: "Celeste", weight: 1 },
+   { id: "overwatch", name: "Overwatch 2", weight: 2 },
+   { id: "cs2", name: "Counter-Strike 2", weight: 2 },
+   { id: "hades", name: "Hades II", weight: 1 },
+   { id: "stardew", name: "Stardew Valley", weight: 1 },
 ];
-const tags = [
-   { id: randomUUID(), name: "Clutch", color: "#b197fc" },
-   { id: randomUUID(), name: "Funny", color: "#ffd43b" },
-   { id: randomUUID(), name: "With friends", color: "#63e6be" },
+const allTags = [
+   { name: "Clutch", color: "#b197fc", icon: "trophy" },
+   { name: "Funny", color: "#ffd43b", icon: "laugh" },
+   { name: "With friends", color: "#63e6be", icon: "users" },
+   { name: "Fails", color: "#ff8787", icon: "skull" },
+   { name: "Montage", color: "#74c0fc", icon: "film" },
+   { name: "Speedrun", color: "#ffa94d", icon: "timer" },
+   { name: "Lucky", color: "#8ce99a", icon: "sparkles" },
+   { name: "A tag with a rather long name to see how it fits", color: "#e599f7", icon: "star" },
 ];
-const libraryClips = 42;
+
+interface Scenario {
+   description: string;
+   /** How far back the history goes. */
+   days: number;
+   /** Chance of playing on a weekday and on a weekend day. */
+   activity: [number, number];
+   /** Scales the saves in a session. */
+   saves: number;
+   games: number;
+   tags: number;
+   /** Clips still in the library. */
+   clips: number;
+   /** Without it, the clips predate any usage history, like a folder from another tool. */
+   history: boolean;
+   /** Days ago, from and to, without any play. */
+   pause?: [number, number];
+   /** Saves in every session, instead of a random number. */
+   sessionSaves?: number;
+}
+
+export const demoScenarios = {
+   year: {
+      description: "a year of regular play with a summer break",
+      days: 365,
+      activity: [0.45, 0.8],
+      saves: 1,
+      games: 6,
+      tags: 3,
+      clips: 42,
+      history: true,
+      pause: [150, 172],
+   },
+   first: { description: "a first session with two clips", days: 1, activity: [1, 1], saves: 1, games: 1, tags: 0, clips: 2, history: true, sessionSaves: 2 },
+   new: { description: "set up this week", days: 5, activity: [0.8, 1], saves: 1, games: 1, tags: 0, clips: 6, history: true },
+   casual: { description: "a few sessions a month", days: 160, activity: [0.06, 0.2], saves: 0.6, games: 2, tags: 1, clips: 9, history: true },
+   returning: {
+      description: "back this week after four months away",
+      days: 300,
+      activity: [0.5, 0.85],
+      saves: 1,
+      games: 4,
+      tags: 2,
+      clips: 30,
+      history: true,
+      pause: [4, 125],
+   },
+   heavy: {
+      description: "two busy years, more games and tags than colors",
+      days: 730,
+      activity: [0.75, 0.95],
+      saves: 3,
+      games: 10,
+      tags: 8,
+      clips: 90,
+      history: true,
+   },
+   imported: { description: "clips from before tracking, no history", days: 400, activity: [0.3, 0.6], saves: 1, games: 3, tags: 2, clips: 24, history: false },
+} satisfies Record<string, Scenario>;
+export type DemoScenario = keyof typeof demoScenarios;
+export const isDemoScenario = (name: string | undefined): name is DemoScenario => !!name && Object.hasOwn(demoScenarios, name);
 
 export interface DemoPaths {
    profile: string;
    collection: string;
 }
 
-export async function seedDemo({ profile, collection }: DemoPaths, ffmpeg = findFfmpeg()): Promise<void> {
-   let seed = 20_261_207;
+export async function seedDemo({ profile, collection }: DemoPaths, name: DemoScenario = "year", ffmpeg = findFfmpeg()): Promise<void> {
+   const scenario: Scenario = demoScenarios[name];
+   const games = allGames.slice(0, scenario.games);
+   const tags = allTags.slice(0, scenario.tags).map((tag) => ({ id: randomUUID(), ...tag }));
+   let seed = 20_261_207 + Object.keys(demoScenarios).indexOf(name);
    const random = () => (seed = (seed * 16_807) % 2_147_483_647) / 2_147_483_647;
    const pick = <T>(items: readonly T[]) => items[Math.floor(random() * items.length)]!;
    const now = Date.now();
@@ -45,16 +118,18 @@ export async function seedDemo({ profile, collection }: DemoPaths, ffmpeg = find
 
    type Save = { id: string; at: number; seconds: number; game: (typeof games)[number] };
    const saves: Save[] = [];
-   for (let ago = 364; ago >= 0; ago--) {
+   for (let ago = scenario.days - 1; ago >= 0; ago--) {
       const date = new Date(now - ago * day);
       const weekend = date.getDay() === 0 || date.getDay() === 6;
-      // A three-week break in the summer, and an Elden Ring phase in spring.
-      if ((ago > 150 && ago < 172) || random() > (weekend ? 0.8 : 0.45)) continue;
+      if ((scenario.pause && ago > scenario.pause[0] && ago < scenario.pause[1]) || random() > scenario.activity[weekend ? 1 : 0]) continue;
       const hour = weekend ? 12 + Math.floor(random() * 10) : random() < 0.15 ? 23 : 18 + Math.floor(random() * 5);
-      const start = new Date(date.getFullYear(), date.getMonth(), date.getDate(), hour, Math.floor(random() * 60)).getTime();
+      const planned = new Date(date.getFullYear(), date.getMonth(), date.getDate(), hour, Math.floor(random() * 60)).getTime();
       const pool = games.flatMap((game) => Array<typeof game>(game.id === "eldenring" && ago > 200 && ago < 270 ? 8 : game.weight).fill(game));
+      if (!pool.length) pool.push(games[0]!);
       const game = pick(pool);
       const seconds = Math.round(1800 + random() * random() * 14_400);
+      // Today's session has to be over already, or its saves would land in the future.
+      const start = Math.min(planned, now - seconds * 1000 - 120_000);
       record(start - 30_000, { type: "launch", version: "0.36.2", unclean: random() < 0.02, command: false });
       record(start + seconds * 1000, {
          type: "capture",
@@ -65,7 +140,7 @@ export async function seedDemo({ profile, collection }: DemoPaths, ffmpeg = find
          source: game.name,
          ended: "stopped",
       });
-      const count = Math.floor(random() * random() * (weekend ? 9 : 5));
+      const count = scenario.sessionSaves ?? Math.floor(random() * random() * (weekend ? 9 : 5) * scenario.saves + (scenario.days < 10 ? 1 : 0));
       for (let index = 0; index < count; index++) {
          const at = start + random() * seconds * 1000;
          const clipSeconds = Math.round(12 + random() * 48);
@@ -90,7 +165,7 @@ export async function seedDemo({ profile, collection }: DemoPaths, ffmpeg = find
 
    // The library keeps a spread of the saves. Most others were deleted, the rest were moved away.
    const kept = new Set<Save>();
-   while (kept.size < Math.min(libraryClips, saves.length)) kept.add(saves[Math.floor(Math.pow(random(), 0.6) * saves.length)]!);
+   while (kept.size < Math.min(scenario.clips, saves.length)) kept.add(saves[Math.floor(Math.pow(random(), 0.6) * saves.length)]!);
    for (const save of saves) {
       if (kept.has(save) || random() < 0.25) continue;
       const watched = random() < 0.5;
@@ -124,7 +199,8 @@ export async function seedDemo({ profile, collection }: DemoPaths, ffmpeg = find
          const watched = Array.from({ length: watchedBuckets }, (_, bucket) =>
             Math.abs(bucket - peak) <= 3 ? 2 + Math.floor(random() * 3) : random() < 0.7 ? 1 : 0
          );
-         record(save.at + (view + random()) * day * 3, {
+         // Spread over the time since the save, so a clip from today still gets its views.
+         record(save.at + ((view + random()) / views) * Math.min(now - save.at, 30 * day), {
             type: "view",
             clipId: save.id,
             seconds: duration * (0.6 + random() * 1.5),
@@ -159,7 +235,7 @@ export async function seedDemo({ profile, collection }: DemoPaths, ffmpeg = find
          createdAt: Math.round(save.at),
          categories: clipTags,
          shareables: [],
-         ...(viewed ? { viewedAt: Math.round(save.at + day) } : {}),
+         ...(viewed ? { viewedAt: Math.round(Math.min(save.at + day, now)) } : {}),
       });
    }
    for (const [ago, keys] of [
@@ -168,17 +244,23 @@ export async function seedDemo({ profile, collection }: DemoPaths, ffmpeg = find
       [120, ["quality"]],
       [40, ["notifications", "quality"]],
    ] as const)
-      record(now - ago * day, { type: "settings", keys: [...keys] });
+      if (ago < scenario.days) record(now - ago * day, { type: "settings", keys: [...keys] });
 
    // In turn: x264 already uses every core.
    for (const args of renders) await run(ffmpeg, args);
    for (const clip of clips) clip.identity = await fileIdentity(clip.absolutePath);
    await writeFile(
       join(collection, ".acroclip", "collection.json"),
-      JSON.stringify({ version: 1, collectionId: randomUUID(), categories: tags, clips, viewsTrackedSince: now - 366 * day })
+      JSON.stringify({
+         version: 1,
+         collectionId: randomUUID(),
+         categories: tags,
+         clips,
+         viewsTrackedSince: scenario.history ? now - (scenario.days + 1) * day : now,
+      })
    );
    const months = new Map<string, string[]>();
-   for (const { at, ...event } of events.sort((a, b) => a.at - b.at)) {
+   for (const { at, ...event } of scenario.history ? events.sort((a, b) => a.at - b.at) : []) {
       const file = statsFileName(at);
       months.set(file, [...(months.get(file) ?? []), JSON.stringify({ v: statsVersion, at, ...event })]);
    }

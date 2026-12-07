@@ -134,6 +134,7 @@ export function Stats({ state, visible, openClip, openCapture }: { state: StatsS
    };
    const summary = data?.summary;
    const empty = summary && !summary.since && !summary.library.clips;
+   const quiet = summary && page !== "library" && !summary.saves.moments && !summary.capture.sessions && !summary.watching.views;
    const looks = useMemo(() => gameLooks(summary), [summary]);
    return (
       <div className="stats-page">
@@ -162,8 +163,9 @@ export function Stats({ state, visible, openClip, openCapture }: { state: StatsS
                )}
                {summary && data && !empty && (
                   <ChartTips key={page} className="stats-view" data-direction={direction}>
-                     {page === "overview" && <Overview data={data} icons={state.applicationIcons} looks={looks} setRange={setRange} />}
-                     {page === "highlights" && <Highlights summary={summary} range={data.range} clips={state.clips} openClip={openClip} />}
+                     {quiet && <Quiet summary={summary} range={data.range} setRange={setRange} openLibrary={() => choosePage("library")} />}
+                     {!quiet && page === "overview" && <Overview data={data} icons={state.applicationIcons} looks={looks} setRange={setRange} />}
+                     {!quiet && page === "highlights" && <Highlights summary={summary} range={data.range} clips={state.clips} openClip={openClip} />}
                      {page === "library" && (
                         <Library
                            summary={summary}
@@ -241,12 +243,26 @@ function timeBuckets(range: Range, since: number | null): Bucket[] {
       });
    }
    const first = since === null ? end : new Date(since);
-   const buckets: Bucket[] = [];
-   for (let date = new Date(first.getFullYear(), first.getMonth()); date <= end; date = new Date(date.getFullYear(), date.getMonth() + 1)) {
-      const tick = buckets.length === 0 || date.getMonth() === 0 ? String(date.getFullYear()) : monthName.format(date);
-      buckets.push({ start: date.getTime(), end: new Date(date.getFullYear(), date.getMonth() + 1).getTime(), name: monthYear.format(date), tick });
-   }
-   return buckets;
+   const months: Date[] = [];
+   for (let date = new Date(first.getFullYear(), first.getMonth()); date <= end; date = new Date(date.getFullYear(), date.getMonth() + 1)) months.push(date);
+   const ticks = new Map(monthTicks(months).map((tick) => [tick.index, tick.label]));
+   return months.map((date, index) => ({
+      start: date.getTime(),
+      end: new Date(date.getFullYear(), date.getMonth() + 1).getTime(),
+      name: monthYear.format(date),
+      ...(ticks.has(index) ? { tick: ticks.get(index)! } : {}),
+   }));
+}
+
+/** Every month for a year or less, else every quarter. January and the first month carry the year. */
+function monthTicks(months: Date[]): Array<{ index: number; label: string }> {
+   const every = months.length > 14 ? 3 : 1;
+   return months.flatMap((date, index) => {
+      // The first month's year would crowd a January right after it.
+      const opensYear = index === 0 && months.slice(1, every === 1 ? 2 : 3).every((next) => next.getMonth() !== 0);
+      if (date.getMonth() === 0 || opensYear) return [{ index, label: String(date.getFullYear()) }];
+      return index > 0 && date.getMonth() % every === 0 ? [{ index, label: monthName.format(date) }] : [];
+   });
 }
 
 function bucketSums(buckets: Bucket[], days: StatsSummary["days"], pick: (entry: StatsSummary["days"][number]) => number) {
@@ -258,6 +274,35 @@ function bucketSums(buckets: Bucket[], days: StatsSummary["days"], pick: (entry:
       if (index >= 0) sums[index]! += pick(entry);
    }
    return sums;
+}
+
+/** A range with nothing in it at all says so once, instead of a page of zeros. */
+function Quiet({ summary, range, setRange, openLibrary }: { summary: StatsSummary; range: Range; setRange: (range: Range) => void; openLibrary: () => void }) {
+   const clips = summary.library.clips;
+   return (
+      <div className="stats-blank stats-quiet">
+         <ChartNoAxesColumn size={30} aria-hidden="true" />
+         <strong>{range === "all" ? "Nothing recorded yet" : `Nothing ${scopeText(range, summary.since)}`}</strong>
+         <span>
+            {range === "all"
+               ? `AcroClip counts captures, saves and views from ${summary.since === null ? "now" : shortDate.format(summary.since)} on.`
+               : "No captures, saves or views in this range."}
+            {clips > 0 && ` The ${clipCount(clips)} already in your folder are on the Library page.`}
+         </span>
+         <div className="stats-quiet-actions">
+            {range !== "all" && (
+               <button className="stats-link" onClick={() => setRange("all")}>
+                  Show all time
+               </button>
+            )}
+            {clips > 0 && (
+               <button className="stats-link" onClick={openLibrary}>
+                  See your library
+               </button>
+            )}
+         </div>
+      </div>
+   );
 }
 
 /* Overview */
@@ -375,6 +420,7 @@ function Tile({ label, value, detail, children }: { label: string; value: string
 function Sparkline({ values, names, format }: { values: number[]; names: string[]; format: (value: number) => string }) {
    const max = Math.max(...values);
    if (!max) return <span className="stats-tile-none">None yet</span>;
+   if (values.length < 2) return null;
    return (
       <div className="stats-spark">
          {values.map((value, index) => (
@@ -956,11 +1002,7 @@ function Library({
                      label="How it grew"
                      values={growth}
                      names={months.map((entry) => entry.name)}
-                     ticks={months.flatMap((entry, index) =>
-                        months.length <= 12 || index === 0 || entry.date.getMonth() === 0
-                           ? [{ index, label: entry.date.getMonth() === 0 || index === 0 ? String(entry.date.getFullYear()) : monthName.format(entry.date) }]
-                           : []
-                     )}
+                     ticks={monthTicks(months.map((entry) => entry.date))}
                      format={(value) => `${clipCount(value)} total`}
                      note={`${plural(months.at(-1)!.clips, "clip")} added this month`}
                   />
@@ -1006,8 +1048,8 @@ function Library({
 
 function GameShelves({ shelves, total, icons, looks }: { shelves: Shelf[]; total: number; icons: Record<string, string>; looks: GameLooks }) {
    if (!shelves.length) return null;
-   const shown = shelves.slice(0, 6);
-   const rest = shelves.slice(6);
+   const shown = shelves.slice(0, 7);
+   const rest = shelves.slice(7);
    const largest = shown[0]!.clips.length;
    return (
       <section className="stats-section">

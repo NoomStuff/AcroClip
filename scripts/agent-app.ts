@@ -17,7 +17,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { chromium, type Browser, type Page } from "@playwright/test";
 import { z } from "zod";
 import { defaultPreferences } from "../src/shared/defaults";
-import { seedDemo } from "./demo-data";
+import { demoScenarios, isDemoScenario, seedDemo } from "./demo-data";
 import { requireTestIsolation } from "./test-isolation";
 
 const home = resolve(".cache/agent-app");
@@ -39,11 +39,13 @@ type Session = z.infer<typeof Session>;
 
 const help = `bun run agent-app <command>
 
-  start [--fresh] [--clips N] [--demo] [--onboarding] [--no-build]
+  start [--fresh] [--clips N] [--demo [scenario]] [--onboarding] [--no-build]
         Build out/ and start the app in a private desktop. The profile and collection in
         .cache/agent-app persist between starts; --fresh clears them. --clips N adds N generated
-        clips, --demo a year of clips and usage history (as bun run dev:demo shows), --onboarding
-        leaves setup unfinished.
+        clips, --demo clips and usage history (as bun run dev:demo shows), --onboarding leaves
+        setup unfinished. Demo scenarios: ${Object.entries(demoScenarios)
+           .map(([name, scenario]) => `${name} (${scenario.description})`)
+           .join(", ")}. A different scenario needs --fresh.
   status                 Whether it runs, and its pids and ports.
   snapshot [selector]    Accessibility tree of the main window (or of one element).
   shot [selector]        Screenshot of the main window or one element. Prints the PNG path.
@@ -305,7 +307,11 @@ async function start(args: string[]): Promise<void> {
    const option = (name: string) => args.indexOf(name);
    if (option("--fresh") >= 0) await rm(home, { recursive: true, force: true });
    await mkdir(home, { recursive: true });
-   if (option("--demo") >= 0 && !existsSync(join(paths.collection, ".acroclip", "collection.json"))) await seedDemo(paths);
+   const demoAt = option("--demo");
+   if (demoAt >= 0 && !existsSync(join(paths.collection, ".acroclip", "collection.json"))) {
+      const name = args[demoAt + 1];
+      await seedDemo(paths, isDemoScenario(name) ? name : "year");
+   }
    const clipsAt = option("--clips");
    await seed(
       clipsAt >= 0
