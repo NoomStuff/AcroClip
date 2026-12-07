@@ -79,7 +79,8 @@ const monthYear = new Intl.DateTimeFormat(undefined, { month: "short", year: "nu
 const gamePalette = ["#9887ef", "#00a888", "#e76624", "#338ced", "#e24d8b"];
 const otherColor = "#57545e";
 /** The tag colors, so the page isn't one accent throughout. */
-type Tone = "lavender" | "blue" | "mint" | "gold" | "coral" | "pink";
+type Tone = "lavender" | "blue" | "mint" | "gold" | "coral" | "pink" | "red";
+const toneOrder: Tone[] = ["lavender", "blue", "mint", "gold", "coral", "pink", "red"];
 const traitLooks: Record<string, { icon: LucideIcon; tone: Tone }> = {
    night: { icon: Moon, tone: "lavender" },
    morning: { icon: Sunrise, tone: "gold" },
@@ -504,6 +505,8 @@ function Tile({ label, value, detail, tone, children }: { label: string; value: 
    );
 }
 
+const sparkHeight = 40;
+
 function Sparkline({ values, names, format }: { values: number[]; names: string[]; format: (value: number) => string }) {
    const max = Math.max(...values);
    if (!max) return <span className="stats-tile-none">None yet</span>;
@@ -512,7 +515,8 @@ function Sparkline({ values, names, format }: { values: number[]; names: string[
       <div className="stats-spark">
          {values.map((value, index) => (
             <span key={index} data-tip={`${names[index]}: ${format(value)}`}>
-               <span style={{ "--fill": value / max, "--index": index } as CSSProperties} />
+               {/* Whole pixels, so every bar sits on the same baseline. */}
+               <span style={{ height: Math.max(2, Math.round((value / max) * sparkHeight)) }} />
             </span>
          ))}
       </div>
@@ -547,7 +551,7 @@ function Rhythm({ summary }: { summary: StatsSummary }) {
    return (
       <section className="stats-section">
          <SectionHeading title="When you clip" />
-         <div className="stats-rhythm" data-tone="blue">
+         <div className="stats-rhythm" data-tone="red">
             <div className="stats-punch" data-sparse={sparse || undefined} role="img" aria-label="Clips saved by weekday and hour">
                {weekdayOrder.map((weekday, row) => (
                   <div key={weekday} className="stats-punch-row">
@@ -559,7 +563,7 @@ function Rhythm({ summary }: { summary: StatsSummary }) {
                            data-tip={count ? `${weekdayNames[weekday]} ${pad(hour)}:00, ${clipCount(count)}` : undefined}
                         >
                            {crown?.weekday === weekday && crown.hour === hour ? (
-                              <Crown size={16} className="stats-punch-crown" aria-label="Your busiest hour" />
+                              <Crown size={22} strokeWidth={1.5} className="stats-punch-crown" aria-label="Your busiest hour" />
                            ) : (
                               <span style={{ "--size": Math.sqrt(count / max), "--on": count ? 1 : 0, "--index": hour + row } as CSSProperties} />
                            )}
@@ -599,9 +603,9 @@ function Rhythm({ summary }: { summary: StatsSummary }) {
 }
 
 const fates: Array<{ key: ClipFate; label: string; color: string }> = [
-   { key: "shared", label: "Shared", color: "var(--tone-mint)" },
-   { key: "edited", label: "Trimmed or extended", color: "var(--tone-blue)" },
-   { key: "watched", label: "Watched", color: "var(--tone-lavender)" },
+   { key: "shared", label: "Shared", color: "var(--accent)" },
+   { key: "edited", label: "Trimmed or extended", color: "color-mix(in srgb, var(--accent) 70%, var(--raised))" },
+   { key: "watched", label: "Watched", color: "color-mix(in srgb, var(--accent) 45%, var(--raised))" },
    { key: "untouched", label: "Not watched yet", color: "color-mix(in srgb, var(--muted) 30%, var(--raised))" },
    { key: "deleted", label: "Deleted", color: "repeating-linear-gradient(135deg, var(--raised) 0 3px, transparent 3px 6px)" },
 ];
@@ -944,7 +948,12 @@ function Style({ summary }: { summary: StatsSummary }) {
             />
          </section>
       );
-   const look = traitLook(main.id);
+   // Each trait keeps its own color unless one shown before it already took that color.
+   const tones = traits.reduce<Tone[]>((taken, trait) => {
+      const wanted = traitLook(trait.id).tone;
+      return [...taken, taken.includes(wanted) ? toneOrder.find((tone) => !taken.includes(tone))! : wanted];
+   }, []);
+   const look = { ...traitLook(main.id), tone: tones[0]! };
    return (
       <section className="stats-style">
          <div className="stats-style-main" data-tone={look.tone}>
@@ -956,7 +965,8 @@ function Style({ summary }: { summary: StatsSummary }) {
          {rest.length > 0 && (
             <ul className="stats-style-more" style={{ "--count": rest.length } as CSSProperties}>
                {rest.map((trait, index) => {
-                  const { icon: Icon, tone } = traitLook(trait.id);
+                  const { icon: Icon } = traitLook(trait.id);
+                  const tone = tones[index + 1];
                   return (
                      <li key={trait.id} data-tone={tone} style={{ "--index": index } as CSSProperties}>
                         <Icon size={18} aria-hidden="true" />
@@ -1088,7 +1098,7 @@ function Library({
    const unwatched = useMemo(() => clips.filter((clip) => !clip.watched).sort((a, b) => a.createdAt - b.createdAt), [clips]);
    return (
       <>
-         <section className="stats-banner" data-tone="mint">
+         <section className="stats-banner">
             <div className="stats-banner-text">
                <span className="stats-banner-label">Your library</span>
                <strong className="stats-hero-number">

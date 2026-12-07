@@ -7,6 +7,7 @@
    --tone-gold: #e3bd68;
    --tone-coral: #ed9579;
    --tone-pink: #db8eb9;
+   --tone-red: #f07c7c;
    container-type: inline-size;
    height: calc(100% + 2 * var(--workspace-padding));
    margin: calc(-1 * var(--workspace-padding)) calc(-1 * var(--workspace-padding)) 0 0;
@@ -41,6 +42,9 @@
 }
 [data-tone="pink"] {
    --accent: var(--tone-pink);
+}
+[data-tone="red"] {
+   --accent: var(--tone-red);
 }
 
 /* Opening the page shows it settled. Switching pages or ranges is what animates. */
@@ -649,12 +653,23 @@
    font-size: 12px;
 }
 
+/* Rises as one, revealed from the baseline, so no bar moves on its own. */
 .stats-spark {
    display: flex;
    align-items: stretch;
    gap: 2px;
    width: 100%;
    height: 100%;
+   animation: stats-rise-up 720ms var(--stats-ease) 80ms both;
+}
+
+@keyframes stats-rise-up {
+   from {
+      clip-path: inset(100% 0 0 0);
+   }
+   to {
+      clip-path: inset(0 0 0 0);
+   }
 }
 
 .stats-spark > span {
@@ -666,12 +681,8 @@
 
 .stats-spark > span > span {
    width: 100%;
-   height: max(2px, calc(var(--fill) * 100%));
    border-radius: 2px 2px 0 0;
    background: color-mix(in srgb, var(--accent) 70%, var(--raised));
-   transform-origin: bottom;
-   animation: stats-grow 720ms var(--stats-ease) both;
-   animation-delay: calc(80ms + var(--index) * 6ms);
    transition:
       height 600ms var(--stats-ease),
       background 150ms var(--stats-ease);
@@ -765,9 +776,12 @@
       scale 600ms var(--stats-ease);
 }
 
+/* The busiest hour: a crown in the dot color, as large as the biggest dot. */
 .stats-punch-crown {
-   color: var(--tone-gold);
-   fill: color-mix(in srgb, var(--tone-gold) 35%, transparent);
+   width: 100%;
+   height: 100%;
+   color: var(--accent);
+   fill: var(--accent);
    animation: stats-cell-in 520ms var(--stats-ease) both;
    animation-delay: 240ms;
 }
@@ -796,22 +810,14 @@
    gap: 2px;
    height: 14px;
    margin-bottom: 14px;
-   animation: stats-unveil 900ms var(--stats-ease) both;
+   transform-origin: left;
+   animation: stats-reach 800ms var(--stats-ease) both;
 }
 
 .stats-share > span {
    min-width: 4px;
    border-radius: 4px;
    transition: flex-grow 600ms var(--stats-ease);
-}
-
-@keyframes stats-unveil {
-   from {
-      clip-path: inset(0 100% 0 0);
-   }
-   to {
-      clip-path: inset(0 0 0 0);
-   }
 }
 
 @keyframes stats-reach {
@@ -1951,7 +1957,7 @@
    .stats-heatmap > .stats-heatmap-cell,
    .stats-punch-cell > span,
    .stats-bar > span,
-   .stats-spark > span > span,
+   .stats-spark,
    .stats-share,
    .stats-spot-week > span > span,
    .stats-punch-crown,
