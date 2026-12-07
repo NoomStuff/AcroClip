@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { CSSProperties, ReactNode } from "react";
+import type { CSSProperties, PointerEvent, ReactNode } from "react";
 import {
    Archive,
    CalendarDays,
    ChartNoAxesColumn,
    Clapperboard,
+   Flame,
    Gem,
    Heart,
    Lock,
@@ -15,7 +16,9 @@ import {
    Shuffle,
    Sparkles,
    Sunrise,
+   Timer,
    Trash2,
+   Trophy,
    Zap,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
@@ -23,6 +26,8 @@ import type { Category, Clip } from "../../shared/types";
 import type { ClipFate, StatsSummary } from "../../shared/stats-summary";
 import { api, describeError } from "./desktop";
 import { ApplicationIcon } from "./ApplicationIcon";
+import { CategoryMark } from "./CategoryEditor";
+import { categoryColors } from "./category-color";
 import { Button, Empty, Segmented } from "./ui";
 import { formatDuration, formatSize, formatTime } from "./format";
 import { clipperTraits, statsInsights } from "./stats-insights";
@@ -156,11 +161,20 @@ export function Stats({ state, visible, openClip, openCapture }: { state: StatsS
                   </Empty>
                )}
                {summary && data && !empty && (
-                  <div key={page} className="stats-view" data-direction={direction}>
+                  <ChartTips key={page} className="stats-view" data-direction={direction}>
                      {page === "overview" && <Overview data={data} icons={state.applicationIcons} looks={looks} setRange={setRange} />}
                      {page === "highlights" && <Highlights summary={summary} range={data.range} clips={state.clips} openClip={openClip} />}
-                     {page === "library" && <Library summary={summary} clips={state.clips} categories={state.categories} looks={looks} openClip={openClip} />}
-                  </div>
+                     {page === "library" && (
+                        <Library
+                           summary={summary}
+                           clips={state.clips}
+                           categories={state.categories}
+                           icons={state.applicationIcons}
+                           looks={looks}
+                           openClip={openClip}
+                        />
+                     )}
+                  </ChartTips>
                )}
             </div>
          </div>
@@ -329,7 +343,7 @@ function Overview({ data, icons, looks, setRange }: { data: Data; icons: Record<
          </section>
          <Fates summary={summary} range={range} />
          <Rhythm summary={summary} />
-         <Games summary={summary} icons={icons} looks={looks} />
+         <Playing summary={summary} icons={icons} looks={looks} />
       </>
    );
 }
@@ -364,7 +378,7 @@ function Sparkline({ values, names, format }: { values: number[]; names: string[
    return (
       <div className="stats-spark">
          {values.map((value, index) => (
-            <span key={index} data-tooltip={`${names[index]}: ${format(value)}`}>
+            <span key={index} data-tip={`${names[index]}: ${format(value)}`}>
                <span style={{ "--fill": value / max, "--index": index } as CSSProperties} />
             </span>
          ))}
@@ -434,7 +448,7 @@ function Rhythm({ summary }: { summary: StatsSummary }) {
                         <span
                            key={hour}
                            className="stats-punch-cell"
-                           data-tooltip={`${weekdayNames[weekday]} ${pad(hour)}:00: ${count ? clipCount(count) : "No clips"}`}
+                           data-tip={`${weekdayNames[weekday]} ${pad(hour)}:00: ${count ? clipCount(count) : "No clips"}`}
                         >
                            <span style={{ "--size": Math.sqrt(count / max), "--on": count ? 1 : 0, "--index": hour + row } as CSSProperties} />
                         </span>
@@ -535,7 +549,7 @@ function DotColumns({ buckets, days, looks }: { buckets: Bucket[]; days: StatsSu
                   <div
                      key={index}
                      className="stats-blocks-day"
-                     data-tooltip={
+                     data-tip={
                         column.total
                            ? `${column.bucket.name}: ${column.games.map(([name, count]) => `${name} ${count.toLocaleString()}`).join(", ")}`
                            : `${column.bucket.name}: No clips`
@@ -559,48 +573,42 @@ function DotColumns({ buckets, days, looks }: { buckets: Bucket[]; days: StatsSu
    );
 }
 
-function Games({ summary, icons, looks }: { summary: StatsSummary; icons: Record<string, string>; looks: GameLooks }) {
-   const rows = summary.applications.filter((entry) => entry.moments > 0);
+/** Games in the range by time played, which also keys the game colors in the week chart. */
+function Playing({ summary, icons, looks }: { summary: StatsSummary; icons: Record<string, string>; looks: GameLooks }) {
+   const rows = summary.applications
+      .filter((entry) => entry.captureSeconds > 0 || entry.moments > 0)
+      .sort((a, b) => b.captureSeconds - a.captureSeconds || b.moments - a.moments);
    if (!rows.length) return null;
-   const named = rows.filter((row) => looks.color(row.name));
-   const rest = rows.filter((row) => !looks.color(row.name));
-   const segments = [
-      ...named.map((row) => ({ key: row.key, name: row.name, value: row.moments, color: looks.color(row.name)! })),
-      ...(rest.length
-         ? [{ key: "other", name: plural(rest.length, "other game"), value: rest.reduce((sum, row) => sum + row.moments, 0), color: otherColor }]
-         : []),
-   ];
+   const longest = Math.max(1, rows[0]!.captureSeconds);
    return (
       <section className="stats-section">
-         <SectionHeading title="Games">
+         <SectionHeading title="What you've been playing">
             <span>{plural(rows.length, "game")}</span>
          </SectionHeading>
-         {rows.length === 1 ? (
-            <p className="stats-sentence">
-               Every clip came from <strong>{rows[0]!.name}</strong>.
-            </p>
-         ) : (
-            <ShareBar segments={segments} format={clipCount} />
-         )}
-         <div className="stats-cards">
-            {named.map((row, index) => (
-               <div key={row.key} className="stats-card" style={{ "--color": looks.color(row.name), "--index": index } as CSSProperties}>
-                  <span className="stats-card-name">
-                     <ApplicationIcon src={icons[looks.iconKey(row.name, row.key)]} size={18} />
+         <ol className="stats-playing">
+            {rows.slice(0, 5).map((row, index) => (
+               <li
+                  key={row.key}
+                  style={{ "--color": looks.color(row.name) ?? otherColor, "--fill": row.captureSeconds / longest, "--index": index } as CSSProperties}
+               >
+                  <span className="stats-playing-name">
+                     <ApplicationIcon src={icons[looks.iconKey(row.name, row.key)]} size={20} />
                      <span data-tooltip={row.name} data-tooltip-overflow="">
                         {row.name}
                      </span>
                   </span>
-                  <strong>{clipCount(row.moments)}</strong>
-                  <small>{percent(row.moments / summary.saves.moments)} of all clips</small>
-                  {row.captureSeconds >= 600 && (
+                  <span className="stats-playing-bar" aria-hidden="true" />
+                  <span className="stats-playing-figures">
+                     <strong>{row.captureSeconds ? formatDuration(row.captureSeconds) : clipCount(row.moments)}</strong>
                      <small>
-                        {formatDuration(row.captureSeconds)} played, {(row.moments / (row.captureSeconds / 3600)).toFixed(1)} clips an hour
+                        {row.captureSeconds ? clipCount(row.moments) : ""}
+                        {row.captureSeconds >= 1800 && row.moments ? `, ${(row.moments / (row.captureSeconds / 3600)).toFixed(1)} an hour` : ""}
                      </small>
-                  )}
-               </div>
+                  </span>
+               </li>
             ))}
-         </div>
+         </ol>
+         {rows.length > 5 && <p className="stats-sentence stats-after">Plus {plural(rows.length - 5, "other game")}.</p>}
       </section>
    );
 }
@@ -621,7 +629,7 @@ function ShareBar({
             <span
                key={segment.key}
                style={{ flexGrow: segment.value, background: segment.color, "--index": index } as CSSProperties}
-               data-tooltip={`${segment.name}: ${format(segment.value)}, ${percent(segment.value / total)}`}
+               data-tip={`${segment.name}: ${format(segment.value)}, ${percent(segment.value / total)}`}
             />
          ))}
       </div>
@@ -630,227 +638,365 @@ function ShareBar({
 
 /* Highlights */
 
+const spotlightIcons: Record<string, LucideIcon> = { "best-day": Trophy, streak: Flame, session: Timer };
+
 function Highlights({ summary, range, clips, openClip }: { summary: StatsSummary; range: Range; clips: Clip[]; openClip: OpenClip }) {
-   const [allRecords, setAllRecords] = useState(false);
-   const traits = useMemo(() => clipperTraits(summary).slice(0, 3), [summary]);
    const insights = useMemo(() => statsInsights(summary), [summary]);
    const clipById = useMemo(() => new Map(clips.map((clip) => [clip.id, clip])), [clips]);
    const top = summary.watching.topClips.flatMap((entry) => {
       const clip = clipById.get(entry.clipId);
       return clip ? [{ entry, clip }] : [];
    });
-   const saves = summary.saves.moments;
-   const missing = minimums.style - saves;
+   const spotlight = insights.filter((insight) => spotlightIcons[insight.id]);
+   const records = insights.filter((insight) => !spotlightIcons[insight.id]);
    return (
       <>
-         <section className="stats-section">
-            <SectionHeading title="Your style" />
-            {traits.length > 0 ? (
-               <ul className="stats-traits">
-                  {traits.map((trait, index) => {
-                     const Icon = traitIcons[trait.id] ?? Sparkles;
-                     return (
-                        <li key={trait.id} style={{ "--index": index } as CSSProperties}>
-                           <span className="stats-trait-icon" aria-hidden="true">
-                              <Icon size={18} />
-                           </span>
-                           <strong>{trait.title}</strong>
-                           <span>{trait.detail}</span>
-                        </li>
-                     );
-                  })}
-               </ul>
-            ) : (
-               <div className="stats-locked">
-                  <span className="stats-trait-icon" aria-hidden="true">
-                     <Lock size={18} />
-                  </span>
-                  <div>
-                     <strong>{missing > 0 ? `Save ${missing} more ${missing === 1 ? "clip" : "clips"} to see your style` : "No clear style yet"}</strong>
-                     <span>
-                        {missing > 0
-                           ? `Your style reads at least ${minimums.style} saves ${scopeText(range, summary.since)}.`
-                           : "Your habits are nicely mixed. A longer range may show more."}
-                     </span>
-                  </div>
-                  {missing > 0 && <Meter fraction={saves / minimums.style} />}
-               </div>
-            )}
-         </section>
+         <Style summary={summary} range={range} />
          <section className="stats-section">
             <SectionHeading title="Most watched" />
             {top.length > 0 ? (
-               <ol className="stats-clips" data-count={Math.min(top.length, 5)}>
-                  {top.slice(0, 5).map(({ entry, clip }, index) => (
-                     <ClipCard key={clip.id} clip={clip} entry={entry} rank={index + 1} openClip={openClip} />
-                  ))}
-               </ol>
+               <>
+                  <TopClip clip={top[0]!.clip} entry={top[0]!.entry} openClip={openClip} />
+                  {top.length > 1 && (
+                     <ol className="stats-ranking">
+                        {top.slice(1, 5).map(({ entry, clip }, index) => (
+                           <li key={clip.id} style={{ "--fill": entry.views / top[0]!.entry.views, "--index": index } as CSSProperties}>
+                              <button className="stats-ranking-row" onClick={() => openClip(clip, undefined, playFrom(entry))}>
+                                 <span className="stats-ranking-rank">{index + 2}</span>
+                                 <span className="stats-ranking-thumb">
+                                    {clip.thumbnail ? <img src={clip.thumbnail} alt="" draggable={false} /> : <Clapperboard size={16} aria-hidden="true" />}
+                                    <Play size={16} className="stats-clip-play" aria-hidden="true" />
+                                 </span>
+                                 <span className="stats-ranking-text">
+                                    <strong>{clip.name}</strong>
+                                    <span className="stats-ranking-bar" aria-hidden="true" />
+                                 </span>
+                                 <span className="stats-ranking-count">
+                                    <strong>{entry.views.toLocaleString()}</strong>
+                                    <small>{entry.views === 1 ? "view" : "views"}</small>
+                                 </span>
+                              </button>
+                           </li>
+                        ))}
+                     </ol>
+                  )}
+               </>
             ) : (
                <p className="stats-sentence">Clips you rewatch {scopeText(range, summary.since)} show up here, with the part you replay most.</p>
             )}
          </section>
          <section className="stats-section">
             <SectionHeading title="Records" />
-            {insights.length > 0 ? (
-               <>
-                  <dl className="stats-records">
-                     {(allRecords ? insights : insights.slice(0, 8)).map((insight, index) => (
-                        <div key={insight.id} className="stats-record" style={{ "--index": index } as CSSProperties}>
-                           <dt>{insight.label}</dt>
-                           <dd className="stats-record-value" data-tooltip={insight.value} data-tooltip-overflow="">
-                              {insight.value}
-                           </dd>
-                           <dd className="stats-record-detail">{insight.detail}</dd>
+            {insights.length === 0 && <p className="stats-sentence">Records like your best day and longest streak fill in as you save clips.</p>}
+            {spotlight.length > 0 && (
+               <div className="stats-spotlight">
+                  {spotlight.map((insight, index) => {
+                     const Icon = spotlightIcons[insight.id]!;
+                     return (
+                        <div key={insight.id} className="stats-spot" style={{ "--index": index } as CSSProperties}>
+                           <span className="stats-spot-icon" aria-hidden="true">
+                              <Icon size={20} />
+                           </span>
+                           <span className="stats-spot-label">{insight.label}</span>
+                           <strong>{insight.value}</strong>
+                           <small>{insight.detail}</small>
+                           {insight.id === "streak" && (
+                              <span className="stats-streak" aria-hidden="true">
+                                 {Array.from({ length: Math.min(14, summary.streaks.longest) }, (_, day) => (
+                                    <span key={day} style={{ "--index": day } as CSSProperties} />
+                                 ))}
+                              </span>
+                           )}
                         </div>
-                     ))}
-                  </dl>
-                  {insights.length > 8 && (
-                     <button className="stats-link" onClick={() => setAllRecords((value) => !value)} aria-expanded={allRecords}>
-                        {allRecords ? "Show fewer" : `Show ${insights.length - 8} more`}
-                     </button>
-                  )}
-               </>
-            ) : (
-               <p className="stats-sentence">Records like your best day and longest session fill in as you save clips.</p>
+                     );
+                  })}
+               </div>
+            )}
+            {records.length > 0 && (
+               <dl className="stats-records">
+                  {records.map((insight, index) => (
+                     <div key={insight.id} className="stats-record" style={{ "--index": index } as CSSProperties}>
+                        <dt>{insight.label}</dt>
+                        <dd className="stats-record-value" data-tooltip={insight.value} data-tooltip-overflow="">
+                           {insight.value}
+                        </dd>
+                        <dd className="stats-record-detail">{insight.detail}</dd>
+                     </div>
+                  ))}
+               </dl>
             )}
          </section>
       </>
    );
 }
 
-function ClipCard({ clip, entry, rank, openClip }: { clip: Clip; entry: StatsSummary["watching"]["topClips"][number]; rank: number; openClip: OpenClip }) {
-   const from = entry.replayPeak === null ? undefined : Math.max(0, entry.replayPeak - 2);
-   const heat = Math.max(...entry.heat);
-   const step = (value: number) => (10 - (value / heat) * 9).toFixed(2);
-   return (
-      <li style={{ "--index": rank } as CSSProperties}>
-         <button
-            className="stats-clip"
-            onClick={() => openClip(clip, undefined, from === undefined ? undefined : { play: from })}
-            data-tooltip={from === undefined ? "Play" : `Play from ${formatTime(from)}, the most replayed part`}
-         >
-            <span className="stats-clip-thumbnail">
-               {clip.thumbnail ? <img src={clip.thumbnail} alt="" draggable={false} /> : <Clapperboard size={22} aria-hidden="true" />}
-               <span className="stats-clip-rank">{rank}</span>
-               <Play size={22} className="stats-clip-play" aria-hidden="true" />
-               {heat > 0 && (
-                  <svg className="stats-clip-heat" viewBox={`0 0 ${entry.heat.length} 10`} preserveAspectRatio="none" aria-hidden="true">
-                     <path
-                        d={`M0 10 ${entry.heat.map((value, index) => `L${index} ${step(value)} L${index + 1} ${step(value)}`).join(" ")} L${entry.heat.length} 10Z`}
-                     />
-                  </svg>
-               )}
-            </span>
-            <span className="stats-clip-text">
-               <strong>{clip.name}</strong>
-               <span>
-                  {plural(entry.views, "view")}, {formatDuration(entry.watchSeconds)} watched
+/** The strongest trait leads; the runners-up sit beside it. */
+function Style({ summary, range }: { summary: StatsSummary; range: Range }) {
+   const traits = useMemo(() => clipperTraits(summary).slice(0, 4), [summary]);
+   const saves = summary.saves.moments;
+   const missing = minimums.style - saves;
+   const [main, ...rest] = traits;
+   if (!main)
+      return (
+         <section className="stats-section">
+            <SectionHeading title="Your style" />
+            <div className="stats-locked">
+               <span className="stats-trait-icon" aria-hidden="true">
+                  <Lock size={18} />
                </span>
+               <div>
+                  <strong>{missing > 0 ? `Save ${missing} more ${missing === 1 ? "clip" : "clips"} to see your style` : "No clear style yet"}</strong>
+                  <span>
+                     {missing > 0
+                        ? `Your style reads at least ${minimums.style} saves ${scopeText(range, summary.since)}.`
+                        : "Your habits are nicely mixed. A longer range may show more."}
+                  </span>
+               </div>
+               {missing > 0 && <Meter fraction={saves / minimums.style} />}
+            </div>
+         </section>
+      );
+   const MainIcon = traitIcons[main.id] ?? Sparkles;
+   return (
+      <section className="stats-style" data-single={rest.length === 0 || undefined}>
+         <div className="stats-style-main">
+            <span className="stats-style-badge" aria-hidden="true">
+               <MainIcon size={36} strokeWidth={1.75} />
             </span>
+            <div>
+               <span className="stats-style-label">Your clipping style</span>
+               <strong>{main.title}</strong>
+               <p>{main.detail}</p>
+            </div>
+         </div>
+         {rest.length > 0 && (
+            <ul className="stats-style-more">
+               {rest.map((trait, index) => {
+                  const Icon = traitIcons[trait.id] ?? Sparkles;
+                  return (
+                     <li key={trait.id} style={{ "--index": index } as CSSProperties}>
+                        <span className="stats-trait-icon" aria-hidden="true">
+                           <Icon size={16} />
+                        </span>
+                        <div>
+                           <strong>{trait.title}</strong>
+                           <span>{trait.detail}</span>
+                        </div>
+                     </li>
+                  );
+               })}
+            </ul>
+         )}
+      </section>
+   );
+}
+
+type TopEntry = StatsSummary["watching"]["topClips"][number];
+const playFrom = (entry: TopEntry) => (entry.replayPeak === null ? undefined : { play: Math.max(0, entry.replayPeak - 2) });
+
+function TopClip({ clip, entry, openClip }: { clip: Clip; entry: TopEntry; openClip: OpenClip }) {
+   const play = () => openClip(clip, undefined, playFrom(entry));
+   return (
+      <div className="stats-feature">
+         <button className="stats-feature-thumb" onClick={play} aria-label={`Play ${clip.name}`}>
+            {clip.thumbnail ? <img src={clip.thumbnail} alt="" draggable={false} /> : <Clapperboard size={28} aria-hidden="true" />}
+            <span className="stats-clip-rank">1</span>
+            <Play size={28} className="stats-clip-play" aria-hidden="true" />
          </button>
-      </li>
+         <div className="stats-feature-text">
+            <strong className="stats-feature-name" data-tooltip={clip.name} data-tooltip-overflow="">
+               {clip.name}
+            </strong>
+            <dl className="stats-feature-figures">
+               <div>
+                  <dt>Views</dt>
+                  <dd>{entry.views.toLocaleString()}</dd>
+               </div>
+               <div>
+                  <dt>Watched</dt>
+                  <dd>{formatDuration(entry.watchSeconds)}</dd>
+               </div>
+               <div>
+                  <dt>Played through</dt>
+                  <dd>{entry.completions.toLocaleString()}</dd>
+               </div>
+            </dl>
+            {Math.max(...entry.heat) > 0 && clip.duration > 0 && <ReplayChart heat={entry.heat} duration={clip.duration} peak={entry.replayPeak} />}
+            {entry.replayPeak !== null && (
+               <Button className="stats-feature-play" onClick={play}>
+                  <Play size={14} aria-hidden="true" />
+                  Play the best part
+               </Button>
+            )}
+         </div>
+      </div>
+   );
+}
+
+/** How often playback passed each stretch of the clip, with the most replayed moment marked. */
+function ReplayChart({ heat, duration, peak }: { heat: number[]; duration: number; peak: number | null }) {
+   const max = Math.max(...heat);
+   const points = heat.map((value, index): [number, number] => [((index + 0.5) / heat.length) * 100, 100 - (value / max) * 88]);
+   const line = smoothPath(points);
+   const top = heat.indexOf(max);
+   return (
+      <figure className="stats-replay">
+         <figcaption>
+            <span>What you replay</span>
+            {peak !== null && <span className="stats-muted">Most at {formatTime(peak)}</span>}
+         </figcaption>
+         <div className="stats-replay-plot">
+            <svg className="stats-area-fill" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+               <path d={`${line} L${points.at(-1)![0]} 100 L${points[0]![0]} 100Z`} />
+            </svg>
+            <svg className="stats-area-line" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+               <path d={line} vectorEffect="non-scaling-stroke" />
+            </svg>
+            {peak !== null && <span className="stats-replay-peak" style={{ left: `${points[top]![0]}%` }} aria-hidden="true" />}
+         </div>
+         <div className="stats-replay-axis" aria-hidden="true">
+            <span>0:00</span>
+            <span>{formatTime(duration)}</span>
+         </div>
+      </figure>
    );
 }
 
 /* Library */
 
+interface Shelf {
+   key: string;
+   name: string;
+   clips: Clip[];
+   seconds: number;
+   cover: Clip | undefined;
+}
+
+/** The library's clips by game, biggest first, each with its newest clip as a cover. */
+function gameShelves(clips: Clip[]): Shelf[] {
+   const shelves = new Map<string, Shelf>();
+   for (const clip of clips) {
+      const key = clip.applicationId || `source:${clip.source || "Unknown"}`;
+      const shelf = shelves.get(key) ?? { key, name: clip.source || clip.applicationId || "Unknown", clips: [], seconds: 0, cover: undefined };
+      shelf.clips.push(clip);
+      shelf.seconds += clip.duration;
+      if (clip.thumbnail && (!shelf.cover || clip.createdAt > shelf.cover.createdAt)) shelf.cover = clip;
+      shelves.set(key, shelf);
+   }
+   return [...shelves.values()].sort((a, b) => b.clips.length - a.clips.length || a.name.localeCompare(b.name));
+}
+
+const relative = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
+const age = (at: number) => {
+   const days = Math.floor((Date.now() - at) / day);
+   if (days < 30) return relative.format(-days, "day");
+   if (days < 365) return relative.format(-Math.floor(days / 30), "month");
+   return relative.format(-Math.floor(days / 365), "year");
+};
+
 function Library({
    summary,
    clips,
    categories,
+   icons,
    looks,
    openClip,
 }: {
    summary: StatsSummary;
    clips: Clip[];
    categories: Category[];
+   icons: Record<string, string>;
    looks: GameLooks;
    openClip: OpenClip;
 }) {
    const { library } = summary;
    const months = useMemo(() => libraryMonths(library.months), [library.months]);
-   const games = library.applications.filter((entry) => looks.color(entry.name));
-   const otherGames = library.applications.filter((entry) => !looks.color(entry.name));
-   const gameSegments = [
-      ...games.map((entry) => ({ key: entry.key, name: entry.name, value: entry.clips, color: looks.color(entry.name)! })),
-      ...(otherGames.length
-         ? [{ key: "other", name: plural(otherGames.length, "other game"), value: otherGames.reduce((sum, entry) => sum + entry.clips, 0), color: otherColor }]
-         : []),
-   ];
-   const share = (count: number) => (library.clips ? count / library.clips : 0);
+   const growth = useMemo(() => {
+      let total = library.clips - months.reduce((sum, entry) => sum + entry.clips, 0);
+      return months.map((entry) => (total += entry.clips));
+   }, [months, library.clips]);
+   const shelves = useMemo(() => gameShelves(clips), [clips]);
+   const unwatched = useMemo(() => clips.filter((clip) => !clip.watched).sort((a, b) => a.createdAt - b.createdAt), [clips]);
    return (
       <>
-         <section className="stats-hero">
-            <div className="stats-hero-total">
+         <section className="stats-banner">
+            <div className="stats-banner-text">
+               <span className="stats-banner-label">Your library</span>
                <strong className="stats-hero-number">
                   <CountUp value={library.clips} />
                </strong>
-               <span className="stats-hero-label">{library.clips === 1 ? "clip" : "clips"} in your library</span>
-               {library.oldest !== null && <span className="stats-change">Oldest from {monthYear.format(library.oldest)}</span>}
+               <span className="stats-hero-label">
+                  {library.clips === 1 ? "clip" : "clips"}, {formatDuration(library.seconds)} of footage
+               </span>
+               <dl className="stats-facts">
+                  <div>
+                     <dt>On disk</dt>
+                     <dd>{formatSize(library.bytes)}</dd>
+                     <dd className="stats-muted">{plural(Math.ceil(library.bytes / 1_474_560), "floppy disk")}</dd>
+                  </div>
+                  {library.clips > 0 && (
+                     <div>
+                        <dt>Average clip</dt>
+                        <dd>{formatDuration(library.seconds / library.clips)}</dd>
+                        <dd className="stats-muted">{formatSize(library.bytes / library.clips)}</dd>
+                     </div>
+                  )}
+                  {library.oldest !== null && (
+                     <div>
+                        <dt>Oldest clip</dt>
+                        <dd>{monthYear.format(library.oldest)}</dd>
+                        <dd className="stats-muted">{age(library.oldest)}</dd>
+                     </div>
+                  )}
+               </dl>
             </div>
-            <div className="stats-hero-chart">
+            <div className="stats-banner-chart">
                {months.length > 2 ? (
-                  <BarChart
-                     label="Clips per month"
-                     values={months.map((entry) => entry.clips)}
+                  <AreaChart
+                     label="How it grew"
+                     values={growth}
                      names={months.map((entry) => entry.name)}
                      ticks={months.flatMap((entry, index) =>
                         months.length <= 12 || index === 0 || entry.date.getMonth() === 0
                            ? [{ index, label: entry.date.getMonth() === 0 || index === 0 ? String(entry.date.getFullYear()) : monthName.format(entry.date) }]
                            : []
                      )}
-                     format={clipCount}
+                     format={(value) => `${clipCount(value)} total`}
+                     note={`${plural(months.at(-1)!.clips, "clip")} added this month`}
                   />
                ) : (
-                  <div className="stats-blank">
+                  <div className="stats-blank stats-blank-short">
                      <strong>A young library</strong>
-                     <span>Clips per month shows once your clips span a few months.</span>
+                     <span>How it grew shows once your clips span a few months.</span>
                   </div>
                )}
             </div>
          </section>
-         <section className="stats-tiles" aria-label="Library totals">
-            <Tile label="Size" value={formatSize(library.bytes)} detail={`About ${plural(Math.ceil(library.bytes / 1_474_560), "floppy disk")}`}>
-               <span className="stats-tile-note">{library.clips ? `${formatSize(library.bytes / library.clips)} a clip on average` : ""}</span>
-            </Tile>
-            <Tile label="Length" value={formatDuration(library.seconds)} detail="Everything back to back">
-               <span className="stats-tile-note">{library.clips ? `${formatDuration(library.seconds / library.clips)} a clip on average` : ""}</span>
-            </Tile>
-            <Tile
-               label="Unwatched"
-               value={library.unwatched.toLocaleString()}
-               detail={library.unwatched ? "Clips you haven't opened" : "You've seen every clip"}
-            >
-               <Ring fraction={share(library.unwatched)} label={`${percent(share(library.unwatched))} unwatched`} />
-            </Tile>
-            <Tile label="Shareable" value={library.withShareables.toLocaleString()} detail="Clips with a shareable made">
-               <Ring fraction={share(library.withShareables)} label={`${percent(share(library.withShareables))} of clips`} />
-            </Tile>
-         </section>
-         <Tags clips={clips} categories={categories} openClip={openClip} />
+         <GameShelves shelves={shelves} total={clips.length} icons={icons} looks={looks} />
+         <TopTags clips={clips} categories={categories} />
          <section className="stats-section">
-            <SectionHeading title="Games">{gameSegments.length > 1 && <span>{plural(library.applications.length, "game")}</span>}</SectionHeading>
-            {gameSegments.length === 1 ? (
-               <p className="stats-sentence">
-                  {gameSegments[0]!.name === "Unknown" ? (
-                     "None of these clips know their game yet."
-                  ) : (
-                     <>
-                        Every clip is from <strong>{gameSegments[0]!.name}</strong>.
-                     </>
-                  )}
-               </p>
+            <SectionHeading title="Not watched yet">
+               {unwatched.length > 0 && <span>{percent(unwatched.length / Math.max(1, clips.length))} of your library</span>}
+            </SectionHeading>
+            {unwatched.length === 0 ? (
+               <p className="stats-sentence">You've watched every clip in your library.</p>
             ) : (
                <>
-                  <ShareBar segments={gameSegments} format={clipCount} />
-                  <ul className="stats-legend">
-                     {gameSegments.map((segment) => (
-                        <li key={segment.key} style={{ "--color": segment.color } as CSSProperties}>
-                           <span>{segment.name}</span>
-                           <span className="stats-muted">{percent(share(segment.value))}</span>
-                        </li>
+                  <div className="stats-backlog">
+                     {unwatched.slice(0, 5).map((clip, index) => (
+                        <button key={clip.id} className="stats-backlog-clip" style={{ "--index": index } as CSSProperties} onClick={() => openClip(clip)}>
+                           <span className="stats-ranking-thumb">
+                              {clip.thumbnail ? <img src={clip.thumbnail} alt="" draggable={false} /> : <Clapperboard size={18} aria-hidden="true" />}
+                              <Play size={20} className="stats-clip-play" aria-hidden="true" />
+                           </span>
+                           <strong data-tooltip={clip.name} data-tooltip-overflow="">
+                              {clip.name}
+                           </strong>
+                           <small>Saved {age(clip.createdAt)}</small>
+                        </button>
                      ))}
-                  </ul>
+                  </div>
+                  {unwatched.length > 5 && <p className="stats-sentence stats-after">Oldest first. {clipCount(unwatched.length - 5)} more waiting.</p>}
                </>
             )}
          </section>
@@ -858,54 +1004,92 @@ function Library({
    );
 }
 
-/** Every tag with its newest clips, biggest first. */
-function Tags({ clips, categories, openClip }: { clips: Clip[]; categories: Category[]; openClip: OpenClip }) {
+function GameShelves({ shelves, total, icons, looks }: { shelves: Shelf[]; total: number; icons: Record<string, string>; looks: GameLooks }) {
+   if (!shelves.length) return null;
+   const shown = shelves.slice(0, 6);
+   const rest = shelves.slice(6);
+   const largest = shown[0]!.clips.length;
+   return (
+      <section className="stats-section">
+         <SectionHeading title="Games">
+            <span>{plural(shelves.length, "game")}</span>
+         </SectionHeading>
+         <div className="stats-shelves">
+            {shown.map((shelf, index) => (
+               <div key={shelf.key} className="stats-shelf" style={{ "--color": looks.color(shelf.name) ?? otherColor, "--index": index } as CSSProperties}>
+                  {shelf.cover && <img src={shelf.cover.thumbnail} alt="" draggable={false} />}
+                  <span className="stats-shelf-text">
+                     <span className="stats-shelf-name">
+                        <ApplicationIcon src={icons[shelf.key]} size={18} />
+                        <span data-tooltip={shelf.name} data-tooltip-overflow="">
+                           {shelf.name === "Unknown" ? "No game" : shelf.name}
+                        </span>
+                     </span>
+                     <strong>{clipCount(shelf.clips.length)}</strong>
+                     <small>
+                        {percent(shelf.clips.length / total)} of your library, {formatDuration(shelf.seconds)}
+                     </small>
+                  </span>
+                  <span className="stats-shelf-bar" style={{ "--fill": shelf.clips.length / largest } as CSSProperties} aria-hidden="true" />
+               </div>
+            ))}
+         </div>
+         {rest.length > 0 && (
+            <p className="stats-sentence stats-after">
+               Plus {plural(rest.length, "other game")} with {clipCount(rest.reduce((sum, shelf) => sum + shelf.clips.length, 0))}.
+            </p>
+         )}
+      </section>
+   );
+}
+
+function TopTags({ clips, categories }: { clips: Clip[]; categories: Category[] }) {
    const tags = useMemo(
       () =>
          categories
-            .map((category) => ({ category, clips: clips.filter((clip) => clip.categories.includes(category.id)).sort((a, b) => b.createdAt - a.createdAt) }))
-            .sort((a, b) => b.clips.length - a.clips.length),
+            .map((category) => ({ category, count: clips.filter((clip) => clip.categories.includes(category.id)).length }))
+            .filter((tag) => tag.count > 0)
+            .sort((a, b) => b.count - a.count),
       [clips, categories]
    );
    const untagged = clips.filter((clip) => clip.categories.length === 0).length;
+   const largest = tags[0]?.count ?? 1;
    return (
       <section className="stats-section">
-         <SectionHeading title="Tags">
-            {tags.length > 0 && clips.length > 0 && <span>{untagged ? `${clipCount(untagged)} without a tag` : "Every clip has a tag"}</span>}
+         <SectionHeading title="Top tags">
+            {tags.length > 0 && <span>{untagged ? `${clipCount(untagged)} without a tag` : "Every clip has a tag"}</span>}
          </SectionHeading>
          {tags.length === 0 ? (
-            <div className="stats-blank stats-blank-short">
-               <strong>No tags yet</strong>
-               <span>Tag clips in the library to group them. Each tag gets a card here.</span>
-            </div>
+            <p className="stats-sentence">
+               {categories.length ? "None of your clips have a tag yet." : "No tags yet. Tag clips in the library to group them, and your top tags show here."}
+            </p>
          ) : (
-            <div className="stats-tags">
-               {tags.map(({ category, clips: tagged }, index) => (
-                  <div key={category.id} className="stats-tag" style={{ "--color": category.color, "--index": index } as CSSProperties}>
-                     <div className="stats-tag-head">
+            <ol className="stats-top-tags">
+               {tags.slice(0, 5).map(({ category, count }, index) => {
+                  const colors = categoryColors(category.color);
+                  return (
+                     <li
+                        key={category.id}
+                        style={{ "--color": colors.ink, "--tint": colors.tint, "--fill": count / largest, "--index": index } as CSSProperties}
+                     >
+                        <span className="stats-top-tag-rank">{index + 1}</span>
+                        <span className="stats-top-tag-mark">
+                           <CategoryMark category={category} size={16} />
+                        </span>
                         <strong data-tooltip={category.name} data-tooltip-overflow="">
                            {category.name}
                         </strong>
-                        <span className="stats-muted">{clips.length ? `${percent(tagged.length / clips.length)} of clips` : ""}</span>
-                     </div>
-                     <span className="stats-tag-count">{clipCount(tagged.length)}</span>
-                     <Meter fraction={clips.length ? tagged.length / clips.length : 0} />
-                     {tagged.length > 0 ? (
-                        <div className="stats-tag-clips">
-                           {tagged.slice(0, tagged.length > 4 ? 3 : 4).map((clip) => (
-                              <button key={clip.id} className="stats-tag-clip" onClick={() => openClip(clip)} data-tooltip={clip.name}>
-                                 {clip.thumbnail ? <img src={clip.thumbnail} alt="" draggable={false} /> : <Clapperboard size={16} aria-hidden="true" />}
-                              </button>
-                           ))}
-                           {tagged.length > 4 && <span className="stats-tag-more">+{(tagged.length - 3).toLocaleString()}</span>}
-                        </div>
-                     ) : (
-                        <span className="stats-tag-none">No clips tagged yet</span>
-                     )}
-                  </div>
-               ))}
-            </div>
+                        <span className="stats-top-tag-bar" aria-hidden="true" />
+                        <span className="stats-top-tag-count">
+                           {clipCount(count)}
+                           <small>{percent(count / Math.max(1, clips.length))}</small>
+                        </span>
+                     </li>
+                  );
+               })}
+            </ol>
          )}
+         {tags.length > 5 && <p className="stats-sentence stats-after">Plus {plural(tags.length - 5, "more tag")}.</p>}
       </section>
    );
 }
@@ -926,6 +1110,34 @@ function libraryMonths(entries: StatsSummary["library"]["months"]) {
 }
 
 /* Shared pieces */
+
+/**
+ * Chart marks name themselves in `data-tip`. Their tip shows at once and slides between marks,
+ * unlike the app's tooltips, which wait so they don't flash while the pointer passes buttons.
+ * A mark can point the tip at a child with `data-tip-anchor`, such as a bar inside its column.
+ */
+function ChartTips({ children, className, ...rest }: { children: ReactNode; className: string; "data-direction": string }) {
+   const ref = useRef<HTMLDivElement>(null);
+   const [tip, setTip] = useState<{ text: string; x: number; y: number } | null>(null);
+   const point = (event: PointerEvent) => {
+      const mark = (event.target as Element).closest<HTMLElement>("[data-tip]");
+      const box = ref.current?.getBoundingClientRect();
+      if (!mark || !box) return setTip(null);
+      const anchor = mark.querySelector<HTMLElement>("[data-tip-anchor]") ?? mark;
+      const rect = anchor.getBoundingClientRect();
+      setTip({ text: mark.dataset["tip"]!, x: rect.left + rect.width / 2 - box.left, y: rect.top - box.top });
+   };
+   return (
+      <div ref={ref} className={className} {...rest} onPointerOver={point} onPointerLeave={() => setTip(null)}>
+         {children}
+         {tip && (
+            <span className="stats-tip" style={{ left: tip.x, top: tip.y }} role="tooltip">
+               {tip.text}
+            </span>
+         )}
+      </div>
+   );
+}
 
 function SectionHeading({ title, children }: { title: string; children?: ReactNode }) {
    return (
@@ -1015,7 +1227,7 @@ function Heatmap({ days }: { days: StatsSummary["days"] }) {
                            key={cell.key}
                            className="stats-heatmap-cell"
                            data-level={cell.level}
-                           data-tooltip={cell.label}
+                           data-tip={cell.label}
                            style={{ gridColumn: column + 2, gridRow: row + 2, "--column": column } as CSSProperties}
                         />
                      ) : null
@@ -1092,13 +1304,8 @@ function BarChart({
                {showMean && <span className="stats-bars-mean" style={{ bottom: `${(mean / top) * 100}%` }} aria-hidden="true" />}
                {values.map((value, index) => (
                   // Keyed by position, so a range with as many bars glides to its new heights.
-                  <span
-                     key={index}
-                     className="stats-bar"
-                     data-tooltip={`${names[index]}: ${format(value)}`}
-                     data-peak={(value > 0 && index === peak) || undefined}
-                  >
-                     <span style={{ "--fill": value / top, "--index": index } as CSSProperties} />
+                  <span key={index} className="stats-bar" data-tip={`${names[index]}: ${format(value)}`} data-peak={(value > 0 && index === peak) || undefined}>
+                     <span data-tip-anchor="" style={{ "--fill": value / top, "--index": index } as CSSProperties} />
                   </span>
                ))}
             </div>
@@ -1150,16 +1357,21 @@ function AreaChart({
    names,
    ticks,
    format,
+   note,
 }: {
    label: string;
    values: number[];
    names: string[];
    ticks: Array<{ index: number; label: string }>;
    format: (value: number) => string;
+   /** Replaces the best value in the caption. */
+   note?: string;
 }) {
    const top = niceCeiling(Math.max(...values));
    const lines = top >= 2 && top % 2 === 0 ? [top, top / 2] : [top];
    const peak = values.indexOf(Math.max(...values));
+   const [hovered, setHovered] = useState<number | null>(null);
+   const shown = hovered ?? peak;
    const points = values.map((value, index): [number, number] => [((index + 0.5) / values.length) * 100, 100 - (value / top) * 100]);
    const line = smoothPath(points);
    const area = `${line} L${points.at(-1)![0]} 100 L${points[0]![0]} 100Z`;
@@ -1167,9 +1379,7 @@ function AreaChart({
       <figure className="stats-bars">
          <figcaption>
             <span>{label}</span>
-            <span className="stats-bars-key">
-               Best: {names[peak]}, {format(values[peak]!)}
-            </span>
+            <span className="stats-bars-key">{note ?? `Best: ${names[peak]}, ${format(values[peak]!)}`}</span>
          </figcaption>
          <div className="stats-bars-frame">
             <div className="stats-bars-scale" aria-hidden="true">
@@ -1181,6 +1391,7 @@ function AreaChart({
             </div>
             <div
                className="stats-bars-plot stats-area"
+               onPointerLeave={() => setHovered(null)}
                role="img"
                aria-label={`${label}. ${values.map((value, index) => `${names[index]}: ${format(value)}`).join(", ")}`}
             >
@@ -1193,9 +1404,12 @@ function AreaChart({
                <svg className="stats-area-line" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
                   <path d={line} vectorEffect="non-scaling-stroke" />
                </svg>
+               {/* One cursor that glides from point to point, rather than a dot per point. */}
+               <span className="stats-area-guide" style={{ left: `${points[shown]![0]}%` }} data-active={hovered !== null || undefined} aria-hidden="true" />
+               <span className="stats-area-cursor" style={{ left: `${points[shown]![0]}%`, bottom: `${100 - points[shown]![1]}%` }} aria-hidden="true" />
                {values.map((value, index) => (
-                  <span key={index} className="stats-area-point" data-tooltip={`${names[index]}: ${format(value)}`} data-peak={index === peak || undefined}>
-                     <span style={{ bottom: `${(value / top) * 100}%` }} />
+                  <span key={index} className="stats-area-point" data-tip={`${names[index]}: ${format(value)}`} onPointerEnter={() => setHovered(index)}>
+                     <span data-tip-anchor="" style={{ bottom: `${(value / top) * 100}%` }} />
                   </span>
                ))}
             </div>

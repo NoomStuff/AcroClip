@@ -100,18 +100,8 @@ export function statsInsights(summary: StatsSummary): Insight[] {
          multiplier(watching.seconds / saves.savedSeconds),
          `${formatDuration(watching.seconds)} watching ${formatDuration(saves.savedSeconds)} of clips.`
       );
-   if (saves.latency)
-      add(
-         "latency",
-         "Fastest save",
-         `${saves.latency.fastest.toLocaleString()} ms`,
-         `Usually ${saves.latency.median.toLocaleString()} ms from shortcut to file.`
-      );
-   if (records.longestBreakDays !== null && records.longestBreakDays >= 3)
-      add("break", "Longest break", plural(records.longestBreakDays, "day"), "Between two days with clips.");
+
    if (cleanup.deletedUnwatched > 0) add("unseen", "Deleted unseen", cleanup.deletedUnwatched.toLocaleString(), "Clips deleted without watching them first.");
-   if (cleanup.averageAgeDays !== null)
-      add("age", "Kept for", plural(Math.round(cleanup.averageAgeDays), "day"), "How long a clip lasts before you delete it, on average.");
    if (sharing.bytesSaved > 0) add("shrunk", "Shrunk for sharing", formatSize(sharing.bytesSaved), `Saved across ${plural(sharing.shareables, "shareable")}.`);
    const { clipboard, drag } = sharing.copies;
    if (clipboard + drag >= 3)
