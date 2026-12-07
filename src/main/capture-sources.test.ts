@@ -27,6 +27,7 @@ const electron = vi.hoisted(() => {
    const kind = (frame: Frame) => frame.id.split(":")[0]!;
    return {
       icon,
+      generic: { ...icon, resize: () => ({ toDataURL: () => "data:image/png;base64,generic" }) },
       display,
       queued,
       queue(frames: Frame[]) {
@@ -48,7 +49,7 @@ const electron = vi.hoisted(() => {
    };
 });
 vi.mock("electron", () => ({
-   app: { getFileIcon: () => electron.getFileIcon() },
+   app: { getFileIcon: (file: string) => (file.includes(".acroclip-generic-") ? Promise.resolve(electron.generic) : electron.getFileIcon()) },
    desktopCapturer: { getSources: electron.getSources },
    nativeImage: { createEmpty: () => ({ toDataURL: () => "" }) },
    screen: {
