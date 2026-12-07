@@ -1,6 +1,12 @@
 /* Runs to the workspace edges like settings, so content scrolls out at the window's edge. */
 .stats-page {
    --stats-ease: cubic-bezier(0.16, 1, 0.3, 1);
+   --tone-lavender: #b197fc;
+   --tone-blue: #77b9ef;
+   --tone-mint: #73c6a1;
+   --tone-gold: #e3bd68;
+   --tone-coral: #ed9579;
+   --tone-pink: #db8eb9;
    container-type: inline-size;
    height: calc(100% + 2 * var(--workspace-padding));
    margin: calc(-1 * var(--workspace-padding)) calc(-1 * var(--workspace-padding)) 0 0;
@@ -11,6 +17,38 @@
 .stats-scroll {
    flex: 1;
    overflow-y: auto;
+}
+
+/* A part of the page in one of the tag colors: everything inside that draws with the accent takes it. */
+[data-tone] {
+   --accent-soft: color-mix(in srgb, var(--accent) 16%, transparent);
+   --accent-hover: color-mix(in srgb, var(--accent) 80%, #fff);
+}
+[data-tone="lavender"] {
+   --accent: var(--tone-lavender);
+}
+[data-tone="blue"] {
+   --accent: var(--tone-blue);
+}
+[data-tone="mint"] {
+   --accent: var(--tone-mint);
+}
+[data-tone="gold"] {
+   --accent: var(--tone-gold);
+}
+[data-tone="coral"] {
+   --accent: var(--tone-coral);
+}
+[data-tone="pink"] {
+   --accent: var(--tone-pink);
+}
+
+/* Opening the page shows it settled. Switching pages or ranges is what animates. */
+.stats-page[data-still] .stats-view,
+.stats-page[data-still] .stats-view *,
+.stats-page[data-still] .stats-view *::before,
+.stats-page[data-still] .stats-view *::after {
+   animation: none !important;
 }
 
 /* Centers a 1080px column while the header's backdrop and the scroll area keep the full width. */
@@ -32,17 +70,21 @@
    padding-bottom: 16px;
 }
 
+/* Blurred and fading out like the library's and settings' headers. */
 .stats-heading::before {
    content: "";
    position: absolute;
    z-index: -1;
-   inset: 0 0 -24px;
-   background: linear-gradient(to bottom, var(--base) calc(100% - 24px), transparent);
+   inset: 0 0 -64px;
+   background: linear-gradient(to bottom, var(--base) 10px, color-mix(in srgb, var(--base) 68%, transparent) 72px);
+   backdrop-filter: blur(6px);
+   mask-image: linear-gradient(to bottom, #000 0%, #000e 20%, #000a 40%, #0005 65%, #0001 85%, transparent 100%);
    pointer-events: none;
 }
 
 .stats-heading h1 {
    font-size: 23px;
+   text-shadow: var(--overlay-text-shadow);
 }
 
 .stats-heading .segmented button {
@@ -51,11 +93,20 @@
 
 .stats-range {
    margin-left: auto;
+   transition:
+      opacity 220ms var(--stats-ease),
+      translate 320ms var(--stats-ease),
+      visibility 0ms;
 }
 
-.stats-range > span {
-   color: var(--subtle);
-   font-size: 12px;
+.stats-range[data-hidden] {
+   opacity: 0;
+   translate: 12px 0;
+   visibility: hidden;
+   transition:
+      opacity 160ms ease-out,
+      translate 240ms var(--stats-ease),
+      visibility 0ms 240ms;
 }
 
 .stats-body {
@@ -184,21 +235,6 @@
    font-size: 14px;
 }
 
-.stats-change {
-   margin-top: 14px;
-   padding: 4px 10px;
-   border-radius: 999px;
-   background: var(--surface);
-   color: var(--subtle);
-   font-size: 12px;
-   font-weight: 600;
-}
-
-.stats-change[data-trend="up"] {
-   background: var(--accent-soft);
-   color: var(--accent);
-}
-
 /* A new kind of chart fades in place; the same kind keeps its marks and moves them. */
 .stats-hero-note {
    margin-top: 10px;
@@ -234,9 +270,13 @@
    color: var(--subtle);
 }
 
+/* One height for every range's chart, so switching ranges doesn't shift the page below. */
 .stats-hero-chart {
+   display: flex;
+   flex-direction: column;
+   justify-content: center;
    min-width: 0;
-   min-height: 180px;
+   height: 276px;
    animation: stats-fade 420ms var(--stats-ease) both;
 }
 
@@ -323,6 +363,12 @@
    font-weight: 500;
 }
 
+.stats-bars > .stats-bars-key {
+   justify-content: flex-end;
+   margin-top: 10px;
+   font-size: 12px;
+}
+
 .stats-bars-dash {
    width: 14px;
    border-top: 1.5px dashed var(--muted);
@@ -398,6 +444,27 @@
       background 150ms var(--stats-ease);
    animation: stats-grow 720ms var(--stats-ease) both;
    animation-delay: calc(var(--index) * 12ms);
+}
+
+.stats-bar[data-stacked] > span {
+   display: flex;
+   flex-direction: column-reverse;
+   gap: 1px;
+   background: none;
+   overflow: hidden;
+}
+
+.stats-bar[data-stacked] > span > span {
+   min-height: 1px;
+   transition: filter 150ms var(--stats-ease);
+}
+
+.stats-bar[data-stacked]:hover > span {
+   background: none;
+}
+
+.stats-bar[data-stacked]:hover > span > span {
+   filter: brightness(1.2);
 }
 
 .stats-bar[data-peak] > span {
@@ -601,7 +668,7 @@
    width: 100%;
    height: max(2px, calc(var(--fill) * 100%));
    border-radius: 2px 2px 0 0;
-   background: color-mix(in srgb, var(--accent) 45%, var(--raised));
+   background: color-mix(in srgb, var(--accent) 70%, var(--raised));
    transform-origin: bottom;
    animation: stats-grow 720ms var(--stats-ease) both;
    animation-delay: calc(80ms + var(--index) * 6ms);
@@ -617,7 +684,7 @@
 /* When you clip */
 .stats-rhythm {
    display: grid;
-   grid-template-columns: minmax(180px, 230px) minmax(0, 1fr);
+   grid-template-columns: minmax(0, 1fr) minmax(170px, 220px);
    gap: 40px;
    align-items: center;
 }
@@ -634,10 +701,10 @@
 }
 
 .stats-rhythm-text > strong {
-   font-size: 22px;
+   font-size: 34px;
    font-weight: 750;
-   line-height: 1.2;
-   letter-spacing: -0.01em;
+   line-height: 1.05;
+   letter-spacing: -0.02em;
 }
 
 .stats-rhythm-text > p {
@@ -698,6 +765,13 @@
       scale 600ms var(--stats-ease);
 }
 
+.stats-punch-crown {
+   color: var(--tone-gold);
+   fill: color-mix(in srgb, var(--tone-gold) 35%, transparent);
+   animation: stats-cell-in 520ms var(--stats-ease) both;
+   animation-delay: 240ms;
+}
+
 .stats-punch-cell:hover > span {
    scale: calc(var(--on) * 1.25);
    transition-duration: 200ms;
@@ -716,26 +790,28 @@
 }
 
 /* Games */
+/* Grows as one bar from the left, rather than each share on its own. */
 .stats-share {
    display: flex;
    gap: 2px;
    height: 14px;
    margin-bottom: 14px;
+   animation: stats-unveil 900ms var(--stats-ease) both;
 }
 
 .stats-share > span {
    min-width: 4px;
    border-radius: 4px;
-   transform-origin: left;
-   animation: stats-reach 800ms var(--stats-ease) both;
-   animation-delay: calc(var(--index) * 50ms);
-   transition:
-      flex-grow 600ms var(--stats-ease),
-      filter 150ms var(--stats-ease);
+   transition: flex-grow 600ms var(--stats-ease);
 }
 
-.stats-share > span:hover {
-   filter: brightness(1.2);
+@keyframes stats-unveil {
+   from {
+      clip-path: inset(0 100% 0 0);
+   }
+   to {
+      clip-path: inset(0 0 0 0);
+   }
 }
 
 @keyframes stats-reach {
@@ -1056,12 +1132,7 @@
 /* Your style */
 .stats-style {
    display: grid;
-   grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
    gap: 12px;
-}
-
-.stats-style[data-single] {
-   grid-template-columns: minmax(0, 1fr);
 }
 
 .stats-style-main {
@@ -1113,35 +1184,33 @@
    list-style: none;
    margin: 0;
    padding: 0;
-   display: flex;
-   flex-direction: column;
-   gap: 8px;
+   display: grid;
+   grid-template-columns: repeat(var(--count), minmax(0, 1fr));
+   gap: 12px;
 }
 
 .stats-style-more > li {
-   flex: 1;
-   display: flex;
-   flex-direction: column;
-   justify-content: center;
-   gap: 2px;
-   padding: 12px 18px;
+   display: grid;
+   grid-template-columns: auto minmax(0, 1fr);
+   align-items: center;
+   column-gap: 12px;
+   row-gap: 2px;
+   padding: 16px 18px;
    border-radius: var(--radius-panel);
    corner-shape: squircle;
-   background: var(--surface);
+   background: linear-gradient(to right, color-mix(in srgb, var(--accent) 12%, transparent), transparent 70%), var(--surface);
    animation: stats-rise 560ms var(--stats-ease) both;
    animation-delay: calc(80ms + var(--index) * 60ms);
 }
 
-.stats-style-more strong {
-   display: flex;
-   align-items: center;
-   gap: 8px;
-   font-size: 13px;
-   font-weight: 650;
+.stats-style-more > li > svg {
+   grid-row: span 2;
+   color: var(--accent);
 }
 
-.stats-style-more strong > svg {
-   color: var(--accent);
+.stats-style-more strong {
+   font-size: 14px;
+   font-weight: 650;
 }
 
 .stats-style-more span {
@@ -1347,6 +1416,7 @@
    width: calc(var(--fill) * 100%);
    border-radius: inherit;
    background: var(--color, var(--accent));
+   transform-origin: left;
    transition: width 600ms var(--stats-ease);
    animation: stats-reach 800ms var(--stats-ease) both;
    animation-delay: calc(100ms + var(--index) * 50ms);
@@ -1355,8 +1425,53 @@
 /* Records: the spotlight */
 .stats-spotlight {
    display: grid;
-   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+   grid-template-columns: repeat(4, minmax(0, 1fr));
    gap: 12px;
+}
+
+.stats-spot[data-big] > strong {
+   font-size: 44px;
+}
+
+/* The best day among the days around it. */
+.stats-spot[data-big] .stats-spot-usual {
+   flex: 1;
+}
+
+.stats-spot-week {
+   flex: 1;
+   display: grid;
+   grid-template-columns: repeat(7, minmax(0, 1fr));
+   gap: 6px;
+   min-height: 110px;
+}
+
+.stats-spot-week > span {
+   display: flex;
+   flex-direction: column;
+   justify-content: flex-end;
+   align-items: center;
+   gap: 6px;
+   min-width: 0;
+}
+
+.stats-spot-week > span > span {
+   width: 100%;
+   height: calc(max(var(--fill), 0.03) * 100%);
+   border-radius: 4px 4px 1px 1px;
+   background: color-mix(in srgb, var(--accent) 30%, var(--raised));
+   transform-origin: bottom;
+   animation: stats-grow 720ms var(--stats-ease) both;
+   animation-delay: calc(150ms + var(--index) * 40ms);
+}
+
+.stats-spot-week > span[data-best] > span {
+   background: var(--accent);
+}
+
+.stats-spot-week small {
+   color: var(--subtle);
+   font-size: 11px;
 }
 
 .stats-spot {
@@ -1486,8 +1601,8 @@
 
 .stats-facts {
    display: grid;
-   grid-template-columns: repeat(3, auto);
-   gap: 20px;
+   grid-template-columns: repeat(2, auto);
+   gap: 28px;
    margin: 22px 0 0;
 }
 
@@ -1498,14 +1613,9 @@
 
 .stats-facts dd {
    margin: 0;
-   font-size: 14px;
+   font-size: 16px;
    font-weight: 700;
    white-space: nowrap;
-}
-
-.stats-facts dd.stats-muted {
-   font-size: 11px;
-   font-weight: 500;
 }
 
 .stats-banner-chart {
@@ -1624,7 +1734,7 @@
 
 .stats-top-tags > li {
    display: grid;
-   grid-template-columns: minmax(120px, 200px) minmax(0, 1fr) 48px minmax(120px, 200px);
+   grid-template-columns: minmax(120px, 200px) minmax(0, 1fr) 48px minmax(140px, 240px);
    align-items: center;
    gap: 16px;
    padding: 8px 12px;
@@ -1686,7 +1796,21 @@
    font-size: 12px;
 }
 
-.stats-top-tag-game > span {
+.stats-icon-stack {
+   display: flex;
+   flex: none;
+}
+
+.stats-icon-stack > * + * {
+   margin-left: -6px;
+}
+
+.stats-icon-stack > * {
+   border-radius: 6px;
+   box-shadow: 0 0 0 2px var(--base);
+}
+
+.stats-top-tag-game > span:last-child {
    overflow: hidden;
    white-space: nowrap;
    text-overflow: ellipsis;
@@ -1795,6 +1919,19 @@
    .stats-fates {
       grid-template-columns: repeat(2, minmax(0, 1fr));
    }
+   .stats-style-more {
+      grid-template-columns: minmax(0, 1fr);
+   }
+   .stats-spotlight {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+   }
+   .stats-spot {
+      grid-column: auto !important;
+      grid-row: auto !important;
+   }
+   .stats-spot[data-big] {
+      grid-column: span 2 !important;
+   }
 }
 
 @container (max-width: 620px) {
@@ -1815,7 +1952,9 @@
    .stats-punch-cell > span,
    .stats-bar > span,
    .stats-spark > span > span,
-   .stats-share > span,
+   .stats-share,
+   .stats-spot-week > span > span,
+   .stats-punch-crown,
    .stats-progress::after,
    .stats-hero-chart,
    .stats-blocks-stack > span,

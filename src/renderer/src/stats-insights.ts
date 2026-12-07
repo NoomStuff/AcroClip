@@ -29,6 +29,7 @@ const share = (values: number[], picked: number[]) => {
 };
 const multiplier = (value: number) => `${value >= 10 ? Math.round(value) : value.toFixed(1)}×`;
 const dateFormat = new Intl.DateTimeFormat(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric" });
+const monthFormat = new Intl.DateTimeFormat(undefined, { month: "long", year: "numeric" });
 export const localDate = (date: string) => {
    const [year, month, day] = date.split("-").map(Number) as [number, number, number];
    return new Date(year, month - 1, day);
@@ -62,6 +63,21 @@ export function clipperTraits(summary: StatsSummary): Trait[] {
       add(1 - cleanup.keepRate.all, "tidy", "Ruthless editor", `Only ${percent(cleanup.keepRate.all)} of your clips make the cut. The rest get deleted.`);
    const shared = summary.sharing.shareables + summary.sharing.copies.clipboard + summary.sharing.copies.drag;
    if (shared >= saves.moments * 0.5 && saves.moments >= 10) add(0.7, "sharer", "Sharer", `You've shared or copied ${plural(shared, "clip")}.`);
+   const { capture } = summary;
+   const session = capture.sessions >= 3 ? capture.seconds / capture.sessions : 0;
+   if (session >= 2 * 3600) add(Math.min(0.9, session / (5 * 3600)), "marathon", "Marathoner", `Your sessions run ${formatDuration(session)} on average.`);
+   const length = saves.averageClipSeconds ?? 0;
+   if (length >= 90) add(0.55, "storyteller", "Storyteller", `Your clips run ${formatDuration(length)} on average.`);
+   if (length > 0 && length <= 20) add(0.55, "snappy", "Short and sweet", `Your clips run ${formatDuration(length)} on average.`);
+   const games = summary.applications.filter((entry) => entry.moments > 0).length;
+   if (games >= 5 && loyalty < 0.4) add(Math.min(0.8, games / 12), "explorer", "Explorer", `Your clips come from ${games} different games.`);
+   if (summary.actions.tag >= saves.moments * 0.3 && saves.moments >= 10)
+      add(0.6, "organizer", "Organizer", `You've added ${plural(summary.actions.tag, "tag")} to your clips.`);
+   const tracked = summary.historyStart === null ? 0 : Math.ceil((Date.now() - summary.historyStart) / 86_400_000);
+   if (tracked >= 14 && summary.activeDays / tracked >= 0.5)
+      add((summary.activeDays / tracked) * 0.8, "regular", "Regular", `You've clipped on ${percent(summary.activeDays / tracked)} of days.`);
+   const seen = saves.newClips ? watching.clipsViewed / saves.newClips : 0;
+   if (seen >= 0.8 && saves.newClips >= 10) add(0.6, "completionist", "Completionist", `You've watched ${percent(Math.min(1, seen))} of the clips you saved.`);
    return traits.sort((a, b) => b.strength - a.strength).map((entry) => entry.trait);
 }
 
@@ -111,6 +127,20 @@ export function statsInsights(summary: StatsSummary): Insight[] {
             text: `${worthy.rate.toFixed(1)} an hour, ${saves.perCaptureHour.toFixed(1)} across all games`,
          },
       });
+   const months = new Map<string, number>();
+   for (const entry of summary.days) months.set(entry.date.slice(0, 7), (months.get(entry.date.slice(0, 7)) ?? 0) + entry.moments);
+   const [bestMonth, monthClips] = [...months].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0] ?? ["", 0];
+   const activeMonths = [...months.values()].filter(Boolean);
+   if (activeMonths.length >= 3 && monthClips > 0) {
+      const average = activeMonths.reduce((sum, count) => sum + count, 0) / activeMonths.length;
+      insights.push({
+         id: "month",
+         label: "Best month",
+         value: plural(monthClips, "clip"),
+         detail: monthFormat.format(localDate(`${bestMonth}-01`)),
+         usual: { fraction: fraction(average, monthClips), text: `${Math.round(average)} in an average month` },
+      });
+   }
    if (capture.longestSessionSeconds >= 60 && capture.sessions) {
       const average = capture.seconds / capture.sessions;
       insights.push({
