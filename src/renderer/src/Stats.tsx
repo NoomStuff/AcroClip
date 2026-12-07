@@ -230,7 +230,11 @@ function libraryMonths(entries: StatsSummary["library"]["months"]) {
 
 function Headline({ summary }: { summary: StatsSummary }) {
    const figures = [
-      { label: "Clips saved", value: summary.saves.moments.toLocaleString(), detail: summary.saves.extensions ? `${summary.saves.extensions} extended` : "" },
+      {
+         label: "Clips saved",
+         value: summary.saves.moments.toLocaleString(),
+         detail: summary.saves.extensions ? `${summary.saves.extensions} extended` : `${summary.library.clips.toLocaleString()} in your library`,
+      },
       { label: "Captured", value: formatDuration(summary.capture.seconds), detail: `${summary.capture.sessions.toLocaleString()} sessions` },
       { label: "Watched", value: formatDuration(summary.watching.seconds), detail: `${summary.watching.views.toLocaleString()} views` },
       {
@@ -346,16 +350,18 @@ function BarChart({
             role="img"
             aria-label={`${label}. ${values.map((value, index) => `${names[index]}: ${metricText(metric, value)}`).join(", ")}`}
          >
-            {values.map((value, index) => (
-               <span
-                  key={names[index]}
-                  className="stats-bar"
-                  data-tooltip={`${names[index]}: ${metricText(metric, value)}`}
-                  data-peak={index === peak || undefined}
-               >
-                  <span style={{ "--fill": max ? value / max : 0, "--index": index } as CSSProperties} />
-               </span>
-            ))}
+            {!max && <span className="stats-bars-empty">{metric === "moments" ? "No clips in this range" : "No capture in this range"}</span>}
+            {!!max &&
+               values.map((value, index) => (
+                  <span
+                     key={names[index]}
+                     className="stats-bar"
+                     data-tooltip={`${names[index]}: ${metricText(metric, value)}`}
+                     data-peak={index === peak || undefined}
+                  >
+                     <span style={{ "--fill": max ? value / max : 0, "--index": index } as CSSProperties} />
+                  </span>
+               ))}
          </div>
          <div className="stats-bars-axis" aria-hidden="true" style={{ gridTemplateColumns: `repeat(${values.length}, 1fr)` }}>
             {ticks.map((tick) => (

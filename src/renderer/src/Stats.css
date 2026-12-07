@@ -19,6 +19,7 @@
    display: flex;
    align-items: center;
    gap: 16px;
+   max-width: 1040px;
    padding: calc(20px + var(--workspace-padding)) calc(24px - var(--scrollbar-size) + var(--workspace-padding)) 16px 24px;
 }
 
@@ -309,6 +310,14 @@
    gap: 3px;
    height: 120px;
    border-bottom: 1px solid var(--line);
+}
+
+.stats-bars-empty {
+   align-self: center;
+   flex: 1;
+   text-align: center;
+   color: var(--subtle);
+   font-size: 12px;
 }
 
 .stats-bars[data-wide] .stats-bars-plot {
