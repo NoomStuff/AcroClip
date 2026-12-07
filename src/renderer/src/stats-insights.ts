@@ -124,7 +124,7 @@ export function statsInsights(summary: StatsSummary): Insight[] {
          game: worthy.entry.key,
          usual: {
             fraction: fraction(saves.perCaptureHour, worthy.rate),
-            text: `${worthy.rate.toFixed(1)} an hour, ${saves.perCaptureHour.toFixed(1)} across all games`,
+            text: `${worthy.rate.toFixed(1)} an hour · ${saves.perCaptureHour.toFixed(1)} across all games`,
          },
       });
    const months = new Map<string, number>();

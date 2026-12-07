@@ -1,5 +1,5 @@
 import { memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { JustWatched } from "./Library";
+import type { JustWatched, LibraryTarget } from "./Library";
 import type { StartRequest } from "./Viewer";
 import { ChartNoAxesColumn, Clapperboard, LibraryBig, Play, Minus, Settings as Gear, Square, Video, X } from "lucide-react";
 import { PageBoundary } from "./PageBoundary";
@@ -79,6 +79,14 @@ export function App() {
    );
    const openGames = useCallback(() => openSettings("games"), [openSettings]);
    const openCollectionSettings = useCallback(() => openSettings("clips"), [openSettings]);
+   const [libraryTarget, setLibraryTarget] = useState<LibraryTarget | null>(null);
+   const openLibraryFilter = useCallback(
+      (filter: string) => {
+         setLibraryTarget((current) => ({ filter, request: (current?.request ?? 0) + 1 }));
+         setPage("library");
+      },
+      [setPage]
+   );
    // Main knows about minimizing and the tray, the page knows when it is covered. Either one hides it.
    const [windowShown, setWindowVisible] = useState(true);
    const [pageVisible, setPageVisible] = useState(!document.hidden);
@@ -461,6 +469,7 @@ export function App() {
                                  justWatched={justWatched}
                                  openSettings={openCollectionSettings}
                                  openGames={openGames}
+                                 target={libraryTarget}
                               />
                            </Suspense>
                         </PageBoundary>
@@ -499,6 +508,7 @@ export function App() {
                                  visible={page === "stats" && windowVisible}
                                  openClip={openClip}
                                  openCapture={() => setPage("recording")}
+                                 openLibrary={openLibraryFilter}
                               />
                            </Suspense>
                         </PageBoundary>

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, PointerEvent, ReactNode } from "react";
 import {
    Archive,
+   ArrowUpRight,
    BookOpen,
    CalendarCheck,
    Compass,
@@ -28,7 +29,9 @@ import {
 import type { LucideIcon } from "lucide-react";
 import type { Category, Clip } from "../../shared/types";
 import type { ClipFate, StatsSummary } from "../../shared/stats-summary";
+import { normalizeApplicationLabel } from "../../shared/application-label";
 import { api, describeError } from "./desktop";
+import { applicationKeys } from "./library-index";
 import { ApplicationIcon } from "./ApplicationIcon";
 import { CategoryMark } from "./CategoryEditor";
 import { categoryColors } from "./category-color";
@@ -143,7 +146,20 @@ interface Data {
    summary: StatsSummary;
 }
 
-export function Stats({ state, visible, openClip, openCapture }: { state: StatsState; visible: boolean; openClip: OpenClip; openCapture: () => void }) {
+export function Stats({
+   state,
+   visible,
+   openClip,
+   openCapture,
+   openLibrary,
+}: {
+   state: StatsState;
+   visible: boolean;
+   openClip: OpenClip;
+   openCapture: () => void;
+   /** Shows the library with a filter, such as `source:<game>`. */
+   openLibrary: (filter: string) => void;
+}) {
    const [page, setPage] = useState<Page>("overview");
    const [direction, setDirection] = useState<"forward" | "back">("forward");
    const [range, setRange] = useState<Range>("month");
@@ -188,6 +204,19 @@ export function Stats({ state, visible, openClip, openCapture }: { state: StatsS
    const empty = summary && !summary.since && !summary.library.clips;
    const quiet = summary && page !== "library" && !summary.saves.moments && !summary.capture.sessions && !summary.watching.views;
    const looks = useMemo(() => gameLooks(summary), [summary]);
+   const gameFilters = useMemo(() => {
+      const keys = applicationKeys(state.clips);
+      const filters = new Map<string, string>();
+      for (const clip of state.clips) {
+         const key = keys.get(clip.id);
+         if (key) filters.set(gameName(normalizeApplicationLabel(clip.source)), `source:${key}`);
+      }
+      return filters;
+   }, [state.clips]);
+   const openGame = (name: string) => {
+      const filter = gameFilters.get(gameName(normalizeApplicationLabel(name)));
+      return filter ? () => openLibrary(filter) : undefined;
+   };
    return (
       <div className="stats-page" data-still={still || undefined}>
          <div className="stats-scroll">
@@ -212,7 +241,9 @@ export function Stats({ state, visible, openClip, openCapture }: { state: StatsS
                {summary && data && !empty && (
                   <ChartTips key={page} className="stats-view" data-direction={direction}>
                      {quiet && <Quiet summary={summary} range={data.range} setRange={chooseRange} openLibrary={() => choosePage("library")} />}
-                     {!quiet && page === "overview" && <Overview data={data} icons={state.applicationIcons} looks={looks} setRange={chooseRange} />}
+                     {!quiet && page === "overview" && (
+                        <Overview data={data} icons={state.applicationIcons} looks={looks} setRange={chooseRange} openGame={openGame} />
+                     )}
                      {!quiet && page === "highlights" && (
                         <Highlights summary={summary} clips={state.clips} icons={state.applicationIcons} looks={looks} openClip={openClip} />
                      )}
@@ -224,6 +255,7 @@ export function Stats({ state, visible, openClip, openCapture }: { state: StatsS
                            icons={state.applicationIcons}
                            looks={looks}
                            openClip={openClip}
+                           openGame={openGame}
                         />
                      )}
                   </ChartTips>
@@ -356,7 +388,21 @@ function Quiet({ summary, range, setRange, openLibrary }: { summary: StatsSummar
 
 /* Overview */
 
-function Overview({ data, icons, looks, setRange }: { data: Data; icons: Record<string, string>; looks: GameLooks; setRange: (range: Range) => void }) {
+type OpenGame = (name: string) => (() => void) | undefined;
+
+function Overview({
+   data,
+   icons,
+   looks,
+   setRange,
+   openGame,
+}: {
+   data: Data;
+   icons: Record<string, string>;
+   looks: GameLooks;
+   setRange: (range: Range) => void;
+   openGame: OpenGame;
+}) {
    const { summary, range } = data;
    const buckets = useMemo(() => timeBuckets(range, summary.since), [range, summary.since]);
    const names = buckets.map((bucket) => bucket.name);
@@ -446,7 +492,7 @@ function Overview({ data, icons, looks, setRange }: { data: Data; icons: Record<
          </section>
          <Fates summary={summary} />
          <Rhythm summary={summary} />
-         <Playing summary={summary} icons={icons} looks={looks} />
+         <Playing summary={summary} icons={icons} looks={looks} openGame={openGame} />
       </>
    );
 }
@@ -514,7 +560,7 @@ function Sparkline({ values, names, format }: { values: number[]; names: string[
    return (
       <div className="stats-spark">
          {values.map((value, index) => (
-            <span key={index} data-tip={`${names[index]}: ${format(value)}`}>
+            <span key={index} data-tip={`${names[index]} · ${format(value)}`}>
                {/* Whole pixels, so every bar sits on the same baseline. */}
                <span style={{ height: Math.max(2, Math.round((value / max) * sparkHeight)) }} />
             </span>
@@ -537,17 +583,13 @@ function Rhythm({ summary }: { summary: StatsSummary }) {
       );
       const [key, count] = [...totals].sort((a, b) => b[1] - a[1])[0] ?? ["", 0];
       const [weekday, part] = key.split(":");
-      return count ? { day: weekdayLong[Number(weekday)]!, part: part!, count } : null;
+      if (!count) return null;
+      // The crown sits on the busiest hour of that stretch, the first one on a tie, so it lands where the words point.
+      const hours = summary.week[Number(weekday)]!;
+      const crown = hours.reduce((best, value, hour) => (dayPart(hour) === part && value > (hours[best] ?? 0) ? hour : best), -1);
+      return { day: weekdayLong[Number(weekday)]!, part: part!, count, weekday: Number(weekday), hour: crown };
    }, [summary.week]);
-   // The single busiest hour of the week, the first one on a tie, wears a crown.
-   const crown = useMemo(() => {
-      let best: { weekday: number; hour: number; count: number } | null = null;
-      for (const weekday of weekdayOrder)
-         summary.week[weekday]!.forEach((count, hour) => {
-            if (count > (best?.count ?? 0)) best = { weekday, hour, count };
-         });
-      return best as { weekday: number; hour: number; count: number } | null;
-   }, [summary.week]);
+   const crown = sparse ? null : peak;
    return (
       <section className="stats-section">
          <SectionHeading title="When you clip" />
@@ -560,7 +602,7 @@ function Rhythm({ summary }: { summary: StatsSummary }) {
                         <span
                            key={hour}
                            className="stats-punch-cell"
-                           data-tip={count ? `${weekdayNames[weekday]} ${pad(hour)}:00, ${clipCount(count)}` : undefined}
+                           data-tip={count ? `${weekdayNames[weekday]} ${pad(hour)}:00 · ${clipCount(count)}` : undefined}
                         >
                            {crown?.weekday === weekday && crown.hour === hour ? (
                               <Crown size={22} strokeWidth={1.5} className="stats-punch-crown" aria-label="Your busiest hour" />
@@ -684,7 +726,7 @@ function DotColumns({ buckets, days, looks }: { buckets: Bucket[]; days: StatsSu
                            ? column.games
                                 .slice(0, 2)
                                 .map(([name, count]) => `${name} ${count.toLocaleString()}`)
-                                .join(", ") + (column.games.length > 2 ? `, ${plural(column.games.length - 2, "other")}` : "")
+                                .join(" · ") + (column.games.length > 2 ? ` · ${plural(column.games.length - 2, "other")}` : "")
                            : undefined
                      }
                   >
@@ -706,8 +748,44 @@ function DotColumns({ buckets, days, looks }: { buckets: Bucket[]; days: StatsSu
    );
 }
 
+/**
+ * A game's row or card that opens the library filtered to that game. An arrow slides in on hover to say so.
+ * Without a library filter for the game, it stays a plain block.
+ */
+function GameLink({
+   as: Tag,
+   open,
+   label,
+   className,
+   style,
+   big,
+   children,
+}: {
+   as: "li" | "div";
+   big?: boolean;
+   open: (() => void) | undefined;
+   label: string;
+   className?: string;
+   style?: CSSProperties;
+   children: ReactNode;
+}) {
+   if (!open)
+      return (
+         <Tag className={className} style={style} data-big={big || undefined}>
+            {children}
+         </Tag>
+      );
+   return (
+      <Tag className={`${className ?? ""} stats-game-link`} style={style} data-big={big || undefined}>
+         <button className="stats-game-open" onClick={open} aria-label={label} />
+         {children}
+         <ArrowUpRight size={16} className="stats-game-arrow" aria-hidden="true" />
+      </Tag>
+   );
+}
+
 /** Games in the range by time played, which also keys the game colors in the week chart. */
-function Playing({ summary, icons, looks }: { summary: StatsSummary; icons: Record<string, string>; looks: GameLooks }) {
+function Playing({ summary, icons, looks, openGame }: { summary: StatsSummary; icons: Record<string, string>; looks: GameLooks; openGame: OpenGame }) {
    const rows = summary.applications
       .filter((entry) => entry.captureSeconds > 0 || entry.moments > 0)
       .sort((a, b) => b.captureSeconds - a.captureSeconds || b.moments - a.moments);
@@ -720,8 +798,11 @@ function Playing({ summary, icons, looks }: { summary: StatsSummary; icons: Reco
          </SectionHeading>
          <ol className="stats-playing">
             {rows.slice(0, 5).map((row, index) => (
-               <li
+               <GameLink
+                  as="li"
                   key={row.key}
+                  open={openGame(row.name)}
+                  label={`Show ${row.name} in the library`}
                   style={{ "--color": looks.color(row.name) ?? otherColor, "--fill": row.captureSeconds / longest, "--index": index } as CSSProperties}
                >
                   <span className="stats-playing-name">
@@ -735,7 +816,7 @@ function Playing({ summary, icons, looks }: { summary: StatsSummary; icons: Reco
                      <strong>{row.captureSeconds ? formatDuration(row.captureSeconds) : clipCount(row.moments)}</strong>
                      {row.captureSeconds > 0 && <small>{clipCount(row.moments)}</small>}
                   </span>
-               </li>
+               </GameLink>
             ))}
          </ol>
          {rows.length > 5 && <p className="stats-sentence stats-after">Plus {plural(rows.length - 5, "other game")}.</p>}
@@ -817,7 +898,7 @@ function Highlights({
                                     {clipTitle(clip)}
                                  </strong>
                                  <small>
-                                    #{index + 2}, {plural(entry.views, "view")}
+                                    #{index + 2} · {plural(entry.views, "view")}
                                  </small>
                               </button>
                            </li>
@@ -997,7 +1078,7 @@ function TopClip({ clip, entry, openClip }: { clip: Clip; entry: TopEntry; openC
                   {clipTitle(clip)}
                </strong>
                <span className="stats-feature-meta">
-                  {plural(entry.views, "view")}, {formatDuration(entry.watchSeconds)} watched
+                  {plural(entry.views, "view")} · {formatDuration(entry.watchSeconds)} watched
                </span>
             </div>
             {Math.max(...entry.heat) > 0 && clip.duration > 0 && <ReplayChart heat={entry.heat} duration={clip.duration} peak={entry.replayPeak} />}
@@ -1080,6 +1161,7 @@ function Library({
    icons,
    looks,
    openClip,
+   openGame,
 }: {
    summary: StatsSummary;
    clips: Clip[];
@@ -1087,6 +1169,7 @@ function Library({
    icons: Record<string, string>;
    looks: GameLooks;
    openClip: OpenClip;
+   openGame: OpenGame;
 }) {
    const { library } = summary;
    const months = useMemo(() => libraryMonths(library.months), [library.months]);
@@ -1138,7 +1221,7 @@ function Library({
                )}
             </div>
          </section>
-         <GameShelves shelves={shelves} total={clips.length} icons={icons} looks={looks} />
+         <GameShelves shelves={shelves} total={clips.length} icons={icons} looks={looks} openGame={openGame} />
          <TopTags clips={clips} categories={categories} icons={icons} looks={looks} />
          <section className="stats-section">
             <SectionHeading title="Not watched yet">
@@ -1159,7 +1242,6 @@ function Library({
                         </button>
                      ))}
                   </div>
-                  {unwatched.length > 5 && <p className="stats-sentence stats-after">Oldest first. {clipCount(unwatched.length - 5)} more waiting.</p>}
                </>
             )}
          </section>
@@ -1222,7 +1304,19 @@ function shelfTiles(shelves: Shelf[], total: number): { tiles: Tile[]; hidden: S
    return { tiles: [{ shelf: first, columns: width, rows: tall ? 2 : 1 }, ...filled.flat()], hidden };
 }
 
-function GameShelves({ shelves, total, icons, looks }: { shelves: Shelf[]; total: number; icons: Record<string, string>; looks: GameLooks }) {
+function GameShelves({
+   shelves,
+   total,
+   icons,
+   looks,
+   openGame,
+}: {
+   shelves: Shelf[];
+   total: number;
+   icons: Record<string, string>;
+   looks: GameLooks;
+   openGame: OpenGame;
+}) {
    const { tiles, hidden } = useMemo(() => shelfTiles(shelves, total), [shelves, total]);
    if (!tiles.length) return null;
    const largest = shelves[0]!.clips.length;
@@ -1245,10 +1339,13 @@ function GameShelves({ shelves, total, icons, looks }: { shelves: Shelf[]; total
                   );
                const big = columns * rows >= 4;
                return (
-                  <div
+                  <GameLink
+                     as="div"
                      key={shelf.key}
+                     open={openGame(shelf.name)}
+                     label={`Show ${shelf.name} in the library`}
                      className="stats-shelf"
-                     data-big={big || undefined}
+                     big={big}
                      style={{ ...area, "--color": looks.color(shelf.name) ?? otherColor } as CSSProperties}
                   >
                      {shelf.cover && <img src={shelf.cover.thumbnail} alt="" draggable={false} />}
@@ -1263,7 +1360,7 @@ function GameShelves({ shelves, total, icons, looks }: { shelves: Shelf[]; total
                         {big && <small>{percent(shelf.clips.length / total)} of your library</small>}
                      </span>
                      <span className="stats-shelf-bar" style={{ "--fill": shelf.clips.length / largest } as CSSProperties} aria-hidden="true" />
-                  </div>
+                  </GameLink>
                );
             })}
          </div>
@@ -1481,7 +1578,7 @@ function Heatmap({ days }: { days: StatsSummary["days"] }) {
             if (date.getDate() === 1 || (column === 0 && row === 0)) months.push({ column, label: monthName.format(date) });
             const key = dayKey(date);
             const count = counts.get(key) ?? 0;
-            week.push({ key, label: `${count ? clipCount(count) : "No clips"} on ${cellDate.format(date)}`, level: count ? Math.ceil((count / max) * 4) : 0 });
+            week.push({ key, label: count ? `${cellDate.format(date)} · ${clipCount(count)}` : "", level: count ? Math.ceil((count / max) * 4) : 0 });
          }
          weeks.push(week);
       }
@@ -1512,7 +1609,7 @@ function Heatmap({ days }: { days: StatsSummary["days"] }) {
                            key={cell.key}
                            className="stats-heatmap-cell"
                            data-level={cell.level}
-                           data-tip={cell.label}
+                           data-tip={cell.label || undefined}
                            style={{ gridColumn: column + 2, gridRow: row + 2, "--column": column } as CSSProperties}
                         />
                      ) : null
@@ -1593,7 +1690,7 @@ function BarChart({
                   <span
                      key={index}
                      className="stats-bar"
-                     data-tip={value ? `${names[index]}: ${format(value)}` : undefined}
+                     data-tip={value ? `${names[index]} · ${format(value)}` : undefined}
                      data-peak={(!stacks && value > 0 && index === peak) || undefined}
                      data-stacked={stacks ? "" : undefined}
                   >
@@ -1681,12 +1778,12 @@ function AreaChart({
    const line = smoothPath(points);
    const area = `${line} L${points.at(-1)![0]} 100 L${points[0]![0]} 100Z`;
    const open = partial && points.length > 2;
-   const tip = (index: number) => `${names[index]}${open && index === values.length - 1 ? " so far" : ""}: ${format(values[index]!)}`;
+   const tip = (index: number) => `${names[index]}${open && index === values.length - 1 ? " so far" : ""} · ${format(values[index]!)}`;
    return (
       <figure className="stats-bars">
          <figcaption>
             <span>{label}</span>
-            <span className="stats-bars-key">{note ?? `Best: ${names[peak]}, ${format(values[peak]!)}`}</span>
+            {note && <span className="stats-bars-key">{note}</span>}
          </figcaption>
          <div className="stats-bars-frame">
             <div className="stats-bars-scale" aria-hidden="true">

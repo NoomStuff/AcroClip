@@ -786,6 +786,14 @@
    animation-delay: 240ms;
 }
 
+.stats-punch-crown {
+   transition: scale 200ms var(--stats-ease);
+}
+
+.stats-punch-cell:hover > .stats-punch-crown {
+   scale: 1.2;
+}
+
 .stats-punch-cell:hover > span {
    scale: calc(var(--on) * 1.25);
    transition-duration: 200ms;
@@ -1825,6 +1833,62 @@
 /* Library: not watched yet */
 .stats-backlog {
    grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+/* A game that opens in the library: the whole block is the button, and an arrow slides in on hover. */
+.stats-game-link {
+   position: relative;
+   transition: background 150ms var(--stats-ease);
+}
+
+.stats-game-open {
+   position: absolute;
+   z-index: 1;
+   inset: 0;
+   padding: 0;
+   border-radius: inherit;
+   corner-shape: squircle;
+}
+
+.stats-game-arrow {
+   position: absolute;
+   z-index: 2;
+   top: 12px;
+   right: 12px;
+   color: var(--text);
+   filter: drop-shadow(0 1px 3px #0009);
+   opacity: 0;
+   translate: -5px 5px;
+   pointer-events: none;
+   transition:
+      opacity 150ms var(--stats-ease),
+      translate 260ms var(--stats-ease);
+}
+
+.stats-game-link:hover .stats-game-arrow,
+.stats-game-link:has(:focus-visible) .stats-game-arrow {
+   opacity: 1;
+   translate: 0 0;
+}
+
+.stats-playing > li.stats-game-link {
+   padding-right: 40px;
+}
+
+.stats-playing > li.stats-game-link:hover {
+   background: var(--raised);
+}
+
+.stats-playing .stats-game-arrow {
+   top: calc(50% - 8px);
+}
+
+.stats-shelf.stats-game-link > img {
+   transition: opacity 200ms var(--stats-ease);
+}
+
+.stats-shelf.stats-game-link:hover > img {
+   opacity: 0.75;
 }
 
 /* Overview: what you've been playing */
