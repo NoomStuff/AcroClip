@@ -41,6 +41,7 @@ describe("stats insights", () => {
       const summary = summarizeStats(events, [clip("a", { categories: ["t"] }), clip("b"), clip("c", { relativePath: "c.mp4" })], { now: at(8, 12) });
       expect(summary.records).toEqual({ bestDay: { date: "2026-06-01", moments: 3 }, quickestFollowUpSeconds: 60, longestBreakDays: 4 });
       expect(summary.library.resolutions).toEqual([{ height: 1440, clips: 3 }]);
+      expect(summary.week[1]![23]).toBe(3);
       expect(summary.library.frameRates).toEqual([{ fps: 60, clips: 3 }]);
       expect(summary.library.folders).toEqual([
          { folder: "Game", clips: 2 },

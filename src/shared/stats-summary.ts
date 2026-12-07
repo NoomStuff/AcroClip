@@ -46,6 +46,8 @@ interface ClipStats {
    copies: number;
    /** Where in the clip playback passed most often, in seconds, when some part was rewatched. */
    replayPeak: number | null;
+   /** How often playback passed each stretch of the clip, start to end. */
+   heat: number[];
 }
 
 export interface StatsSummary {
@@ -133,6 +135,8 @@ export interface StatsSummary {
    hours: { moments: number[]; captureSeconds: number[] };
    /** Sunday first, like Date.getDay(). */
    weekdays: { moments: number[]; captureSeconds: number[] };
+   /** Saves by weekday (Sunday first) and then by local hour. */
+   week: number[][];
    applications: ApplicationStats[];
    library: {
       clips: number;
@@ -229,7 +233,7 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
    };
    // Which application each clip came from, for crediting views. Extensions credit the clip they grew.
    const clipApplication = new Map<string, ApplicationStats>();
-   const clipStats = new Map<string, ClipStats & { heat: number[] }>();
+   const clipStats = new Map<string, ClipStats>();
    const clipEntry = (clipId: string) => {
       let entry = clipStats.get(clipId);
       if (!entry) {
@@ -285,6 +289,7 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
       records: { bestDay: null, quickestFollowUpSeconds: null, longestBreakDays: null },
       hours: { moments: zeros(24), captureSeconds: zeros(24) },
       weekdays: { moments: zeros(7), captureSeconds: zeros(7) },
+      week: Array.from({ length: 7 }, () => zeros(24)),
       applications: [],
       library: librarySummary(clips),
    };
@@ -357,6 +362,7 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
             const date = new Date(event.at);
             summary.hours.moments[date.getHours()]!++;
             summary.weekdays.moments[date.getDay()]!++;
+            summary.week[date.getDay()]![date.getHours()]!++;
             break;
          }
          case "view": {
@@ -434,9 +440,9 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
       .filter((entry) => entry.views > 0)
       .sort((a, b) => b.views - a.views || b.watchSeconds - a.watchSeconds || a.clipId.localeCompare(b.clipId))
       .slice(0, options.topClips ?? 10)
-      .map(({ heat, ...entry }) => {
-         const peak = Math.max(...heat);
-         const index = heat.indexOf(peak);
+      .map((entry) => {
+         const peak = Math.max(...entry.heat);
+         const index = entry.heat.indexOf(peak);
          const duration = clipById.get(entry.clipId)?.duration;
          return {
             ...entry,
