@@ -18,7 +18,7 @@ export class PageBoundary extends Component<{ children: ReactNode }, { failed: b
    override render(): ReactNode {
       if (!this.state.failed) return this.props.children;
       return (
-         <Empty icon={<TriangleAlert size={38} />} title="Woops!" detail="Something went wrong trying to show this page.">
+         <Empty icon={<TriangleAlert size={38} />} title="Whoops!" detail="Something went wrong trying to show this page.">
             <Button onClick={() => this.setState({ failed: false })}>Reload page</Button>
          </Empty>
       );

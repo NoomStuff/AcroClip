@@ -55,10 +55,11 @@ describe("stats insights", () => {
          { v: 1, at: at(2, 12), type: "view", clipId: "c", seconds: 30, duration: 30, watched: [], completed: true },
          { v: 1, at: at(2, 13), type: "copy", clipId: "c", file: "clip", method: "drag" },
          { v: 1, at: at(2, 13), type: "copy", clipId: "d", file: "clip", method: "drag" },
+         { v: 1, at: at(3, 12), type: "action", action: "trim", clipId: "a" },
          { v: 1, at: at(3, 12), type: "delete", clipId: "d", scope: "clip", clipCreatedAt: at(1, 12, 3), duration: 30, watched: true },
       ];
       const summary = summarizeStats(events, [clip("a"), clip("b"), clip("c"), clip("e", { watched: true })], { now: at(4, 12) });
-      expect(summary.fates).toEqual({ deleted: 1, shared: 1, watched: 2, untouched: 1 });
+      expect(summary.fates).toEqual({ deleted: 1, shared: 1, edited: 1, watched: 2, untouched: 0 });
    });
 
    it("says nothing about style before a handful of saves", () => {

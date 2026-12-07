@@ -15,7 +15,11 @@ export interface Insight {
    id: string;
    label: string;
    value: string;
-   detail: string;
+   detail?: string;
+   /** What's normal next to the record, as a share of it. */
+   usual?: { fraction: number; text: string };
+   /** The application key of the game a record is about. */
+   game?: string;
 }
 
 const percent = (fraction: number) => `${fraction < 0.1 && fraction > 0 ? (fraction * 100).toFixed(1) : Math.round(fraction * 100)}%`;
@@ -61,22 +65,61 @@ export function clipperTraits(summary: StatsSummary): Trait[] {
    return traits.sort((a, b) => b.strength - a.strength).map((entry) => entry.trait);
 }
 
-/** Records and readings from the usage history inside the range. The library's state lives elsewhere. */
+/** Records from the usage history, each next to what's usual for the same measure. */
 export function statsInsights(summary: StatsSummary): Insight[] {
-   const { capture, records } = summary;
+   const { capture, records, saves, streaks } = summary;
    const insights: Insight[] = [];
-   const add = (id: string, label: string, value: string, detail: string) => insights.push({ id, label, value, detail });
+   const fraction = (usual: number, record: number) => (record > 0 ? Math.min(1, usual / record) : 0);
 
-   if (records.bestDay && records.bestDay.moments > 1)
-      add("best-day", "Best day", plural(records.bestDay.moments, "clip"), dateFormat.format(localDate(records.bestDay.date)));
-   if (summary.streaks.longest > 1) add("streak", "Longest streak", plural(summary.streaks.longest, "day"), "Saving at least one clip every day.");
+   if (records.bestDay && records.bestDay.moments > 1 && summary.activeDays) {
+      const average = saves.moments / summary.activeDays;
+      insights.push({
+         id: "best-day",
+         label: "Best day",
+         value: plural(records.bestDay.moments, "clip"),
+         detail: dateFormat.format(localDate(records.bestDay.date)),
+         usual: { fraction: fraction(average, records.bestDay.moments), text: `${average.toFixed(1)} on an average active day` },
+      });
+   }
+   if (streaks.longest > 1)
+      insights.push({
+         id: "streak",
+         label: "Longest streak",
+         value: plural(streaks.longest, "day"),
+         usual: {
+            fraction: fraction(streaks.current, streaks.longest),
+            text:
+               streaks.current === streaks.longest
+                  ? "You're on it right now"
+                  : streaks.current
+                    ? `Current streak: ${plural(streaks.current, "day")}`
+                    : "No streak going right now",
+         },
+      });
    const worthy = summary.applications
       .filter((entry) => entry.captureSeconds >= 1800 && entry.moments >= 3)
       .map((entry) => ({ entry, rate: entry.moments / (entry.captureSeconds / 3600) }))
       .sort((a, b) => b.rate - a.rate)[0];
-   if (worthy && summary.applications.filter((entry) => entry.captureSeconds >= 1800).length > 1)
-      add("worthy", "Most clips per hour", worthy.entry.name, `${worthy.rate.toFixed(1)} clips for every hour played, more than any other game.`);
-   if (capture.longestSessionSeconds >= 60) add("session", "Longest session", formatDuration(capture.longestSessionSeconds), "Capturing without a break.");
+   if (worthy && saves.perCaptureHour !== null && summary.applications.filter((entry) => entry.captureSeconds >= 1800).length > 1)
+      insights.push({
+         id: "worthy",
+         label: "Most clips per hour",
+         value: worthy.entry.name,
+         game: worthy.entry.key,
+         usual: {
+            fraction: fraction(saves.perCaptureHour, worthy.rate),
+            text: `${worthy.rate.toFixed(1)} an hour, ${saves.perCaptureHour.toFixed(1)} across all games`,
+         },
+      });
+   if (capture.longestSessionSeconds >= 60 && capture.sessions) {
+      const average = capture.seconds / capture.sessions;
+      insights.push({
+         id: "session",
+         label: "Longest session",
+         value: formatDuration(capture.longestSessionSeconds),
+         usual: { fraction: fraction(average, capture.longestSessionSeconds), text: `Average session: ${formatDuration(average)}` },
+      });
+   }
    return insights;
 }
 

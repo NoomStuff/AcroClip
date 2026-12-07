@@ -54,7 +54,7 @@ interface ClipStats {
    heat: number[];
 }
 
-export type ClipFate = "deleted" | "shared" | "watched" | "untouched";
+export type ClipFate = "deleted" | "shared" | "edited" | "watched" | "untouched";
 
 export interface StatsSummary {
    generatedAt: number;
@@ -307,7 +307,7 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
       weekdays: { moments: zeros(7), captureSeconds: zeros(7) },
       week: Array.from({ length: 7 }, () => zeros(24)),
       applications: [],
-      fates: { deleted: 0, shared: 0, watched: 0, untouched: 0 },
+      fates: { deleted: 0, shared: 0, edited: 0, watched: 0, untouched: 0 },
       library: librarySummary(clips),
    };
    const latencies: number[] = [];
@@ -317,7 +317,7 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
    let bufferSeconds = 0;
    let bufferedSaves = 0;
    let lastSave: number | undefined;
-   const reached = { saved: new Set<string>(), watched: new Set<string>(), shared: new Set<string>(), deleted: new Set<string>() };
+   const reached = { saved: new Set<string>(), edited: new Set<string>(), watched: new Set<string>(), shared: new Set<string>(), deleted: new Set<string>() };
    for (const event of inRange) {
       switch (event.type) {
          case "launch":
@@ -354,8 +354,10 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
          }
          case "save": {
             summary.saves.moments++;
-            if (event.outcome === "extended") summary.saves.extensions++;
-            else {
+            if (event.outcome === "extended") {
+               summary.saves.extensions++;
+               if (event.into) reached.edited.add(event.into);
+            } else {
                summary.saves.newClips++;
                reached.saved.add(event.clipId);
             }
@@ -439,6 +441,7 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
             break;
          case "action":
             summary.actions[event.action]++;
+            if (event.action === "trim" && event.clipId) reached.edited.add(event.clipId);
             break;
       }
    }
@@ -469,9 +472,11 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
          ? "deleted"
          : reached.shared.has(clipId)
            ? "shared"
-           : reached.watched.has(clipId) || clipById.get(clipId)?.watched
-             ? "watched"
-             : "untouched";
+           : reached.edited.has(clipId)
+             ? "edited"
+             : reached.watched.has(clipId) || clipById.get(clipId)?.watched
+               ? "watched"
+               : "untouched";
       summary.fates[fate]++;
    }
 

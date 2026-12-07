@@ -5,8 +5,6 @@ import {
    CalendarDays,
    ChartNoAxesColumn,
    Clapperboard,
-   Flame,
-   Gamepad2,
    Gem,
    Heart,
    Lock,
@@ -17,9 +15,7 @@ import {
    Shuffle,
    Sparkles,
    Sunrise,
-   Timer,
    Trash2,
-   Trophy,
    Zap,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
@@ -109,9 +105,12 @@ export function Stats({ state, visible, openClip, openCapture }: { state: StatsS
    const [range, setRange] = useState<Range>("month");
    const [data, setData] = useState<Data | null>(null);
    const [error, setError] = useState("");
+   // Highlights are records, which only mean something across the whole history.
+   const shown: Range = page === "highlights" ? "all" : range;
    useEffect(() => {
       if (!visible) return;
       let current = true;
+      const range = shown;
       const days = rangeDays(range);
       const doubled = days ? addDays(today(), 1 - days * 2).getTime() : undefined;
       Promise.all([api.statsSummary(rangeStart(range)), doubled === undefined ? null : api.statsSummary(doubled)])
@@ -126,7 +125,7 @@ export function Stats({ state, visible, openClip, openCapture }: { state: StatsS
       return () => {
          current = false;
       };
-   }, [visible, range, state.clips]);
+   }, [visible, shown, state.clips]);
 
    const choosePage = (next: Page) => {
       const index = (value: Page) => pages.findIndex((item) => item.value === value);
@@ -147,13 +146,15 @@ export function Stats({ state, visible, openClip, openCapture }: { state: StatsS
                   <div className="stats-range">
                      {page === "library" ? (
                         <span>Your library as it is now</span>
+                     ) : page === "highlights" ? (
+                        <span>{summary?.since ? `Since ${monthYear.format(summary.since)}` : "All time"}</span>
                      ) : (
                         <Segmented compact label="Time range" value={range} values={ranges} onChange={setRange} />
                      )}
                   </div>
                )}
             </header>
-            <div className="stats-body" data-loading={(page !== "library" && data?.range !== range) || undefined}>
+            <div className="stats-body" data-loading={(page !== "library" && data?.range !== shown) || undefined}>
                {error && !summary && <Empty icon={<ChartNoAxesColumn size={38} />} title="Stats couldn't load" detail={error} />}
                {empty && (
                   <Empty icon={<ChartNoAxesColumn size={38} />} title="Nothing to count yet" detail="Save a clip and your stats start here.">
@@ -166,7 +167,9 @@ export function Stats({ state, visible, openClip, openCapture }: { state: StatsS
                   <ChartTips key={page} className="stats-view" data-direction={direction}>
                      {quiet && <Quiet summary={summary} range={data.range} setRange={setRange} openLibrary={() => choosePage("library")} />}
                      {!quiet && page === "overview" && <Overview data={data} icons={state.applicationIcons} looks={looks} setRange={setRange} />}
-                     {!quiet && page === "highlights" && <Highlights summary={summary} range={data.range} clips={state.clips} openClip={openClip} />}
+                     {!quiet && page === "highlights" && (
+                        <Highlights summary={summary} clips={state.clips} icons={state.applicationIcons} looks={looks} openClip={openClip} />
+                     )}
                      {page === "library" && (
                         <Library
                            summary={summary}
@@ -337,13 +340,11 @@ function Overview({ data, icons, looks, setRange }: { data: Data; icons: Record<
                </strong>
                <span className="stats-hero-label">
                   {clips === 1 ? "clip" : "clips"} saved {scopeText(range, summary.since)}
-                  {summary.saves.extensions > 0 && `, ${plural(summary.saves.extensions, "extended", "extended")} later`}
                </span>
                {previous !== null && <Change current={clips} previous={previous} against={previousText(range)} />}
                {days >= 3 && (
                   <span className="stats-hero-note">
-                     Active on {summary.activeDays.toLocaleString()} of {plural(days, "day")} ({percent(Math.min(1, summary.activeDays / days))})
-                     {summary.streaks.longest > 1 && <>, best streak {plural(summary.streaks.longest, "day")}</>}
+                     Active on {Math.min(days, summary.activeDays).toLocaleString()} of {plural(days, "day")}
                   </span>
                )}
             </div>
@@ -388,7 +389,7 @@ function Overview({ data, icons, looks, setRange }: { data: Data; icons: Record<
                <Sparkline values={series.watch} names={names} format={formatDuration} />
             </Tile>
          </section>
-         <Fates summary={summary} range={range} />
+         <Fates summary={summary} />
          <Rhythm summary={summary} />
          <Playing summary={summary} icons={icons} looks={looks} />
       </>
@@ -467,7 +468,7 @@ function Rhythm({ summary }: { summary: StatsSummary }) {
                      <span>You clip most on</span>
                      <strong>{peak.text}</strong>
                      <p>
-                        {clipCount(peak.count)}, {percent(peak.count / saves)} of the range. Your busiest hour is {pad(busiestHour)}:00.
+                        {clipCount(peak.count)}, busiest at {pad(busiestHour)}:00
                      </p>
                   </>
                )}
@@ -501,23 +502,18 @@ function Rhythm({ summary }: { summary: StatsSummary }) {
 
 const fates: Array<{ key: ClipFate; label: string; color: string }> = [
    { key: "shared", label: "Shared", color: "var(--accent)" },
+   { key: "edited", label: "Trimmed or extended", color: "color-mix(in srgb, var(--accent) 70%, var(--raised))" },
    { key: "watched", label: "Watched", color: "color-mix(in srgb, var(--accent) 45%, var(--raised))" },
    { key: "untouched", label: "Not watched yet", color: "color-mix(in srgb, var(--muted) 30%, var(--raised))" },
    { key: "deleted", label: "Deleted", color: "repeating-linear-gradient(135deg, var(--raised) 0 3px, transparent 3px 6px)" },
 ];
 
 /** Each clip saved in the range, by the furthest it got. */
-function Fates({ summary, range }: { summary: StatsSummary; range: Range }) {
+function Fates({ summary }: { summary: StatsSummary }) {
    const total = fates.reduce((sum, fate) => sum + summary.fates[fate.key], 0);
    return (
       <section className="stats-section">
-         <SectionHeading title="Where your clips went">
-            {total > 0 && (
-               <span>
-                  {clipCount(total)} saved {scopeText(range, summary.since)}
-               </span>
-            )}
-         </SectionHeading>
+         <SectionHeading title="Where your clips went" />
          {total < minimums.fates ? (
             <p className="stats-sentence">Once you've saved {minimums.fates} clips in this range, this shows how many you went on to watch, share or delete.</p>
          ) : (
@@ -529,7 +525,7 @@ function Fates({ summary, range }: { summary: StatsSummary; range: Range }) {
                   )}
                   format={clipCount}
                />
-               <ul className="stats-fates">
+               <ul className="stats-fates" style={{ "--count": fates.filter((fate) => summary.fates[fate.key] > 0).length } as CSSProperties}>
                   {fates
                      .filter((fate) => summary.fates[fate.key] > 0)
                      .map((fate) => {
@@ -622,7 +618,7 @@ function Playing({ summary, icons, looks }: { summary: StatsSummary; icons: Reco
    const longest = Math.max(1, rows[0]!.captureSeconds);
    return (
       <section className="stats-section">
-         <SectionHeading title="What you've been playing">
+         <SectionHeading title="What you've been capturing">
             <span>{plural(rows.length, "game")}</span>
          </SectionHeading>
          <ol className="stats-playing">
@@ -640,10 +636,7 @@ function Playing({ summary, icons, looks }: { summary: StatsSummary; icons: Reco
                   <span className="stats-playing-bar" aria-hidden="true" />
                   <span className="stats-playing-figures">
                      <strong>{row.captureSeconds ? formatDuration(row.captureSeconds) : clipCount(row.moments)}</strong>
-                     <small>
-                        {row.captureSeconds ? clipCount(row.moments) : ""}
-                        {row.captureSeconds >= 1800 && row.moments ? `, ${(row.moments / (row.captureSeconds / 3600)).toFixed(1)} an hour` : ""}
-                     </small>
+                     {row.captureSeconds > 0 && <small>{clipCount(row.moments)}</small>}
                   </span>
                </li>
             ))}
@@ -678,41 +671,59 @@ function ShareBar({
 
 /* Highlights */
 
-const recordIcons: Record<string, LucideIcon> = { "best-day": Trophy, streak: Flame, session: Timer, worthy: Gamepad2 };
 const clipTime = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 /** A name the app stamped with a date reads as the game and when; a name the user chose stays as it is. */
 const clipTitle = (clip: Clip) => (/\d{4}-\d{2}-\d{2}/.test(clip.name) ? `${clip.source || "Clip"}, ${clipTime.format(clip.createdAt)}` : clip.name);
 
-function Highlights({ summary, range, clips, openClip }: { summary: StatsSummary; range: Range; clips: Clip[]; openClip: OpenClip }) {
+/** A clip's thumbnail as the library shows it, with its length, and a play mark on hover. */
+function ClipThumb({ clip }: { clip: Clip }) {
+   return (
+      <span className="stats-thumb">
+         {clip.thumbnail ? <img src={clip.thumbnail} alt="" draggable={false} /> : <Clapperboard size={22} aria-hidden="true" />}
+         {clip.duration > 0 && <span className="duration">{formatTime(clip.duration)}</span>}
+         <Play size={22} className="stats-clip-play" aria-hidden="true" />
+      </span>
+   );
+}
+
+function Highlights({
+   summary,
+   clips,
+   icons,
+   looks,
+   openClip,
+}: {
+   summary: StatsSummary;
+   clips: Clip[];
+   icons: Record<string, string>;
+   looks: GameLooks;
+   openClip: OpenClip;
+}) {
    const insights = useMemo(() => statsInsights(summary), [summary]);
    const clipById = useMemo(() => new Map(clips.map((clip) => [clip.id, clip])), [clips]);
    const top = summary.watching.topClips.flatMap((entry) => {
       const clip = clipById.get(entry.clipId);
       return clip ? [{ entry, clip }] : [];
    });
-   const bestDay = summary.records.bestDay?.date;
-   const bestDayClips = bestDay ? clips.filter((clip) => dayKey(new Date(clip.createdAt)) === bestDay && clip.thumbnail).slice(0, 4) : [];
    const saves = summary.saves.newClips;
    return (
       <>
-         <Style summary={summary} range={range} />
+         <Style summary={summary} />
          <section className="stats-section">
             <SectionHeading title="Most watched" />
             {top.length > 0 ? (
                <>
                   <TopClip clip={top[0]!.clip} entry={top[0]!.entry} openClip={openClip} />
                   {top.length > 1 && (
-                     <ol className="stats-backlog stats-runners">
+                     <ol className="stats-clips stats-runners">
                         {top.slice(1, 5).map(({ entry, clip }, index) => (
                            <li key={clip.id} style={{ "--index": index } as CSSProperties}>
-                              <button className="stats-backlog-clip" onClick={() => openClip(clip, undefined, playFrom(entry))}>
-                                 <span className="stats-ranking-thumb">
-                                    {clip.thumbnail ? <img src={clip.thumbnail} alt="" draggable={false} /> : <Clapperboard size={18} aria-hidden="true" />}
-                                    <span className="stats-clip-rank">{index + 2}</span>
-                                    <Play size={20} className="stats-clip-play" aria-hidden="true" />
-                                 </span>
+                              <button className="stats-clip" onClick={() => openClip(clip, undefined, playFrom(entry))}>
+                                 <ClipThumb clip={clip} />
                                  <strong data-tooltip={clip.name}>{clipTitle(clip)}</strong>
-                                 <small>{plural(entry.views, "view")}</small>
+                                 <small>
+                                    #{index + 2}, {plural(entry.views, "view")}
+                                 </small>
                               </button>
                            </li>
                         ))}
@@ -720,52 +731,50 @@ function Highlights({ summary, range, clips, openClip }: { summary: StatsSummary
                   )}
                </>
             ) : (
-               <p className="stats-sentence">Clips you rewatch {scopeText(range, summary.since)} show up here, with the part you replay most.</p>
+               <p className="stats-sentence">Clips you rewatch show up here, with the part you replay most.</p>
             )}
          </section>
          <section className="stats-section">
             <SectionHeading title="Records" />
             {saves < minimums.records ? (
-               <Locked
-                  title={`Records start at ${minimums.records} clips`}
-                  detail={`${clipCount(saves)} ${scopeText(range, summary.since)} so far.`}
-                  fraction={saves / minimums.records}
-               />
+               <Locked title={`Records start at ${minimums.records} clips`} detail={`${clipCount(saves)} so far.`} fraction={saves / minimums.records} />
             ) : insights.length === 0 ? (
-               <p className="stats-sentence">No records stand out {scopeText(range, summary.since)} yet.</p>
+               <p className="stats-sentence">No records stand out yet.</p>
             ) : (
-               <div className="stats-spotlight" data-count={insights.length}>
-                  {insights.map((insight, index) => {
-                     const Icon = recordIcons[insight.id] ?? Sparkles;
-                     return (
-                        <div key={insight.id} className="stats-spot" style={{ "--index": index } as CSSProperties}>
-                           <span className="stats-spot-icon" aria-hidden="true">
-                              <Icon size={20} />
+               <div className="stats-spotlight">
+                  {insights.map((insight, index) => (
+                     <div
+                        key={insight.id}
+                        className="stats-spot"
+                        data-game={insight.game ? "" : undefined}
+                        style={{ "--index": index, "--color": insight.game ? looks.color(insight.value) : undefined } as CSSProperties}
+                     >
+                        <span className="stats-spot-label">{insight.label}</span>
+                        <strong data-tooltip={insight.value} data-tooltip-overflow="">
+                           {insight.game && <ApplicationIcon src={icons[looks.iconKey(insight.value, insight.game)]} size={24} />}
+                           <span>{insight.value}</span>
+                        </strong>
+                        {insight.detail && <small>{insight.detail}</small>}
+                        {insight.usual && (
+                           <span className="stats-spot-usual">
+                              {insight.id === "streak" ? (
+                                 <span className="stats-streak" aria-hidden="true">
+                                    {Array.from({ length: Math.min(14, summary.streaks.longest) }, (_, day) => (
+                                       <span
+                                          key={day}
+                                          data-on={day < Math.round(insight.usual!.fraction * Math.min(14, summary.streaks.longest)) || undefined}
+                                          style={{ "--index": day } as CSSProperties}
+                                       />
+                                    ))}
+                                 </span>
+                              ) : (
+                                 <span className="stats-versus" style={{ "--fill": insight.usual.fraction } as CSSProperties} aria-hidden="true" />
+                              )}
+                              <small>{insight.usual.text}</small>
                            </span>
-                           <span className="stats-spot-label">{insight.label}</span>
-                           <strong data-tooltip={insight.value} data-tooltip-overflow="">
-                              {insight.value}
-                           </strong>
-                           <small>{insight.detail}</small>
-                           {insight.id === "streak" && (
-                              <span className="stats-streak" aria-hidden="true">
-                                 {Array.from({ length: Math.min(14, summary.streaks.longest) }, (_, day) => (
-                                    <span key={day} style={{ "--index": day } as CSSProperties} />
-                                 ))}
-                              </span>
-                           )}
-                           {insight.id === "best-day" && bestDayClips.length > 0 && (
-                              <span className="stats-spot-clips">
-                                 {bestDayClips.map((clip) => (
-                                    <button key={clip.id} onClick={() => openClip(clip)} data-tooltip={clipTitle(clip)}>
-                                       <img src={clip.thumbnail} alt="" draggable={false} />
-                                    </button>
-                                 ))}
-                              </span>
-                           )}
-                        </div>
-                     );
-                  })}
+                        )}
+                     </div>
+                  ))}
                </div>
             )}
          </section>
@@ -776,11 +785,11 @@ function Highlights({ summary, range, clips, openClip }: { summary: StatsSummary
 function Locked({ title, detail, fraction }: { title: string; detail: string; fraction: number }) {
    return (
       <div className="stats-locked">
-         <span className="stats-trait-icon" aria-hidden="true">
-            <Lock size={18} />
-         </span>
          <div>
-            <strong>{title}</strong>
+            <strong>
+               <Lock size={14} aria-hidden="true" />
+               {title}
+            </strong>
             <span>{detail}</span>
          </div>
          {fraction < 1 && <Meter fraction={fraction} />}
@@ -789,7 +798,7 @@ function Locked({ title, detail, fraction }: { title: string; detail: string; fr
 }
 
 /** The strongest trait leads; the runners-up sit beside it. */
-function Style({ summary, range }: { summary: StatsSummary; range: Range }) {
+function Style({ summary }: { summary: StatsSummary }) {
    const traits = useMemo(() => clipperTraits(summary).slice(0, 4), [summary]);
    const saves = summary.saves.moments;
    const missing = minimums.style - saves;
@@ -800,11 +809,7 @@ function Style({ summary, range }: { summary: StatsSummary; range: Range }) {
             <SectionHeading title="Your style" />
             <Locked
                title={missing > 0 ? `Save ${missing} more ${missing === 1 ? "clip" : "clips"} to see your style` : "No clear style yet"}
-               detail={
-                  missing > 0
-                     ? `${clipCount(saves)} of ${minimums.style} ${scopeText(range, summary.since)} so far.`
-                     : "Your habits are nicely mixed. A longer range may show more."
-               }
+               detail={missing > 0 ? `${clipCount(saves)} of ${minimums.style} so far.` : "Your habits are nicely mixed."}
                fraction={missing > 0 ? saves / minimums.style : 1}
             />
          </section>
@@ -813,14 +818,10 @@ function Style({ summary, range }: { summary: StatsSummary; range: Range }) {
    return (
       <section className="stats-style" data-single={rest.length === 0 || undefined}>
          <div className="stats-style-main">
-            <span className="stats-style-badge" aria-hidden="true">
-               <MainIcon size={36} strokeWidth={1.75} />
-            </span>
-            <div>
-               <span className="stats-style-label">Your clipping style</span>
-               <strong>{main.title}</strong>
-               <p>{main.detail}</p>
-            </div>
+            <MainIcon className="stats-style-mark" size={88} strokeWidth={1.25} aria-hidden="true" />
+            <span className="stats-style-label">Your clipping style</span>
+            <strong>{main.title}</strong>
+            <p>{main.detail}</p>
          </div>
          {rest.length > 0 && (
             <ul className="stats-style-more">
@@ -828,13 +829,11 @@ function Style({ summary, range }: { summary: StatsSummary; range: Range }) {
                   const Icon = traitIcons[trait.id] ?? Sparkles;
                   return (
                      <li key={trait.id} style={{ "--index": index } as CSSProperties}>
-                        <span className="stats-trait-icon" aria-hidden="true">
-                           <Icon size={16} />
-                        </span>
-                        <div>
-                           <strong>{trait.title}</strong>
-                           <span>{trait.detail}</span>
-                        </div>
+                        <strong>
+                           <Icon size={15} aria-hidden="true" />
+                           {trait.title}
+                        </strong>
+                        <span>{trait.detail}</span>
                      </li>
                   );
                })}
@@ -851,31 +850,18 @@ function TopClip({ clip, entry, openClip }: { clip: Clip; entry: TopEntry; openC
    const play = () => openClip(clip, undefined, playFrom(entry));
    return (
       <div className="stats-feature">
-         <button className="stats-feature-thumb" onClick={play} aria-label={`Play ${clipTitle(clip)}`}>
-            {clip.thumbnail ? <img src={clip.thumbnail} alt="" draggable={false} /> : <Clapperboard size={28} aria-hidden="true" />}
-            <span className="stats-clip-rank">1</span>
-            <Play size={28} className="stats-clip-play" aria-hidden="true" />
+         <button className="stats-clip" onClick={play} aria-label={`Play ${clipTitle(clip)}`}>
+            <ClipThumb clip={clip} />
          </button>
          <div className="stats-feature-text">
-            <strong className="stats-feature-name" data-tooltip={clip.name}>
-               {clipTitle(clip)}
-            </strong>
-            <dl className="stats-feature-figures">
-               <div>
-                  <dt>Views</dt>
-                  <dd>{entry.views.toLocaleString()}</dd>
-               </div>
-               <div>
-                  <dt>Watched</dt>
-                  <dd>{formatDuration(entry.watchSeconds)}</dd>
-               </div>
-               <div>
-                  <dt>Watched to the end</dt>
-                  <dd>
-                     {entry.completions.toLocaleString()} <small>of {entry.views.toLocaleString()}</small>
-                  </dd>
-               </div>
-            </dl>
+            <div>
+               <strong className="stats-feature-name" data-tooltip={clip.name}>
+                  {clipTitle(clip)}
+               </strong>
+               <span className="stats-feature-meta">
+                  {plural(entry.views, "view")}, {formatDuration(entry.watchSeconds)} watched
+               </span>
+            </div>
             {Math.max(...entry.heat) > 0 && clip.duration > 0 && <ReplayChart heat={entry.heat} duration={clip.duration} peak={entry.replayPeak} />}
             {entry.replayPeak !== null && (
                <Button className="stats-feature-play" onClick={play}>
@@ -1024,7 +1010,7 @@ function Library({
             </div>
          </section>
          <GameShelves shelves={shelves} total={clips.length} icons={icons} looks={looks} />
-         <TopTags clips={clips} categories={categories} />
+         <TopTags clips={clips} categories={categories} icons={icons} looks={looks} />
          <section className="stats-section">
             <SectionHeading title="Not watched yet">
                {unwatched.length > 0 && <span>{percent(unwatched.length / Math.max(1, clips.length))} of your library</span>}
@@ -1033,13 +1019,10 @@ function Library({
                <p className="stats-sentence">You've watched every clip in your library.</p>
             ) : (
                <>
-                  <div className="stats-backlog">
+                  <div className="stats-clips stats-backlog">
                      {unwatched.slice(0, 5).map((clip, index) => (
-                        <button key={clip.id} className="stats-backlog-clip" style={{ "--index": index } as CSSProperties} onClick={() => openClip(clip)}>
-                           <span className="stats-ranking-thumb">
-                              {clip.thumbnail ? <img src={clip.thumbnail} alt="" draggable={false} /> : <Clapperboard size={18} aria-hidden="true" />}
-                              <Play size={20} className="stats-clip-play" aria-hidden="true" />
-                           </span>
+                        <button key={clip.id} className="stats-clip" style={{ "--index": index } as CSSProperties} onClick={() => openClip(clip)}>
+                           <ClipThumb clip={clip} />
                            <strong data-tooltip={clip.name}>{clipTitle(clip)}</strong>
                            <small>Saved {age(clip.createdAt)}</small>
                         </button>
@@ -1053,81 +1036,181 @@ function Library({
    );
 }
 
+interface Tile {
+   shelf: Shelf | null;
+   columns: number;
+   rows: number;
+}
+
+/**
+ * Games on a five by two grid. A game that dominates, or a small library, gets a bigger cover, and a
+ * close second gets a wide one, so someone who mostly plays one game sees that at a glance. Rows
+ * that aren't full stretch their covers, and the last cell counts the games that don't fit.
+ */
+function shelfTiles(shelves: Shelf[], total: number): { tiles: Tile[]; hidden: Shelf[] } {
+   const [first, second] = shelves;
+   if (!first) return { tiles: [], hidden: [] };
+   if (!second) return { tiles: [{ shelf: first, columns: 5, rows: 1 }], hidden: [] };
+   const lead = first.clips.length / total;
+   const dominant = lead >= 0.5 || total < 20;
+   const width = dominant ? 3 : 2;
+   const tall = dominant || lead >= 0.3 || first.clips.length >= second.clips.length * 2;
+   const closeSecond = second.clips.length >= first.clips.length * 0.6 || second.clips.length / total >= 0.2;
+   const capacities = tall ? [5 - width, 5 - width] : [3, 5];
+   const rows: Tile[][] = [[], []];
+   const others = shelves.slice(1);
+   let next = 0;
+   for (const [row, capacity] of capacities.entries()) {
+      let used = 0;
+      while (next < others.length) {
+         const wide = next === 0 && closeSecond && capacity - used >= 2 ? 2 : 1;
+         if (used + wide > capacity) break;
+         rows[row]!.push({ shelf: others[next]!, columns: wide, rows: 1 });
+         used += wide;
+         next++;
+      }
+   }
+   let hidden = others.slice(next);
+   if (hidden.length) {
+      const last = rows[1]!;
+      const free = () => capacities[1]! - last.reduce((sum, tile) => sum + tile.columns, 0);
+      while (free() < 1) {
+         const dropped = last.pop()!;
+         if (dropped.columns > 1 && free() + dropped.columns > 1) {
+            last.push({ ...dropped, columns: dropped.columns - 1 });
+         } else hidden = [dropped.shelf!, ...hidden];
+      }
+      last.push({ shelf: null, columns: free(), rows: 1 });
+   }
+   const filled = rows.filter((row) => row.length);
+   for (const [index, row] of filled.entries()) {
+      const capacity = capacities[index]!;
+      for (let spare = capacity - row.reduce((sum, tile) => sum + tile.columns, 0), at = 0; spare > 0; spare--, at = (at + 1) % row.length) row[at]!.columns++;
+      if (tall && filled.length === 1) for (const tile of row) tile.rows = 2;
+   }
+   return { tiles: [{ shelf: first, columns: width, rows: tall ? 2 : 1 }, ...filled.flat()], hidden };
+}
+
 function GameShelves({ shelves, total, icons, looks }: { shelves: Shelf[]; total: number; icons: Record<string, string>; looks: GameLooks }) {
-   if (!shelves.length) return null;
-   const shown = shelves.slice(0, 7);
-   const rest = shelves.slice(7);
-   const largest = shown[0]!.clips.length;
+   const { tiles, hidden } = useMemo(() => shelfTiles(shelves, total), [shelves, total]);
+   if (!tiles.length) return null;
+   const largest = shelves[0]!.clips.length;
    return (
       <section className="stats-section">
          <SectionHeading title="Games">
             <span>{plural(shelves.length, "game")}</span>
          </SectionHeading>
          <div className="stats-shelves">
-            {shown.map((shelf, index) => (
-               <div key={shelf.key} className="stats-shelf" style={{ "--color": looks.color(shelf.name) ?? otherColor, "--index": index } as CSSProperties}>
-                  {shelf.cover && <img src={shelf.cover.thumbnail} alt="" draggable={false} />}
-                  <span className="stats-shelf-text">
-                     <span className="stats-shelf-name">
-                        <ApplicationIcon src={icons[shelf.key]} size={18} />
-                        <span data-tooltip={shelf.name} data-tooltip-overflow="">
-                           {shelf.name === "Unknown" ? "No game" : shelf.name}
+            {tiles.map(({ shelf, columns, rows }, index) => {
+               const area = { gridColumn: `span ${columns}`, gridRow: `span ${rows}`, "--index": index } as CSSProperties;
+               if (!shelf)
+                  return (
+                     <div key="more" className="stats-shelf stats-shelf-more" style={area}>
+                        <span className="stats-shelf-text">
+                           <strong>{hidden.length} more</strong>
+                           <small>{clipCount(hidden.reduce((sum, entry) => sum + entry.clips.length, 0))}</small>
                         </span>
+                     </div>
+                  );
+               const big = columns * rows >= 4;
+               return (
+                  <div
+                     key={shelf.key}
+                     className="stats-shelf"
+                     data-big={big || undefined}
+                     style={{ ...area, "--color": looks.color(shelf.name) ?? otherColor } as CSSProperties}
+                  >
+                     {shelf.cover && <img src={shelf.cover.thumbnail} alt="" draggable={false} />}
+                     <span className="stats-shelf-text">
+                        <span className="stats-shelf-name">
+                           <ApplicationIcon src={icons[shelf.key]} size={big ? 22 : 18} />
+                           <span data-tooltip={shelf.name} data-tooltip-overflow="">
+                              {shelf.name === "Unknown" ? "No game" : shelf.name}
+                           </span>
+                        </span>
+                        <strong>{clipCount(shelf.clips.length)}</strong>
+                        {big && <small>{percent(shelf.clips.length / total)} of your library</small>}
                      </span>
-                     <strong>{clipCount(shelf.clips.length)}</strong>
-                     <small>
-                        {percent(shelf.clips.length / total)} of your library, {formatDuration(shelf.seconds)}
-                     </small>
-                  </span>
-                  <span className="stats-shelf-bar" style={{ "--fill": shelf.clips.length / largest } as CSSProperties} aria-hidden="true" />
-               </div>
-            ))}
+                     <span className="stats-shelf-bar" style={{ "--fill": shelf.clips.length / largest } as CSSProperties} aria-hidden="true" />
+                  </div>
+               );
+            })}
          </div>
-         {rest.length > 0 && (
-            <p className="stats-sentence stats-after">
-               Plus {plural(rest.length, "other game")} with {clipCount(rest.reduce((sum, shelf) => sum + shelf.clips.length, 0))}.
-            </p>
-         )}
       </section>
    );
 }
 
-function TopTags({ clips, categories }: { clips: Clip[]; categories: Category[] }) {
+/** Tags by size, each with the game most of its clips come from: what you tag, and where it happens. */
+function TopTags({ clips, categories, icons, looks }: { clips: Clip[]; categories: Category[]; icons: Record<string, string>; looks: GameLooks }) {
    const tags = useMemo(
       () =>
          categories
-            .map((category) => ({ category, count: clips.filter((clip) => clip.categories.includes(category.id)).length }))
+            .map((category) => {
+               const tagged = clips.filter((clip) => clip.categories.includes(category.id));
+               const games = new Map<string, { name: string; key: string; count: number }>();
+               for (const clip of tagged) {
+                  const key = clip.applicationId || `source:${clip.source || "Unknown"}`;
+                  const game = games.get(key) ?? { name: clip.source || "Unknown", key, count: 0 };
+                  game.count++;
+                  games.set(key, game);
+               }
+               const byCount = [...games.values()].sort((a, b) => b.count - a.count);
+               return { category, count: tagged.length, games: byCount };
+            })
             .filter((tag) => tag.count > 0)
             .sort((a, b) => b.count - a.count),
       [clips, categories]
    );
-   const untagged = clips.filter((clip) => clip.categories.length === 0).length;
+   const largest = tags[0]?.count ?? 1;
    return (
       <section className="stats-section">
-         <SectionHeading title="Top tags">
-            {tags.length > 0 && <span>{untagged ? `${clipCount(untagged)} without a tag` : "Every clip has a tag"}</span>}
-         </SectionHeading>
+         <SectionHeading title="Top tags" />
          {tags.length === 0 ? (
             <p className="stats-sentence">
                {categories.length ? "None of your clips have a tag yet." : "No tags yet. Tag clips in the library to group them, and your top tags show here."}
             </p>
          ) : (
             <ol className="stats-top-tags">
-               {tags.slice(0, 8).map(({ category, count }, index) => {
+               {tags.slice(0, 6).map(({ category, count, games }, index) => {
                   const colors = categoryColors(category.color);
+                  const lead = games[0]!;
                   return (
-                     <li key={category.id} style={{ "--color": colors.ink, "--tint": colors.tint, "--index": index } as CSSProperties}>
-                        <CategoryMark category={category} size={16} />
-                        <strong data-tooltip={category.name} data-tooltip-overflow="">
-                           {category.name}
-                        </strong>
-                        <span data-tooltip={`${percent(count / Math.max(1, clips.length))} of your clips`}>{count.toLocaleString()}</span>
+                     <li
+                        key={category.id}
+                        style={{ "--color": colors.ink, "--tint": colors.tint, "--fill": count / largest, "--index": index } as CSSProperties}
+                     >
+                        <span className="stats-top-tag-name">
+                           <CategoryMark category={category} size={16} />
+                           <strong data-tooltip={category.name} data-tooltip-overflow="">
+                              {category.name}
+                           </strong>
+                        </span>
+                        <span
+                           className="stats-top-tag-bar"
+                           data-tip={`${category.name}: ${clipCount(count)}, ${percent(count / clips.length)} of your library`}
+                           aria-hidden="true"
+                        >
+                           <span data-tip-anchor="" />
+                        </span>
+                        <strong className="stats-top-tag-count">{count.toLocaleString()}</strong>
+                        <span className="stats-top-tag-game">
+                           {games.length > 1 && lead.count / count < 0.5 ? (
+                              <span>Across {plural(games.length, "game")}</span>
+                           ) : (
+                              <>
+                                 <ApplicationIcon src={icons[looks.iconKey(lead.name, lead.key)]} size={16} />
+                                 <span data-tooltip={lead.name} data-tooltip-overflow="">
+                                    {games.length === 1 ? `All ${lead.name}` : `Mostly ${lead.name}`}
+                                 </span>
+                              </>
+                           )}
+                        </span>
                      </li>
                   );
                })}
             </ol>
          )}
-         {tags.length > 8 && <p className="stats-sentence stats-after">Plus {plural(tags.length - 8, "more tag")}.</p>}
+         {tags.length > 6 && <p className="stats-sentence stats-after">Plus {plural(tags.length - 6, "more tag")}.</p>}
       </section>
    );
 }
@@ -1156,20 +1239,36 @@ function libraryMonths(entries: StatsSummary["library"]["months"]) {
  */
 function ChartTips({ children, className, ...rest }: { children: ReactNode; className: string; "data-direction": string }) {
    const ref = useRef<HTMLDivElement>(null);
-   const [tip, setTip] = useState<{ text: string; x: number; y: number } | null>(null);
+   const hiding = useRef<number | undefined>(undefined);
+   const [tip, setTip] = useState<{ text: string; x: number; y: number; shown: boolean; glide: boolean } | null>(null);
+   // Crossing the gap between two marks keeps the tip up, so it slides to the next one instead of fading out and back in.
+   const hide = () => {
+      window.clearTimeout(hiding.current);
+      hiding.current = window.setTimeout(() => setTip((current) => current && { ...current, shown: false, glide: false }), 120);
+   };
+   useEffect(() => () => window.clearTimeout(hiding.current), []);
    const point = (event: PointerEvent) => {
       const mark = (event.target as Element).closest<HTMLElement>("[data-tip]");
       const box = ref.current?.getBoundingClientRect();
-      if (!mark || !box) return setTip(null);
+      if (!mark || !box) return hide();
+      window.clearTimeout(hiding.current);
       const anchor = mark.querySelector<HTMLElement>("[data-tip-anchor]") ?? mark;
       const rect = anchor.getBoundingClientRect();
-      setTip({ text: mark.dataset["tip"]!, x: rect.left + rect.width / 2 - box.left, y: rect.top - box.top });
+      const next = { text: mark.dataset["tip"]!, x: rect.left + rect.width / 2 - box.left, y: rect.top - box.top };
+      setTip((current) => ({ ...next, shown: true, glide: current?.shown ?? false }));
    };
    return (
-      <div ref={ref} className={className} {...rest} onPointerOver={point} onPointerLeave={() => setTip(null)}>
+      <div ref={ref} className={className} {...rest} onPointerOver={point} onPointerLeave={hide}>
          {children}
          {tip && (
-            <span className="stats-tip" style={{ left: tip.x, top: tip.y }} role="tooltip">
+            <span
+               className="stats-tip"
+               style={{ left: tip.x, top: tip.y }}
+               data-shown={tip.shown || undefined}
+               data-glide={tip.glide || undefined}
+               role="tooltip"
+               aria-hidden={!tip.shown}
+            >
                {tip.text}
             </span>
          )}

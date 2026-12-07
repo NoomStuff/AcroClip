@@ -751,21 +751,9 @@
    }
 }
 
-.stats-trait-icon {
-   display: grid;
-   place-items: center;
-   flex: none;
-   width: 38px;
-   height: 38px;
-   border-radius: 12px;
-   corner-shape: squircle;
-   background: var(--raised);
-   color: var(--muted);
-}
-
 .stats-locked {
    display: grid;
-   grid-template-columns: auto minmax(0, 1fr) minmax(80px, 160px);
+   grid-template-columns: minmax(0, 1fr) minmax(80px, 160px);
    align-items: center;
    gap: 16px;
    padding: 18px 20px;
@@ -781,29 +769,20 @@
 }
 
 .stats-locked strong {
+   display: flex;
+   align-items: center;
+   gap: 8px;
    font-size: 14px;
    font-weight: 650;
+}
+
+.stats-locked strong > svg {
+   color: var(--subtle);
 }
 
 .stats-locked span {
    color: var(--subtle);
    font-size: 12px;
-}
-
-.stats-clip-rank {
-   position: absolute;
-   top: 8px;
-   left: 8px;
-   display: grid;
-   place-items: center;
-   min-width: 24px;
-   height: 24px;
-   padding: 0 6px;
-   border-radius: 8px;
-   background: #000a;
-   color: #fff;
-   font-size: 12px;
-   font-weight: 700;
 }
 
 .stats-clip-play {
@@ -951,7 +930,7 @@
    margin: 0;
    padding: 0;
    display: grid;
-   grid-template-columns: repeat(4, minmax(0, 1fr));
+   grid-template-columns: repeat(var(--count, 4), minmax(0, 1fr));
    gap: 12px;
 }
 
@@ -1021,10 +1000,19 @@
    font-weight: 600;
    white-space: nowrap;
    pointer-events: none;
+   opacity: 0;
+   transition: opacity 120ms ease-out;
+}
+
+.stats-tip[data-shown] {
+   opacity: 1;
+}
+
+.stats-tip[data-glide] {
    transition:
+      opacity 120ms ease-out,
       left 140ms var(--stats-ease),
       top 140ms var(--stats-ease);
-   animation: stats-fade 120ms ease-out both;
 }
 
 /* All time: the cursor that follows the pointer */
@@ -1077,27 +1065,26 @@
 }
 
 .stats-style-main {
+   position: relative;
    display: flex;
-   align-items: center;
-   gap: 24px;
-   padding: 28px;
+   flex-direction: column;
+   justify-content: center;
+   padding: 28px 32px;
    border-radius: var(--radius-panel);
    corner-shape: squircle;
-   background: radial-gradient(circle at 0% 0%, color-mix(in srgb, var(--accent) 28%, transparent), transparent 60%), var(--surface);
+   background: radial-gradient(circle at 0% 0%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 60%), var(--surface);
+   overflow: hidden;
    animation: stats-rise 560ms var(--stats-ease) both;
 }
 
-.stats-style-badge {
-   display: grid;
-   place-items: center;
-   flex: none;
-   width: 84px;
-   height: 84px;
-   border-radius: 26px;
-   corner-shape: squircle;
-   background: linear-gradient(145deg, var(--accent), color-mix(in srgb, var(--accent) 45%, #000));
-   box-shadow: 0 10px 30px color-mix(in srgb, var(--accent) 35%, transparent);
-   color: #fff;
+/* The trait's icon, large and faint, marks the card without a badge. */
+.stats-style-mark {
+   position: absolute;
+   top: 50%;
+   right: 28px;
+   translate: 0 -50%;
+   color: var(--accent);
+   opacity: 0.16;
 }
 
 .stats-style-label {
@@ -1107,7 +1094,6 @@
 }
 
 .stats-style-main strong {
-   display: block;
    margin: 2px 0 6px;
    font-size: 30px;
    font-weight: 750;
@@ -1116,6 +1102,8 @@
 }
 
 .stats-style-main p {
+   position: relative;
+   max-width: 46ch;
    color: var(--muted);
    font-size: 13px;
    line-height: 1.5;
@@ -1133,9 +1121,10 @@
 .stats-style-more > li {
    flex: 1;
    display: flex;
-   align-items: center;
-   gap: 14px;
-   padding: 12px 16px;
+   flex-direction: column;
+   justify-content: center;
+   gap: 2px;
+   padding: 12px 18px;
    border-radius: var(--radius-panel);
    corner-shape: squircle;
    background: var(--surface);
@@ -1144,12 +1133,18 @@
 }
 
 .stats-style-more strong {
-   display: block;
+   display: flex;
+   align-items: center;
+   gap: 8px;
    font-size: 13px;
    font-weight: 650;
 }
 
-.stats-style-more span:not(.stats-trait-icon) {
+.stats-style-more strong > svg {
+   color: var(--accent);
+}
+
+.stats-style-more span {
    color: var(--subtle);
    font-size: 12px;
    line-height: 1.4;
@@ -1158,7 +1153,7 @@
 /* Most watched: the top clip */
 .stats-feature {
    display: grid;
-   grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+   grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
    gap: 28px;
    align-items: center;
    padding: 16px;
@@ -1168,21 +1163,19 @@
    animation: stats-rise 560ms var(--stats-ease) both;
 }
 
-.stats-feature-thumb,
-.stats-ranking-thumb {
+.stats-thumb {
    position: relative;
    display: grid;
    place-items: center;
    aspect-ratio: 16 / 9;
-   padding: 0;
-   border-radius: 12px;
+   border-radius: 16px;
+   corner-shape: squircle;
    background: var(--raised);
    color: var(--subtle);
    overflow: hidden;
 }
 
-.stats-feature-thumb > img,
-.stats-ranking-thumb > img {
+.stats-thumb > img {
    position: absolute;
    inset: 0;
    width: 100%;
@@ -1193,30 +1186,85 @@
       filter 200ms var(--stats-ease);
 }
 
-.stats-feature-thumb:hover > img,
-.stats-backlog-clip:hover .stats-ranking-thumb > img {
+.stats-clip:hover .stats-thumb > img {
    scale: 1.05;
    filter: brightness(0.7);
 }
 
-.stats-feature-thumb:hover .stats-clip-play,
-.stats-feature-thumb:focus-visible .stats-clip-play,
-.stats-backlog-clip:hover .stats-clip-play {
+.stats-clip:hover .stats-clip-play,
+.stats-clip:focus-visible .stats-clip-play {
    opacity: 1;
    scale: 1;
+}
+
+.stats-clip {
+   display: flex;
+   flex-direction: column;
+   gap: 2px;
+   min-width: 0;
+   padding: 0;
+   text-align: left;
+}
+
+.stats-clip > .stats-thumb {
+   margin-bottom: 8px;
+}
+
+.stats-clip > strong {
+   max-width: 100%;
+   overflow: hidden;
+   font-size: 13px;
+   font-weight: 600;
+   white-space: nowrap;
+   text-overflow: ellipsis;
+}
+
+.stats-clip > small {
+   color: var(--subtle);
+   font-size: 12px;
+}
+
+.stats-clips {
+   list-style: none;
+   margin: 0;
+   padding: 0;
+   display: grid;
+   grid-template-columns: repeat(5, minmax(0, 1fr));
+   gap: 16px;
+}
+
+.stats-clips > li {
+   display: flex;
+   min-width: 0;
+}
+
+.stats-clips > li > .stats-clip {
+   flex: 1;
+}
+
+.stats-clips > *,
+.stats-clips > li > .stats-clip {
+   animation: stats-rise 560ms var(--stats-ease) both;
+   animation-delay: calc(var(--index) * 50ms);
 }
 
 .stats-feature-text {
    display: flex;
    flex-direction: column;
    align-items: flex-start;
-   gap: 14px;
+   gap: 16px;
    min-width: 0;
    padding-right: 8px;
 }
 
-.stats-feature-name {
+.stats-feature-text > div {
+   display: flex;
+   flex-direction: column;
+   gap: 2px;
    max-width: 100%;
+}
+
+.stats-feature-name {
    overflow: hidden;
    font-size: 18px;
    font-weight: 700;
@@ -1224,22 +1272,9 @@
    text-overflow: ellipsis;
 }
 
-.stats-feature-figures {
-   display: flex;
-   gap: 28px;
-   margin: 0;
-}
-
-.stats-feature-figures dt {
-   color: var(--subtle);
-   font-size: 12px;
-}
-
-.stats-feature-figures dd {
-   margin: 0;
-   font-size: 22px;
-   font-weight: 750;
-   font-variant-numeric: tabular-nums;
+.stats-feature-meta {
+   color: var(--muted);
+   font-size: 13px;
 }
 
 .stats-replay {
@@ -1294,34 +1329,8 @@
 
 /* Most watched: the runners-up */
 .stats-runners {
-   list-style: none;
    grid-template-columns: repeat(4, minmax(0, 1fr));
-   margin: 16px 0 0;
-   padding: 0;
-}
-
-.stats-runners > li {
-   display: flex;
-   min-width: 0;
-}
-
-.stats-runners .stats-backlog-clip {
-   flex: 1;
-}
-
-.stats-clip-rank {
-   position: absolute;
-   top: 6px;
-   left: 6px;
-   min-width: 22px;
-   padding: 2px 6px;
-   border-radius: 6px;
-   background: #000a;
-   color: #fff;
-   font-size: 11px;
-   font-weight: 700;
-   text-align: center;
-   font-variant-numeric: tabular-nums;
+   margin-top: 20px;
 }
 
 .stats-playing-bar {
@@ -1358,21 +1367,9 @@
    padding: 20px;
    border-radius: var(--radius-panel);
    corner-shape: squircle;
-   background: linear-gradient(to bottom, color-mix(in srgb, var(--accent) 10%, transparent), transparent 70%), var(--surface);
+   background: var(--surface);
    animation: stats-rise 560ms var(--stats-ease) both;
    animation-delay: calc(var(--index) * 60ms);
-}
-
-.stats-spot-icon {
-   display: grid;
-   place-items: center;
-   width: 40px;
-   height: 40px;
-   margin-bottom: 16px;
-   border-radius: 12px;
-   corner-shape: squircle;
-   background: var(--accent-soft);
-   color: var(--accent);
 }
 
 .stats-spot-label {
@@ -1382,11 +1379,25 @@
 }
 
 .stats-spot > strong {
-   margin: 2px 0 4px;
+   display: flex;
+   align-items: center;
+   gap: 10px;
+   max-width: 100%;
+   margin: 4px 0 2px;
    font-size: 30px;
    font-weight: 750;
    letter-spacing: -0.02em;
    font-variant-numeric: tabular-nums;
+}
+
+.stats-spot[data-game] > strong {
+   font-size: 24px;
+}
+
+.stats-spot > strong > span {
+   overflow: hidden;
+   white-space: nowrap;
+   text-overflow: ellipsis;
 }
 
 .stats-spot > small {
@@ -1394,45 +1405,57 @@
    font-size: 12px;
 }
 
-.stats-spot-clips {
+/* The record against what's usual: the track is the record, the fill is a normal day, session or rate. */
+.stats-spot-usual {
    display: flex;
-   gap: 6px;
-   margin-top: 14px;
+   flex-direction: column;
+   gap: 8px;
+   align-self: stretch;
+   margin-top: auto;
+   padding-top: 18px;
 }
 
-.stats-spot-clips > button {
-   width: 56px;
-   aspect-ratio: 16 / 9;
-   padding: 0;
-   border-radius: 6px;
+.stats-spot-usual > small {
+   color: var(--subtle);
+   font-size: 12px;
+}
+
+.stats-versus {
+   position: relative;
+   height: 8px;
+   border-radius: 4px;
+   background: color-mix(in srgb, var(--color, var(--accent)) 25%, var(--raised));
    overflow: hidden;
-   background: var(--raised);
-   transition: filter 150ms var(--stats-ease);
 }
 
-.stats-spot-clips > button:hover {
-   filter: brightness(1.2);
-}
-
-.stats-spot-clips img {
-   width: 100%;
-   height: 100%;
-   object-fit: cover;
+.stats-versus::after {
+   content: "";
+   position: absolute;
+   inset: 0 auto 0 0;
+   width: calc(var(--fill) * 100%);
+   border-radius: inherit;
+   background: var(--color, var(--accent));
+   animation: stats-reach 800ms var(--stats-ease) both;
+   animation-delay: calc(200ms + var(--index) * 60ms);
 }
 
 .stats-streak {
    display: flex;
+   flex-wrap: wrap;
    gap: 4px;
-   margin-top: 14px;
 }
 
 .stats-streak > span {
-   width: 10px;
-   height: 10px;
+   width: 12px;
+   height: 8px;
    border-radius: 3px;
-   background: var(--accent);
+   background: color-mix(in srgb, var(--accent) 30%, var(--raised));
    animation: stats-cell-in 420ms var(--stats-ease) both;
    animation-delay: calc(200ms + var(--index) * 40ms);
+}
+
+.stats-streak > span[data-on] {
+   background: var(--accent);
 }
 
 /* Library: the banner */
@@ -1492,7 +1515,8 @@
 /* Library: games as covers */
 .stats-shelves {
    display: grid;
-   grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+   grid-template-columns: repeat(5, minmax(0, 1fr));
+   grid-auto-rows: 132px;
    gap: 12px;
 }
 
@@ -1502,7 +1526,6 @@
    flex-direction: column;
    justify-content: flex-end;
    min-width: 0;
-   height: 150px;
    border-radius: var(--radius-panel);
    corner-shape: squircle;
    background: var(--surface);
@@ -1511,13 +1534,22 @@
    animation-delay: calc(var(--index) * 50ms);
 }
 
-/* The biggest game leads, two columns wide, which fills two rows of four with seven games. */
-.stats-shelf:first-child {
-   grid-column: span 2;
+.stats-shelf[data-big] .stats-shelf-text > strong {
+   font-size: 30px;
 }
 
-.stats-shelf:first-child .stats-shelf-text > strong {
-   font-size: 28px;
+.stats-shelf[data-big] .stats-shelf-name {
+   font-size: 15px;
+}
+
+.stats-shelf-more {
+   justify-content: center;
+   background: transparent;
+   border: 1px dashed var(--line);
+}
+
+.stats-shelf-more .stats-shelf-text {
+   padding: 0 18px;
 }
 
 .stats-shelf > img {
@@ -1586,85 +1618,83 @@
    list-style: none;
    margin: 0;
    padding: 0;
-   display: flex;
-   flex-wrap: wrap;
-   gap: 8px;
+   display: grid;
+   gap: 4px;
 }
 
 .stats-top-tags > li {
-   display: flex;
+   display: grid;
+   grid-template-columns: minmax(120px, 200px) minmax(0, 1fr) 48px minmax(120px, 200px);
    align-items: center;
-   gap: 8px;
-   max-width: 100%;
-   min-width: 0;
-   padding: 8px 8px 8px 12px;
-   border-radius: 9999px;
-   corner-shape: squircle;
-   background: var(--tint);
-   color: var(--color);
+   gap: 16px;
+   padding: 8px 12px;
+   border-radius: 12px;
    animation: stats-rise 560ms var(--stats-ease) both;
    animation-delay: calc(var(--index) * 40ms);
 }
 
-.stats-top-tags > li > svg {
+.stats-top-tag-name {
+   display: flex;
+   align-items: center;
+   gap: 10px;
+   min-width: 0;
+   color: var(--color);
+}
+
+.stats-top-tag-name > :first-child {
    flex: none;
 }
 
-.stats-top-tags strong {
+.stats-top-tag-name strong {
    overflow: hidden;
-   max-width: 220px;
    color: var(--text);
    font-size: 13px;
-   font-weight: 600;
+   font-weight: 650;
    white-space: nowrap;
    text-overflow: ellipsis;
 }
 
-.stats-top-tags > li > span {
-   padding: 2px 8px;
-   border-radius: 9999px;
-   background: color-mix(in srgb, var(--color) 18%, transparent);
-   color: var(--text);
-   font-size: 12px;
-   font-weight: 700;
+.stats-top-tag-bar {
+   height: 22px;
+   display: flex;
+   align-items: center;
+}
+
+.stats-top-tag-bar > span {
+   width: calc(var(--fill) * 100%);
+   height: 10px;
+   border-radius: 5px;
+   background: var(--color);
+   transform-origin: left;
+   animation: stats-reach 800ms var(--stats-ease) both;
+   animation-delay: calc(100ms + var(--index) * 50ms);
+}
+
+.stats-top-tag-count {
+   font-size: 16px;
+   font-weight: 750;
+   text-align: right;
    font-variant-numeric: tabular-nums;
+}
+
+.stats-top-tag-game {
+   display: flex;
+   align-items: center;
+   gap: 8px;
+   min-width: 0;
+   color: var(--muted);
+   font-size: 12px;
+}
+
+.stats-top-tag-game > span {
+   overflow: hidden;
+   white-space: nowrap;
+   text-overflow: ellipsis;
 }
 
 /* Library: not watched yet */
 .stats-backlog {
-   display: grid;
    grid-template-columns: repeat(5, minmax(0, 1fr));
-   gap: 12px;
-}
-
-.stats-backlog-clip {
-   display: flex;
-   flex-direction: column;
-   gap: 2px;
-   min-width: 0;
-   padding: 0;
-   text-align: left;
-   animation: stats-rise 560ms var(--stats-ease) both;
-   animation-delay: calc(var(--index) * 50ms);
-}
-
-.stats-backlog-clip > .stats-ranking-thumb {
-   margin-bottom: 6px;
-   border-radius: 10px;
-}
-
-.stats-backlog-clip > strong {
-   max-width: 100%;
-   overflow: hidden;
-   font-size: 12px;
-   font-weight: 600;
-   white-space: nowrap;
-   text-overflow: ellipsis;
-}
-
-.stats-backlog-clip > small {
-   color: var(--subtle);
-   font-size: 11px;
 }
 
 /* Overview: what you've been playing */
@@ -1731,10 +1761,27 @@
    .stats-banner {
       grid-template-columns: minmax(0, 1fr);
    }
-   .stats-backlog {
+   .stats-backlog,
+   .stats-runners {
       grid-template-columns: repeat(3, minmax(0, 1fr));
    }
-   .stats-backlog-clip:nth-child(n + 4) {
+   .stats-clips > :nth-child(n + 4) {
+      display: none;
+   }
+   .stats-shelves {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+   }
+   .stats-shelf {
+      grid-column: auto !important;
+      grid-row: auto !important;
+   }
+   .stats-shelf:first-child {
+      grid-column: span 2 !important;
+   }
+   .stats-top-tags > li {
+      grid-template-columns: minmax(100px, 160px) minmax(0, 1fr) 40px;
+   }
+   .stats-top-tag-game {
       display: none;
    }
    .stats-playing > li {
@@ -1758,10 +1805,7 @@
       gap: 4px;
    }
    .stats-locked {
-      grid-template-columns: auto minmax(0, 1fr);
-   }
-   .stats-locked > .stats-progress {
-      grid-column: 1 / -1;
+      grid-template-columns: minmax(0, 1fr);
    }
 }
 
@@ -1776,22 +1820,24 @@
    .stats-hero-chart,
    .stats-blocks-stack > span,
    .stats-area > svg,
-   .stats-tip,
    .stats-style-main,
    .stats-style-more > li,
    .stats-feature,
    .stats-replay-plot > svg,
    .stats-spot,
+   .stats-versus::after,
    .stats-streak > span,
    .stats-shelf,
    .stats-shelf-bar::after,
    .stats-top-tags > li,
-   .stats-backlog-clip,
+   .stats-top-tag-bar > span,
+   .stats-clips > *,
+   .stats-clips > li > .stats-clip,
    .stats-playing > li,
    .stats-playing-bar::after {
       animation: none;
    }
-   .stats-tip,
+   .stats-tip[data-glide],
    .stats-area-guide,
    .stats-area-cursor {
       transition: none;
