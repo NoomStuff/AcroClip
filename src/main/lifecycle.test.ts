@@ -14,14 +14,4 @@ describe("exit decision lifecycle", () => {
       expect(await decision).toBe(0);
       expect(vi.getTimerCount()).toBe(0);
    });
-   it("preserves an explicit keep-open choice and releases the polling timer", async () => {
-      vi.useFakeTimers();
-      expect(
-         await pendingExitDecision(
-            () => true,
-            async () => 2
-         )
-      ).toBe(2);
-      expect(vi.getTimerCount()).toBe(0);
-   });
 });

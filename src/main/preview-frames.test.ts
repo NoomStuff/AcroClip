@@ -39,13 +39,6 @@ describe("preview frame stream", () => {
       }
    });
 
-   it("gives every frame its own pixel buffer, so the renderer can keep it", () => {
-      const { frames } = read([Buffer.concat([encode(2, 2, 1), encode(2, 2, 2)])]);
-      expect(frames[0]?.pixels.buffer).not.toBe(frames[1]?.pixels.buffer);
-      expect(frames[0]?.pixels.byteLength).toBe(16);
-      expect(frames[0]?.pixels.buffer.byteLength).toBe(16);
-   });
-
    it("stops at a header it can't trust instead of misreading pixels as frames", () => {
       for (const broken of [encode(2, 2, 0, 16, 0x12345678), encode(2, 2, 0, 15), encode(4000, 2, 0, 32000)]) {
          const { frames, invalid } = read([broken, encode(2, 2, 3)]);

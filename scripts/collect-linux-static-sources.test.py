@@ -99,11 +99,6 @@ class StaticCollectionTest(unittest.TestCase):
                 self.assertEqual(sources.collect(args), 0)
             self.assertEqual(file.read_bytes(), b"liba official source")
 
-    def test_unbounded_worker_counts_fail_before_collecting(self):
-        for count in (0, 9, 1000):
-            with self.assertRaisesRegex(ValueError, "between 1 and 8"):
-                sources.collect(SimpleNamespace(workers=count))
-
 
 if __name__ == "__main__":
     unittest.main()

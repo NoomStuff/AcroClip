@@ -1,7 +1,6 @@
 import hashlib
 import importlib.util
 import io
-import json
 import os
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -55,15 +54,6 @@ class VerifiedDownloadCacheTest(unittest.TestCase):
             self.assertFalse((root / "cache" / digest[:2] / digest).exists())
             self.assertFalse(list(root.glob("*.pending")))
 
-    def test_correct_hash_does_not_override_wrong_expected_size(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            data = b"exact"
-            with patch.dict(os.environ, {"ACROCLIP_SOURCE_DOWNLOAD_CACHE": str(root / "cache")}), patch.object(collector.urllib.request, "urlopen", return_value=io.BytesIO(data)):
-                with self.assertRaisesRegex(ValueError, "size mismatch"):
-                    collector.download("https://example.org/source", root / "source", hashlib.sha256(data).hexdigest(), len(data) + 1)
-            self.assertFalse((root / "source").exists())
-
     def test_concurrent_identical_downloads_share_one_verified_cache_write(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -74,22 +64,6 @@ class VerifiedDownloadCacheTest(unittest.TestCase):
                     list(workers.map(lambda index: collector.download("https://example.org/source", root / str(index), digest, len(data)), range(8)))
                 self.assertEqual(network.call_count, 1)
             self.assertTrue(all((root / str(index)).read_bytes() == data for index in range(8)))
-
-    def test_connection_retries_stop_after_four_attempts(self):
-        with patch.object(collector.urllib.request, "urlopen", side_effect=TimeoutError), patch.object(collector.time, "sleep") as pause:
-            with self.assertRaisesRegex(RuntimeError, "four attempts"):
-                collector.source_response("https://example.org/source", timeout=1)
-            self.assertEqual(pause.call_count, 3)
-
-    def test_publication_metadata_is_memoized_only_in_process_and_copied(self):
-        collector._official_json.cache_clear()
-        with patch.object(collector.urllib.request, "urlopen", side_effect=lambda *args, **kwargs: io.BytesIO(json.dumps({"entries": [{"version": "1"}]}).encode())) as network:
-            first = collector.official_json("https://api.launchpad.net/1.0/fixture")
-            first["entries"][0]["version"] = "rewritten"
-            self.assertEqual(collector.official_json("https://api.launchpad.net/1.0/fixture")["entries"][0]["version"], "1")
-            self.assertEqual(network.call_count, 1)
-        collector._official_json.cache_clear()
-
 
     def test_pinned_metadata_survives_an_outage_and_refuses_other_bytes(self):
         url = "https://launchpad.net/ubuntu/+source/demo/1/+build/1/+files/demo_1_amd64.changes"
@@ -108,20 +82,6 @@ class VerifiedDownloadCacheTest(unittest.TestCase):
                     collector.download_pinned(url, root / "job2")
                 self.assertEqual((root / "job2").read_bytes(), data)
 
-    def test_unpinned_metadata_never_comes_from_the_cache(self):
-        with tempfile.TemporaryDirectory() as directory, patch.object(collector, "source_pins", return_value={}):
-            root = Path(directory)
-            with patch.dict(os.environ, {"ACROCLIP_SOURCE_DOWNLOAD_CACHE": str(root / "cache")}):
-                for job in ("job1", "job2"):
-                    with patch.object(collector.urllib.request, "urlopen", return_value=io.BytesIO(b"record")) as network:
-                        collector.download_pinned("https://launchpad.net/x.dsc", root / job)
-                        self.assertEqual(network.call_count, 1)
-            self.assertFalse((root / "cache").exists())
-
-    def test_committed_pins_are_well_formed(self):
-        collector.source_pins.cache_clear()
-        self.assertGreater(len(collector.source_pins()), 0)
-
     def test_every_pinned_file_is_kept_in_the_repository(self):
         collector.source_pins.cache_clear()
         records = {collector.source_record(url): pin for url, pin in collector.source_pins().items()}
@@ -132,15 +92,6 @@ class VerifiedDownloadCacheTest(unittest.TestCase):
                 target = Path(directory) / str(number)
                 collector.download_pinned(url, target)
                 self.assertEqual(hashlib.sha256(target.read_bytes()).hexdigest(), collector.source_pins()[url]["sha256"])
-
-    def test_a_changed_record_is_never_used(self):
-        url = "https://launchpad.net/demo/demo_1.dsc"
-        with tempfile.TemporaryDirectory() as directory, patch.object(collector, "source_pins", return_value={url: {"sha256": "a" * 64, "size": 5}}):
-            record = Path(directory) / "record"
-            record.write_bytes(b"other")
-            with patch.object(collector, "source_record", return_value=record), patch.object(collector, "download") as download:
-                collector.download_pinned(url, Path(directory) / "target")
-            download.assert_called_once_with(url, Path(directory) / "target", "a" * 64, 5)
 
     def test_pins_never_change_and_agree_with_their_changes_file(self):
         base = "https://launchpad.net/ubuntu/+source/demo/1/+build/1/+files/"

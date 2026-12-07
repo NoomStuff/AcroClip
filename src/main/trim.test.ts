@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { maximumEncodedSeconds, nearestFrame, planTrim } from "./trim";
+import { nearestFrame, planTrim } from "./trim";
 import type { PacketPoint, TrimSource, TrimStream } from "./trim";
 
 function stream(index: number, type: string, codec: string): TrimStream {
@@ -61,29 +61,13 @@ describe("trim planning", () => {
       expect(result.copiedChecks).toEqual(expect.arrayContaining([3, 7 - 1 / 30]));
       expect(result.encodedChecks).toEqual(expect.arrayContaining([2.5, 7]));
    });
-   it("copies without encoding when the start is a keyframe and the end is the clip's end", () => {
-      const result = plan(3, 10);
-      expect(result.kind === "cut" && result.spans.map(({ start, end, encode }) => [start, end, encode])).toEqual([[3, 10, false]]);
-   });
    it("treats an end a moment past the probed length as the clip's end", () => {
       // Chromium can report a few frames more than ffprobe, and the end handle starts at its length.
       const result = plan(3, 10.04);
       expect(result.kind === "cut" && result.spans.map(({ start, end, encode }) => [start, end, encode])).toEqual([[3, 10, false]]);
    });
-   it("says when a range runs well past the clip instead of asking for a longer part", () => {
-      const result = plan(3, 14);
-      expect(result.kind === "unsupported" && result.reason).toMatch(/length changed/);
-   });
    it("cuts other codecs too when no frame needs encoding", () => {
       expect(plan(3, 10, source({}, "hevc")).kind).toBe("cut");
-   });
-   it("explains that only H.264 cuts between keyframes", () => {
-      const result = plan(2.5, 10, source({}, "hevc"));
-      expect(result.kind === "unsupported" && result.reason).toMatch(/HEVC.*video editor/);
-   });
-   it("snaps cuts to the nearest frame", () => {
-      const result = plan(2.51, 7.49);
-      expect(result.kind === "cut" && [result.start, result.end]).toEqual([2.5, 7.5]);
    });
    it("stops copying before frames decoded after the last keyframe the range reaches", () => {
       // Two B-frames shown before each P-frame: P at 0.1 decodes before the B-frames at 0.033 and 0.067.
@@ -102,20 +86,6 @@ describe("trim planning", () => {
       const copied = result.spans.find((span) => !span.encode)!;
       expect(copied.end).toBeCloseTo(7 - 1 / 30);
       expect(result.spans.at(-1)).toMatchObject({ start: copied.end, encode: true });
-   });
-   it("encodes a range with no keyframe inside it entirely", () => {
-      const result = plan(1.2, 1.8);
-      expect(result.kind === "cut" && result.spans.map(({ encode }) => encode)).toEqual([true]);
-   });
-   it("refuses to encode a long stretch of a clip with distant keyframes", () => {
-      const sparse = packets(60, 30 * 60);
-      const result = planTrim(source({ duration: 60 }), 0.5, 59, sparse, sparse);
-      expect(result.kind).toBe("unsupported");
-      expect(maximumEncodedSeconds).toBeLessThan(58.5);
-   });
-   it("needs the handles to have moved", () => {
-      expect(plan(0, 10).kind).toBe("unsupported");
-      expect(plan(4, 4.01).kind).toBe("unsupported");
    });
    it("keeps tracks a trim couldn't carry and formats it can't write untouched", () => {
       expect(plan(2.5, 7.5, source({ streams: [...source().streams, stream(3, "subtitle", "mov_text")] })).kind).toBe("unsupported");

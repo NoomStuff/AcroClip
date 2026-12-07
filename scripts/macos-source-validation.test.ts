@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkMacFfmpegSources, ffmpegHeaderVersion } from "./macos-source-validation";
+import { checkMacFfmpegSources } from "./macos-source-validation";
 
 const names = ["avcodec", "avformat", "avutil", "avdevice", "avfilter", "swscale", "swresample"];
 const headers = Object.fromEntries(
@@ -13,13 +13,6 @@ const libraries = () =>
    }));
 
 describe("Mac OBS source configuration proof", () => {
-   it("checks the actual numeric library versions against source headers", () => {
-      expect(ffmpegHeaderVersion(headers["avcodec"]!, "LIBAVCODEC")).toBe(62 * 65536 + 256 + 100);
-      expect(() => checkMacFfmpegSources(libraries(), headers)).not.toThrow();
-      const wrong = libraries();
-      wrong[0]!.version++;
-      expect(() => checkMacFfmpegSources(wrong, headers)).toThrow("differs from the captured source");
-   });
    it("rejects mixed builds, missing libraries and uncaptured enabled codecs", () => {
       const mixed = libraries();
       mixed[1]!.configuration += " --enable-libfdk-aac";

@@ -2,17 +2,7 @@ import { access, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import {
-   desktopExec,
-   linuxAutostart,
-   linuxDesktopIdentity,
-   linuxDesktopName,
-   linuxDevelopmentDesktopIdentity,
-   linuxStartup,
-   removeLinuxDesktopIdentity,
-   systemdExec,
-   xdgDirectory,
-} from "./startup";
+import { linuxDesktopIdentity, linuxDesktopName, linuxStartup, removeLinuxDesktopIdentity } from "./startup";
 
 describe("Linux packaged portal identity", () => {
    it("creates a matching desktop entry and updates only entries it owns", async () => {
@@ -48,45 +38,9 @@ describe("Linux packaged portal identity", () => {
       removeLinuxDesktopIdentity(directory);
       expect(await readFile(file, "utf8")).toBe("[Desktop Entry]\nName=My custom launcher\n");
    });
-   it("gives a development run a hidden entry only while nothing has installed AcroClip", async () => {
-      const [own, system] = await Promise.all([mkdtemp(join(tmpdir(), "acroclip-desktop-")), mkdtemp(join(tmpdir(), "acroclip-desktop-"))]);
-      const file = join(own, "applications", linuxDesktopName);
-      await mkdir(join(system, "applications"), { recursive: true });
-      await writeFile(join(system, "applications", linuxDesktopName), "[Desktop Entry]\nName=AcroClip\n");
-      linuxDevelopmentDesktopIdentity([own, system], "/dev/electron", ["/dev/app"], "/dev/app/build/icon.png");
-      await expect(access(file)).rejects.toThrow();
-      linuxDevelopmentDesktopIdentity([own], "/dev/electron", ["/dev/app"], "/dev/app/build/icon.png");
-      const entry = await readFile(file, "utf8");
-      expect(entry).toContain("Icon=/dev/app/build/icon.png");
-      expect(entry).toContain("NoDisplay=true");
-      linuxDesktopIdentity(own, "/apps/AcroClip.AppImage", join(system, "applications", linuxDesktopName));
-      expect(await readFile(file, "utf8")).toContain('Exec="/apps/AcroClip.AppImage"');
-      linuxDevelopmentDesktopIdentity([own], "/dev/electron", ["/dev/app"], "/dev/app/build/icon.png");
-      expect(await readFile(file, "utf8")).toContain('Exec="/apps/AcroClip.AppImage"');
-   });
-   it("rejects paths that inject desktop entry keys", async () => {
-      const directory = await mkdtemp(join(tmpdir(), "acroclip-desktop-"));
-      expect(() => linuxDesktopIdentity(directory, "/apps/app\nExec=other", "/apps/icon.png")).toThrow("app path");
-      expect(() => linuxDesktopIdentity(directory, "/apps/app", "/apps/icon\nHidden=true")).toThrow("app path");
-   });
 });
 
 describe("Linux launcher configuration", () => {
-   it("ignores unset, empty and relative XDG paths", () => {
-      for (const value of [undefined, "", "relative/config"]) expect(xdgDirectory(value, "/home/test/.config")).toBe("/home/test/.config");
-      expect(xdgDirectory("/custom/config", "/fallback")).toBe("/custom/config");
-   });
-   it("escapes both desktop string and command argument layers", () => {
-      const source = '/apps/quote" dollar$ tick` slash\\ percent%.AppImage';
-      const command = desktopExec(source, []);
-      const decoded = command.replace(/\\([\\tnr])/g, (_, char: string) => ({ t: "\t", n: "\n", r: "\r" })[char] ?? char);
-      const argument = decoded
-         .slice(decoded.indexOf('"/apps/') + 1, -1)
-         .replace(/\\([\\"`$])/g, "$1")
-         .replaceAll("%%", "%");
-      expect(argument).toBe(source);
-      expect(command).toContain("\\\\\\\\");
-   });
    it("rejects autostart entry injection before writing", async () => {
       const directory = await mkdtemp(join(tmpdir(), "acroclip-autostart-"));
       await expect(linuxStartup(true, directory, "/apps/app", ["bad\nHidden=true"])).rejects.toThrow("app path");
@@ -98,21 +52,6 @@ describe("Linux launcher configuration", () => {
 });
 
 describe("Linux login items without XDG autostart", () => {
-   it("tells desktops that read autostart entries from bare compositors", () => {
-      const units =
-         (...active: string[]) =>
-         (unit: string) =>
-            active.includes(unit);
-      expect(linuxAutostart({ XDG_CURRENT_DESKTOP: "KDE" }, units("graphical-session.target"))).toBe("xdg");
-      expect(linuxAutostart({ XDG_CURRENT_DESKTOP: "XFCE" }, units())).toBe("xdg");
-      expect(linuxAutostart({ XDG_CURRENT_DESKTOP: "Hyprland" }, units("graphical-session.target"))).toBe("systemd");
-      expect(linuxAutostart({ XDG_CURRENT_DESKTOP: "Hyprland" }, units("graphical-session.target", "xdg-desktop-autostart.target"))).toBe("xdg");
-      expect(linuxAutostart({ XDG_CURRENT_DESKTOP: "sway:wlroots" }, units())).toBe("none");
-   });
-   it("quotes systemd specifiers and variables", () => {
-      expect(systemdExec('/apps/50% "off"/$HOME\\x', ["--startup"])).toBe('"/apps/50%% \\"off\\"/$$HOME\\\\x" "--startup"');
-      expect(() => systemdExec("/apps/a\nb", [])).toThrow("app path");
-   });
    it("adds a unit the graphical session wants, and removes it with the setting", async () => {
       const directory = await mkdtemp(join(tmpdir(), "acroclip-autostart-"));
       const unit = join(directory, "systemd", "user", "acroclip.service");

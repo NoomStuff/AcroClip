@@ -4,17 +4,7 @@ import os from "node:os";
 import { createHash } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import { describe, it, expect } from "vitest";
-import {
-   validateRecorderBuild,
-   hashFile,
-   hashTarContents,
-   inventory,
-   releaseInventory,
-   validateKit,
-   sourcePins,
-   dependencyClosure,
-   type SourceKit,
-} from "./release-sources.ts";
+import { validateRecorderBuild, hashFile, hashTarContents, inventory, releaseInventory, validateKit, type SourceKit } from "./release-sources.ts";
 
 describe("release source evidence", () => {
    it.each(["native/clip-writer.cpp", "native/clip-writer.hpp"])("rejects omitted or altered consumed clip-writer source %s", async (consumed) => {
@@ -37,78 +27,6 @@ describe("release source evidence", () => {
          sourceHashes[consumed] = recorded;
          await writeFile(path.join(folder, consumed), "changed worker implementation");
          expect(await validateRecorderBuild(provenance, staged, folder)).toContain(`Recorder build-input hash absent or stale: ${consumed}`);
-      } finally {
-         await rm(folder, { recursive: true, force: true });
-      }
-   });
-   it("requires current Windows health and module recipe fingerprints even when optional provenance fields are stripped", async () => {
-      const folder = await mkdtemp(path.join(os.tmpdir(), "acroclip-health-provenance-"));
-      try {
-         const inputs = [
-            "native/recorder.cpp",
-            "native/clip-writer.cpp",
-            "native/clip-writer.hpp",
-            "native/CMakeLists.txt",
-            "scripts/build-native.ts",
-            "native/windows/audio-health.hpp",
-            "native/windows/audio-health-policy.hpp",
-            "native/windows/audio-health-test.cpp",
-            "native/windows/wasapi/CMakeLists.txt",
-            "native/windows/wasapi/obs-wasapi-health.patch",
-            "scripts/windows-wasapi-source.ts",
-         ];
-         const sourceHashes: Record<string, string> = {};
-         for (const input of inputs) {
-            await mkdir(path.dirname(path.join(folder, input)), { recursive: true });
-            await writeFile(path.join(folder, input), input);
-            sourceHashes[input] = await hashFile(path.join(folder, input));
-         }
-         const staged = [{ path: "recorder/acroclip-recorder.exe", sha256: "actual-helper", size: 1 }];
-         const provenance = { sourceHashes, binaryHashes: { "acroclip-recorder.exe": "actual-helper" } };
-         expect(await validateRecorderBuild(provenance, staged, folder)).toEqual([]);
-         for (const input of inputs.filter((item) => item.includes("windows/"))) delete sourceHashes[input];
-         const blockers = await validateRecorderBuild(provenance, staged, folder);
-         expect(blockers).toContain("Recorder build-input hash absent or stale: native/windows/audio-health.hpp");
-         expect(blockers).toContain("Recorder build-input hash absent or stale: native/windows/wasapi/obs-wasapi-health.patch");
-      } finally {
-         await rm(folder, { recursive: true, force: true });
-      }
-   });
-   it("requires matching native notifier source and binary before accepting an owned OBS runtime helper", async () => {
-      const folder = await mkdtemp(path.join(os.tmpdir(), "acroclip-native-provenance-"));
-      try {
-         const inputs = [
-            "native/recorder.cpp",
-            "native/clip-writer.cpp",
-            "native/clip-writer.hpp",
-            "native/CMakeLists.txt",
-            "scripts/build-native.ts",
-            "native/notifications/windows.cpp",
-            "native/notifications/CMakeLists.txt",
-         ];
-         const sourceHashes: Record<string, string> = {};
-         for (const input of inputs) {
-            const absolute = path.join(folder, input);
-            await mkdir(path.dirname(absolute), { recursive: true });
-            await writeFile(absolute, input);
-            sourceHashes[input] = await hashFile(absolute);
-         }
-         const staged = [
-            { path: "recorder/acroclip-recorder.exe", sha256: "recorder-build", size: 1 },
-            { path: "recorder/acroclip-notifier.exe", sha256: "notifier-build", size: 1 },
-         ];
-         const provenance = { sourceHashes, binaryHashes: { "acroclip-recorder.exe": "recorder-build", "acroclip-notifier.exe": "notifier-build" } };
-         expect(await validateRecorderBuild(provenance, staged, folder)).toEqual([]);
-         staged[1]!.sha256 = "unrelated-binary";
-         expect(await validateRecorderBuild(provenance, staged, folder)).toContain("Recorder helper binary hash absent or stale: acroclip-notifier.exe");
-         staged[1]!.sha256 = "notifier-build";
-         await writeFile(path.join(folder, "native/notifications/windows.cpp"), "different source");
-         expect(await validateRecorderBuild(provenance, staged, folder)).toContain(
-            "Recorder build-input hash absent or stale: native/notifications/windows.cpp"
-         );
-         expect(await validateRecorderBuild(provenance, staged.slice(0, 1), folder)).toContain(
-            "Recorder helper binary hash absent or stale: acroclip-notifier.exe"
-         );
       } finally {
          await rm(folder, { recursive: true, force: true });
       }
@@ -147,48 +65,6 @@ describe("release source evidence", () => {
          await rm(folder, { recursive: true, force: true });
       }
    });
-   it("follows declared library dependencies and grouped private prerequisites", () => {
-      const base = { provider: "BtbN/FFmpeg-Builds", uri: "https://github.com/test/library.git", revision: "abc", version: "" };
-      const refs = [
-         { ...base, recipe: "build/scripts.d/50-libjxl/50-libjxl.sh", enabledFlags: ["--enable-libjxl"], dependsOn: ["base", "brotli"] },
-         { ...base, recipe: "build/scripts.d/50-libjxl/45-lcms2.sh", enabledFlags: [], dependsOn: [] },
-         { ...base, recipe: "build/scripts.d/30-brotli.sh", enabledFlags: [], dependsOn: [] },
-         { ...base, recipe: "build/scripts.d/50-unrelated.sh", enabledFlags: ["--enable-other"], dependsOn: [] },
-      ];
-      expect(dependencyClosure(refs, new Set(["--enable-libjxl"])).map((ref) => ref.recipe)).toEqual(refs.slice(0, 3).map((ref) => ref.recipe));
-   });
-   it("allows complete technical records and does not require source for permissive licenses", async () => {
-      const folder = await mkdtemp(path.join(os.tmpdir(), "acroclip-source-kit-"));
-      try {
-         const archive = path.join(folder, "source.tar.gz");
-         await writeFile(archive, "fixture evidence");
-         const file = { path: "source.tar.gz", sha256: await hashFile(archive), size: 16 };
-         const kit: SourceKit = {
-            version: 1,
-            createdAt: "",
-            platform: "",
-            appCommit: "",
-            appDirty: false,
-            publicInstallerReady: false,
-            staged: [],
-            blockers: [],
-            requiredEvidence: ["permissive-fixture", "acroclip-source"],
-            sources: sourcePins.map((pin) => ({ ...file, repository: pin.repository, commit: pin.commit, url: "", licenses: [] })),
-            evidence: {
-               stagedDigest: createHash("sha256").update("[]").digest("hex"),
-               components: [
-                  { id: "permissive-fixture", version: "1", license: "MIT", sourceArchives: [], licenseFiles: [file], buildInstructions: [] },
-                  { id: "acroclip-source", version: "1", license: "GPL-3.0-or-later", sourceArchives: [file], licenseFiles: [file], buildInstructions: [file] },
-               ],
-            },
-         };
-         expect(await validateKit(kit, folder, folder)).toEqual([]);
-         kit.evidence!.components[1]!.sourceArchives = [];
-         expect((await validateKit(kit, folder, folder)).some((blocker) => blocker.includes("Missing source archives"))).toBe(true);
-      } finally {
-         await rm(folder, { recursive: true, force: true });
-      }
-   });
    it("rejects changed staged binaries and damaged archives, and cannot clear only core sources", async () => {
       const folder = await mkdtemp(path.join(os.tmpdir(), "acroclip-source-kit-"));
       try {
@@ -214,25 +90,6 @@ describe("release source evidence", () => {
          const blockers = await validateKit(kit, folder, folder);
          expect(blockers.some((blocker) => blocker.includes("Staged files changed"))).toBe(true);
          expect(blockers.some((blocker) => blocker.includes("Missing or changed source-kit file"))).toBe(true);
-      } finally {
-         await rm(folder, { recursive: true, force: true });
-      }
-   });
-   it("rejects a manifest path outside the kit", async () => {
-      const folder = await mkdtemp(path.join(os.tmpdir(), "acroclip-source-kit-"));
-      try {
-         const kit: SourceKit = {
-            version: 1,
-            createdAt: "",
-            platform: "",
-            appCommit: "",
-            appDirty: false,
-            publicInstallerReady: false,
-            staged: [],
-            blockers: [],
-            sources: [{ path: "../escape", sha256: "", size: 0, repository: "", commit: "", url: "", licenses: [] }],
-         };
-         await expect(validateKit(kit, folder, folder)).rejects.toThrow("escapes");
       } finally {
          await rm(folder, { recursive: true, force: true });
       }

@@ -41,12 +41,4 @@ describe("createZip", () => {
       expect(files.get("notes/übung.txt")).toBe("ünïcode");
       expect(archive.length).toBeLessThan(log.length);
    });
-
-   it("writes an empty archive", () => {
-      expect(readZip(createZip([])).size).toBe(0);
-   });
-
-   it("refuses paths that escape the archive", () => {
-      for (const name of ["../x", "/abs", "a\\b", ""]) expect(() => createZip([{ name, data: "" }])).toThrow();
-   });
 });

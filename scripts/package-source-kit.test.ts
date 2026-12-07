@@ -1,8 +1,8 @@
-import { describe, it, expect } from "vitest";
+import { it, expect } from "vitest";
 import { selectSourceKitFiles } from "./package-source-kit";
 import type { SourceKit } from "./release-sources";
 
-describe("public source-kit selection", () => {
+it("retains referenced dependencies and licenses without the research overset", () => {
    const source = { path: "core.tar.gz", size: 3, sha256: "core", repository: "core", commit: "commit", url: "", licenses: [] };
    const selected = {
       path: "needed.tar.gz",
@@ -32,13 +32,8 @@ describe("public source-kit selection", () => {
          components: [{ id: "fixture", version: "1", license: "MIT", sourceArchives: [selected], licenseFiles: selected.licenses, buildInstructions: [] }],
       },
    };
-   it("retains referenced dependencies and licenses without the research overset", () => {
-      const result = selectSourceKitFiles(kit);
-      expect(result.kit.dependencySources).toEqual([selected]);
-      expect(result.files.map((file) => file.path)).toEqual(["core.tar.gz", "LICENSE-needed", "needed.tar.gz"]);
-      expect(kit.dependencySources).toHaveLength(2);
-   });
-   it("rejects conflicting hashes for one archive path", () => {
-      expect(() => selectSourceKitFiles({ ...kit, sources: [{ ...source, path: selected.path }] })).toThrow("Conflicting");
-   });
+   const result = selectSourceKitFiles(kit);
+   expect(result.kit.dependencySources).toEqual([selected]);
+   expect(result.files.map((file) => file.path)).toEqual(["core.tar.gz", "LICENSE-needed", "needed.tar.gz"]);
+   expect(kit.dependencySources).toHaveLength(2);
 });

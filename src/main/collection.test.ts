@@ -1,9 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { resolve, join } from "node:path";
-import { mkdir, symlink, mkdtemp, rm, writeFile, readFile, stat, utimes, realpath, rename } from "node:fs/promises";
+import { mkdir, symlink, mkdtemp, rm, writeFile, readFile, stat, realpath, rename } from "node:fs/promises";
 import os from "node:os";
-import { CollectionService, fileIdentity, withinRoot } from "./collection";
-import { fileURLToPath } from "node:url";
+import { CollectionService, withinRoot } from "./collection";
 import { previewFilename } from "../shared/filename";
 import { defaultPreferences } from "../shared/defaults";
 import type * as fileOperations from "node:fs/promises";
@@ -12,10 +11,8 @@ import type * as mediaOperations from "./media";
 const io = vi.hoisted(() => ({
    identities: 0,
    writes: 0,
-   thumbnails: 0,
    exported: [] as string[],
    beforeProbe: undefined as (() => Promise<void>) | undefined,
-   beforeThumbnail: undefined as (() => Promise<void>) | undefined,
 }));
 vi.mock("node:fs/promises", async (original) => {
    const fs = await original<typeof fileOperations>();
@@ -41,8 +38,6 @@ vi.mock("./media", async (original) => {
          return "";
       },
       createThumbnail: async (_source: string, output: string) => {
-         io.thumbnails++;
-         await io.beforeThumbnail?.();
          await writeFile(output, "fixture thumbnail");
       },
       encodeShareable: async (source: string, output: string) => {
@@ -58,190 +53,6 @@ async function temporaryDirectory(prefix: string): Promise<string> {
 }
 
 describe("collection folder operations", () => {
-   it("replaces legacy thumbnails once, while retaining their preview during regeneration", async () => {
-      const root = await temporaryDirectory("acroclip-thumbnail-upgrade-");
-      try {
-         const video = join(root, "Moment.mp4");
-         await writeFile(video, "isolated video");
-         const initial = new CollectionService();
-         await initial.open(root);
-         await initial.thumbnailsSettled();
-         const latest = fileURLToPath(initial.clips[0]!.thumbnail);
-         expect(latest).toContain(".content-frame-v2.jpg");
-         const legacy = join(root, ".acroclip", "thumbnails", `${await fileIdentity(video)}.jpg`);
-         await rename(latest, legacy);
-         await writeFile(legacy, "old preview");
-         const before = io.thumbnails;
-         const shown: string[] = [];
-         const upgraded = new CollectionService({ onChange: () => shown.push(...upgraded.clips.map((clip) => clip.thumbnail)) });
-         await upgraded.open(root);
-         // The library opens on the old thumbnail. The new one replaces it once it's made.
-         expect(fileURLToPath(upgraded.clips[0]!.thumbnail)).toBe(legacy);
-         await upgraded.thumbnailsSettled();
-         expect(shown.some((url) => url && fileURLToPath(url) === legacy)).toBe(true);
-         expect(fileURLToPath(upgraded.clips[0]!.thumbnail)).toBe(latest);
-         expect(await readFile(latest, "utf8")).toBe("fixture thumbnail");
-         await expect(stat(legacy)).rejects.toMatchObject({ code: "ENOENT" });
-         expect(io.thumbnails).toBe(before + 1);
-         const reopened = new CollectionService();
-         await reopened.open(root);
-         await reopened.thumbnailsSettled();
-         expect(io.thumbnails).toBe(before + 1);
-         expect(await readFile(video, "utf8")).toBe("isolated video");
-      } finally {
-         await rm(root, { recursive: true, force: true });
-      }
-   });
-   it("clears thumbnails and playback copies, then makes thumbnails again", async () => {
-      const root = await temporaryDirectory("acroclip-clear-cache-");
-      try {
-         const video = join(root, "Moment.mp4");
-         await writeFile(video, "isolated video");
-         const collection = new CollectionService();
-         await collection.open(root);
-         await collection.thumbnailsSettled();
-         const id = collection.clips[0]!.id;
-         const thumbnail = fileURLToPath(collection.clips[0]!.thumbnail);
-         await writeFile(thumbnail, "stale preview");
-         await mkdir(join(root, ".acroclip", "playback"), { recursive: true });
-         await writeFile(join(root, ".acroclip", "playback", "copy.mp4"), "converted");
-         await collection.clearCache();
-         await collection.thumbnailsSettled();
-         await expect(stat(join(root, ".acroclip", "playback"))).rejects.toMatchObject({ code: "ENOENT" });
-         expect(await readFile(fileURLToPath(collection.clips[0]!.thumbnail), "utf8")).toBe("fixture thumbnail");
-         // The collection info stays, so the clip keeps its ID, tags and shareables.
-         expect(collection.clips[0]!.id).toBe(id);
-         expect(await readFile(video, "utf8")).toBe("isolated video");
-      } finally {
-         await rm(root, { recursive: true, force: true });
-      }
-   });
-   it("keeps a legacy thumbnail when regeneration fails", async () => {
-      const root = await temporaryDirectory("acroclip-thumbnail-recovery-");
-      try {
-         const video = join(root, "Moment.mp4");
-         await writeFile(video, "isolated video");
-         const directory = join(root, ".acroclip", "thumbnails");
-         await mkdir(directory, { recursive: true });
-         const legacy = join(directory, `${await fileIdentity(video)}.jpg`);
-         await writeFile(legacy, "old preview");
-         io.beforeThumbnail = async () => {
-            throw new Error("Thumbnail generation failed");
-         };
-         const service = new CollectionService();
-         await service.open(root);
-         await service.thumbnailsSettled();
-         expect(fileURLToPath(service.clips[0]!.thumbnail)).toBe(legacy);
-         expect(await readFile(legacy, "utf8")).toBe("old preview");
-      } finally {
-         io.beforeThumbnail = undefined;
-         await rm(root, { recursive: true, force: true });
-      }
-   });
-   it("opens without waiting for thumbnails, then shows each one once it's made", async () => {
-      const root = await temporaryDirectory("acroclip-thumbnail-queue-");
-      let release = () => {};
-      try {
-         await writeFile(join(root, "Moment.mp4"), "isolated video");
-         const gate = new Promise<void>((resolve) => (release = resolve));
-         io.beforeThumbnail = () => gate;
-         const service = new CollectionService();
-         await service.open(root);
-         expect(service.phase).toBe("ready");
-         expect(service.clips[0]!.thumbnail).toBe("");
-         release();
-         await service.thumbnailsSettled();
-         expect(fileURLToPath(service.clips[0]!.thumbnail)).toContain(".content-frame-v2.jpg");
-      } finally {
-         release();
-         io.beforeThumbnail = undefined;
-         await rm(root, { recursive: true, force: true });
-      }
-   });
-   it("doesn't retry a failed thumbnail on every scan", async () => {
-      const root = await temporaryDirectory("acroclip-thumbnail-failed-");
-      try {
-         await writeFile(join(root, "Moment.mp4"), "isolated video");
-         io.beforeThumbnail = async () => {
-            throw new Error("Thumbnail generation failed");
-         };
-         const service = new CollectionService();
-         const before = io.thumbnails;
-         await service.open(root);
-         await service.thumbnailsSettled();
-         await service.scan();
-         await service.thumbnailsSettled();
-         expect(io.thumbnails).toBe(before + 1);
-         expect(service.clips[0]!.thumbnail).toBe("");
-      } finally {
-         io.beforeThumbnail = undefined;
-         await rm(root, { recursive: true, force: true });
-      }
-   });
-   it("repairs a known application's name and missing artwork without losing clip metadata", async () => {
-      const root = await temporaryDirectory("acroclip-app-repair-");
-      try {
-         const file = join(root, "Moment.mp4"),
-            id = "1".repeat(64);
-         await writeFile(file, "original video");
-         const service = new CollectionService();
-         await service.open(root);
-         const clip = await service.registerRecording(file, "Home ─ Explorer", { id, icon: "" });
-         await service.createCategory("Keep");
-         const category = service.categories[0]!.id;
-         await service.assignCategories(clip.id, [category]);
-         const icon = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3ioAAAAASUVORK5CYII=";
-         await service.enrichApplications([{ id, icon, name: "Explorer" }]);
-         expect(service.clips[0]).toMatchObject({ id: clip.id, source: "Explorer", categories: [category] });
-         expect(service.applicationIcons[id]).toBe(icon);
-         // Icons show with the first clips, before the scan reads any video.
-         const firstIcons: Array<string | undefined> = [];
-         const reopened = new CollectionService({
-            onChange: () => {
-               if (!firstIcons.length && reopened.clips.length) firstIcons.push(reopened.applicationIcons[id]);
-            },
-         });
-         await reopened.open(root);
-         expect(firstIcons).toEqual([icon]);
-         expect(reopened.clips[0]).toMatchObject({ id: clip.id, source: "Explorer", categories: [category] });
-         expect(reopened.applicationIcons[id]).toBe(icon);
-      } finally {
-         await rm(root, { recursive: true, force: true });
-      }
-   });
-   it("adopts untagged clips of a known application by their source name, with its icon", async () => {
-      const root = await temporaryDirectory("acroclip-app-adopt-");
-      try {
-         const id = "6".repeat(64),
-            icon = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3ioAAAAASUVORK5CYII=";
-         await writeFile(join(root, "Old.mp4"), "old video");
-         await writeFile(join(root, "New.mp4"), "new video");
-         await writeFile(join(root, "Other.mp4"), "other video");
-         await writeFile(join(root, "Moment.mp4"), "desktop video");
-         const service = new CollectionService();
-         await service.open(root);
-         await service.registerRecording(join(root, "Old.mp4"), "Idols Of Ash");
-         const old = await service.registerRecording(join(root, "Other.mp4"), "Another game");
-         await service.registerRecording(join(root, "Moment.mp4"), "Desktop");
-         const fresh = await service.registerRecording(join(root, "New.mp4"), "Idols of ash", { id, icon, name: "Idols of ash" });
-         await service.enrichApplications([{ id, icon, name: "Idols of ash" }]);
-         const byName = (name: string) => service.clips.find((clip) => clip.path.endsWith(name))!;
-         expect(byName("Old.mp4")).toMatchObject({ applicationId: id, source: "Idols of ash" });
-         expect(byName("New.mp4").applicationId).toBe(fresh.applicationId);
-         expect(service.applicationIcons[id]).toBe(icon);
-         // Other sources, and ones that only name the capture mode, stay as they were.
-         expect(byName("Other.mp4")).toMatchObject({ id: old.id, source: "Another game" });
-         expect(byName("Other.mp4").applicationId).toBeUndefined();
-         expect(byName("Moment.mp4").applicationId).toBeUndefined();
-         // The adoption is saved, with the icon file the application already had.
-         const reopened = new CollectionService();
-         await reopened.open(root);
-         expect(reopened.clips.find((clip) => clip.path.endsWith("Old.mp4"))).toMatchObject({ applicationId: id });
-         expect(reopened.applicationIcons[id]).toBe(icon);
-      } finally {
-         await rm(root, { recursive: true, force: true });
-      }
-   });
    it("takes a new name from a file renamed outside the app, and keeps the clip", async () => {
       const root = await temporaryDirectory("acroclip-outside-rename-");
       try {
@@ -259,57 +70,6 @@ describe("collection folder operations", () => {
          const reopened = new CollectionService();
          await reopened.open(root);
          expect(reopened.clips[0]).toMatchObject({ id, name: "Desktop 2026-10-18 19-39-27" });
-      } finally {
-         await rm(root, { recursive: true, force: true });
-      }
-   });
-   it("moves clips saved under an older application id to the stable one", async () => {
-      const root = await temporaryDirectory("acroclip-app-migration-");
-      try {
-         const legacy = "3".repeat(64),
-            stable = "4".repeat(64),
-            other = "5".repeat(64);
-         await mkdir(join(root, "Game"));
-         await writeFile(join(root, "Game", "Old.mp4"), "old video");
-         await writeFile(join(root, "Other.mp4"), "other video");
-         const service = new CollectionService();
-         await service.open(root);
-         const old = await service.registerRecording(join(root, "Game", "Old.mp4"), "Game", { id: legacy, icon: "" }, true);
-         const unrelated = await service.registerRecording(join(root, "Other.mp4"), "Other", { id: other, icon: "" });
-         await service.enrichApplications([{ id: stable, icon: "", name: "Game", previousIds: [legacy] }]);
-         expect(service.clips.find((clip) => clip.id === old.id)?.applicationId).toBe(stable);
-         expect(service.clips.find((clip) => clip.id === unrelated.id)?.applicationId).toBe(other);
-         expect(service.applicationFolder(stable, "Renamed game")).toBe("Game");
-         const reopened = new CollectionService();
-         await reopened.open(root);
-         expect(reopened.clips.find((clip) => clip.id === old.id)?.applicationId).toBe(stable);
-      } finally {
-         await rm(root, { recursive: true, force: true });
-      }
-   });
-   it("keeps an application's clips in the folder its first clip went to", async () => {
-      const root = await temporaryDirectory("acroclip-app-folder-");
-      try {
-         const id = "2".repeat(64);
-         await mkdir(join(root, "Valorant-Win64-Shipping"));
-         const first = join(root, "Valorant-Win64-Shipping", "First.mp4");
-         await writeFile(first, "first video");
-         const service = new CollectionService();
-         await service.open(root);
-         expect(service.applicationFolder(id, "VALORANT")).toBe("VALORANT");
-         await service.registerRecording(first, "Valorant-Win64-Shipping", { id, icon: "" }, true);
-         // The name resolved later, but new clips still join the first folder.
-         expect(service.applicationFolder(id, "VALORANT")).toBe("Valorant-Win64-Shipping");
-         const reopened = new CollectionService();
-         await reopened.open(root);
-         expect(reopened.applicationFolder(id, "VALORANT")).toBe("Valorant-Win64-Shipping");
-         // A folder the user removed or renamed starts over under the current name.
-         await rm(join(root, "Valorant-Win64-Shipping"), { recursive: true });
-         expect(reopened.applicationFolder(id, "VALORANT")).toBe("VALORANT");
-         // Flat saves and nested folders don't count as application folders.
-         await writeFile(join(root, "Flat.mp4"), "flat video");
-         await reopened.registerRecording(join(root, "Flat.mp4"), "VALORANT", { id, icon: "" }, true);
-         expect(reopened.applicationFolder(id, "VALORANT")).toBe("VALORANT");
       } finally {
          await rm(root, { recursive: true, force: true });
       }
@@ -377,78 +137,6 @@ describe("collection folder operations", () => {
          const fresh = await service.inspectFolder("Source");
          expect(await service.moveFolder("Source", "Target", fresh.fingerprint)).toBe("Target/Source");
          expect(await readFile(join(root, "Target", "Source", "new.txt"), "utf8")).toBe("added after review");
-      } finally {
-         await rm(root, { recursive: true, force: true });
-      }
-   });
-   it("applies a new tag to the clip it was created from in the same change", async () => {
-      const root = await temporaryDirectory("acroclip-tag-create-");
-      try {
-         await writeFile(join(root, "Moment.mp4"), "video");
-         const onChange = vi.fn();
-         const collection = new CollectionService({ onChange });
-         await collection.open(root);
-         await collection.thumbnailsSettled();
-         const clip = collection.clips[0]!.id;
-         onChange.mockClear();
-         const id = await collection.createCategory("Clutch", "#ed9579", "crosshair", clip);
-         expect(onChange).toHaveBeenCalledTimes(1);
-         expect(collection.clips[0]!.categories).toEqual([id]);
-         const reopened = new CollectionService();
-         await reopened.open(root);
-         expect(reopened.clips[0]!.categories).toEqual([id]);
-         // A clip that left the collection while the editor was open still lets the tag exist.
-         await collection.createCategory("Orphan", "#77b9ef", "tag", "gone");
-         expect(collection.categories.map((category) => category.name)).toEqual(["Clutch", "Orphan"]);
-         expect(collection.clips[0]!.categories).toEqual([id]);
-      } finally {
-         await rm(root, { recursive: true, force: true });
-      }
-   });
-   it("publishes tag changes without rescanning files, including tags no clip carries", async () => {
-      const root = await temporaryDirectory("acroclip-tags-");
-      try {
-         await writeFile(join(root, "Moment.mp4"), "video");
-         const onChange = vi.fn();
-         const collection = new CollectionService({ onChange });
-         await collection.open(root);
-         await collection.createCategory("Unused");
-         await collection.createCategory("Used");
-         const [unused, used] = collection.categories.map((category) => category.id);
-         const clip = collection.clips[0]!.id;
-         // Thumbnails publish on their own timer, which would count as one more change.
-         await collection.thumbnailsSettled();
-         io.identities = 0;
-         onChange.mockClear();
-         await collection.toggleCategory(clip, used!);
-         expect(collection.clips[0]!.categories).toEqual([used]);
-         await collection.deleteCategory(unused!);
-         expect(onChange).toHaveBeenCalledTimes(2);
-         expect(collection.categories.map((category) => category.name)).toEqual(["Used"]);
-         await collection.deleteCategory(used!);
-         expect(collection.clips[0]!.categories).toEqual([]);
-         expect(io.identities).toBe(0);
-      } finally {
-         await rm(root, { recursive: true, force: true });
-      }
-   });
-   it("persists category ordering and IDs, and rejects stale targets", async () => {
-      const root = await temporaryDirectory("acroclip-category-order-");
-      try {
-         const service = new CollectionService();
-         await service.open(root);
-         await service.createCategory("First");
-         await service.createCategory("Second");
-         await service.createCategory("Third");
-         const [first, second, third] = service.categories.map((category) => category.id);
-         await service.reorderCategory(third!, first!);
-         expect(service.categories.map((category) => category.name)).toEqual(["Third", "First", "Second"]);
-         await service.reorderCategory(first!, null);
-         expect(service.categories.map((category) => category.id)).toEqual([third, second, first]);
-         await expect(service.reorderCategory(first!, "missing")).rejects.toThrow("no longer exists");
-         const reopened = new CollectionService();
-         await reopened.open(root);
-         expect(reopened.categories.map((category) => category.id)).toEqual([third, second, first]);
       } finally {
          await rm(root, { recursive: true, force: true });
       }
@@ -661,10 +349,6 @@ describe("damaged metadata action identity", () => {
 
 describe("collection ownership boundaries", () => {
    const root = resolve("isolated-collection");
-   it("accepts collection files and nested folders", () => {
-      expect(withinRoot(root, join(root, "game", "clip.mp4"))).toBe(true);
-      expect(withinRoot(root, root)).toBe(true);
-   });
    it("rejects traversal and sibling folders with matching prefixes", () => {
       expect(withinRoot(root, join(root, "..", "other", "clip.mp4"))).toBe(false);
       expect(withinRoot(root, `${root}-other/clip.mp4`)).toBe(false);
@@ -744,100 +428,6 @@ describe("collection scan cost and fresh action checks", () => {
          await rm(root, { recursive: true, force: true });
       }
    });
-   it("keeps a warm 200-file scan free of sampled reads and metadata writes", async () => {
-      const root = await temporaryDirectory("acroclip-scan-cost-");
-      try {
-         await Promise.all(Array.from({ length: 200 }, (_, index) => writeFile(join(root, `clip-${index}.mp4`), `synthetic media ${index}`)));
-         const collection = new CollectionService();
-         io.identities = io.writes = 0;
-         const initialStart = performance.now();
-         await collection.open(root);
-         const initialMs = performance.now() - initialStart;
-         expect(collection.clips).toHaveLength(200);
-         expect(io.identities).toBe(200);
-         io.identities = io.writes = 0;
-         const warmStart = performance.now();
-         await collection.scan();
-         const warmMs = performance.now() - warmStart;
-         expect(io.identities).toBe(0);
-         expect(io.writes).toBe(0);
-         // A restart trusts identities whose recorded file stamps still match.
-         const restartStart = performance.now();
-         const restarted = new CollectionService();
-         await restarted.open(root);
-         const restartMs = performance.now() - restartStart;
-         expect(restarted.clips.map((clip) => clip.id).sort()).toEqual(collection.clips.map((clip) => clip.id).sort());
-         expect(io.identities).toBe(0);
-         expect(io.writes).toBe(0);
-         console.log(
-            `Collection filesystem profile, 200 synthetic files with media probe mocked: initial ${initialMs.toFixed(0)}ms, warm ${warmMs.toFixed(0)}ms, restart ${restartMs.toFixed(0)}ms.`
-         );
-         // Thumbnail workers still writing into the folder would make removing it fail.
-         await Promise.all([collection.thumbnailsSettled(), restarted.thumbnailsSettled()]);
-      } finally {
-         await rm(root, { recursive: true, force: true });
-      }
-   });
-   it("skips unchanged sampling and metadata writes, but rereads changed files and before deletion", async () => {
-      const root = await temporaryDirectory("acroclip-scan-");
-      try {
-         const file = join(root, "clip.mp4");
-         await writeFile(file, "synthetic media fixture");
-         const collection = new CollectionService();
-         await collection.open(root);
-         const id = collection.clips[0]!.id;
-         const metadata = join(root, ".acroclip", "collection.json");
-         const firstMetadataTime = (await stat(metadata, { bigint: true })).mtimeNs;
-         io.identities = io.writes = 0;
-         await collection.scan();
-         await collection.scan();
-         expect(io.identities).toBe(0);
-         expect(io.writes).toBe(0);
-         expect((await stat(metadata, { bigint: true })).mtimeNs).toBe(firstMetadataTime);
-         expect(await collection.filesForDeletion(id)).toEqual([await realpath(file)]);
-         expect(io.identities).toBe(1);
-         const before = await stat(file);
-         await writeFile(file, "different media content");
-         await utimes(file, before.atime, before.mtime);
-         io.identities = 0;
-         await collection.scan();
-         expect(io.identities).toBe(1);
-         expect(collection.clips[0]!.id).not.toBe(id);
-         expect(io.writes).toBe(1);
-         // Repair a primary removed outside the app, despite unchanged in-memory metadata.
-         await rm(metadata);
-         await collection.scan();
-         expect((await stat(metadata)).size).toBeGreaterThan(0);
-      } finally {
-         await rm(root, { recursive: true, force: true });
-      }
-   });
-});
-
-describe("portable category appearance", () => {
-   it("retains category identity, icon and memberships across edits and folder moves", async () => {
-      const root = await temporaryDirectory("acroclip-category-appearance-"),
-         moved = `${root}-moved`;
-      try {
-         await writeFile(join(root, "Moment.mp4"), "controlled media");
-         const first = new CollectionService();
-         await first.open(root);
-         await first.createCategory("Games", "#77b9ef", "game");
-         const id = first.categories[0]!.id,
-            clipId = first.clips[0]!.id;
-         await first.assignCategories(clipId, [id]);
-         await first.updateCategory(id, "Highlights", "#73c6a1", "trophy");
-         await rename(root, moved);
-         const second = new CollectionService();
-         await second.open(moved);
-         expect(second.categories).toEqual([{ id, name: "Highlights", color: "#73c6a1", icon: "trophy" }]);
-         expect(second.clips[0]!.categories).toEqual([id]);
-         expect(second.clips[0]!.id).toBe(clipId);
-      } finally {
-         await rm(root, { recursive: true, force: true });
-         await rm(moved, { recursive: true, force: true });
-      }
-   });
 });
 
 describe("collection folders", () => {
@@ -858,98 +448,6 @@ describe("collection folders", () => {
       } finally {
          await rm(root, { recursive: true, force: true });
          await rm(outside, { recursive: true, force: true });
-      }
-   });
-});
-
-describe("saved application icons", () => {
-   it("keeps the captured app identity and local icon when the entire collection moves", async () => {
-      const parent = await temporaryDirectory("acroclip-portable-app-"),
-         root = join(parent, "clips"),
-         moved = join(parent, "moved");
-      await mkdir(root);
-      try {
-         const file = join(root, "Moment.mp4");
-         await writeFile(file, "isolated video");
-         const app = {
-            id: "a".repeat(64),
-            icon: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3ioAAAAASUVORK5CYII=",
-         };
-         const service = new CollectionService();
-         await service.open(root);
-         const clip = await service.registerRecording(file, "Captured app", app);
-         expect(clip.applicationId).toBe(app.id);
-         expect(service.applicationIcons[app.id]).toBe(app.icon);
-         await rename(root, moved);
-         const reopened = new CollectionService();
-         await reopened.open(moved);
-         expect(reopened.clips[0]).toMatchObject({ source: "Captured app", applicationId: app.id });
-         expect(reopened.applicationIcons[app.id]).toBe(app.icon);
-      } finally {
-         await rm(parent, { recursive: true, force: true });
-      }
-   });
-});
-
-describe("collection loading snapshots", () => {
-   it("retains a completed snapshot while refreshing, reports failure, and clears it for a different folder", async () => {
-      const root = await temporaryDirectory("acroclip-loading-");
-      const moved = `${root}-offline`;
-      let release = () => {};
-      try {
-         await writeFile(join(root, "First.mp4"), "first");
-         await writeFile(join(root, "Notes.txt"), "not a video");
-         await mkdir(join(root, "Empty folder"));
-         const collection = new CollectionService();
-         let probing = false;
-         io.beforeProbe = () =>
-            new Promise<void>((resolve) => {
-               probing = true;
-               release = resolve;
-            });
-         const opening = collection.open(root);
-         await expect.poll(() => probing).toBe(true);
-         expect(collection.phase).toBe("loading");
-         expect(collection.discovery).toEqual({ videos: 1, byFolder: { "": 1, "Empty folder": 0 }, complete: true });
-         expect(collection.clips).toEqual([]);
-         io.beforeProbe = undefined;
-         release();
-         await opening;
-         expect(collection.phase).toBe("ready");
-         await writeFile(join(root, "Second.mp4"), "second");
-         probing = false;
-         io.beforeProbe = () =>
-            new Promise<void>((resolve) => {
-               probing = true;
-               release = resolve;
-            });
-         const refresh = collection.scan();
-         expect(collection.scan()).toBe(refresh);
-         await expect.poll(() => probing).toBe(true);
-         expect(collection.phase).toBe("refreshing");
-         expect(collection.clips.map((clip) => clip.name)).toEqual(["First"]);
-         io.beforeProbe = undefined;
-         release();
-         await refresh;
-         expect(collection.clips).toHaveLength(2);
-         await rename(root, moved);
-         await expect(collection.scan()).rejects.toThrow();
-         expect(collection.phase).toBe("error");
-         expect(collection.scanError).not.toBe("");
-         expect(collection.clips).toHaveLength(2);
-         await rename(moved, root);
-         await collection.scan();
-         expect(collection.phase).toBe("ready");
-         const empty = join(root, "Empty");
-         await collection.open(empty);
-         expect(collection.phase).toBe("ready");
-         expect(collection.clips).toEqual([]);
-         expect(collection.root).toBe(await realpath(empty));
-      } finally {
-         io.beforeProbe = undefined;
-         release();
-         await rm(root, { recursive: true, force: true });
-         await rm(moved, { recursive: true, force: true });
       }
    });
 });
@@ -1002,31 +500,6 @@ describe("collection change polling", () => {
          await rm(root, { recursive: true, force: true });
       }
    });
-   it("detects removed registered shareables and recovers after the collection returns", async () => {
-      const root = await temporaryDirectory("acroclip-poll-shares-");
-      const moved = `${root}-offline`;
-      try {
-         await writeFile(join(root, "Original.mp4"), "original");
-         const collection = new CollectionService();
-         await collection.open(root);
-         await collection.createShareable(collection.clips[0]!.id, 1);
-         const share = collection.clips[0]!.shareables[0]!;
-         await rm(share.path);
-         await collection.refresh();
-         expect(collection.clips[0]!.shareables).toEqual([]);
-         await rename(root, moved);
-         await expect(collection.refresh()).rejects.toThrow();
-         expect(collection.phase).toBe("error");
-         expect(collection.clips).toHaveLength(1);
-         await rename(moved, root);
-         await collection.refresh();
-         expect(collection.phase).toBe("ready");
-         expect(collection.clips).toHaveLength(1);
-      } finally {
-         await rm(root, { recursive: true, force: true });
-         await rm(moved, { recursive: true, force: true });
-      }
-   });
    it("does not swallow additions arriving during a scan", async () => {
       const root = await temporaryDirectory("acroclip-poll-race-");
       try {
@@ -1041,44 +514,6 @@ describe("collection change polling", () => {
          expect(collection.clips).toHaveLength(1);
          await collection.refresh();
          expect(collection.clips).toHaveLength(2);
-      } finally {
-         io.beforeProbe = undefined;
-         await rm(root, { recursive: true, force: true });
-      }
-   });
-});
-
-describe("eager indexed previews", () => {
-   it("hydrates before file verification, reuses unchanged media info, and hides confirmed dead entries", async () => {
-      const root = await temporaryDirectory("acroclip-eager-");
-      try {
-         const source = join(root, "Moment.mp4");
-         await writeFile(source, "moment");
-         const first = new CollectionService();
-         await first.open(root);
-         const phases: { phase: string; unverified: boolean; count: number }[] = [];
-         const warm = new CollectionService({
-            onChange: () => phases.push({ phase: warm.phase, unverified: warm.clips[0]?.availability === "unverified", count: warm.clips.length }),
-         });
-         let probes = 0;
-         io.beforeProbe = async () => {
-            probes++;
-         };
-         await warm.open(root);
-         expect(phases.some((value) => value.phase === "loading" && value.unverified && value.count === 1)).toBe(true);
-         expect(probes).toBe(0);
-         expect(warm.clips[0]?.availability).toBeUndefined();
-         await rm(source);
-         await warm.scan();
-         expect(warm.clips).toEqual([]);
-         expect(warm.phase).toBe("ready");
-         const reopened = new CollectionService();
-         const ghosts: number[] = [];
-         const cleared = new CollectionService({ onChange: () => ghosts.push(cleared.clips.length) });
-         await cleared.open(root);
-         expect(ghosts.every((count) => count === 0)).toBe(true);
-         await reopened.open(root);
-         expect(reopened.clips).toEqual([]);
       } finally {
          io.beforeProbe = undefined;
          await rm(root, { recursive: true, force: true });

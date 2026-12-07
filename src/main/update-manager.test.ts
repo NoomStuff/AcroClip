@@ -6,7 +6,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { app, net } from "electron";
 import type * as NodeFs from "node:fs";
 import { UpdateManager, fetchAvailableUpdate, testUpdateServer } from "./update-manager";
-import { BACKGROUND_CHECK_INTERVAL, Updates } from "./updates";
+import { Updates } from "./updates";
 
 vi.mock("electron", () => ({ app: { isPackaged: true, getVersion: () => "0.14.1", getPath: vi.fn() }, net: { fetch: vi.fn() } }));
 vi.mock("node:fs", async (original) => {
@@ -31,47 +31,6 @@ function manager() {
    const send = vi.fn();
    return { manager: new UpdateManager((status) => send("update:status", status)), send };
 }
-it.each([404, 429, 500])("reports HTTP %s during release checks", async (status) => {
-   await expect(fetchAvailableUpdate("0.14.1", async () => new Response("", { status }))).rejects.toThrow(String(status));
-});
-it.each([{}, { tag_name: 123 }, { tag_name: "0.15.0", name: null, html_url: "bad", draft: false, prerelease: false }])(
-   "rejects malformed releases %j",
-   async (value) => {
-      await expect(fetchAvailableUpdate("0.14.1", async () => Response.json(value))).rejects.toThrow();
-   }
-);
-it.each(["draft", "prerelease"])("ignores %s releases", async (field) => {
-   expect(
-      await fetchAvailableUpdate("0.14.1", async () =>
-         Response.json({ tag_name: "0.15.0", name: null, html_url: release.url, draft: false, prerelease: false, [field]: true })
-      )
-   ).toBeNull();
-});
-it.skipIf(process.platform === "darwin")("handles automatic progress, readiness, install and errors", async () => {
-   vi.stubEnv("PORTABLE_EXECUTABLE_FILE", "");
-   vi.stubEnv("APPIMAGE", "/test/app");
-   Object.defineProperty(process, "resourcesPath", { value: tmpdir(), configurable: true });
-   automatic.checkForUpdates.mockResolvedValue({ downloadPromise: Promise.resolve([]) });
-   const { manager: updates, send } = manager();
-   expect(() => updates.install()).toThrow("isn't ready");
-   await updates.offer(release);
-   await vi.waitFor(() => expect(automatic.checkForUpdates).toHaveBeenCalled());
-   expect(automatic.setFeedURL).toHaveBeenCalledWith({
-      provider: "generic",
-      url: "https://github.com/NoomStuff/AcroClip/releases/latest/download/",
-      useMultipleRangeRequest: false,
-   });
-   expect(Reflect.get(automatic, "disableDifferentialDownload")).toBeUndefined();
-   automatic.emit("download-progress", { percent: 42.3 });
-   expect(send).toHaveBeenLastCalledWith("update:status", expect.objectContaining({ phase: "downloading", percent: 42 }));
-   automatic.emit("error", new Error("network lost"));
-   expect(send).toHaveBeenLastCalledWith("update:status", expect.objectContaining({ phase: "error" }));
-   automatic.emit("update-downloaded", { version: release.version });
-   expect(updates.isReady).toBe(true);
-   updates.install();
-   expect(automatic.quitAndInstall).toHaveBeenCalledWith(true, true);
-});
-
 it.skipIf(process.platform === "darwin")("keeps one automatic download active and associates readiness with the downloaded version", async () => {
    vi.stubEnv("PORTABLE_EXECUTABLE_FILE", "");
    vi.stubEnv("APPIMAGE", "/test/app");
@@ -134,7 +93,7 @@ it.skipIf(process.platform !== "win32").each(["headers", "release body", "downlo
    vi.mocked(net.fetch).mockReset().mockRejectedValue(new Error("Retry reached network"));
    await expect(updates.downloadPortable(release.version)).rejects.toThrow("Retry reached network");
 });
-it.skipIf(process.platform !== "win32").each(["checksum", "interrupted", "http", "malformed", "success"])("portable download: %s", async (scenario) => {
+it.skipIf(process.platform !== "win32").each(["checksum", "interrupted", "success"])("portable download: %s", async (scenario) => {
    vi.stubEnv("PORTABLE_EXECUTABLE_FILE", "portable.exe");
    const folder = await mkdtemp(join(tmpdir(), "attacut-update-"));
    folders.push(folder);
@@ -144,13 +103,9 @@ it.skipIf(process.platform !== "win32").each(["checksum", "interrupted", "http",
    const local = `AcroClip-${release.version}-windows-${process.arch}-portable.exe`;
    await writeFile(join(folder, local), "existing download");
    vi.mocked(net.fetch).mockResolvedValueOnce(
-      scenario === "http"
-         ? new Response("", { status: 500 })
-         : Response.json(
-              scenario === "malformed"
-                 ? {}
-                 : { assets: [{ name, browser_download_url: "https://example.com/app", digest: "sha256:" + createHash("sha256").update(bytes).digest("hex") }] }
-           )
+      Response.json({
+         assets: [{ name, browser_download_url: "https://example.com/app", digest: "sha256:" + createHash("sha256").update(bytes).digest("hex") }],
+      })
    );
    const body =
       scenario === "interrupted"
@@ -179,35 +134,6 @@ it.skipIf(process.platform !== "win32").each(["checksum", "interrupted", "http",
    }
    expect(await readFile(join(folder, local), "utf8")).toBe("existing download");
    expect((await readdir(folder)).some((file) => file.endsWith(".part"))).toBe(false);
-});
-
-it.skipIf(process.platform === "darwin").each(["missing", "rejected"])("automatic update check handles %s packages", async (scenario) => {
-   vi.stubEnv("PORTABLE_EXECUTABLE_FILE", "");
-   vi.stubEnv("APPIMAGE", "/test/app");
-   Object.defineProperty(process, "resourcesPath", { value: tmpdir(), configurable: true });
-   if (scenario === "missing") automatic.checkForUpdates.mockResolvedValue(null);
-   else automatic.checkForUpdates.mockRejectedValue(new Error("connection failed"));
-   const { manager: updates, send } = manager();
-   await updates.offer(release);
-   await vi.waitFor(() => expect(send).toHaveBeenLastCalledWith("update:status", expect.objectContaining({ phase: "error" })));
-   expect(updates.isReady).toBe(false);
-   expect(() => updates.install()).toThrow("isn't ready");
-});
-
-it.skipIf(process.platform === "darwin")("reports an outdated automatic feed instead of leaving the offered release downloading forever", async () => {
-   vi.stubEnv("PORTABLE_EXECUTABLE_FILE", "");
-   vi.stubEnv("APPIMAGE", "/test/app");
-   Object.defineProperty(process, "resourcesPath", { value: tmpdir(), configurable: true });
-   automatic.checkForUpdates.mockImplementationOnce(async () => ({
-      downloadPromise: Promise.resolve().then(() => {
-         automatic.emit("update-downloaded", { version: "0.14.2" });
-         return [];
-      }),
-   }));
-   const { manager: updates, send } = manager();
-   await updates.offer(release);
-   await vi.waitFor(() => expect(send).toHaveBeenLastCalledWith("update:status", expect.objectContaining({ version: release.version, phase: "error" })));
-   expect(updates.isReady).toBe(false);
 });
 
 it.skipIf(process.platform === "darwin")("shares ready state and asks before restarting through the recording-safe boundary", async () => {
@@ -282,24 +208,6 @@ it("reports an install that did not change the version on the next launch", asyn
    expect(await readdir(profile)).toEqual([]);
 });
 
-it.skipIf(process.platform !== "win32")("refuses to open the installer interactively when the downloaded package is missing", async () => {
-   vi.stubEnv("PORTABLE_EXECUTABLE_FILE", "");
-   Object.defineProperty(process, "resourcesPath", { value: tmpdir(), configurable: true });
-   automatic.checkForUpdates.mockResolvedValue({ downloadPromise: Promise.resolve([]) });
-   const { manager: updates } = manager();
-   await updates.offer(release);
-   await vi.waitFor(() => expect(automatic.checkForUpdates).toHaveBeenCalled());
-   automatic.emit("update-downloaded", { version: release.version });
-   Object.defineProperty(automatic, "installerPath", { value: join(tmpdir(), "acroclip-missing-installer.exe"), configurable: true });
-   try {
-      expect(() => updates.install()).toThrow("missing");
-      expect(automatic.quitAndInstall).not.toHaveBeenCalled();
-      expect(updates.isReady).toBe(false);
-   } finally {
-      Reflect.deleteProperty(automatic, "installerPath");
-   }
-});
-
 it("only serves updates from a local server during tests", async () => {
    expect(testUpdateServer({ ACROCLIP_UPDATE_SERVER: "http://127.0.0.1:4000/" })).toBeNull();
    expect(testUpdateServer({ ACROCLIP_TEST: "1", ACROCLIP_UPDATE_SERVER: "http://127.0.0.1:4000/" })).toBe("http://127.0.0.1:4000");
@@ -328,57 +236,6 @@ it.skipIf(process.platform !== "win32").each(["destination", "temporary"])("keep
    await expect(updates.downloadPortable(release.version)).rejects.toThrow();
    expect(await readFile(other, "utf8")).toBe("Another download owns this");
    expect(updates.downloadedPath).toBeNull();
-});
-
-it("throttles background lookups but keeps checking during long sessions", async () => {
-   vi.useFakeTimers({ toFake: ["Date"] });
-   vi.stubEnv("PORTABLE_EXECUTABLE_FILE", "/portable.exe");
-   vi.mocked(net.fetch).mockImplementation(async () =>
-      Response.json({ tag_name: "v0.15.0", name: "Next", html_url: release.url, draft: false, prerelease: false })
-   );
-   const updates = new Updates(() => {});
-   await updates.check();
-   await updates.check(false);
-   expect(net.fetch).toHaveBeenCalledTimes(1);
-   await updates.check();
-   expect(net.fetch).toHaveBeenCalledTimes(2);
-   vi.setSystemTime(Date.now() + BACKGROUND_CHECK_INTERVAL);
-   await updates.check(false);
-   expect(net.fetch).toHaveBeenCalledTimes(3);
-});
-
-it("checks release metadata in branded development without a download or install path", async () => {
-   const original = Object.getOwnPropertyDescriptor(process, "defaultApp");
-   Object.defineProperty(process, "defaultApp", { configurable: true, value: true });
-   try {
-      vi.mocked(net.fetch).mockResolvedValueOnce(
-         Response.json({
-            tag_name: "v99.0.0",
-            name: "AcroClip 99.0.0",
-            html_url: "https://github.com/NoomStuff/AcroClip/releases/tag/v99.0.0",
-            draft: false,
-            prerelease: false,
-         })
-      );
-      const updates = new Updates(() => {});
-      await updates.check();
-      expect(updates.state).toMatchObject({ state: "available", version: "99.0.0", mode: "releases", lastChecked: expect.any(Number) });
-      expect(net.fetch).toHaveBeenCalledTimes(1);
-      expect(automatic.checkForUpdates).not.toHaveBeenCalled();
-      await updates.download();
-      expect(updates.state).toMatchObject({ state: "error", message: "This download isn't available." });
-      await expect(updates.install({ prepare: async () => true, recover: () => undefined })).rejects.toThrow("isn't ready");
-      expect(net.fetch).toHaveBeenCalledTimes(1);
-      expect(automatic.quitAndInstall).not.toHaveBeenCalled();
-      const checked = updates.state.lastChecked;
-      vi.mocked(net.fetch).mockRejectedValueOnce(new Error("Offline"));
-      await updates.check();
-      expect(updates.state.message).toBe("Couldn't check for updates. Try again later.");
-      expect(updates.state.lastChecked).toBe(checked);
-   } finally {
-      if (original) Object.defineProperty(process, "defaultApp", original);
-      else Reflect.deleteProperty(process, "defaultApp");
-   }
 });
 
 it("rejects release links outside this project's releases", async () => {

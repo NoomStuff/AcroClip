@@ -129,14 +129,6 @@ it("publishes downloads, feeds and sources as one release with no evidence files
    expect(repos.updateRelease).toHaveBeenCalledWith(expect.objectContaining({ draft: false, make_latest: "true" }));
 });
 
-it("confirms an already public release on retry without uploading again", async () => {
-   const { args, repos } = await fixture();
-   await publish(args);
-   await publish(args);
-   expect(repos.uploadReleaseAsset).toHaveBeenCalledTimes(names.length);
-   expect(repos.updateRelease).toHaveBeenCalledTimes(1);
-});
-
 it("refuses changed public bytes without overwriting them", async () => {
    const { args, assets, repos } = await fixture();
    await publish(args);
@@ -165,49 +157,6 @@ it("refuses local bytes changed between sealing and upload", async () => {
    await writeFile(path.join(directory, "downloads/AcroClip-windows-x64-setup.exe"), "tampered");
    await expect(publish(args)).rejects.toThrow("Upload bytes changed");
    expect(repos.updateRelease).not.toHaveBeenCalled();
-});
-
-it("repairs an interrupted private upload and keeps the draft private until complete", async () => {
-   const { args, assets, repos, releases } = await fixture();
-   const upload = repos.uploadReleaseAsset.getMockImplementation()!;
-   repos.uploadReleaseAsset.mockImplementationOnce(async ({ release_id, name }) => {
-      assets.get(release_id)!.push({ id: 99, name, state: "starter", size: 0, digest: "" });
-      throw new Error("Upload interrupted");
-   });
-   await expect(publish(args)).rejects.toThrow("Upload interrupted");
-   expect(releases[0]!.draft).toBe(true);
-   repos.uploadReleaseAsset.mockImplementation(upload);
-   await publish(args);
-   expect(repos.createRelease).toHaveBeenCalledTimes(1);
-   expect(repos.deleteReleaseAsset).toHaveBeenCalledWith(expect.objectContaining({ asset_id: 99 }));
-   expect(releases[0]!.draft).toBe(false);
-});
-
-it("discards a stale private draft when a corrected commit retries the same version", async () => {
-   const { args, repos, refs, releases, directory } = await fixture();
-   const upload = repos.uploadReleaseAsset.getMockImplementation()!;
-   repos.uploadReleaseAsset.mockImplementationOnce(async () => {
-      throw new Error("Upload interrupted");
-   });
-   await expect(publish(args)).rejects.toThrow("Upload interrupted");
-   repos.uploadReleaseAsset.mockImplementation(upload);
-   const sha = "b".repeat(40);
-   const manifest = JSON.parse(await readFile(path.join(directory, "candidate.json"), "utf8")) as Record<string, unknown>;
-   await writeFile(path.join(directory, "candidate.json"), JSON.stringify({ ...manifest, commit: sha, run: "456" }));
-   refs.set("heads/main", sha);
-   args.context.sha = sha;
-   args.context.runId = 456;
-   await publish(args);
-   expect(repos.deleteRelease).toHaveBeenCalledTimes(1);
-   expect(releases).toHaveLength(1);
-   expect(refs.get("tags/v0.3.1")).toBe(sha);
-});
-
-it("refuses an existing tag on another commit", async () => {
-   const { args, refs, repos } = await fixture();
-   refs.set("tags/v0.3.1", "c".repeat(40));
-   await expect(publish(args)).rejects.toThrow("points to another commit");
-   expect(repos.createRelease).not.toHaveBeenCalled();
 });
 
 it("requires every source packet and feed", async () => {

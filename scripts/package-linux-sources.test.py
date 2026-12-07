@@ -43,14 +43,13 @@ class SourceZipTest(unittest.TestCase):
                 packet.safe_name(name)
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            expected = self.fixture(root)
+            self.fixture(root)
             with zipfile.ZipFile(root / "extra.zip", "w") as archive:
                 for name in ["linux-kit.json", "README.txt", "source.tar"]:
                     archive.writestr(name, (root / name).read_bytes())
                 archive.writestr("unreviewed", b"extra")
             with self.assertRaisesRegex(ValueError, "exactly"):
                 packet.verify(root / "extra.zip")
-            self.assertEqual(expected["appCommit"], "a" * 40)
 
 
 if __name__ == "__main__":

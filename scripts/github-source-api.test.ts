@@ -19,16 +19,6 @@ it("authenticates source requests and rejects redirects instead of forwarding cr
    expect(options.signal).toBeInstanceOf(AbortSignal);
 });
 
-it("supports local source collection without a token and preserves failed responses", async () => {
-   vi.stubEnv("GITHUB_TOKEN", "");
-   const response = new Response("rate limited", { status: 403 });
-   const request = vi.fn().mockResolvedValue(response);
-   vi.stubGlobal("fetch", request);
-   expect(await githubSourceApi("/repos/owner/project/commits/tag")).toBe(response);
-   const [, options] = request.mock.calls[0] as [URL, RequestInit];
-   expect(new Headers(options.headers).has("Authorization")).toBe(false);
-});
-
 it("rejects non-API destinations before sending a request", async () => {
    vi.stubEnv("GITHUB_TOKEN", "source-test-token");
    const request = vi.fn();

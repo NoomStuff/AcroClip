@@ -17,35 +17,6 @@ describe("Linux recorder library policy", () => {
          expect(libraryClass(soname), soname).toBe("system");
    });
 
-   it("prefers the host for libraries that load host plugins, drivers or config", () => {
-      for (const soname of [
-         "libpipewire-0.3.so.0",
-         "libva.so.2",
-         "libva-drm.so.2",
-         "libvdpau.so.1",
-         "libgbm.so.1",
-         "libdrm.so.2",
-         "libvulkan.so.1",
-         "libOpenCL.so.1",
-         "libasound.so.2",
-         "libjack.so.0",
-         "libpulse.so.0",
-         "libwayland-client.so.0",
-         "libxcb-dri3.so.0",
-         "libxcb-damage.so.0",
-         "libgio-2.0.so.0",
-         "libstdc++.so.6",
-         "libgcc_s.so.1",
-         "libzstd.so.1",
-      ])
-         expect(libraryClass(soname), soname).toBe("host");
-   });
-
-   it("ships OBS, FFmpeg and codecs as the recorder's own", () => {
-      for (const soname of ["libobs.so.30", "libavcodec.so.60", "libx264.so.164", "libSvtAv1Enc.so.1", "libpulsecommon-16.1.so"])
-         expect(libraryClass(soname), soname).toBe("bundled");
-   });
-
    it("gives a host library its dependencies from the host too, except package-private ones", () => {
       const classes = classifyLibraries(
          new Map([

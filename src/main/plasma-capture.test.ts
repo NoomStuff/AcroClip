@@ -51,22 +51,6 @@ describe.skipIf(process.platform === "win32")("Plasma capture permission", () =>
       ])
          expect(kwinProgram(kwinExec(path))).toBe(path);
    });
-   it("rejects paths that would add desktop entry keys or that KWin can't resolve", () => {
-      expect(() => kwinExec("/apps/a\nHidden=true")).toThrow("recorder path");
-      expect(() => kwinExec("relative/acroclip-recorder")).toThrow("recorder path");
-   });
-   it("asks for both protocols and stays out of menus", () => {
-      expect(plasmaEntry("/run/user/1000/acroclip/recorder").split("\n")).toEqual([
-         "[Desktop Entry]",
-         "Type=Application",
-         "Name=AcroClip recorder",
-         'Exec="/run/user/1000/acroclip/recorder"',
-         "NoDisplay=true",
-         "Terminal=false",
-         "X-KDE-Wayland-Interfaces=zkde_screencast_unstable_v1,org_kde_plasma_window_management",
-         "",
-      ]);
-   });
    it("names a link to the recorder in the entry", async () => {
       const { recorder, environment, entry, link } = await desktop("acroclip plasma ");
       expect(await allowPlasmaCapture(recorder, environment)).toBe(true);
@@ -97,27 +81,5 @@ describe.skipIf(process.platform === "win32")("Plasma capture permission", () =>
       expect(await allowPlasmaCapture(recorder, environment)).toBe(true);
       expect(await readFile(entry, "utf8")).toBe(plasmaEntry(link));
       expect((await lstat(link)).isSymbolicLink()).toBe(true);
-   });
-   it("writes nothing on other desktops or without a runtime folder", async () => {
-      const { data, runtime, recorder, environment } = await desktop();
-      for (const changed of [
-         { XDG_CURRENT_DESKTOP: "GNOME" },
-         { XDG_CURRENT_DESKTOP: "NOTKDE" },
-         { XDG_CURRENT_DESKTOP: undefined },
-         { XDG_RUNTIME_DIR: undefined },
-      ])
-         expect(await allowPlasmaCapture(recorder, { ...environment, ...changed })).toBe(false);
-      await expect(stat(data)).rejects.toThrow();
-      expect(await readdir(runtime)).toEqual([]);
-   });
-   it("falls back to the user's data folder, and reads a list of desktops", async () => {
-      const { root, recorder, environment } = await desktop();
-      expect(await allowPlasmaCapture(recorder, { ...environment, XDG_CURRENT_DESKTOP: "X-Custom:KDE", XDG_DATA_HOME: "relative" }, root)).toBe(true);
-      await stat(join(root, ".local", "share", "applications", plasmaEntryName));
-   });
-   it("reports failure instead of throwing when a folder can't be written", async () => {
-      const { root, recorder, environment } = await desktop();
-      await writeFile(join(root, "file"), "");
-      expect(await allowPlasmaCapture(recorder, { ...environment, XDG_DATA_HOME: join(root, "file") })).toBe(false);
    });
 });

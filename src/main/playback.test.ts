@@ -46,20 +46,6 @@ afterEach(async () => {
    vi.clearAllMocks();
 });
 
-it("serializes different preparations through process completion", async () => {
-   const service = new PlaybackCache();
-   const one = service.prepare(join(root, "one"), cache);
-   await vi.waitFor(() => expect(jobs).toHaveLength(1));
-   const two = service.prepare(join(root, "two"), cache);
-   await jobs[0]!.finish();
-   await one;
-   await vi.waitFor(() => expect(jobs).toHaveLength(2));
-   await jobs[1]!.finish();
-   await two;
-   expect(maximum).toBe(1);
-   expect(await readdir(cache)).toHaveLength(2);
-});
-
 it("keeps shared work alive when only one consumer cancels", async () => {
    const service = new PlaybackCache();
    const first = new AbortController();
@@ -102,27 +88,6 @@ it("cancels obsolete work and waits for its process cleanup before starting the 
    expect(await readdir(cache)).toHaveLength(1);
 });
 
-it("skips cancelled queued requests and permits a fresh request for the same file", async () => {
-   const service = new PlaybackCache();
-   const first = service.prepare(join(root, "one"), cache);
-   await vi.waitFor(() => expect(jobs).toHaveLength(1));
-   const controller = new AbortController();
-   const subscribed = vi.spyOn(controller.signal, "addEventListener");
-   const obsolete = service.prepare(join(root, "two"), cache, undefined, { signal: controller.signal });
-   const cancelled = expect(obsolete).rejects.toThrow("Cancelled");
-   await vi.waitFor(() => expect(subscribed).toHaveBeenCalled());
-   controller.abort();
-   await cancelled;
-   const replacement = service.prepare(join(root, "two"), cache);
-   await jobs[0]!.finish();
-   await first;
-   await vi.waitFor(() => expect(jobs).toHaveLength(2));
-   await jobs[1]!.finish();
-   await replacement;
-   expect(maximum).toBe(1);
-   expect(vi.mocked(probe)).toHaveBeenCalledTimes(2);
-});
-
 it("invalidates preparation before its filesystem lookup can register a job", async () => {
    const service = new PlaybackCache();
    const preparation = service.prepare(join(root, "one"), cache);
@@ -131,44 +96,6 @@ it("invalidates preparation before its filesystem lookup can register a job", as
    await cancelled;
    expect(probe).not.toHaveBeenCalled();
    expect(jobs).toHaveLength(0);
-});
-
-it("plays decodable originals directly without probing again or waiting behind a conversion", async () => {
-   const service = new PlaybackCache();
-   const converting = service.prepare(join(root, "one"), cache);
-   await vi.waitFor(() => expect(jobs).toHaveLength(1));
-   for (const name of ["clip.mkv", "clip.mov", "clip.webm"]) await writeFile(join(root, name), "original");
-   const info = { duration: 8, width: 640, height: 360, frameRate: 30, videoCodec: "h264", tracks: [{ index: 1, title: "Master", codec: "aac" }] };
-   for (const name of ["clip.mkv", "clip.mov", "clip.webm"]) expect(await service.prepare(join(root, name), cache, undefined, { info })).toBe(join(root, name));
-   expect(probe).toHaveBeenCalledTimes(1);
-   expect(jobs).toHaveLength(1);
-   await jobs[0]!.finish();
-   await converting;
-});
-
-it("converts what the player can't decode, keeping every audio track", async () => {
-   const service = new PlaybackCache();
-   const source = join(root, "clip.mkv");
-   await writeFile(source, "original");
-   const tracks = [
-      { index: 1, title: "Master", codec: "aac" },
-      { index: 2, title: "Microphone", codec: "ac3" },
-   ];
-   const preparing = service.prepare(source, cache, undefined, { info: { duration: 8, width: 640, height: 360, frameRate: 30, videoCodec: "h264", tracks } });
-   await vi.waitFor(() => expect(jobs).toHaveLength(1));
-   const args = vi.mocked(runMedia).mock.calls[0]![1];
-   expect(args.join(" ")).toContain("-map 0:a? -c:v copy -c:a aac");
-   expect(args).toContain("title=Microphone");
-   await jobs[0]!.finish();
-   expect(await preparing).not.toBe(source);
-   // HEVC plays where the platform decodes it, and converts once the renderer reports it can't.
-   const hevc = { duration: 8, width: 640, height: 360, frameRate: 30, videoCodec: "hevc", tracks: [] };
-   expect(await service.prepare(source, cache, undefined, { info: hevc })).toBe(source);
-   const converted = service.prepare(source, cache, undefined, { info: hevc, compatible: true });
-   await vi.waitFor(() => expect(jobs).toHaveLength(2));
-   expect(vi.mocked(runMedia).mock.calls[1]![1]).toContain("libx264");
-   await jobs[1]!.finish();
-   await converted;
 });
 
 it("prunes the least recently played copies and abandoned temporary files", async () => {

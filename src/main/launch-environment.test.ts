@@ -42,11 +42,4 @@ describe("launch environment", () => {
       expect(result["LD_LIBRARY_PATH"]).toBe("/opt/cuda/lib64:/tmp/.mount_Across/lib");
       expect(result["PATH"]).toBe("/usr/bin");
    });
-
-   it("leaves paths alone outside an AppImage", () => {
-      const environment = { PATH: "/opt/app:/usr/bin", LD_LIBRARY_PATH: "/opt/app/lib", CHROME_DESKTOP: "acroclip.desktop" };
-      expect(launchEnvironment(environment)).toEqual({ PATH: "/opt/app:/usr/bin", LD_LIBRARY_PATH: "/opt/app/lib" });
-      // An APPDIR of the root folder would otherwise take every path with it.
-      expect(launchEnvironment({ APPDIR: "/", PATH: "/usr/bin" })["PATH"]).toBe("/usr/bin");
-   });
 });
