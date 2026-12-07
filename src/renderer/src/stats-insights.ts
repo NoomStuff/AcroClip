@@ -95,8 +95,6 @@ export function statsInsights(summary: StatsSummary, names: InsightNames): Insig
       .sort((a, b) => b.rate - a.rate)[0];
    if (worthy && summary.applications.filter((entry) => entry.captureSeconds >= 1800).length > 1)
       add("worthy", "Most clip-worthy", worthy.entry.name, `${worthy.rate.toFixed(1)} clips per hour played, more than any other game.`);
-   const peak = hourPeak(summary.hours.moments);
-   if (peak !== null && saves.moments >= 5) add("prime", "Prime time", `${String(peak).padStart(2, "0")}:00`, "The hour you save the most clips.");
    if (records.bestDay && records.bestDay.moments > 1)
       add("best-day", "Best day", plural(records.bestDay.moments, "clip"), dateFormat.format(localDate(records.bestDay.date)));
    if (records.quickestFollowUpSeconds !== null)
@@ -117,7 +115,6 @@ export function statsInsights(summary: StatsSummary, names: InsightNames): Insig
    if (records.longestBreakDays !== null && records.longestBreakDays >= 3)
       add("break", "Longest break", plural(records.longestBreakDays, "day"), "Between two days with clips.");
    if (capture.longestSessionSeconds >= 60) add("session", "Longest session", formatDuration(capture.longestSessionSeconds), "Capturing without a break.");
-   if (saves.bufferUse !== null) add("buffer", "Clip length used", percent(saves.bufferUse), "How much of the clip length a save fills, on average.");
    if (library.seconds > 0)
       add("binge", "Watch it all", formatDuration(library.seconds), `Every clip back to back, all ${library.clips.toLocaleString()} of them.`);
    if (library.bytes > 0)
@@ -148,7 +145,6 @@ export function statsInsights(summary: StatsSummary, names: InsightNames): Insig
    if (app.windowSeconds >= 60) add("uptime", "Time in AcroClip", formatDuration(app.windowSeconds), `Across ${plural(app.launches, "launch", "launches")}.`);
    const setting = app.topSettings.map((entry) => ({ ...entry, name: names.setting(entry.key) })).find((entry) => entry.name);
    if (setting?.name && setting.changes > 1) add("tweak", "Most tweaked", setting.name, `Changed ${plural(setting.changes, "time")}.`);
-   if (app.updates.length) add("updates", "Updates", app.updates.length.toLocaleString(), `From ${app.updates[0]!.from} to ${app.updates.at(-1)!.to}.`);
    if (library.oldest !== null) add("since", "Clipping since", monthFormat.format(library.oldest), "Your oldest clip in this collection.");
    return insights;
 }

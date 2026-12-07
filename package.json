@@ -9,6 +9,7 @@
    "author": "NoomStuff",
    "scripts": {
       "dev": "install-electron && bun run build:icons && bun scripts/dev.ts",
+      "dev:demo": "install-electron && bun run build:icons && bun scripts/dev.ts --demo",
       "build": "bun run build:icons && bun run typecheck && electron-vite build",
       "typecheck": "tsc --noEmit",
       "test": "vitest run",

@@ -1,6 +1,24 @@
 import { useEffect, useMemo, useState } from "react";
-import type { CSSProperties } from "react";
-import { ChartNoAxesColumn, Clapperboard, Play } from "lucide-react";
+import type { CSSProperties, ReactNode } from "react";
+import {
+   Archive,
+   CalendarDays,
+   ChartNoAxesColumn,
+   Clapperboard,
+   Gem,
+   Heart,
+   Moon,
+   Play,
+   Repeat,
+   Send,
+   Shuffle,
+   Sparkles,
+   Sunrise,
+   Tags,
+   Trash2,
+   Zap,
+} from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import type { Category, Clip } from "../../shared/types";
 import type { StatsSummary } from "../../shared/stats-summary";
 import { api, describeError } from "./desktop";
@@ -33,6 +51,21 @@ const clipCount = (count: number) => `${count.toLocaleString()} ${count === 1 ? 
 const metricText = (metric: Metric, value: number) => (metric === "moments" ? clipCount(value) : formatDuration(value));
 const cellDate = new Intl.DateTimeFormat(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric" });
 const monthName = new Intl.DateTimeFormat(undefined, { month: "short" });
+const factLimit = 7;
+const traitIcons: Record<string, LucideIcon> = {
+   night: Moon,
+   morning: Sunrise,
+   weekend: CalendarDays,
+   trigger: Zap,
+   picky: Gem,
+   rewatcher: Repeat,
+   loyal: Heart,
+   variety: Shuffle,
+   archivist: Archive,
+   tidy: Trash2,
+   curator: Tags,
+   sharer: Send,
+};
 const settingNames: Record<string, string> = Object.fromEntries(Object.entries(settingCopy).map(([key, copy]) => [key, copy.label]));
 
 export interface StatsState {
@@ -105,106 +138,122 @@ export function Stats({
                {summary && data && !empty && (
                   <>
                      <Headline summary={summary} />
-                     {traits.length > 0 && (
-                        <section className="stats-profile" aria-label="Your clipping style">
-                           <div className="stats-profile-main">
-                              <span>You're a</span>
-                              <h2>{traits[0]!.title}</h2>
-                              <p>{traits[0]!.detail}</p>
-                           </div>
-                           {traits.slice(1, 4).map((trait) => (
-                              <div key={trait.id} className="stats-profile-extra">
-                                 <h3>{trait.title}</h3>
-                                 <p>{trait.detail}</p>
+                     <div className="stats-columns">
+                        <div className="stats-column">
+                           <section className="stats-panel stats-activity">
+                              <PanelHeading title="Activity">
+                                 <span>{clipCount(data.year.saves.moments)} in the last year</span>
+                              </PanelHeading>
+                              <Heatmap days={data.year.days} />
+                           </section>
+                           <section className="stats-panel stats-rhythm">
+                              <PanelHeading title="When you clip">
+                                 <Segmented
+                                    compact
+                                    label="Measure"
+                                    value={metric}
+                                    values={[
+                                       { value: "moments", label: "Clips" },
+                                       { value: "captureSeconds", label: "Capture time" },
+                                    ]}
+                                    onChange={setMetric}
+                                 />
+                              </PanelHeading>
+                              <div className="stats-rhythm-charts">
+                                 <BarChart
+                                    label="By hour"
+                                    metric={metric}
+                                    values={summary.hours[metric]}
+                                    names={summary.hours[metric].map((_, hour) => `${pad(hour)}:00`)}
+                                    ticks={[0, 6, 12, 18].map((hour) => ({ index: hour, label: `${pad(hour)}:00` }))}
+                                 />
+                                 <BarChart
+                                    label="By day"
+                                    metric={metric}
+                                    values={weekdayOrder.map((day) => summary.weekdays[metric][day]!)}
+                                    names={weekdayOrder.map((day) => weekdayNames[day]!)}
+                                    ticks={weekdayOrder.map((day, index) => ({ index, label: weekdayNames[day]! }))}
+                                 />
                               </div>
-                           ))}
-                        </section>
-                     )}
-                     <section className="stats-section">
-                        <h2>Activity</h2>
-                        <Heatmap days={data.year.days} />
-                        <p className="stats-caption">
-                           {data.year.streaks.current > 0
-                              ? `${data.year.streaks.current}-day streak going. `
-                              : data.year.streaks.longest > 1
-                                ? `Longest streak this year: ${data.year.streaks.longest} days. `
-                                : ""}
-                           {clipCount(data.year.saves.moments)} in the last year.
-                        </p>
-                     </section>
-                     <section className="stats-section">
-                        <div className="stats-section-heading">
-                           <h2>When you clip</h2>
-                           <Segmented
-                              compact
-                              label="Measure"
-                              value={metric}
-                              values={[
-                                 { value: "moments", label: "Clips" },
-                                 { value: "captureSeconds", label: "Capture time" },
-                              ]}
-                              onChange={setMetric}
-                           />
-                        </div>
-                        <div className="stats-rhythm">
-                           <BarChart
-                              label="By hour"
-                              metric={metric}
-                              values={summary.hours[metric]}
-                              names={summary.hours[metric].map((_, hour) => `${pad(hour)}:00`)}
-                              ticks={[0, 6, 12, 18].map((hour) => ({ index: hour, label: `${pad(hour)}:00` }))}
-                           />
-                           <BarChart
-                              label="By day"
-                              metric={metric}
-                              values={weekdayOrder.map((day) => summary.weekdays[metric][day]!)}
-                              names={weekdayOrder.map((day) => weekdayNames[day]!)}
-                              ticks={weekdayOrder.map((day, index) => ({ index, label: weekdayNames[day]! }))}
-                           />
-                        </div>
-                     </section>
-                     <Games summary={summary} icons={state.applicationIcons} />
-                     <TopClips summary={summary} clips={clipById} openClip={openClip} />
-                     {insights.length > 0 && (
-                        <section className="stats-section">
-                           <h2>Fun facts</h2>
-                           <dl className="stats-facts">
-                              {(allFacts ? insights : insights.slice(0, 12)).map((insight) => (
-                                 <div key={insight.id} className="stats-fact">
-                                    <dt>{insight.label}</dt>
-                                    <dd className="stats-fact-value" data-tooltip={insight.value} data-tooltip-overflow="">
-                                       {insight.value}
-                                    </dd>
-                                    <dd className="stats-fact-detail">{insight.detail}</dd>
-                                 </div>
-                              ))}
-                           </dl>
-                           {insights.length > 12 && (
-                              <Button className="stats-more" onClick={() => setAllFacts((value) => !value)}>
-                                 {allFacts ? "Show fewer" : `Show all ${insights.length}`}
-                              </Button>
+                           </section>
+                           <TopClips summary={summary} clips={clipById} openClip={openClip} />
+                           {months.length > 1 && (
+                              <section className="stats-panel stats-months">
+                                 <PanelHeading title="Clips per month" />
+                                 <BarChart
+                                    label="Clips per month"
+                                    caption={false}
+                                    metric="moments"
+                                    values={months.map((entry) => entry.clips)}
+                                    names={months.map((entry) => entry.name)}
+                                    ticks={months.flatMap((entry, index) =>
+                                       months.length <= 12 || index === 0 || entry.date.getMonth() === 0
+                                          ? [{ index, label: entry.date.getMonth() === 0 ? String(entry.date.getFullYear()) : monthName.format(entry.date) }]
+                                          : []
+                                    )}
+                                 />
+                              </section>
                            )}
-                        </section>
-                     )}
-                     {months.length > 1 && (
-                        <section className="stats-section">
-                           <h2>Library over time</h2>
-                           <BarChart
-                              label="Clips per month"
-                              metric="moments"
-                              values={months.map((entry) => entry.clips)}
-                              names={months.map((entry) => entry.name)}
-                              ticks={months.flatMap((entry, index) =>
-                                 index === 0 || entry.date.getMonth() === 0 ? [{ index, label: String(entry.date.getFullYear()) }] : []
-                              )}
-                              wide
-                           />
-                        </section>
-                     )}
+                        </div>
+                        <div className="stats-column stats-side">
+                           {traits.length > 0 && (
+                              <section className="stats-panel stats-style">
+                                 <PanelHeading title="Your style" />
+                                 <ul className="stats-traits">
+                                    {traits.slice(0, 4).map((trait) => {
+                                       const Icon = traitIcons[trait.id] ?? Sparkles;
+                                       return (
+                                          <li key={trait.id}>
+                                             <span className="stats-trait-icon" aria-hidden="true">
+                                                <Icon size={17} />
+                                             </span>
+                                             <span className="stats-trait-text">
+                                                <strong>{trait.title}</strong>
+                                                <span>{trait.detail}</span>
+                                             </span>
+                                          </li>
+                                       );
+                                    })}
+                                 </ul>
+                              </section>
+                           )}
+                           <Games summary={summary} icons={state.applicationIcons} />
+                           {insights.length > 0 && (
+                              <section className="stats-panel stats-highlights">
+                                 <PanelHeading title="Highlights" />
+                                 <dl className="stats-facts">
+                                    {(allFacts ? insights : insights.slice(0, factLimit)).map((insight) => (
+                                       <div key={insight.id} className="stats-fact">
+                                          <dt>{insight.label}</dt>
+                                          <dd className="stats-fact-value" data-tooltip={insight.value} data-tooltip-overflow="">
+                                             {insight.value}
+                                          </dd>
+                                          <dd className="stats-fact-detail">{insight.detail}</dd>
+                                       </div>
+                                    ))}
+                                 </dl>
+                                 {insights.length > factLimit && (
+                                    <button className="stats-more" onClick={() => setAllFacts((value) => !value)}>
+                                       {allFacts ? "Show fewer" : `Show ${insights.length - factLimit} more`}
+                                    </button>
+                                 )}
+                              </section>
+                           )}
+                        </div>
+                     </div>
                   </>
                )}
             </div>
          </div>
+      </div>
+   );
+}
+
+function PanelHeading({ title, children }: { title: string; children?: ReactNode }) {
+   return (
+      <div className="stats-panel-heading">
+         <h2>{title}</h2>
+         {children}
       </div>
    );
 }
@@ -244,9 +293,9 @@ function Headline({ summary }: { summary: StatsSummary }) {
       },
    ];
    return (
-      <section className="stats-headline" aria-label="Totals">
-         {figures.map((figure, index) => (
-            <div key={figure.label} className="stats-figure" style={{ "--index": index } as CSSProperties}>
+      <section className="stats-panel stats-headline" aria-label="Totals">
+         {figures.map((figure) => (
+            <div key={figure.label} className="stats-figure">
                <span>{figure.label}</span>
                <strong>{figure.value}</strong>
                <small>{figure.detail}</small>
@@ -328,23 +377,26 @@ function BarChart({
    values,
    names,
    ticks,
-   wide = false,
+   caption = true,
 }: {
    label: string;
    metric: Metric;
    values: number[];
    names: string[];
    ticks: Array<{ index: number; label: string }>;
-   wide?: boolean;
+   /** Off when the panel heading already names the chart. */
+   caption?: boolean;
 }) {
    const max = Math.max(...values);
    const peak = hourPeak(values);
    return (
-      <figure className="stats-bars" data-wide={wide || undefined}>
-         <figcaption>
-            {label}
-            {peak !== null && <span>Peak {names[peak]}</span>}
-         </figcaption>
+      <figure className="stats-bars">
+         {caption && (
+            <figcaption>
+               {label}
+               {peak !== null && <span>Most at {names[peak]}</span>}
+            </figcaption>
+         )}
          <div
             className="stats-bars-plot"
             role="img"
@@ -382,37 +434,31 @@ function Games({ summary, icons }: { summary: StatsSummary; icons: Record<string
            key: entry.key,
            name: entry.name,
            value: entry.moments,
-           detail: [clipCount(entry.moments), entry.captureSeconds ? `${formatDuration(entry.captureSeconds)} captured` : ""].filter(Boolean).join(" · "),
+           detail: entry.captureSeconds ? `${formatDuration(entry.captureSeconds)} captured` : undefined,
         }))
-      : summary.library.applications.map((entry) => ({
-           key: entry.key,
-           name: entry.name,
-           value: entry.clips,
-           detail: `${clipCount(entry.clips)} in your library`,
-        }));
+      : summary.library.applications.map((entry) => ({ key: entry.key, name: entry.name, value: entry.clips, detail: "In your library" }));
    if (!rows.length) return null;
    const max = Math.max(1, ...rows.map((row) => row.value));
-   const shown = all ? rows : rows.slice(0, 6);
+   const shown = all ? rows : rows.slice(0, 5);
    return (
-      <section className="stats-section">
-         <h2>Games</h2>
+      <section className="stats-panel">
+         <PanelHeading title="Games" />
          <ol className="stats-games">
             {shown.map((row, index) => (
-               <li key={row.key} style={{ "--fill": row.value / max, "--index": index } as CSSProperties}>
-                  <span className="stats-rank">{index + 1}</span>
+               <li key={row.key} style={{ "--fill": row.value / max, "--index": index } as CSSProperties} data-tooltip={row.detail}>
                   <ApplicationIcon src={icons[row.key]} size={22} />
                   <span className="stats-game-name" data-tooltip={row.name} data-tooltip-overflow="">
                      {row.name}
                   </span>
-                  <span className="stats-game-detail">{row.detail}</span>
+                  <span className="stats-game-count">{clipCount(row.value)}</span>
                   <span className="stats-game-bar" aria-hidden="true" />
                </li>
             ))}
          </ol>
-         {rows.length > 6 && (
-            <Button className="stats-more" onClick={() => setAll((value) => !value)}>
-               {all ? "Show fewer" : `Show all ${rows.length}`}
-            </Button>
+         {rows.length > 5 && (
+            <button className="stats-more" onClick={() => setAll((value) => !value)}>
+               {all ? "Show fewer" : `Show ${rows.length - 5} more`}
+            </button>
          )}
       </section>
    );
@@ -433,17 +479,16 @@ function TopClips({
    });
    if (!top.length) return null;
    return (
-      <section className="stats-section">
-         <h2>Most watched</h2>
+      <section className="stats-panel">
+         <PanelHeading title="Most watched" />
          <ol className="stats-clips">
-            {top.slice(0, 5).map(({ entry, clip }, index) => (
+            {top.slice(0, 5).map(({ entry, clip }) => (
                <li key={clip.id}>
                   <button
                      className="stats-clip"
                      onClick={() => openClip(clip, undefined, entry.replayPeak === null ? undefined : { play: Math.max(0, entry.replayPeak - 2) })}
                      data-tooltip={entry.replayPeak === null ? "Play" : `Play from ${formatTime(Math.max(0, entry.replayPeak - 2))}`}
                   >
-                     <span className="stats-rank">{index + 1}</span>
                      <span className="stats-clip-thumbnail">
                         {clip.thumbnail ? <img src={clip.thumbnail} alt="" draggable={false} /> : <Clapperboard size={20} aria-hidden="true" />}
                         <Play size={18} className="stats-clip-play" aria-hidden="true" />
