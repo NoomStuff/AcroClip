@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { resolve, join } from "node:path";
+import { basename, resolve, join } from "node:path";
+import type { ClipTag } from "../shared/clip-tag";
 import { mkdir, symlink, mkdtemp, rm, writeFile, readFile, stat, realpath, rename } from "node:fs/promises";
 import os from "node:os";
 import { CollectionService, withinRoot } from "./collection";
@@ -13,6 +14,8 @@ const io = vi.hoisted(() => ({
    writes: 0,
    exported: [] as string[],
    beforeProbe: undefined as (() => Promise<void>) | undefined,
+   /** The AcroClip tag each file name carries. */
+   tags: new Map<string, ClipTag>(),
 }));
 vi.mock("node:fs/promises", async (original) => {
    const fs = await original<typeof fileOperations>();
@@ -29,9 +32,10 @@ vi.mock("./media", async (original) => {
    const media = await original<typeof mediaOperations>();
    return {
       ...media,
-      probe: async () => {
+      probe: async (path: string) => {
          await io.beforeProbe?.();
-         return { duration: 10, width: 640, height: 360, frameRate: 30, videoCodec: "h264", tracks: [] };
+         const tag = io.tags.get(basename(path));
+         return { duration: 10, width: 640, height: 360, frameRate: 30, videoCodec: "h264", tracks: [], ...(tag ? { tag } : {}) };
       },
       runMedia: async (_name: string, args: string[]) => {
          await writeFile(args.at(-1)!, "fixture thumbnail");
@@ -53,6 +57,29 @@ async function temporaryDirectory(prefix: string): Promise<string> {
 }
 
 describe("collection folder operations", () => {
+   it("copies capture details from a clip's tag, and guesses them only for AcroClip's own clips", async () => {
+      const root = await temporaryDirectory("acroclip-capture-details-");
+      try {
+         io.tags.set("Tagged.mp4", { version: 1, source: "Valorant", mode: "app", screen: "Screen 2", trigger: "tray" });
+         await writeFile(join(root, "Tagged.mp4"), "tagged");
+         await writeFile(join(root, "Foreign.mp4"), "foreign");
+         const service = new CollectionService({ assumeCapture: () => ({ mode: "screen", screen: "Screen 1" }) });
+         await service.open(root);
+         await writeFile(join(root, "Ours.mp4"), "ours");
+         await service.registerRecording(join(root, "Ours.mp4"), "Desktop");
+         const capture = (name: string) => service.clips.find((clip) => clip.name === name)?.capture;
+         expect(capture("Tagged")).toEqual({ mode: "app", screen: "Screen 2", trigger: "tray" });
+         expect(capture("Ours")).toEqual({ mode: "screen", screen: "Screen 1" });
+         expect(capture("Foreign")).toBeUndefined();
+         // The guess is stored once, so a different setup later doesn't relabel the clip.
+         const reopened = new CollectionService({ assumeCapture: () => ({ mode: "auto", screen: "Screen 3" }) });
+         await reopened.open(root);
+         expect(reopened.clips.find((clip) => clip.name === "Ours")?.capture).toEqual({ mode: "screen", screen: "Screen 1" });
+      } finally {
+         io.tags.clear();
+         await rm(root, { recursive: true, force: true });
+      }
+   });
    it("takes a new name from a file renamed outside the app, and keeps the clip", async () => {
       const root = await temporaryDirectory("acroclip-outside-rename-");
       try {

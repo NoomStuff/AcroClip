@@ -1,6 +1,7 @@
 import type { AudioFilter } from "./audio-filters";
 import type { ShortcutBindings } from "./shortcuts";
 import type { ViewEvent } from "./stats-log";
+import type { SaveTrigger } from "./stats";
 import type { StatsSummary } from "./stats-summary";
 import type { RendererError } from "./diagnostics";
 import type { HistoryParts, PreferenceResetParts, ResetPart } from "./maintenance";
@@ -214,6 +215,14 @@ export interface Clip {
    mergedFrom?: number;
    // Opened in the player, or older than view tracking.
    watched?: boolean;
+   capture?: CaptureDetails;
+}
+/** How a clip was captured: from the tag in its file, or a guess for AcroClip's clips saved before tags held it. */
+export interface CaptureDetails {
+   mode: SourceKind;
+   /** The monitor the footage showed, such as "Screen 2". */
+   screen?: string;
+   trigger?: SaveTrigger;
 }
 export interface Category {
    icon?: string | undefined;

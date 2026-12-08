@@ -190,15 +190,18 @@ export interface CaptureAssumption {
 }
 
 /**
- * Fills in the capture mode and monitor that captures and saves logged before they were recorded. It's a
- * naive guess from the setup in use now: auto if that's selected, else screen, the most common choice.
- * A save can't tell for itself: a desktop clip credited to a game logs the game's name like an app capture.
+ * Fills in the capture mode and monitor that captures and saves logged before they were recorded. A save
+ * whose clip is still around takes them from the clip. Otherwise it's a naive guess from the setup in use
+ * now: auto if that's selected, else screen, the most common choice. A save can't tell for itself: a
+ * desktop clip credited to a game logs the game's name like an app capture.
  * Only AcroClip's own events are filled, so clips from elsewhere never get a monitor or mode.
  */
-function assumeCapture(event: StatsEvent, assume: CaptureAssumption | undefined): StatsEvent {
-   if (!assume || (event.type !== "save" && event.type !== "capture")) return event;
-   const screen = event.screen ?? assume.screen;
-   return { ...event, mode: event.mode ?? (assume.auto ? "auto" : "screen"), ...(screen ? { screen } : {}) };
+function assumeCapture(event: StatsEvent, assume: CaptureAssumption | undefined, clips: Map<string, Clip>): StatsEvent {
+   if (event.type !== "save" && event.type !== "capture") return event;
+   const known = event.type === "save" ? clips.get(event.clipId)?.capture : undefined;
+   const screen = event.screen ?? known?.screen ?? assume?.screen;
+   const mode = event.mode ?? known?.mode ?? (assume ? (assume.auto ? "auto" : "screen") : undefined);
+   return { ...event, ...(mode ? { mode } : {}), ...(screen ? { screen } : {}) };
 }
 
 const pad = (value: number) => String(value).padStart(2, "0");
@@ -236,11 +239,11 @@ const countBy = <K extends string>(keys: readonly K[]) => Object.fromEntries(key
 export function summarizeStats(events: StatsEvent[], clips: Clip[], options: SummaryOptions = {}): StatsSummary {
    const now = options.now ?? Date.now();
    const from = options.from;
+   const clipById = new Map(clips.map((clip) => [clip.id, clip]));
    const inRange = events
       .filter((event) => (from === undefined || event.at >= from) && event.at <= now)
-      .map((event) => assumeCapture(event, options.assume))
+      .map((event) => assumeCapture(event, options.assume, clipById))
       .sort((a, b) => a.at - b.at);
-   const clipById = new Map(clips.map((clip) => [clip.id, clip]));
    const days = new Map<string, DayStats>();
    const day = (at: number) => {
       const key = dayKey(at);

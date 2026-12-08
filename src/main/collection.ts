@@ -7,7 +7,8 @@ import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } 
 import { pathToFileURL } from "node:url";
 import { z } from "zod";
 import { storeApplicationArtwork, readApplicationArtwork } from "./application-icons";
-import type { ApplicationArtwork } from "../shared/types";
+import type { ApplicationArtwork, CaptureDetails } from "../shared/types";
+import { saveTriggers } from "../shared/stats";
 import type { Category, Clip, FolderContents, Job, Shareable } from "../shared/types";
 import { collectionFolder, folderContents, folderName } from "./collection-folders";
 import { normalizeApplicationLabel } from "./application-identity";
@@ -85,6 +86,11 @@ const clipSchema = fileSchema.extend({
    sharedAt: z.number().optional(),
    // How many saved clips this file combines.
    mergedFrom: z.number().int().min(2).optional(),
+   // A copy of the capture details in the file's tag, which wins whenever the file has them.
+   capture: z
+      .object({ mode: z.enum(["screen", "app", "auto"]), screen: z.string().max(256).optional(), trigger: z.enum(saveTriggers).optional() })
+      .optional()
+      .catch(undefined),
 });
 const metadataSchema = z
    .object({
@@ -150,9 +156,23 @@ function clipRecord(
       tracks: info?.tracks ?? [],
       categories: [...stored.categories],
       ...(stored.mergedFrom ? { mergedFrom: stored.mergedFrom } : {}),
+      ...(stored.capture ? { capture: captureDetails(stored.capture) } : {}),
       watched: stored.viewedAt !== undefined || (viewsTrackedSince !== undefined && stored.createdAt < viewsTrackedSince),
       ...files,
    };
+}
+
+/** Capture details without empty fields, as the clip type wants them. */
+function captureDetails({
+   mode,
+   screen,
+   trigger,
+}: {
+   mode: CaptureDetails["mode"];
+   screen?: string | undefined;
+   trigger?: CaptureDetails["trigger"] | undefined;
+}): CaptureDetails {
+   return { mode, ...(screen ? { screen } : {}), ...(trigger ? { trigger } : {}) };
 }
 
 export type MergeOutcome = { merged: true; duration: number; size: number; previousKept: boolean } | { merged: false; reason: string };
@@ -204,6 +224,8 @@ export interface CollectionOptions {
    shareableThreads?: () => number;
    /** Prepare hover strips for the whole library after scans. The app turns this on; tests don't. */
    backgroundStrips?: boolean;
+   /** The capture setup now, stored once as a guess on AcroClip's own clips that predate capture details. */
+   assumeCapture?: () => CaptureDetails | undefined;
 }
 export class CollectionService {
    root = "";
@@ -1292,6 +1314,13 @@ export class CollectionService {
                stored.preview = { stamp: fileStamp(fileStat), size: Number(fileStat.size), info };
                const recordingSource = this.registeringSources.get(normal(actual));
                if (recordingSource !== undefined) stored.source = recordingSource;
+               // The tag is the record of how a clip was captured, so it wins. AcroClip's own older clips,
+               // known by a tag or a source it set, get a one-time guess. A video from elsewhere gets none.
+               if (tag?.mode) stored.capture = captureDetails({ ...tag, mode: tag.mode });
+               else if (!stored.capture && (tag || stored.source !== "Unknown")) {
+                  const guess = this.options.assumeCapture?.();
+                  if (guess) stored.capture = guess;
+               }
                result.push(
                   clipRecord(
                      stored,

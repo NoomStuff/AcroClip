@@ -215,6 +215,11 @@ const collections = new CollectionService({
    thumbnailConcurrency: () => libraryWork(),
    shareableThreads: () => shareableThreads({ background: activity.background, processors: availableParallelism() }),
    backgroundStrips: true,
+   // Until the monitors are listed there's no guess, so a scan at startup doesn't store one without its screen.
+   assumeCapture: () => {
+      const screen = currentScreen();
+      return screen ? { mode: preferences.sourceKind === "auto" ? "auto" : "screen", screen } : undefined;
+   },
    onChange: () => emitState(),
    onJob: (job) => {
       // A shareable asked for in the library answers there; one made after a hotkey save needs the banner.
@@ -410,6 +415,12 @@ function footageScreen(footage: ReturnType<typeof bufferedCaptureSource>): strin
          .finally(() => (locatingWindow = false));
    }
    return known?.screen;
+}
+/** The monitor selected for capture, or the primary one: the guess for captures that didn't record theirs. */
+function currentScreen(): string | undefined {
+   const screens = captureSources.cached.filter((source) => source.kind === "screen");
+   const selected = preferences.sourceKind === "screen" ? screens.find((source) => source.id === preferences.sourceId) : undefined;
+   return (selected ?? screens.find((source) => source.displayId === String(screen.getPrimaryDisplay().id)))?.name;
 }
 function trackCaptureSession(current: RecorderState) {
    if (current.state === "recording") {
@@ -2225,13 +2236,10 @@ function registerIPC() {
       const since = z.number().int().min(0).optional().parse(from);
       const events = collections.root ? await stats.read(collections.root) : [];
       // Older logs don't say which monitor or capture mode a save used; the setup in use now is the guess.
-      const screens = captureSources.cached.filter((source) => source.kind === "screen");
-      const current =
-         (preferences.sourceKind === "screen" && screens.find((source) => source.id === preferences.sourceId)) ||
-         screens.find((source) => source.displayId === String(screen.getPrimaryDisplay().id));
+      const current = currentScreen();
       return summarizeStats(events, collections.clips, {
          ...(since === undefined ? {} : { from: since }),
-         assume: { auto: preferences.sourceKind === "auto", ...(current ? { screen: current.name } : {}) },
+         assume: { auto: preferences.sourceKind === "auto", ...(current ? { screen: current } : {}) },
       });
    });
    handle("diagnostics-error", (value) => {
