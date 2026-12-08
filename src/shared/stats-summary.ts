@@ -1,3 +1,4 @@
+import { isGameLabel } from "./application-label";
 import { saveTriggers, statsActions, watchedBuckets } from "./stats";
 import type { SaveTrigger, StatsAction } from "./stats";
 import type { StatsEvent } from "./stats-log";
@@ -529,6 +530,7 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
    summary.watching.seconds = round(summary.watching.seconds);
    summary.sharing.encodeSeconds = round(summary.sharing.encodeSeconds);
    summary.applications = [...applications.values()]
+      .filter((entry) => isGameLabel(entry.name))
       .map((entry) => ({
          ...entry,
          savedSeconds: round(entry.savedSeconds),
@@ -617,6 +619,7 @@ function librarySummary(clips: Clip[]): StatsSummary["library"] {
       longestClipId: longest?.id ?? null,
       largestClipId: largest?.id ?? null,
       applications: [...applications.values()]
+         .filter((entry) => isGameLabel(entry.name))
          .map((entry) => ({ ...entry, seconds: round(entry.seconds) }))
          .sort((a, b) => b.clips - a.clips || a.name.localeCompare(b.name)),
       months: [...months].map(([month, count]) => ({ month, clips: count })).sort((a, b) => a.month.localeCompare(b.month)),

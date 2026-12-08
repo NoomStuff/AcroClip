@@ -1830,9 +1830,23 @@
    text-overflow: ellipsis;
 }
 
-/* Library: not watched yet */
+/* Library: awaiting their premiere */
 .stats-backlog {
    grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.stats-clip-status {
+   display: flex;
+   align-items: center;
+   gap: 5px;
+}
+
+.stats-clip[data-watched] .stats-clip-status {
+   color: var(--accent);
+}
+
+.stats-clip[data-watched] .stats-thumb > img {
+   opacity: 0.6;
 }
 
 /* A game that opens in the library: the whole block is the button, and an arrow slides in on hover. */

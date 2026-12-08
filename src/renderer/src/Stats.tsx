@@ -11,6 +11,7 @@ import {
    Tags,
    Timer,
    CalendarDays,
+   Check,
    ChartNoAxesColumn,
    Clapperboard,
    Crown,
@@ -29,9 +30,10 @@ import {
 import type { LucideIcon } from "lucide-react";
 import type { Category, Clip } from "../../shared/types";
 import type { ClipFate, StatsSummary } from "../../shared/stats-summary";
-import { normalizeApplicationLabel } from "../../shared/application-label";
+import { isGameLabel, normalizeApplicationLabel } from "../../shared/application-label";
 import { api, describeError } from "./desktop";
 import { applicationKeys } from "./library-index";
+import { useApplicationColors } from "./useApplicationColors";
 import { ApplicationIcon } from "./ApplicationIcon";
 import { CategoryMark } from "./CategoryEditor";
 import { categoryColors } from "./category-color";
@@ -186,10 +188,21 @@ export function Stats({
    // Opening the page shows it as it is; only switching pages or ranges animates.
    const [still, setStill] = useState(true);
    const [wasVisible, setWasVisible] = useState(visible);
+   // A clip opened from the backlog is just watched once you're back, until you leave Stats for anything else.
+   const [opened, setOpened] = useState<string | null>(null);
+   const [backlog, setBacklog] = useState<Backlog>({ justWatched: null, viewed: [] });
    if (visible !== wasVisible) {
       setWasVisible(visible);
       if (visible) setStill(true);
+      if (visible && opened) {
+         setBacklog({ justWatched: opened, viewed: [opened, ...backlog.viewed.filter((id) => id !== opened)] });
+         setOpened(null);
+      } else if (!visible && !opened && backlog.justWatched) setBacklog({ ...backlog, justWatched: null });
    }
+   const openBacklogClip = (clip: Clip) => {
+      setOpened(clip.id);
+      openClip(clip);
+   };
    const choosePage = (next: Page) => {
       const index = (value: Page) => pages.findIndex((item) => item.value === value);
       setDirection(index(next) > index(page) ? "forward" : "back");
@@ -203,7 +216,8 @@ export function Stats({
    const summary = data?.summary;
    const empty = summary && !summary.since && !summary.library.clips;
    const quiet = summary && page !== "library" && !summary.saves.moments && !summary.capture.sessions && !summary.watching.views;
-   const looks = useMemo(() => gameLooks(summary), [summary]);
+   const sampled = useApplicationColors(state.applicationIcons, visible);
+   const looks = useMemo(() => gameLooks(summary, sampled), [summary, sampled]);
    const gameFilters = useMemo(() => {
       const keys = applicationKeys(state.clips);
       const filters = new Map<string, string>();
@@ -254,8 +268,9 @@ export function Stats({
                            categories={state.categories}
                            icons={state.applicationIcons}
                            looks={looks}
-                           openClip={openClip}
+                           openClip={openBacklogClip}
                            openGame={openGame}
+                           backlog={backlog}
                         />
                      )}
                   </ChartTips>
@@ -273,16 +288,31 @@ interface GameLooks {
 }
 const gameName = (name: string) => name.trim().toLowerCase();
 
-/** Colors follow the game, ranked by the whole library, so a range change never repaints one. */
-function gameLooks(summary: StatsSummary | undefined): GameLooks {
+const hueOf = (color: string) => Number(/^hsl\((\d+)/.exec(color)?.[1] ?? NaN);
+
+/**
+ * Colors follow the game, ranked by the whole library, so a range change never repaints one. A game
+ * takes its icon's color unless an earlier game already has a close hue; then it takes the next palette color.
+ */
+function gameLooks(summary: StatsSummary | undefined, sampled: Record<string, string>): GameLooks {
    const colors = new Map<string, string>();
    const keys = new Map<string, string>();
+   const hues: number[] = [];
+   let fallback = 0;
+   const paint = (name: string, key: string) => {
+      if (colors.has(gameName(name)) || colors.size >= gamePalette.length) return;
+      const icon = sampled[key];
+      const hue = icon ? hueOf(icon) : NaN;
+      if (icon && !hues.some((other) => Math.min(Math.abs(other - hue), 360 - Math.abs(other - hue)) < 24)) {
+         hues.push(hue);
+         colors.set(gameName(name), icon);
+      } else colors.set(gameName(name), gamePalette[fallback++]!);
+   };
    for (const entry of summary?.library.applications ?? []) {
       keys.set(gameName(entry.name), entry.key);
-      if (colors.size < gamePalette.length) colors.set(gameName(entry.name), gamePalette[colors.size]!);
+      paint(entry.name, entry.key);
    }
-   for (const entry of summary?.applications ?? [])
-      if (!colors.has(gameName(entry.name)) && colors.size < gamePalette.length) colors.set(gameName(entry.name), gamePalette[colors.size]!);
+   for (const entry of summary?.applications ?? []) paint(entry.name, keys.get(gameName(entry.name)) ?? entry.key);
    return { color: (name) => colors.get(gameName(name)), iconKey: (name, key) => keys.get(gameName(name)) ?? key };
 }
 
@@ -500,7 +530,7 @@ function Overview({
 /** Clips per bucket split by game: the range's top four in their colors, the rest as one. */
 function gameStacks(buckets: Bucket[], days: StatsSummary["days"], looks: GameLooks) {
    const totals = new Map<string, number>();
-   for (const entry of days) for (const [name, count] of Object.entries(entry.games)) totals.set(name, (totals.get(name) ?? 0) + count);
+   for (const entry of days) for (const [name, count] of Object.entries(entry.games)) if (isGameLabel(name)) totals.set(name, (totals.get(name) ?? 0) + count);
    const ranked = [...totals].sort((a, b) => b[1] - a[1]).map(([name]) => name);
    const named = ranked.slice(0, 4);
    const stacks = buckets.map(() => new Map<string, number>());
@@ -515,7 +545,7 @@ function gameStacks(buckets: Bucket[], days: StatsSummary["days"], looks: GameLo
       }
    }
    return {
-      games: { named, others: ranked.length - named.length },
+      games: { named, others: ranked.length - named.length, rest: stacks.some((stack) => stack.has("")) },
       stacks: stacks.map((stack) =>
          [...named, ""].flatMap((name) =>
             stack.get(name) ? [{ key: name || "other", value: stack.get(name)!, color: (name && looks.color(name)) || otherColor }] : []
@@ -524,7 +554,7 @@ function gameStacks(buckets: Bucket[], days: StatsSummary["days"], looks: GameLo
    };
 }
 
-function GameLegend({ games, looks, children }: { games: { named: string[]; others: number }; looks: GameLooks; children?: ReactNode }) {
+function GameLegend({ games, looks, children }: { games: { named: string[]; others: number; rest: boolean }; looks: GameLooks; children?: ReactNode }) {
    return (
       <span className="stats-blocks-legend">
          {games.named.map((name) => (
@@ -532,7 +562,7 @@ function GameLegend({ games, looks, children }: { games: { named: string[]; othe
                {name}
             </span>
          ))}
-         {games.others > 0 && <span style={{ "--color": otherColor } as CSSProperties}>{plural(games.others, "other")}</span>}
+         {games.rest && <span style={{ "--color": otherColor } as CSSProperties}>{games.others > 0 ? plural(games.others, "other") : "Other"}</span>}
          {children}
       </span>
    );
@@ -786,9 +816,7 @@ function GameLink({
 
 /** Games in the range by time played, which also keys the game colors in the week chart. */
 function Playing({ summary, icons, looks, openGame }: { summary: StatsSummary; icons: Record<string, string>; looks: GameLooks; openGame: OpenGame }) {
-   const rows = summary.applications
-      .filter((entry) => entry.captureSeconds > 0 || entry.moments > 0)
-      .sort((a, b) => b.captureSeconds - a.captureSeconds || b.moments - a.moments);
+   const rows = summary.applications.filter((entry) => entry.moments > 0).sort((a, b) => b.captureSeconds - a.captureSeconds || b.moments - a.moments);
    if (!rows.length) return null;
    const longest = Math.max(1, rows[0]!.captureSeconds);
    return (
@@ -1136,8 +1164,9 @@ interface Shelf {
 function gameShelves(clips: Clip[]): Shelf[] {
    const shelves = new Map<string, Shelf>();
    for (const clip of clips) {
-      const key = clip.applicationId || `source:${clip.source || "Unknown"}`;
-      const shelf = shelves.get(key) ?? { key, name: clip.source || clip.applicationId || "Unknown", clips: [], seconds: 0, cover: undefined };
+      if (!isGameLabel(clip.source)) continue;
+      const key = clip.applicationId || `source:${clip.source}`;
+      const shelf = shelves.get(key) ?? { key, name: clip.source, clips: [], seconds: 0, cover: undefined };
       shelf.clips.push(clip);
       shelf.seconds += clip.duration;
       if (clip.thumbnail && (!shelf.cover || clip.createdAt > shelf.cover.createdAt)) shelf.cover = clip;
@@ -1162,14 +1191,16 @@ function Library({
    looks,
    openClip,
    openGame,
+   backlog,
 }: {
    summary: StatsSummary;
    clips: Clip[];
    categories: Category[];
    icons: Record<string, string>;
    looks: GameLooks;
-   openClip: OpenClip;
+   openClip: (clip: Clip) => void;
    openGame: OpenGame;
+   backlog: Backlog;
 }) {
    const { library } = summary;
    const months = useMemo(() => libraryMonths(library.months), [library.months]);
@@ -1178,7 +1209,8 @@ function Library({
       return months.map((entry) => (total += entry.clips));
    }, [months, library.clips]);
    const shelves = useMemo(() => gameShelves(clips), [clips]);
-   const unwatched = useMemo(() => clips.filter((clip) => !clip.watched).sort((a, b) => a.createdAt - b.createdAt), [clips]);
+   const unwatched = useMemo(() => clips.filter((clip) => !clip.watched).length, [clips]);
+   const waiting = useMemo(() => backlogClips(clips, backlog), [clips, backlog]);
    return (
       <>
          <section className="stats-banner">
@@ -1223,30 +1255,71 @@ function Library({
          </section>
          <GameShelves shelves={shelves} total={clips.length} icons={icons} looks={looks} openGame={openGame} />
          <TopTags clips={clips} categories={categories} icons={icons} looks={looks} />
-         <section className="stats-section">
-            <SectionHeading title="Not watched yet">
-               {unwatched.length > 0 && <span>{percent(unwatched.length / Math.max(1, clips.length))} of your library</span>}
-            </SectionHeading>
-            {unwatched.length === 0 ? (
-               <p className="stats-sentence">You've watched every clip in your library.</p>
-            ) : (
-               <>
-                  <div className="stats-clips stats-backlog">
-                     {unwatched.slice(0, 5).map((clip, index) => (
-                        <button key={clip.id} className="stats-clip" style={{ "--index": index } as CSSProperties} onClick={() => openClip(clip)}>
+         {waiting.length >= backlogSize && (
+            <section className="stats-section">
+               <SectionHeading title="Awaiting their premiere">
+                  {unwatched > 0 && <span>{percent(unwatched / clips.length)} of your library is unwatched</span>}
+               </SectionHeading>
+               <div className="stats-clips stats-backlog">
+                  {waiting.map((clip, index) => {
+                     const just = clip.id === backlog.justWatched;
+                     return (
+                        <button
+                           key={clip.id}
+                           className="stats-clip"
+                           data-watched={clip.watched || undefined}
+                           style={{ "--index": index } as CSSProperties}
+                           onClick={() => openClip(clip)}
+                        >
                            <ClipThumb clip={clip} />
                            <strong data-tooltip={clipTitle(clip)} data-tooltip-overflow="">
                               {clipTitle(clip)}
                            </strong>
-                           <small>Saved {age(clip.createdAt)}</small>
+                           {clip.watched ? (
+                              <small className="stats-clip-status">
+                                 {just ? <Eye size={13} /> : <Check size={13} />}
+                                 {just ? "Just watched" : "Viewed"}
+                              </small>
+                           ) : (
+                              <small>Saved {age(clip.createdAt)}</small>
+                           )}
                         </button>
-                     ))}
-                  </div>
-               </>
-            )}
-         </section>
+                     );
+                  })}
+               </div>
+            </section>
+         )}
       </>
    );
+}
+
+/** Clips opened from the backlog this session: the one just watched, and every one watched before it, newest first. */
+interface Backlog {
+   justWatched: string | null;
+   viewed: string[];
+}
+
+const backlogSize = 5;
+
+/**
+ * The oldest unwatched clips. The clip just watched keeps its place, and when too few unwatched clips
+ * are left, clips watched from here earlier fill the gaps, so watching through the list never empties it.
+ */
+function backlogClips(clips: Clip[], { justWatched, viewed }: Backlog): Clip[] {
+   const byId = new Map(clips.map((clip) => [clip.id, clip]));
+   const oldest = (a: Clip, b: Clip) => a.createdAt - b.createdAt;
+   const shown = clips.filter((clip) => !clip.watched || clip.id === justWatched).sort(oldest);
+   if (justWatched && byId.get(justWatched)?.watched) {
+      const at = shown.findIndex((clip) => clip.id === justWatched);
+      if (at >= backlogSize) shown.splice(at, 1);
+   }
+   const picked = shown.slice(0, backlogSize);
+   for (const id of viewed) {
+      if (picked.length >= backlogSize) break;
+      const clip = byId.get(id);
+      if (clip?.watched && !picked.includes(clip)) picked.push(clip);
+   }
+   return picked.sort(oldest);
 }
 
 interface Tile {
@@ -1353,7 +1426,7 @@ function GameShelves({
                         <span className="stats-shelf-name">
                            <ApplicationIcon src={icons[shelf.key]} size={big ? 22 : 18} />
                            <span data-tooltip={shelf.name} data-tooltip-overflow="">
-                              {shelf.name === "Unknown" ? "No game" : shelf.name}
+                              {shelf.name}
                            </span>
                         </span>
                         <strong>{clipCount(shelf.clips.length)}</strong>
@@ -1377,8 +1450,9 @@ function TopTags({ clips, categories, icons, looks }: { clips: Clip[]; categorie
                const tagged = clips.filter((clip) => clip.categories.includes(category.id));
                const games = new Map<string, { name: string; key: string; count: number }>();
                for (const clip of tagged) {
-                  const key = clip.applicationId || `source:${clip.source || "Unknown"}`;
-                  const game = games.get(key) ?? { name: clip.source || "Unknown", key, count: 0 };
+                  if (!isGameLabel(clip.source)) continue;
+                  const key = clip.applicationId || `source:${clip.source}`;
+                  const game = games.get(key) ?? { name: clip.source, key, count: 0 };
                   game.count++;
                   games.set(key, game);
                }
@@ -1431,12 +1505,12 @@ function TopTags({ clips, categories, icons, looks }: { clips: Clip[]; categorie
 
 type TagGame = { name: string; key: string; count: number };
 
-/** Where a tag's clips come from in a few words: "Mostly Valorant", "Minecraft & Roblox", "TABS, Osu! & 3 more". */
+/** Where a tag's clips come from in a few words: "Valorant", "Mostly Valorant", "Minecraft & Roblox", "TABS, Osu! & 3 more". */
 function tagGamesText(games: TagGame[], total: number) {
    const [first, second, third] = games;
    if (!first) return "";
-   if (!second) return `Only ${first.name}`;
-   if (first.count / total >= 0.6) return `Mostly ${first.name}`;
+   if (first.count === total) return first.name;
+   if (!second || first.count / total >= 0.6) return `Mostly ${first.name}`;
    if (!third) return `${first.name} & ${second.name}`;
    if (games.length === 3 && first.name.length + second.name.length + third.name.length <= 24) return `${first.name}, ${second.name} & ${third.name}`;
    const named = second.count / total >= 0.25 && first.name.length + second.name.length <= 17 ? [first, second] : [first];

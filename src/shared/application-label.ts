@@ -18,3 +18,9 @@ export function normalizeApplicationLabel(name: string): string {
    const key = tail.toLowerCase();
    return Object.hasOwn(known, key) ? known[key]! : trimmed;
 }
+
+/** Whether a capture source names an app or game, rather than a screen or a missing label. */
+export function isGameLabel(name: string): boolean {
+   const label = normalizeApplicationLabel(name).toLowerCase();
+   return !!label && !["desktop", "screen", "entire screen", "unknown", "no game", "auto", "application"].includes(label);
+}
