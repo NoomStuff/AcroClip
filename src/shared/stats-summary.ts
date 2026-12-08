@@ -191,15 +191,14 @@ export interface CaptureAssumption {
 
 /**
  * Fills in the capture mode and monitor that captures and saves logged before they were recorded. It's a
- * naive guess from the setup in use now: auto if that's selected, else what the footage itself shows.
+ * naive guess from the setup in use now: auto if that's selected, else screen, the most common choice.
+ * A save can't tell for itself: a desktop clip credited to a game logs the game's name like an app capture.
  * Only AcroClip's own events are filled, so clips from elsewhere never get a monitor or mode.
  */
 function assumeCapture(event: StatsEvent, assume: CaptureAssumption | undefined): StatsEvent {
    if (!assume || (event.type !== "save" && event.type !== "capture")) return event;
-   const desktop = normalizeApplicationLabel(event.source ?? "") === "Desktop";
-   const shown = event.type === "capture" && event.sourceKind ? event.sourceKind : desktop ? "screen" : "app";
    const screen = event.screen ?? assume.screen;
-   return { ...event, mode: event.mode ?? (assume.auto ? "auto" : shown), ...(screen ? { screen } : {}) };
+   return { ...event, mode: event.mode ?? (assume.auto ? "auto" : "screen"), ...(screen ? { screen } : {}) };
 }
 
 const pad = (value: number) => String(value).padStart(2, "0");
