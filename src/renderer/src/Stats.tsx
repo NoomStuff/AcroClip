@@ -153,13 +153,11 @@ export function Stats({
    state,
    visible,
    openClip,
-   openCapture,
    openLibrary,
 }: {
    state: StatsState;
    visible: boolean;
    openClip: OpenClip;
-   openCapture: () => void;
    /** Shows the library with a filter, such as `source:<game>`. */
    openLibrary: (filter: string) => void;
 }) {
@@ -215,7 +213,6 @@ export function Stats({
       setRange(next);
    };
    const summary = data?.summary;
-   const empty = summary && !summary.since && !summary.library.clips;
    const quiet = summary && page !== "library" && !summary.saves.moments && !summary.capture.sessions && !summary.watching.views;
    const sampled = useApplicationColors(state.applicationIcons, visible);
    const looks = useMemo(() => gameLooks(summary, sampled), [summary, sampled]);
@@ -237,23 +234,14 @@ export function Stats({
          <div className="stats-scroll">
             <header className="stats-heading">
                <h1>Stats</h1>
-               {!empty && <Segmented label="Page" value={page} values={pages} onChange={choosePage} />}
-               {!empty && (
-                  <div className="stats-range" data-hidden={page !== "overview" || undefined} inert={page !== "overview"}>
-                     <Segmented compact label="Time range" value={range} values={ranges} onChange={chooseRange} />
-                  </div>
-               )}
+               <Segmented label="Page" value={page} values={pages} onChange={choosePage} />
+               <div className="stats-range" data-hidden={page !== "overview" || undefined} inert={page !== "overview"}>
+                  <Segmented compact label="Time range" value={range} values={ranges} onChange={chooseRange} />
+               </div>
             </header>
             <div className="stats-body" data-loading={(page !== "library" && data?.range !== shown) || undefined}>
                {error && !summary && <Empty icon={<ChartNoAxesColumn size={38} />} title="Stats couldn't load" detail={error} />}
-               {empty && (
-                  <Empty icon={<ChartNoAxesColumn size={38} />} title="Nothing to count yet" detail="Save a clip and your stats start here.">
-                     <Button className="primary" onClick={openCapture}>
-                        Go to Capture
-                     </Button>
-                  </Empty>
-               )}
-               {summary && data && !empty && (
+               {summary && data && (
                   <ChartTips key={page} className="stats-view" data-direction={direction}>
                      {quiet && <Quiet summary={summary} range={data.range} setRange={chooseRange} openLibrary={() => choosePage("library")} />}
                      {!quiet && page === "overview" && (
@@ -495,7 +483,7 @@ function Overview({
                      names={names}
                      ticks={ticks}
                      format={clipCount}
-                     average={unit}
+                     average={{ unit, over: days }}
                      stacks={byGame.stacks}
                      legend={<GameLegend games={byGame.games} looks={looks} />}
                   />
@@ -1751,15 +1739,15 @@ function BarChart({
    names: string[];
    ticks: Array<{ index: number; label: string }>;
    format: (value: number) => string;
-   /** Draws the mean per bar, named by this unit. */
-   average?: string;
+   /** Draws the mean per bar, named by `unit`, over the last `over` bars, so bars from before the history began don't count. */
+   average?: { unit: string; over: number };
    /** Splits each bar into colored parts, bottom up. */
    stacks?: Array<Array<{ key: string; value: number; color: string }>>;
    legend?: ReactNode;
 }) {
    const top = niceCeiling(Math.max(...values));
    const lines = top >= 2 && top % 2 === 0 ? [top, top / 2] : [top];
-   const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
+   const mean = values.reduce((sum, value) => sum + value, 0) / Math.min(values.length, average?.over ?? values.length);
    const highest = Math.max(...values);
    const peak = values.filter((value) => value === highest).length === 1 ? values.indexOf(highest) : -1;
    const showMean = average !== undefined && values.filter(Boolean).length > 1 && mean >= 0.5;
@@ -1814,7 +1802,7 @@ function BarChart({
          {showMean && (
             <span className="stats-bars-key">
                <span className="stats-bars-dash" aria-hidden="true" />
-               {mean >= 10 ? Math.round(mean) : mean.toFixed(1)} a {average} on average
+               {mean >= 10 ? Math.round(mean) : mean.toFixed(1)} a {average.unit} on average
             </span>
          )}
       </figure>

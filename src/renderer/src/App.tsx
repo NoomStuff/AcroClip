@@ -45,6 +45,8 @@ const LibraryPage = library.Page;
 const ViewerPage = viewer.Page;
 const SettingsPage = settings.Page;
 const StatsPage = stats.Page;
+// Below this many clips, Stats has too little to say, so it stays out of the rail.
+const statsMinimum = 5;
 const Onboarding = onboarding.Page;
 const RecordingPage = memo(Recording);
 function noticeInput({ message, error, tone, ...options }: { message: string; error: boolean } & NoticeOptions): NotificationInput {
@@ -58,7 +60,9 @@ export function App() {
       direction: "down",
       visited: ["recording"],
    });
+   const statsReady = useRef(false);
    const setPage = useCallback((next: Page) => {
+      if (next === "stats" && !statsReady.current) return;
       setNavigation((current) =>
          current.page === next
             ? current
@@ -362,6 +366,11 @@ export function App() {
             : null,
       [preferences, pendingPreferences, recorder, jobs, update, version, state?.platform]
    );
+   const hasStats = (clips?.length ?? 0) >= statsMinimum;
+   useLayoutEffect(() => {
+      statsReady.current = hasStats;
+      if (!hasStats && page === "stats") setPage("library");
+   }, [hasStats, page, setPage]);
    const statsState = useMemo(
       () => (clips && applicationIcons && categories ? { clips, applicationIcons, categories } : null),
       [clips, applicationIcons, categories]
@@ -372,9 +381,9 @@ export function App() {
       { id: "viewer", title: "Player", icon: Play },
    ] as const;
    const utilityPages = [
-      { id: "stats", title: "Stats", icon: ChartNoAxesColumn },
-      { id: "settings", title: "Settings", icon: Gear },
-   ] as const;
+      ...(hasStats ? [{ id: "stats", title: "Stats", icon: ChartNoAxesColumn } as const] : []),
+      { id: "settings", title: "Settings", icon: Gear } as const,
+   ];
    return (
       <div className="app-shell">
          <header className={`titlebar${state?.platform === "linux" ? " native-titlebar" : ""}`}>
@@ -503,13 +512,7 @@ export function App() {
                      {visited.includes("stats") && (
                         <PageBoundary>
                            <Suspense fallback={null}>
-                              <StatsPage
-                                 state={statsState}
-                                 visible={page === "stats" && windowVisible}
-                                 openClip={openClip}
-                                 openCapture={() => setPage("recording")}
-                                 openLibrary={openLibraryFilter}
-                              />
+                              <StatsPage state={statsState} visible={page === "stats" && windowVisible} openClip={openClip} openLibrary={openLibraryFilter} />
                            </Suspense>
                         </PageBoundary>
                      )}

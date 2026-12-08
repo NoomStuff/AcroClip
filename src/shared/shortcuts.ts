@@ -7,7 +7,7 @@ export const shortcutRegistry = [
    { id: "recording", label: "Capture page", scope: "local", page: "all", binding: "CommandOrControl+1" },
    { id: "library", label: "Library page", scope: "local", page: "all", binding: "CommandOrControl+2" },
    { id: "viewer", label: "Player page", scope: "local", page: "all", binding: "CommandOrControl+3" },
-   { id: "stats", label: "Stats page", scope: "local", page: "all", binding: "CommandOrControl+4" },
+   { id: "stats", label: "Stats page", scope: "local", page: "all", binding: "" },
    { id: "settings", label: "Settings page", scope: "local", page: "all", binding: "CommandOrControl+," },
    { id: "shortcutHelp", label: "Show shortcuts", scope: "local", page: "all", binding: "CommandOrControl+/" },
    { id: "search", label: "Search clips", scope: "local", page: "library", binding: "CommandOrControl+F" },
