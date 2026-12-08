@@ -73,7 +73,6 @@ function duration(file: string): number {
 let statusTimer: ReturnType<typeof setInterval> | undefined;
 try {
    await wait((value) => value.event === "ready");
-   // Match the app's status polling, which advances capture readiness and recovery.
    statusTimer = setInterval(() => {
       if (child.exitCode === null && child.stdin.writable) child.stdin.write(`${JSON.stringify({ action: "status" })}\n`);
    }, 250);

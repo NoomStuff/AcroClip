@@ -22,7 +22,6 @@ export function filterSummary(filters: readonly AudioFilter[]): string {
    return active.map((filter) => audioFilterDefinitions[filter.kind].label).join(", ");
 }
 
-// Edits apply to capture as they are committed. Slider drags stay local until release.
 export function AudioFilters({
    name,
    filters,
@@ -60,7 +59,6 @@ export function AudioFilters({
       commit(next);
       const neighbour = next[Math.min(index, next.length - 1)];
       setSelectedId(neighbour?.id ?? null);
-      // Keep keyboard focus in the dialog when the focused filter disappears.
       requestAnimationFrame(() =>
          (
             body.current?.querySelector<HTMLElement>(neighbour ? `[data-filter-select="${neighbour.id}"]` : ".audio-filter-add > .icon-button") ??

@@ -29,7 +29,7 @@ def add_pins(pins, files):
         pin = {"sha256": hashlib.sha256(data).hexdigest(), "size": len(data)}
         if result.setdefault(url, pin) != pin:
             raise ValueError(f"Launchpad now serves other bytes for pinned {url}")
-    # A build's .changes lists its .buildinfo, so the two pins have to agree.
+    # A .changes file lists its .buildinfo, so the two pins must agree.
     for url, data in files.items():
         if not url.endswith(".changes"):
             continue

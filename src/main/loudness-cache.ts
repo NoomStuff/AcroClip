@@ -1,12 +1,6 @@
 import { readFile, rename, writeFile } from "node:fs/promises";
 import { z } from "zod";
 
-/**
- * Loudness envelopes, kept across launches so a clip's peak moments show at once instead of
- * decoding its audio again. The collection keys them by file identity, so a changed file measures
- * again. Levels are stored as one byte each, which is finer than the curve can draw, and the
- * least recently used entries go once the cache holds `limit`.
- */
 export class LoudnessCache {
    private readonly entries = new Map<string, string>();
    private loaded: Promise<void> | undefined;
@@ -26,7 +20,6 @@ export class LoudnessCache {
       await this.load();
       const stored = this.entries.get(key);
       if (stored === undefined) return undefined;
-      // Most recently used last, so the oldest go first.
       this.entries.delete(key);
       this.entries.set(key, stored);
       return decodeLevels(stored);
@@ -43,7 +36,6 @@ export class LoudnessCache {
       this.scheduleSave();
    }
 
-   /** Forgets entries whose key isn't in `keys`, such as clips no longer in the collection. */
    async retain(keys: ReadonlySet<string>): Promise<void> {
       await this.load();
       let removed = false;
@@ -55,13 +47,11 @@ export class LoudnessCache {
       if (removed) this.scheduleSave();
    }
 
-   /** Drops a pending write, for a cache whose folder is about to be cleared. */
    discard(): void {
       clearTimeout(this.saveTimer);
       this.saveTimer = undefined;
    }
 
-   /** Writes pending entries now, such as when the app quits. */
    async flush(): Promise<void> {
       if (this.saveTimer === undefined) return;
       clearTimeout(this.saveTimer);
@@ -75,7 +65,6 @@ export class LoudnessCache {
             const parsed = cacheSchema.safeParse(JSON.parse(text));
             if (parsed.success) for (const [key, levels] of parsed.data.entries) this.entries.set(key, levels);
          },
-         // A missing or damaged cache only means measuring again.
          () => undefined
       );
       return this.loaded.catch(() => undefined);
@@ -96,7 +85,7 @@ export class LoudnessCache {
          await writeFile(temporary, JSON.stringify({ version: 1, entries: [...this.entries] }));
          await rename(temporary, this.file);
       } catch {
-         /* The cache is a convenience. The next save tries again. */
+         // A failed write is retried by the next save.
       }
    }
 }

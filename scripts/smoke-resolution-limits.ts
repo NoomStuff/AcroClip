@@ -123,8 +123,6 @@ try {
       fixture.kill();
       fixture = undefined;
    }
-   // Screen capture is covered by the isolated fullscreen color fixture in UI.
-   // These native C++ geometry checks also exercise orientation without changing OS displays.
    await writeFile(path.join(folder, "proof.json"), JSON.stringify(proof, null, 2));
    console.log("Real application media keeps original pixels despite screen limit", JSON.stringify(proof), folder);
 } finally {

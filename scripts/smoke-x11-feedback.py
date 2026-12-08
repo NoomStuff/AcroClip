@@ -44,7 +44,6 @@ with tempfile.TemporaryDirectory(prefix='acroclip-feedback-x11-') as temporary:
             assert time.monotonic() < deadline
             time.sleep(.05)
         launch(['openbox', '--sm-disable'])
-        # Without a compositing manager the helper reports itself unavailable, so the app uses system notifications.
         unsupported = subprocess.run([str(helper_path)], env=env, input='', capture_output=True, text=True, timeout=5)
         report = json.loads(unsupported.stdout)
         assert unsupported.returncode == 3 and report['event'] == 'unavailable' and 'compositing manager' in report['reason'], unsupported
@@ -73,7 +72,6 @@ with tempfile.TemporaryDirectory(prefix='acroclip-feedback-x11-') as temporary:
                        env=env, check=True)
         from PIL import Image
         pixels = Image.open(screen).convert('RGB')
-        # The card sits flush with the top-right corner, below the 8 px margin, and the desktop shows beside it.
         assert pixels.getpixel((1270, 60)) == (17, 17, 19), pixels.getpixel((1270, 60))
         assert pixels.getpixel((1270, 2)) != (17, 17, 19) and pixels.getpixel((800, 60)) != (17, 17, 19)
         send(dict(id='critical', message="Couldn't save clip", error=True))
@@ -81,7 +79,6 @@ with tempfile.TemporaryDirectory(prefix='acroclip-feedback-x11-') as temporary:
         send(dict(id='muted', visual=False, preserveBanner=True))
         event('critical', 'hidden', 9)
         send(dict(id='bad-art', message='Saved', artwork='invalid'))
-        # Unreadable artwork leaves an empty tile, like the Windows banner, instead of losing it.
         event('bad-art', 'shown')
         send(dict(action='exit'))
         helper.wait(timeout=5)

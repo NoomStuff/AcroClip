@@ -45,7 +45,6 @@
    color: var(--category-color);
    font-size: 11px;
 }
-/* A new tag grows its own room, so the tags after it slide aside instead of jumping. */
 .viewer-category[data-arriving] {
    overflow: hidden;
    animation: viewer-category-arrive 440ms var(--spring) both;
@@ -124,7 +123,6 @@
    flex-direction: column;
    gap: 8px;
 }
-/* Create shareable and its size choice are one split button. */
 .viewer-create-row {
    display: flex;
    align-items: stretch;
@@ -241,7 +239,6 @@
    opacity: 1;
    pointer-events: auto;
 }
-/* The clip's own picture: placeholders and video, which previous and next move as one. */
 .player-frame {
    position: absolute;
    inset: 0;
@@ -263,9 +260,6 @@
    z-index: 1;
    opacity: 0;
 }
-/* While the file loads, the keyframe of the moment it starts at stands in. The thumbnail is the
-   fallback, and waits a moment first, since the keyframe usually arrives and a swap would flash.
-   Both go once the video shows a frame, a beat after its fade-in, so their edges never peek out. */
 .player-keyframe {
    opacity: 0;
 }
@@ -298,7 +292,6 @@
    user-select: none;
 }
 
-/* What a click or key just did, over the video: play or pause in the middle, skips at the sides. */
 .player-flash,
 .player-skip,
 .player-badge {
@@ -402,7 +395,6 @@
       transform: translateX(-50%);
    }
 }
-/* A volume step stays up for a moment, then fades. Each step restarts it. */
 .player-level {
    animation: player-level 900ms var(--ease) both;
 }
@@ -470,14 +462,11 @@
    --track-inset: 6px;
    display: block;
    position: relative;
-   /* Above the video, which the grown hit area reaches into. */
    z-index: 3;
    height: 16px;
    cursor: pointer;
    touch-action: none;
 }
-/* While hovered the bar thickens and its hit area reaches well above and below, so following
-   the preview along the bar doesn't drop off it. */
 .player-progress:is(:hover, [data-hovering]) {
    --track-inset: 4.5px;
 }
@@ -537,7 +526,6 @@
 .player-progress-track {
    background: var(--line);
 }
-/* How far a click would jump, like a lighter fill up to the pointer. */
 .player-progress-hover {
    right: auto;
    width: var(--hovered);
@@ -565,7 +553,6 @@
    pointer-events: none;
    transition: scale 420ms cubic-bezier(0.25, 2.4, 0.4, 1);
 }
-/* The same bouncy hover growth and grab squeeze as the other sliders. */
 .player-progress:hover > i,
 :root[data-keyboard] .player-progress:has(input:focus-visible) > i {
    scale: 1.25;
@@ -593,7 +580,6 @@
    border-radius: 5px;
    corner-shape: squircle;
 }
-/* A frame from the keyframe strip above the pointer, with the time it points at. */
 .player-preview {
    position: absolute;
    bottom: calc(100% + 14px);
@@ -725,7 +711,6 @@
    border: 0;
    border-radius: 0;
 }
-/* Controls float over the picture, so a tall scrim keeps them readable on bright footage. */
 .viewer-main:fullscreen .player-controls {
    position: absolute;
    left: 0;
@@ -855,7 +840,6 @@
    text-align: center;
    font-variant-numeric: tabular-nums;
 }
-/* Vertical, filling from the bottom. The thumb inset matches ViewerVolume.tsx. */
 .player-volume-slider {
    --thumb-inset: 6px;
    position: relative;
@@ -908,7 +892,6 @@
    writing-mode: vertical-lr;
    direction: rtl;
    opacity: 0;
-   /* ViewerVolume handles pointers itself. The input only takes keyboard focus. */
    pointer-events: none;
 }
 :root[data-keyboard] .player-volume-slider:has(input:focus-visible) {
@@ -959,8 +942,6 @@
    }
 }
 
-/* While trimming, the kept part is a solid line between two handles, and the playhead stands above the bar.
-   The bar narrows by a handle's width on each side, so the handles fit outside the kept part. */
 .player-progress {
    --trim-handle: 16px;
    transition: margin 200ms var(--ease);
@@ -972,7 +953,6 @@
 .player-progress[data-trimming] > i {
    display: none;
 }
-/* While trimming, loud moments stay on show to cut around, with the kept part in the accent. */
 .player-progress[data-trimming] .player-loudness {
    opacity: 1;
    transform: none;
@@ -980,7 +960,6 @@
 .player-progress[data-trimming] .player-loudness svg.played {
    clip-path: inset(-2px calc(100% - var(--trim-end)) 0 var(--trim-start));
 }
-/* The preview's time steps aside for the trim playhead's dot instead of covering it. */
 .player-preview time {
    transition: opacity 120ms var(--ease);
 }
@@ -999,7 +978,6 @@
       top 160ms var(--ease),
       bottom 160ms var(--ease);
 }
-/* The handles and playhead grab before the bar, with hit areas larger than they look. */
 .trim-handle,
 .trim-playhead {
    position: absolute;
@@ -1036,14 +1014,12 @@
    border-radius: 5px 11px 11px 5px;
    corner-shape: squircle;
 }
-/* Reaching further away from the kept part than into it, which is where the playhead is grabbed. */
 .trim-handle[data-edge="start"]::before {
    inset: -10px 0 -10px -12px;
 }
 .trim-handle[data-edge="end"]::before {
    inset: -10px -12px -10px 0;
 }
-/* The grip, like a pill handle's notch. */
 .trim-handle::after {
    content: "";
    width: 2px;
@@ -1108,7 +1084,6 @@
    outline: 2px solid var(--focus);
    outline-offset: 2px;
 }
-/* Trimming swaps the sidebar's buttons as one layer, with the same spacing. */
 .viewer-bottom-layer {
    display: flex;
    flex-direction: column;
@@ -1140,7 +1115,6 @@
    }
 }
 
-/* A clip opened while it saves: the player's own layout, waiting where the picture will be. */
 .viewer-saving .viewer-title h1 {
    margin-bottom: 3px;
 }

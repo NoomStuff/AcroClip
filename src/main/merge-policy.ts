@@ -1,7 +1,6 @@
 import type { OverlapClips } from "../shared/types";
 import { extendWindowSeconds } from "../shared/extend-window";
 
-/** Where a saved clip's footage sits on the wall clock, in milliseconds. */
 export interface SavedFootage {
    clipId: string;
    start: number;
@@ -15,18 +14,12 @@ export function footageWindow(requestedAt: number, secondsSinceCapture: number, 
    return { start: end - Math.max(0, duration) * 1000, end };
 }
 
-/** Merged clips stop growing here. Longer sessions belong in a full recording. */
 export function mergeLimitSeconds(clipSeconds: number): number {
    return Math.min(600, 5 * clipSeconds);
 }
 
 export type MergeCandidate = { merge: true; seconds: number; added: number } | { merge: false; reason: string };
 
-/**
- * The cheap check made when a save lands, so its notice can already say what
- * happened. The merge itself still verifies every shared packet. A refusal
- * says why, for the log.
- */
 export function mergeCandidate(
    previous: SavedFootage | undefined,
    next: SavedFootage,

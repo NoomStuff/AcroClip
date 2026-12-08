@@ -26,12 +26,10 @@ struct ClipRequest {
   std::string id, path, source;
   int64_t end;
   std::string sourceId;
-  // JSON the finished MP4 carries as its "acroclip" tag. Empty writes none.
   std::string tag;
 };
 
-// All media and profile data are sealed before a job leaves the replay history.
-// The writer never reads live encoders or capture sources.
+// The writer only reads sealed job data, never live encoders or capture sources.
 struct ClipJob {
   ClipRequest request;
   int64_t end = 0;
@@ -58,14 +56,11 @@ public:
   ClipWriter(const ClipWriter &) = delete;
   ClipWriter &operator=(const ClipWriter &) = delete;
 
-  // Accepted requests count while waiting for their final packet as well as
-  // while queued or writing. Each ends through submit or reject, exactly once.
+  // Each accepted request ends through submit or reject exactly once, including while awaiting its final packet.
   void accept();
   void reject(const ClipRequest &request, const std::string &error);
   void submit(ClipJob job);
   int pending() const;
-  // Jobs share refcounted packets with the replay history. Only packets older
-  // than the history's oldest retained packet occupy additional memory.
   size_t retainedBytes(int64_t oldestSharedUsec);
   void resetOverlap();
   void finish();
@@ -85,4 +80,4 @@ private:
   ClipResult write(ClipJob &job);
 };
 
-} // namespace acroclip
+}

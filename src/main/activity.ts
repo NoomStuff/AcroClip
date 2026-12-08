@@ -1,18 +1,11 @@
-/** How long AcroClip stays unfocused before its own upkeep slows down. */
 export const BACKGROUND_AFTER_MS = 10_000;
 
 export interface WindowActivity {
    visible: boolean;
    focused: boolean;
-   /** Another app is fullscreen in front, which usually means a game is running. */
    fullscreen: boolean;
 }
 
-/**
- * Decides when AcroClip is in the background. Focused, it may poll freely. Once it has been unfocused
- * for `BACKGROUND_AFTER_MS`, or at once when its window is hidden or a fullscreen app is in front,
- * it keeps its own updates to the minimum so the game keeps the machine.
- */
 export class ActivityTracker {
    private readonly onChange: (background: boolean) => void;
    private readonly delay: number;

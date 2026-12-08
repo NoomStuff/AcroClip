@@ -7,24 +7,17 @@ const checkTimeout = 3000;
 type SpaceReader = (directory: string) => Promise<bigint>;
 interface StorageOptions {
    onChange: () => void;
-   /** Free space dropped below the limit. `detail` says how much is left and where. */
    onWarning: (message: string, detail: string) => void;
-   /** Free space couldn't be read. Nothing is asked of the user, so this only reaches the log. */
    onUnreadable?: () => void;
    readSpace?: SpaceReader;
 }
 export const lowStorageWarning = "Low storage";
 
-/** Below the 1 GiB limit, megabytes are always the right unit. */
 export function lowStorageDetail(root: string, available: bigint, platform: NodeJS.Platform = process.platform): string {
    const megabytes = available / (1024n * 1024n);
    const drive = platform === "win32" ? win32.parse(root).root.replace(/\\$/, "") : "";
    return `Only ${megabytes.toLocaleString("en-US")} MB left on ${drive || "the collection's drive"}, so new clips may not save.`;
 }
-/**
- * Free space on the volume that holds `directory`. A collection folder that was deleted, or not
- * made yet, is recreated by the next save on the same volume, so its nearest existing parent answers.
- */
 export async function availableSpace(directory: string): Promise<bigint> {
    for (let current = directory; ;) {
       try {
@@ -38,7 +31,6 @@ export async function availableSpace(directory: string): Promise<bigint> {
    }
 }
 
-/** A free-space warning never changes capture state or estimates whether a clip will fit. */
 export class StorageMonitor {
    private readonly options: StorageOptions;
    private readonly readSpace: SpaceReader;
@@ -88,8 +80,7 @@ export class StorageMonitor {
       if (!root || root !== this.root) return;
       if (this.pending) return this.pending;
       const generation = this.generation;
-      // A timeout cannot cancel statfs. Reuse its outstanding read rather than
-      // accumulating filesystem requests against a disconnected network volume.
+      // statfs cannot be cancelled, so reuse the outstanding read instead of queuing more against a disconnected network volume.
       if (!this.spaceRead || this.spaceRead.root !== root) {
          const read = {
             root,
@@ -112,7 +103,6 @@ export class StorageMonitor {
          ]);
          if (timeout) clearTimeout(timeout);
          if (generation !== this.generation) return;
-         // An unreadable volume keeps the last answer. It may only be slow, and it's checked again soon.
          if (available === undefined) {
             if (!this.unreadable) this.options.onUnreadable?.();
             this.unreadable = true;

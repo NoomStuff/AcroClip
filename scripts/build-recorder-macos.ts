@@ -5,7 +5,6 @@ import path from "node:path";
 import { hashFile } from "./release-sources";
 
 if (process.platform !== "darwin") throw new Error("The macOS recorder must build on macOS.");
-// Reuse the pinned download/header/module verification before staging a recorder.
 await import("./build-native-macos");
 const root = process.cwd();
 const cache = path.join(root, ".cache/macos-probe");

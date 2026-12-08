@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Captures screens and windows with ext-image-copy-capture-v1. The desktop
-// copies each new frame into a buffer AcroClip allocated. With a DMA-BUF the
-// frame never leaves the GPU, and shared memory covers everything else.
 #include "compositor-windows.hpp"
 #include "direct.hpp"
 #include "ext-foreign-toplevel-list-v1-client-protocol.h"
@@ -47,18 +44,17 @@ struct Format {
   uint32_t drm;
   gs_color_format color;
 };
-// In order of preference. Alpha is never drawn, so X and A formats look the same.
+// Alpha is never drawn, so X and A formats look the same.
 constexpr std::array<Format, 6> formats{{{fourcc('X', 'R', '2', '4'), GS_BGRX},
                                          {fourcc('A', 'R', '2', '4'), GS_BGRA},
                                          {fourcc('X', 'B', '2', '4'), GS_RGBA},
                                          {fourcc('A', 'B', '2', '4'), GS_RGBA},
                                          {fourcc('X', 'B', '3', '0'), GS_R10G10B10A2},
                                          {fourcc('A', 'B', '3', '0'), GS_R10G10B10A2}}};
-// wl_shm names its two required formats itself and uses DRM codes for the rest.
 uint32_t shmToDrm(uint32_t format) { return format == WL_SHM_FORMAT_ARGB8888 ? fourcc('A', 'R', '2', '4') : format == WL_SHM_FORMAT_XRGB8888 ? fourcc('X', 'R', '2', '4') : format; }
 uint32_t drmToShm(uint32_t format) { return format == fourcc('A', 'R', '2', '4') ? uint32_t(WL_SHM_FORMAT_ARGB8888) : format == fourcc('X', 'R', '2', '4') ? uint32_t(WL_SHM_FORMAT_XRGB8888) : format; }
 
-// libgbm belongs to the graphics driver, so it's only loaded where a driver has it.
+// libgbm ships with the graphics driver, so it loads only where one is present.
 struct Gbm {
   using Device = void;
   using Buffer = void;
@@ -92,7 +88,6 @@ struct Gbm {
     return loaded;
   }
 };
-/** The render node of the GPU the desktop named, which may name its display node. */
 int openRenderNode(dev_t device) {
   const std::string directory = "/sys/dev/char/" + std::to_string(major(device)) + ":" + std::to_string(minor(device)) + "/device/drm";
   int result = -1;
@@ -122,13 +117,11 @@ struct Toplevel {
 };
 class Session;
 
-/** The connection to the desktop. Its thread makes every request after start. */
 class Connection : public std::enable_shared_from_this<Connection> {
 public:
   ~Connection() { close(); }
   bool open();
   void close();
-  /** Runs on the connection's thread, without waiting for it. */
   void post(std::function<void()> task) {
     {
       std::lock_guard<std::mutex> lock(taskMutex);
@@ -185,7 +178,6 @@ public:
   }
   std::shared_ptr<Session> openSession(const std::string &screen, uint64_t window, int fps);
 
-  // Guards outputs and toplevels, which the connection's thread updates.
   std::mutex mutex;
   std::map<uint32_t, std::shared_ptr<Output>> outputs;
   std::vector<std::shared_ptr<Toplevel>> toplevels;
@@ -220,7 +212,6 @@ struct Buffer {
   void *pixels = nullptr;
   size_t size = 0;
 };
-/** One capture. The connection's thread drives it and libOBS's graphics thread draws it. */
 class Session : public std::enable_shared_from_this<Session> {
 public:
   Session(std::shared_ptr<Connection> owner, std::shared_ptr<Output> outputTarget, std::shared_ptr<Toplevel> windowTarget, int fps)
@@ -235,18 +226,14 @@ public:
     gs_texture_destroy(upload);
     obs_leave_graphics();
   }
-  // Connection thread.
   void start();
   void stop();
-  /** When the next frame may be asked for, 0 when nothing is waiting. */
   uint64_t due() const { return wantsFrame ? nextFrame : 0; }
   void capture();
-  // Graphics thread.
   void render(gs_effect_t *effect);
   void freeRetired();
   uint32_t width() const { return (transform.load() & 1) ? frameHeight.load() : frameWidth.load(); }
   uint32_t height() const { return (transform.load() & 1) ? frameWidth.load() : frameHeight.load(); }
-  // Any thread.
   std::atomic<bool> ended{false}, failed{false}, valid{false};
   bool window() const { return toplevel != nullptr; }
   const std::shared_ptr<Connection> connection;
@@ -267,7 +254,6 @@ private:
   ext_image_capture_source_v1 *captureSource = nullptr;
   ext_image_copy_capture_session_v1 *session = nullptr;
   ext_image_copy_capture_frame_v1 *frame = nullptr;
-  // What the desktop asks of buffers. `pending` collects until its done event.
   struct Constraints {
     uint32_t width = 0, height = 0;
     std::vector<uint32_t> shm;
@@ -286,7 +272,6 @@ private:
   bool wantsFrame = false;
   uint64_t nextFrame = 0;
   const uint64_t pause;
-  // Guards what both threads touch.
   std::mutex mutex;
   std::array<Buffer, bufferCount> buffers;
   int current = -1;
@@ -305,7 +290,6 @@ void Session::start() {
                            : ext_output_image_capture_source_manager_v1_create_source(connection->outputSources, output->output);
   session = ext_image_copy_capture_manager_v1_create_session(connection->copies, captureSource, EXT_IMAGE_COPY_CAPTURE_MANAGER_V1_OPTIONS_PAINT_CURSORS);
   static const ext_image_copy_capture_session_v1_listener listener = {
-      // buffer_size
       [](void *data, ext_image_copy_capture_session_v1 *, uint32_t width, uint32_t height) {
         auto &self = *static_cast<Session *>(data);
         if (self.fresh) {
@@ -315,7 +299,6 @@ void Session::start() {
         self.pending.width = width;
         self.pending.height = height;
       },
-      // shm_format
       [](void *data, ext_image_copy_capture_session_v1 *, uint32_t format) {
         auto &self = *static_cast<Session *>(data);
         if (self.fresh) {
@@ -324,7 +307,6 @@ void Session::start() {
         }
         self.pending.shm.push_back(shmToDrm(format));
       },
-      // dmabuf_device
       [](void *data, ext_image_copy_capture_session_v1 *, wl_array *device) {
         auto &self = *static_cast<Session *>(data);
         if (self.fresh) {
@@ -336,7 +318,6 @@ void Session::start() {
         std::memcpy(&self.pending.device, device->data, sizeof(dev_t));
         self.pending.hasDevice = true;
       },
-      // dmabuf_format
       [](void *data, ext_image_copy_capture_session_v1 *, uint32_t format, wl_array *modifiers) {
         auto &self = *static_cast<Session *>(data);
         if (self.fresh) {
@@ -348,14 +329,12 @@ void Session::start() {
           std::memcpy(values.data(), modifiers->data, values.size() * sizeof(uint64_t));
         self.pending.dmabuf.emplace_back(format, std::move(values));
       },
-      // done
       [](void *data, ext_image_copy_capture_session_v1 *) {
         auto &self = *static_cast<Session *>(data);
         self.fresh = true;
         self.constraints = self.pending;
         self.configure();
       },
-      // stopped
       [](void *data, ext_image_copy_capture_session_v1 *) {
         auto &self = *static_cast<Session *>(data);
         self.ended = true;
@@ -438,7 +417,6 @@ bool Session::allocateDmabuf() {
     const auto offered = std::find_if(constraints.dmabuf.begin(), constraints.dmabuf.end(), [&](const auto &item) { return item.first == format.drm; });
     if (offered == constraints.dmabuf.end())
       continue;
-    // Only layouts that both the desktop can write and libOBS can read.
     std::vector<uint64_t> shared;
     obs_enter_graphics();
     uint64_t *readable = nullptr;
@@ -572,7 +550,7 @@ void Session::capture() {
     return;
   int next = -1;
   {
-    // Never the shown buffer, nor the one before it, which the GPU may still be reading.
+    // The GPU may still read the shown buffer or the one before it.
     std::lock_guard<std::mutex> lock(mutex);
     for (int i = 0; i < bufferCount; i++)
       if (i != current && i != previous && buffers[size_t(i)].buffer) {
@@ -612,8 +590,7 @@ void Session::ready() {
   }
   valid = true;
   failed = false;
-  // Asking again a little before libOBS's next frame keeps a frame request waiting at every
-  // screen refresh, so none is missed, and spares fast screens copies nobody records.
+  // Requesting before libOBS's next frame catches every screen refresh.
   nextFrame = os_gettime_ns() + pause;
 }
 void Session::refused(uint32_t reason) {
@@ -627,7 +604,6 @@ void Session::refused(uint32_t reason) {
     configure();
     return;
   }
-  // A window between two sizes, or a screen that is asleep. New constraints restart this at once.
   failures++;
   if (failures == 5 && !dmabufFailed && buffers[0].memory) {
     blog(LOG_WARNING, "[acroclip] The desktop refuses GPU buffers, using shared memory");
@@ -650,7 +626,7 @@ void Session::freeRetired() {
 }
 void Session::render(gs_effect_t *) {
   freeRetired();
-  // Held while drawing, so the connection's thread cannot retire this buffer meanwhile.
+  // Held while drawing so the connection thread cannot retire the buffer.
   std::lock_guard<std::mutex> lock(mutex);
   gs_texture_t *texture = nullptr;
   if (current >= 0) {
@@ -675,14 +651,13 @@ void Session::render(gs_effect_t *) {
     return;
   const uint32_t w = gs_texture_get_width(texture), h = gs_texture_get_height(texture);
   const uint32_t turned = transform.load();
-  // Alpha is window decoration at most. A recording is opaque.
+  // Captured alpha is window decoration, so the opaque effect is used.
   auto *effect = obs_get_base_effect(OBS_EFFECT_OPAQUE);
   // An imported DMA-BUF cannot be read as linear light, so the pixels pass through unconverted.
   const bool previousSrgb = gs_framebuffer_srgb_enabled();
   gs_enable_framebuffer_srgb(false);
   gs_effect_set_texture(gs_effect_get_param_by_name(effect, "image"), texture);
   gs_matrix_push();
-  // The desktop turned the image by this much, so turn it back.
   switch (turned & 3) {
   case WL_OUTPUT_TRANSFORM_90:
     gs_matrix_rotaa4f(0.f, 0.f, 1.f, float(M_PI) / 2.f);
@@ -817,7 +792,6 @@ void addGlobal(void *data, wl_registry *registry, uint32_t name, const char *int
   }
 }
 void removeGlobal(void *data, wl_registry *, uint32_t name) {
-  // A capture of this screen hears about it through its own session.
   static_cast<Connection *>(data)->outputs.erase(name);
 }
 bool Connection::open() {
@@ -827,7 +801,6 @@ bool Connection::open() {
   registry = wl_display_get_registry(display);
   static const wl_registry_listener listener = {addGlobal, removeGlobal};
   wl_registry_add_listener(registry, &listener, this);
-  // Globals, then their first events, then the names xdg-output adds.
   for (int i = 0; i < 3; i++)
     if (wl_display_roundtrip(display) < 0)
       return false;
@@ -1042,7 +1015,7 @@ private:
   }
   const std::shared_ptr<Connection> connection;
 };
-} // namespace
+}
 
 std::unique_ptr<DirectProvider> connectImageCopy() {
   auto connection = std::make_shared<Connection>();
@@ -1051,4 +1024,4 @@ std::unique_ptr<DirectProvider> connectImageCopy() {
   registerSource();
   return std::make_unique<ImageCopyProvider>(std::move(connection));
 }
-} // namespace acroclip::wayland
+}

@@ -13,17 +13,12 @@ import { tmpdir } from "node:os";
 import { basename, join, relative, resolve } from "node:path";
 import { defaultPreferences } from "../src/shared/defaults";
 
-// Exercises the update path users take: an installed build downloads a newer
-// installer from a feed, the user clicks "Restart to update", and the app must
-// close quickly, install with no installer window and relaunch on its own.
-// Isolated identities (app ID, executable, uninstall key, updater cache) keep it
-// away from any real installation. It runs only on a disposable CI desktop.
+// Isolated app ID, executable and uninstall key keep this away from a real installation.
 if (process.platform !== "win32") throw new Error("The in-app update restart check covers the Windows installer.");
 const unpacked = resolve(process.env["ACROCLIP_UPDATE_PAYLOAD"] ?? "release/win-unpacked");
 if (!existsSync(join(unpacked, "AcroClip.exe"))) throw new Error(`Package the app first: ${unpacked} has no AcroClip.exe`);
-// Windows reports running processes by their long path; tmpdir() can be an 8.3 short path.
+// Windows reports process paths long, while tmpdir() may be an 8.3 short path.
 const root = realpathSync.native(await mkdtemp(join(tmpdir(), "acroclip-update-restart-")));
-// CI uploads this folder: timings, installer window log and the app log per scope.
 const evidence = resolve(".cache/update-restart");
 await rm(evidence, { recursive: true, force: true });
 await mkdir(evidence, { recursive: true });
@@ -74,7 +69,6 @@ async function stagePayload(destination: string, product: string, version: strin
    await rm(asar);
    await createPackageWithOptions(extracted, asar, unpackedFiles.length ? { unpack: `{${unpackedFiles.map((file) => `**/${file}`).join(",")}}` } : {});
    await rm(extracted, { recursive: true });
-   // The runtime feed is replaced by the test server; the cache directory must be private.
    await writeFile(join(resources, "app-update.yml"), `provider: generic\nurl: http://127.0.0.1/unused\nupdaterCacheDirName: ${cacheName}\n`);
    if (marker) await writeFile(join(resources, "update-marker.txt"), marker);
 }
@@ -145,8 +139,6 @@ function processesUnder(folder: string): Array<{ ProcessId: number; ExecutablePa
    return (Array.isArray(parsed) ? parsed : [parsed]) as Array<{ ProcessId: number; ExecutablePath: string; CreationDate: string }>;
 }
 
-// Records every visible top-level window owned by a process that is not the app
-// itself: the installer, its elevated copy, or a fallback that opened the wizard.
 const watcherScript = join(root, "watch-windows.ps1");
 await writeFile(
    watcherScript,
@@ -258,7 +250,6 @@ async function verify({ scope }: Variant): Promise<void> {
       server = createServer((request, response) => {
          const path = decodeURIComponent(new URL(request.url ?? "/", "http://127.0.0.1").pathname);
          requested.push(path);
-         // Differential updates fetch changed blocks one range at a time, like GitHub's download host.
          const range = /^bytes=(\d+)-(\d+)$/.exec(request.headers.range ?? "");
          if (path === `/feed/${secondName}` && range) {
             const [start, end] = [Number(range[1]), Number(range[2])];
@@ -324,7 +315,6 @@ async function verify({ scope }: Variant): Promise<void> {
       const page = await application.firstWindow();
       await page.waitForFunction(() => !!window.acroClip);
       assert.equal(await page.evaluate(async () => (await window.acroClip.state()).version), "0.0.1");
-      // Real capture is running when users update; that is what made restarts slow and prompt.
       const source = (await page.evaluate(() => window.acroClip.sources())).find((item) => item.kind === "screen");
       assert(source, "A screen source must be available");
       await page.evaluate(async (sourceId) => {
@@ -337,7 +327,6 @@ async function verify({ scope }: Variant): Promise<void> {
          .toBeGreaterThanOrEqual(4);
       await page.evaluate(() => window.acroClip.checkUpdate());
       await expect.poll(() => page.evaluate(async () => (await window.acroClip.state()).update.state), { timeout: 120_000 }).toBe("ready");
-      // The installed version's blockmap is found by swapping the version in the new package URL.
       for (const blockmap of [`/feed/${basename(first)}.blockmap`, `/feed/${secondName}.blockmap`])
          assert(requested.includes(blockmap), `The update did not request ${blockmap}, so it cannot download differentially`);
       watcher = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-File", watcherScript, windowsLog, stopWatcher, executable], {
@@ -347,7 +336,6 @@ async function verify({ scope }: Variant): Promise<void> {
       await wait(1500);
       const child = application.process();
       const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()));
-      // A clip save in flight at the click must still complete before the installer runs.
       await page.evaluate(() => void window.acroClip.saveClip());
       const chip = page.locator(".update-chip-wrap button");
       await expect(chip).toHaveAttribute("aria-label", "Restart to update");
@@ -396,7 +384,7 @@ async function verify({ scope }: Variant): Promise<void> {
       for (const item of processesUnder(install)) spawnSync("taskkill", ["/PID", String(item.ProcessId), "/T", "/F"], { windowsHide: true });
       const uninstaller = join(install, `Uninstall ${product}.exe`);
       if (existsSync(uninstaller)) spawnSync(uninstaller, ["/S", ...(scope === "machine" ? ["/allusers"] : [])], { windowsHide: true, timeout: 120_000 });
-      // The processes ended above can hold the folder a moment longer.
+      // Processes ended above can still hold the folder briefly.
       if (existsSync(cache) && relative(localAppData, cache).startsWith(packageName))
          await until(
             () =>

@@ -161,10 +161,6 @@ function FilenameEditor({
       </div>
    );
 }
-/**
- * Save problems and waiting changes float over the bottom of the page, so showing one never moves
- * the settings under the pointer. The last message stays while it fades out.
- */
 function SaveFeedback({ message, tone, action }: { message: string; tone: "error" | "info"; action: ReactNode }) {
    const [last, setLast] = useState({ message, tone, action });
    useLayoutEffect(() => {
@@ -178,7 +174,6 @@ function SaveFeedback({ message, tone, action }: { message: string; tone: "error
       </div>
    );
 }
-/** Capture that went down and is coming back within moments, as a settings change restarts it, still counts as running. */
 function useCaptureRestart(recorderState: RecorderState["state"]): boolean {
    const [restarting, setRestarting] = useState(false);
    const liveAt = useRef(0);
@@ -201,7 +196,6 @@ export interface SettingsTarget {
    request: number;
 }
 const sectionOrder = settingSections.map((item) => item.id);
-/** Settings that rebuild the recorder, so changing one while capturing restarts capture. */
 const captureRestartSettings: ReadonlySet<SettingId> = new Set(["clip", "overlap", "quality", "qualityPreset", "systemPicker", "folder"]);
 export function Settings({
    state,
@@ -226,7 +220,6 @@ export function Settings({
       () => settingSections.find((item) => item.id === initialLocation("settings", "essentials"))?.id ?? "essentials"
    );
    const [query, setQuery] = useState("");
-   // Only a Wayland desktop that lets AcroClip list its screens can do without its own picker.
    const [directDesktop, setDirectDesktop] = useState(false);
    useEffect(() => {
       if (state.platform !== "linux") return;
@@ -275,7 +268,6 @@ export function Settings({
    }, []);
    useDirectionalContent(content, section, sectionOrder.indexOf(section), true, "", "y");
    const { draft, write: autosave, status, error: saveError, retrying, retry, flush } = useSettingsAutosave(state.preferences, state.pendingPreferences);
-   /** A change that restarts capture asks first, once per session. Backing out leaves the setting as it was. */
    const write = (next: Preferences) => {
       const restarts = captureRunning(state.recorder.state) && (requiresCaptureRestart(draft, next) || next.collection !== draft.collection);
       if (!restarts) return autosave(next);
@@ -286,9 +278,7 @@ export function Settings({
    const waiting = Object.keys(state.pendingPreferences) as Array<keyof Preferences>;
    const recording = ["recording", "waiting", "starting"].includes(state.recorder.state);
    const restarting = useCaptureRestart(state.recorder.state);
-   // Search shows each matching group whole, so a match keeps its neighbours for context. Only the matches stay at full strength.
    const matched = searching ? new Set(results.flatMap(({ items }) => items)) : null;
-   // Tabs with nothing to find fade back. Essentials counts when one of the settings it repeats matched.
    const hitSections = matched
       ? new Set<SettingSection>([
            ...results.map(({ group }) => group.section),
@@ -321,7 +311,6 @@ export function Settings({
    }, [target, section, searching]);
    useEffect(() => () => clearTimeout(highlightTimer.current), []);
    const mac = state.platform === "darwin";
-   // Clashing shortcuts are marked on their rows, so the footer does not repeat them.
    const inlineClash = shown.some(({ items }) => items.some((id) => id.startsWith("shortcut:") || id === "clip")) && shortcutConflict(draft, mac) !== null;
    const qualityError = customQualityError(draft);
    const memoryBytes = useInstalledMemory();
@@ -349,7 +338,6 @@ export function Settings({
          }
       });
    const [maintaining, setMaintaining] = useState<"settings" | "cache" | "history" | "factory" | null>(null);
-   /** Every maintenance action confirms first. A checklist answers with the ticked IDs. */
    const maintain = (task: NonNullable<typeof maintaining>, request: Omit<DialogRequest, "resolve" | "danger">, act: (ticked: string[]) => Promise<void>) =>
       void run(async () => {
          const answer = await ask({ ...request, danger: true });
@@ -771,8 +759,7 @@ export function Settings({
          </section>
       );
    };
-   // Marks what was typed without touching the DOM React owns. Only text search actually read lights up, so a word in a
-   // heading or a button that only shares the letters stays plain.
+   // Highlights edit DOM text directly, without touching nodes React owns.
    useLayoutEffect(() => {
       const body = content.current?.querySelector(".settings-body");
       const words = searchWords(query);
@@ -791,7 +778,6 @@ export function Settings({
             if (!known.has(text.trim())) continue;
             for (const word of words)
                for (let index = text.indexOf(word); index >= 0; index = text.indexOf(word, index + word.length)) {
-                  // Search matches the start of words, so the highlight does too.
                   if (index > 0 && /[\p{L}\p{N}]/u.test(text[index - 1]!)) continue;
                   const range = new Range();
                   range.setStart(node, index);
@@ -894,7 +880,7 @@ export function Settings({
                message={
                   qualityError ||
                   (!filenameError && !inlineClash && saveError ? `${saveError}${retrying ? " Retrying…" : ""}` : "") ||
-                  (waiting.length ? "Where clips are saved changes once clips and shareables finish saving." : "")
+                  (waiting.length ? "The new folder kicks in once clips and shareables finish saving." : "")
                }
                tone={qualityError || (saveError && !filenameError && !inlineClash) ? "error" : "info"}
                action={saveError && !filenameError && !retrying ? <Button onClick={retry}>Retry save</Button> : null}

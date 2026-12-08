@@ -32,7 +32,6 @@
    transform: scale(0.95);
 }
 
-/* Selection is a fill and an accent title, not a ring. */
 .quality-option.selected,
 .quality-option.selected:hover:not(:disabled) {
    background: #b197fc24;
@@ -174,7 +173,6 @@
    width: 300px;
 }
 
-/* Sits under the bar, clear of the value on its left, so the ends name the ends. */
 .compression-scale {
    display: grid;
    grid-template-columns: 1fr auto 1fr;

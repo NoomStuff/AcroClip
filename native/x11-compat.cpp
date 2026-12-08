@@ -1,15 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Records an application's own Composite pixmap. Never reads or crops the root
-// window, so an overlapping application cannot leak into the recording.
-//
-// XWayland gives a window a new pixmap for nearly every frame. A game's
-// presented buffer becomes the window's pixmap, and XWayland rotates its own
-// buffers for everything else. A pixmap name keeps pointing at the buffer it
-// was taken from, so every captured frame names the window's pixmap again.
-//
-// The pixmap's DMA-BUF goes straight to the graphics context when the X server
-// can export it and the driver can import it. Otherwise the pixels travel over
-// the X connection.
+// Reads only the window's own Composite pixmap, never the root window, so overlapping apps cannot leak into a recording.
+// XWayland hands out a new pixmap for nearly every frame, so the window's pixmap is named again per capture.
 #include "x11-compat.hpp"
 #include <algorithm>
 #include <array>
@@ -42,14 +33,12 @@ namespace {
 constexpr uint32_t formatXRGB8888 = 0x34325258;
 constexpr uint32_t formatARGB8888 = 0x34325241;
 constexpr uint64_t modifierInvalid = 0x00ffffffffffffffULL;
-// Damage reports say when to read the window. Reading it this often anyway
-// keeps the availability honest and covers a change nothing reported.
+// Reading the window even without damage covers changes that damage events do not report.
 constexpr uint64_t refreshInterval = 250000000ULL;
 constexpr uint64_t importRetryInterval = 2000000000ULL;
 constexpr int importFailureLimit = 5;
 constexpr size_t maximumImports = 8;
-// The graphics thread waits this long for a buffer, and takes one only a little
-// older. After that the application may be drawing into it again.
+// Wait only briefly for the buffer, because the application may draw into it again after that.
 constexpr uint64_t maximumWait = 4000000ULL;
 constexpr uint64_t maximumAge = maximumWait + 1000000ULL;
 constexpr int lateLimit = 4;
@@ -66,7 +55,6 @@ struct Availability {
 std::mutex availabilityMutex;
 std::unordered_map<xcb_window_t, std::shared_ptr<Availability>> availability;
 
-/** A pixmap's exported memory. Owns its file descriptors. */
 struct Buffers {
   std::vector<int> fds;
   std::array<uint32_t, 4> strides{}, offsets{};
@@ -82,14 +70,12 @@ struct Buffers {
       close(fd);
   }
 };
-/** Pixels that came over the X connection. */
 struct Image {
   Reply<xcb_get_image_reply_t> reply;
   std::vector<uint8_t> converted;
   const uint8_t *data = nullptr;
   uint32_t stride = 0;
 };
-/** One reading of the window, as either a buffer or an image. */
 struct Frame {
   uint64_t taken = 0;
   uint32_t width = 0, height = 0, border = 0;
@@ -97,7 +83,6 @@ struct Frame {
   std::unique_ptr<Image> image;
 };
 
-/** Reads the window on its own connection. Only the worker thread uses it. */
 class Reader {
   xcb_connection_t *connection = nullptr;
   xcb_window_t window;
@@ -150,11 +135,7 @@ class Reader {
                                       XCB_DAMAGE_REPORT_LEVEL_NON_EMPTY))))
       damage = 0;
   }
-  /**
-   * The window whose pixmap holds the picture. XWayland can give an opaque
-   * child of a window with alpha its own buffers, when that child covers all of
-   * the window and is on top, and then never paints it into the window.
-   */
+  // An opaque child covering the whole window can hold its picture, since XWayland never paints it into the parent.
   xcb_window_t pictureWindow(const xcb_get_geometry_reply_t &geometry) {
     if (geometry.depth != 32)
       return window;
@@ -228,8 +209,7 @@ class Reader {
         nullptr));
     if (!result->reply)
       return nullptr;
-    // X11 ZPixmap scanlines are padded to 32 bits on the supported
-    // little-endian, TrueColor 24/32-bit X11 sessions.
+    // Scanlines are 32-bit padded only on little-endian TrueColor 24/32-bit sessions.
     size_t bytes = size_t(xcb_get_image_data_length(result->reply.get()));
     if (xcb_get_setup(connection)->image_byte_order !=
             XCB_IMAGE_ORDER_LSB_FIRST ||
@@ -294,7 +274,6 @@ public:
     }
     return true;
   }
-  /** The render device XWayland draws with, or 0 when it will not say. */
   dev_t device() {
     if (!dri3)
       return 0;
@@ -311,7 +290,6 @@ public:
   }
   bool connected() const { return !xcb_connection_has_error(connection); }
   void retry() { dirty = true; }
-  /** A new frame, or nothing when the window is unchanged or cannot be read. */
   std::optional<Frame> read(bool allowBuffers) {
     while (auto event = owned(xcb_poll_for_event(connection)))
       if ((event->response_type & 0x7f) == damageEvent && damageEvent)
@@ -325,8 +303,7 @@ public:
 
     auto attributesCookie = xcb_get_window_attributes(connection, window);
     auto geometryCookie = xcb_get_geometry(connection, window);
-    // Cleared before the pixmap is named, so drawing that comes later reports
-    // again and cannot be missed.
+    // Clear before naming the pixmap so drawing that follows is never missed.
     if (damage)
       xcb_discard_reply(connection, xcb_damage_subtract_checked(
                                         connection, damage, XCB_NONE, XCB_NONE)
@@ -384,7 +361,6 @@ public:
     frame.height = geometry->height;
     frame.border = content == window ? geometry->border_width : 0;
     if (buffers && !visualDirect) {
-      // The window was resized between the two answers.
       if (buffers->width != frame.width + frame.border * 2 ||
           buffers->height != frame.height + frame.border * 2) {
         dirty = true;
@@ -402,10 +378,6 @@ public:
   }
 };
 
-/**
- * The few EGL calls libOBS does not wrap, from the library it already loaded.
- * Only for the graphics thread, inside the graphics context.
- */
 class Egl {
   using Function = void (*)();
   using GetProcAddress = Function (*)(const char *);
@@ -450,7 +422,6 @@ public:
     if (library)
       dlclose(library);
   }
-  /** The render device libOBS draws with, or 0 when EGL will not say. */
   dev_t device() const {
     constexpr int32_t eglDevice = 0x322C, renderNode = 0x3377;
     auto attribute = address ? reinterpret_cast<DisplayAttribute>(
@@ -468,12 +439,7 @@ public:
     const char *path = name(reinterpret_cast<void *>(value), renderNode);
     return path && !stat(path, &status) ? status.st_rdev : 0;
   }
-  /**
-   * Makes the GPU finish all work the kernel knows of on this buffer before it
-   * runs what comes next. An application with explicit synchronization, such as
-   * a Vulkan game, presents before its frame is drawn and leaves no fence that
-   * ordinary sampling would wait for.
-   */
+  // Explicit-sync games such as Vulkan present before drawing and leave no fence, so wait on the buffer's implicit fences.
   void waitFor(int buffer) const {
     if (!createSync || !waitSync || !destroySync)
       return;
@@ -519,7 +485,6 @@ class Source {
   std::atomic<bool> buffersAllowed{true}, refreshNeeded{false};
   std::thread thread;
 
-  // Only the graphics thread uses these.
   std::vector<Import> imports;
   std::unordered_map<uint32_t, std::vector<uint64_t>> modifiers;
   gs_texrender_t *copy = nullptr;
@@ -560,7 +525,6 @@ class Source {
       }
     }
   }
-  /** Asks for the window's current picture and takes whatever has arrived. */
   std::optional<Frame> next() {
     std::unique_lock<std::mutex> lock(mutex);
     if (!ready)
@@ -568,10 +532,7 @@ class Source {
     const bool idle = completed == requested;
     requested++;
     wake.notify_one();
-    // A buffer must be sampled while it is still the window's picture, before
-    // the application gets it back to draw into. Wait for the answer, but never
-    // so long that a busy X server delays the recording. An image is a
-    // finished copy, so it can be picked up whenever it arrives.
+    // Sample the buffer before the application reclaims it, but never wait so long that a busy X server stalls recording.
     if (idle && buffersActive)
       answered.wait_for(lock, waitLimit(),
                         [&] { return completed == requested || !ready; });
@@ -586,8 +547,7 @@ class Source {
   }
   bool importable(const Buffers &buffers, uint32_t format) {
     if (buffers.modifier == modifierInvalid) {
-      // The layout is private to the driver, so only the device that made the
-      // buffer can be trusted to read it.
+      // Only the device that made the buffer can read its private layout.
       if (!sameDevice) {
         const auto device = egl->device();
         sameDevice = device && device == xwaylandDevice;
@@ -642,8 +602,7 @@ class Source {
                        now, texture});
     return texture;
   }
-  // An import keeps the application's memory alive, so drop it once the
-  // application moved on to other buffers.
+  // Drop the import once the application moves on, since it keeps that memory alive.
   void forgetImports(uint64_t now) {
     for (auto entry = imports.begin(); entry != imports.end();)
       if (now - entry->used > 1000000000ULL) {
@@ -679,8 +638,7 @@ class Source {
     gs_blend_state_pop();
     gs_enable_framebuffer_srgb(srgb);
     gs_texrender_end(copy);
-    // Hand the copy to the GPU now. The driver then orders it before the
-    // application's next drawing into this buffer.
+    // Submit the copy now so the driver orders it before the application's next drawing.
     gs_flush();
     picture = gs_texrender_get_texture(copy);
     gs_texture_destroy(upload);
@@ -734,8 +692,7 @@ public:
   void tick() {
     auto frame = next();
     const auto now = os_gettime_ns();
-    // Skipping a late buffer repeats one frame. Only a server that is late
-    // every time gets its buffers used anyway, since frozen would be worse.
+    // Skip a late buffer, but still use buffers from a server that is late every time, since freezing would be worse.
     if (frame && frame->buffers) {
       buffersActive = true;
       if (now - frame->taken <= maximumAge)
@@ -798,7 +755,7 @@ public:
   uint32_t pictureWidth() const { return width; }
   uint32_t pictureHeight() const { return height; }
 };
-} // namespace
+}
 bool x11CompatibilityAvailable(uintptr_t window) {
   std::lock_guard<std::mutex> lock(availabilityMutex);
   auto found = availability.find(uint32_t(window));

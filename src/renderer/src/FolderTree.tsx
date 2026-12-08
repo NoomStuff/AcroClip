@@ -17,7 +17,6 @@ export function FolderTree({
 }: {
    childrenByParent: ReadonlyMap<string, readonly string[]>;
    visible?: boolean;
-   /** Folders a search finds nothing in, which fade back. */
    missed?: (path: string) => boolean;
    counts?: ReadonlyMap<string, { count: number }>;
    selected: string | null;
@@ -99,7 +98,6 @@ export function FolderTree({
                <ChevronRight size={13} style={{ rotate: open ? "90deg" : undefined }} />
             </button>
          }
-         // The row is the tree item and takes focus. The tab inside it only takes clicks.
          selection="none"
          tabAttributes={{ tabIndex: -1 }}
          icon={open ? <FolderOpen size={16} /> : <Folder size={16} />}

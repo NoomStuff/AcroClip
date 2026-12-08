@@ -13,7 +13,6 @@ describe("custom recording filenames", () => {
       expect(filenameTemplateWarning("{source} {time}")).toContain("different days");
       expect(filenameTemplateWarning("{source} {date} {time}")).toBe("");
       expect(filenameTemplateWarning("../invalid")).toBe("");
-      // Separate date and time fields count as the whole date and time.
       expect(filenameTemplateWarning("{source}_{year}{month}{day}_{hour}{minute}{second}")).toBe("");
       expect(filenameTemplateWarning("{source} {year}{month}{day} {hour}{minute}")).toContain("same name");
       expect(filenameTemplateWarning("{source} {weekday} {time}")).toContain("different days");

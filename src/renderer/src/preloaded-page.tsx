@@ -1,10 +1,7 @@
 import { lazy, memo } from "react";
 import type { ComponentType } from "react";
 
-/**
- * A page that loads after first paint. Once preloaded it renders directly, so
- * opening it never suspends, and React never throttles revealing its content.
- */
+// Once preloaded, the page renders directly so opening it never suspends.
 export function preloadedPage<P extends object>(load: () => Promise<ComponentType<P>>) {
    let loaded: ComponentType<P> | undefined;
    let pending: Promise<void> | undefined;

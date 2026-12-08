@@ -31,9 +31,7 @@ import { readLibraryView } from "./library-view";
 import { markShortcut } from "./keyboard-mode";
 
 type Page = "recording" | "library" | "viewer" | "settings";
-// Capture is the first screen. Other pages load after it paints and preload
-// while the window is idle, so switching to them never waits.
-/** Shortcuts that repeat while their key is held. */
+// Other pages load after Capture paints and preload while idle, so switching never waits.
 const repeatable: ReadonlySet<string> = new Set(["seekBack", "seekForward", "volumeUp", "volumeDown"]);
 const library = preloadedPage(() => import("./Library").then((module) => module.Library));
 const viewer = preloadedPage(() => import("./Viewer").then((module) => module.Viewer));
@@ -77,7 +75,6 @@ export function App() {
    );
    const openGames = useCallback(() => openSettings("games"), [openSettings]);
    const openCollectionSettings = useCallback(() => openSettings("clips"), [openSettings]);
-   // Main knows about minimizing and the tray, the page knows when it is covered. Either one hides it.
    const [windowShown, setWindowVisible] = useState(true);
    const [pageVisible, setPageVisible] = useState(!document.hidden);
    const windowVisible = windowShown && pageVisible;
@@ -90,7 +87,6 @@ export function App() {
       document.addEventListener("visibilitychange", update);
       return () => document.removeEventListener("visibilitychange", update);
    }, []);
-   // Setup closes onto Capture, where the source is picked, even when a reset opened it from Settings.
    const settingUp = !!state && !state.preferences.setupComplete;
    useEffect(() => {
       if (settingUp) setPage("recording");
@@ -102,7 +98,6 @@ export function App() {
       return () => cancelIdleCallback(idle);
    }, [loaded]);
    const [selected, setSelected] = useState<string | null>(null);
-   // The clip the player was showing when it was left for the library. Any later page change forgets it.
    const [justWatched, setJustWatched] = useState<JustWatched | null>(null);
    const currentPage = useRef(page);
    useLayoutEffect(() => {
@@ -121,21 +116,18 @@ export function App() {
    const [dialog, setDialog] = useState<DialogRequest | null>(null);
    const [shortcutSheet, setShortcutSheet] = useState(false);
    const [clipPulse, setClipPulse] = useState(0);
-   // A clicked desktop banner, followed once the window has a snapshot to find it in.
    const [bannerOpen, setBannerOpen] = useState<BannerOpen | null>(null);
    const run: Run = useCallback(async (action, options) => {
       try {
          await action();
          return true;
       } catch (error) {
-         // Capture actions answer through main, which shows the banner and leaves a chip here.
          if (options?.feedback !== "external") notify({ message: describeError(error), tone: "error", chip: true });
          return false;
       }
    }, []);
    const ask: Ask = useCallback((request) => new Promise((resolve) => setDialog({ ...request, resolve })), []);
    useEffect(() => {
-      // Events can arrive before the first snapshot. They are replayed onto it.
       let current: AppState | null = null;
       let receivedState = false;
       let disposed = false;
@@ -168,7 +160,6 @@ export function App() {
                return;
             }
             const next = apply(current, event);
-            // A library change for a clip this window never received needs a fresh snapshot.
             if (next) publish(next, event.type === "state-patch" ? event.patch.windowVisible : undefined);
             else void api.state().then(publish, () => undefined);
          }
@@ -189,7 +180,6 @@ export function App() {
          window.removeEventListener("acroclip-feedback", feedback);
       };
    }, [run]);
-   // Local shortcuts depend on bindings and the page, not on status updates.
    const shortcutPreferences = state?.preferences;
    const mac = state?.platform === "darwin";
    useEffect(() => {
@@ -209,11 +199,8 @@ export function App() {
          const action = matches(eventBinding(event)) ?? matches(physicalBinding(event));
          if (
             !action ||
-            // Holding a key repeats only what reads as a stepper, like seeking and volume on a video site.
             (event.repeat && !repeatable.has(action.id)) ||
             (editing && action.id !== "newCategory" && action.id !== "newFolder") ||
-            // A focused control keeps the keys it answers itself: Enter and Space press a button, and arrows
-            // move through a menu or list. Other keys, like a player shortcut after clicking a button, still work.
             (!event.ctrlKey &&
                !event.metaKey &&
                !event.altKey &&
@@ -221,7 +208,6 @@ export function App() {
                   target?.closest(
                      '[role="menuitem"],[role="menuitemradio"],[role="menuitemcheckbox"],[role="option"],[role="radio"],[role="tab"],[role="treeitem"]'
                   ))) ||
-            // Copying selected text stays the usual copy.
             ((action.id === "copyFile" || action.id === "copyClipFile") && !!window.getSelection()?.toString())
          )
             return;
@@ -234,13 +220,10 @@ export function App() {
       window.addEventListener("keydown", key);
       return () => window.removeEventListener("keydown", key);
    }, [shortcutPreferences, mac, page, setPage]);
-   // A clip opened while it was still saving. The player waits for it, and `lost` says its save never landed.
    const [awaiting, setAwaiting] = useState<{ saving: SavingClip; lost: boolean } | null>(null);
    const selectedClip = useMemo(() => (selected === null ? state?.clips[0] : state?.clips.find((item) => item.id === selected)), [state?.clips, selected]);
    const clip = awaiting ? undefined : selectedClip;
-   // The library view a clip was opened from, frozen for previous and next.
    const [queue, setQueue] = useState<PlayQueue | null>(null);
-   // A clip the player should start playing as soon as it loads, such as the next one in a queue.
    const [autoplay, setAutoplay] = useState<string | null>(null);
    const allClips = state?.clips;
    const viewerOpen = page === "viewer";
@@ -252,13 +235,9 @@ export function App() {
       setAutoplay(play ? value.id : null);
    }, []);
    useEffect(() => {
-      // An empty viewer may receive its first clip after opening. Retain that
-      // clip once it exists, just as when choosing an existing clip from the rail.
       if (page === "viewer" && selected === null && clip) setSelected(clip.id);
    }, [page, selected, clip]);
-   // A request the player answers by trimming the clip it names, once.
    const [trimRequest, setTrimRequest] = useState<{ clipId: string; at: number } | null>(null);
-   // A request the player answers by playing the clip it names from a moment, once.
    const [startRequest, setStartRequest] = useState<StartRequest | null>(null);
    const openClip = useCallback(
       (value: Clip, from?: PlayQueue, options?: { trim: true } | { play: number }) => {

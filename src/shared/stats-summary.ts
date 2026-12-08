@@ -3,19 +3,10 @@ import type { SaveTrigger, StatsAction } from "./stats";
 import type { StatsEvent } from "./stats-log";
 import type { Clip } from "./types";
 
-/**
- * Turns the usage history and the library into the numbers a stats page shows. Pure, so the
- * page can ask for any range and tests can pin every figure. The history answers what happened
- * (capture time, rewatches, saves); the library answers what is there now, including clips
- * older than the history or saved by other tools.
- */
-
 interface DayStats {
-   /** Local calendar day, YYYY-MM-DD. */
    date: string;
    captureSeconds: number;
    appSeconds: number;
-   /** New clips plus extensions of earlier ones: each is a moment the user asked to keep. */
    moments: number;
    savedSeconds: number;
    views: number;
@@ -25,7 +16,6 @@ interface DayStats {
 }
 
 interface ApplicationStats {
-   /** The application ID, or `source:<label>` for captures without one, such as a screen. */
    key: string;
    name: string;
    moments: number;
@@ -38,24 +28,20 @@ interface ApplicationStats {
 interface ClipStats {
    clipId: string;
    name: string | null;
-   /** Still in the collection. */
    exists: boolean;
    views: number;
    watchSeconds: number;
    completions: number;
    copies: number;
-   /** Where in the clip playback passed most often, in seconds, when some part was rewatched. */
    replayPeak: number | null;
 }
 
 export interface StatsSummary {
    generatedAt: number;
    range: { from: number | null; to: number };
-   /** The first recorded event, or null without any history. */
    since: number | null;
    app: {
       launches: number;
-      /** Runs that ended without closing cleanly. */
       uncleanExits: number;
       updates: Array<{ at: number; from: string; to: string }>;
       windowOpens: number;
@@ -77,43 +63,32 @@ export interface StatsSummary {
       extensions: number;
       savedSeconds: number;
       averageClipSeconds: number | null;
-      /** From the save request to a usable file. */
       latency: { median: number; p95: number; fastest: number } | null;
       triggers: Record<SaveTrigger, number>;
-      /** Moments per hour of capture. */
       perCaptureHour: number | null;
-      /** Clip length setting versus what saves turned out as. */
       bufferUse: number | null;
    };
    watching: {
       views: number;
       seconds: number;
       completions: number;
-      /** Clips viewed at least once, of every clip seen in the history. */
       clipsViewed: number;
       topClips: ClipStats[];
    };
    sharing: {
       shareables: number;
       automatic: number;
-      /** Total size of the shareables made, before any were deleted. */
       bytes: number;
       bytesSaved: number;
       encodeSeconds: number;
       copies: { clipboard: number; drag: number; clip: number; shareable: number };
    };
    cleanup: {
-      /** Every delete: clips plus shareables. */
       deleted: number;
       deletedClips: number;
       deletedShareables: number;
       deletedUnwatched: number;
-      /** How long deleted clips were kept, on average. */
       averageAgeDays: number | null;
-      /**
-       * Share of clips still in the library, against those deleted, split by whether they had
-       * been watched. With a range, only clips created inside it count. Null without any clips.
-       */
       keepRate: { all: number | null; watched: number | null; unwatched: number | null };
    };
    actions: Record<StatsAction, number>;
@@ -121,9 +96,7 @@ export interface StatsSummary {
    activeDays: number;
    averages: { momentsPerActiveDay: number | null; captureSecondsPerActiveDay: number | null };
    streaks: { current: number; longest: number };
-   /** Local hour of day, 0 to 23. */
    hours: { moments: number[]; captureSeconds: number[] };
-   /** Sunday first, like Date.getDay(). */
    weekdays: { moments: number[]; captureSeconds: number[] };
    applications: ApplicationStats[];
    library: {
@@ -133,7 +106,6 @@ export interface StatsSummary {
       unwatched: number;
       tagged: number;
       withShareables: number;
-      /** Size of the shareables in the library now. */
       shareableBytes: number;
       merged: number;
       oldest: number | null;
@@ -141,14 +113,12 @@ export interface StatsSummary {
       longestClipId: string | null;
       largestClipId: string | null;
       applications: Array<{ key: string; name: string; clips: number; seconds: number }>;
-      /** Clips created per month, YYYY-MM. */
       months: Array<{ month: string; clips: number }>;
    };
 }
 
 export interface SummaryOptions {
    now?: number;
-   /** Only events at or after this time count. The library is always whole. */
    from?: number;
    topClips?: number;
 }
@@ -167,7 +137,6 @@ const nextHour = (at: number) => {
    return new Date(date.getFullYear(), date.getMonth(), date.getDate(), date.getHours() + 1).getTime();
 };
 
-/** Splits [start, end) at local hour boundaries, so time across midnight lands on both days. */
 function forEachHour(start: number, end: number, visit: (at: number, seconds: number) => void) {
    let cursor = start;
    while (cursor < end) {
@@ -208,11 +177,9 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
          entry = { key, name: source || id || "Unknown", moments: 0, savedSeconds: 0, captureSeconds: 0, views: 0, watchSeconds: 0 };
          applications.set(key, entry);
       }
-      // The newest label wins, so a renamed game shows its current name.
       if (source) entry.name = source;
       return entry;
    };
-   // Which application each clip came from, for crediting views. Extensions credit the clip they grew.
    const clipApplication = new Map<string, ApplicationStats>();
    const clipStats = new Map<string, ClipStats & { heat: number[] }>();
    const clipEntry = (clipId: string) => {
@@ -463,7 +430,6 @@ function libraryApplication(clip: Clip | undefined, application: (id: string | u
    return clip ? application(clip.applicationId, clip.source) : undefined;
 }
 
-/** Consecutive local days with at least one save. Today without a save yet keeps yesterday's run alive. */
 function streaks(dates: string[], now: number): StatsSummary["streaks"] {
    const days = new Set(dates);
    let longest = 0;

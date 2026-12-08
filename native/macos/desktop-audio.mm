@@ -128,8 +128,7 @@ struct DesktopAudio {
             excluded.push_back(uint32_t(getpid()));
             NSMutableArray<SCRunningApplication *> *included = [NSMutableArray array];
             std::vector<pid_t> identities;
-            // Include the current permitted applications. A future feedback
-            // helper cannot enter this filter before its identity is checked.
+            // A feedback helper cannot enter this filter before its identity is checked.
             for (SCRunningApplication *application in content->value.applications) {
               if (std::any_of(excluded.begin(), excluded.end(), [&](uint32_t root) { return within(application.processID, pid_t(root)); })) continue;
               [included addObject:application];

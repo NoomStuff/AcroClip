@@ -15,10 +15,6 @@ const sections = [
 type Section = (typeof sections)[number];
 const listed = (section: Section) => shortcutRegistry.filter((item) => section.test(item) && item.id !== "shortcutHelp");
 
-/**
- * Splits sections into two columns that stack on their own, picking the split whose taller column is shortest.
- * Each column keeps the given order, and the column holding the first section comes first.
- */
 function balance(ordered: readonly Section[]): Section[][] {
    const height = (column: readonly Section[]) => column.reduce((total, section) => total + listed(section).length + 1.5, 0);
    let best: Section[][] = [[...ordered], []];
@@ -31,7 +27,6 @@ function balance(ordered: readonly Section[]): Section[][] {
    return best.filter((column) => column.length);
 }
 
-/** Every shortcut with its current binding. The page you're on comes first. */
 export function ShortcutSheet({
    preferences,
    page,

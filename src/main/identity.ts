@@ -1,15 +1,13 @@
 import { app } from "electron";
 import { spawn } from "node:child_process";
 
-// A branded executable also loads default_app in development. Its filename alone
-// makes Electron report isPackaged=true, so retain the actual launch mode.
+// A branded exe loads default_app in dev and its filename alone sets isPackaged=true, so keep the real launch mode.
 export function isPackagedApp(): boolean {
    return app.isPackaged && !process.defaultApp;
 }
 
 export function windowsAppId(): string {
-   // Explorer can use an installed shortcut's icon for every window in a group.
-   // Development must not join that group or overwrite its registered identity.
+   // Explorer groups every window under an installed shortcut's icon, so dev must not join that group or overwrite its identity.
    return isPackagedApp() ? "dev.acroclip.app" : "dev.acroclip.app.development";
 }
 

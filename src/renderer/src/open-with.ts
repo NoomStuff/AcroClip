@@ -2,10 +2,6 @@ import { useEffect, useState } from "react";
 import type { OpenWithList } from "../../shared/types";
 import { api } from "./desktop";
 
-/**
- * Open with lists, by file type. A menu shows the last list at once and asks again as it opens, so
- * an app installed meanwhile turns up without the menu waiting on it.
- */
 const lists = new Map<string, OpenWithList>();
 const requests = new Map<string, Promise<OpenWithList>>();
 const fileType = (path: string) => (/\.[^.\\/]+$/.exec(path)?.[0] ?? "").toLowerCase();
@@ -26,7 +22,6 @@ export function loadOpenWith(path: string): Promise<OpenWithList> {
    return request;
 }
 
-/** The apps for this file, or null until the system has answered once for its type. */
 export function useOpenWith(path: string | undefined): OpenWithList | null {
    const type = path ? fileType(path) : "";
    const [answer, setAnswer] = useState(() => ({ type, list: lists.get(type) ?? null }));

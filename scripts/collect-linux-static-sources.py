@@ -36,8 +36,7 @@ def capture_package(root, destination, owner, version):
 
 
 def checkpoint(destination, manifest):
-    # Only the coordinator writes the manifest. A stopped worker cannot leave
-    # a partial JSON record that a later run mistakes for a completed input.
+    # Only the coordinator writes the manifest, so a stopped worker cannot leave a partial record that a later run trusts.
     target = destination / "manifest.json"
     pending = target.with_suffix(".json.pending")
     pending.write_text(json.dumps(manifest, indent=2) + "\n")
@@ -69,8 +68,7 @@ def collect(args):
         manifest["packages"] = previous["packages"]
         manifest["blockers"] = previous["blockers"]
         manifest["selection"] = "(?:" + previous["selection"] + ")|(?:" + args.packages + ")"
-    # Append is also revalidated against current official metadata. A cached
-    # manifest never authorizes trusting its own rewritten archive checksums.
+    # A cached manifest must not authorize its own rewritten archive checksums.
     selected = sorted(set(selected + [(item["binaryPackage"], item["binaryVersion"]) for item in manifest["packages"]]))
     manifest["packages"] = []
     manifest["blockers"] = []

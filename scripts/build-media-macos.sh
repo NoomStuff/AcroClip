@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Run on a native macOS host. Source archives come from release-sources.ts. This build
-# never downloads a library or resolves a tag while compiling.
 taskProject=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 taskSources="$taskProject/work/release-sources"
 taskArch=$(uname -m)
@@ -25,8 +23,7 @@ taskFfmpegArchive="$taskSources/ffmpeg-btbn-core-29e619e767cde9045a75c29bc9a8278
 taskX264Archive="$taskSources/dependencies/02ba10fe849198a6-x264.tar.gz"
 taskDav1dArchive="$taskSources/dependencies/35c9455c121eed5d-dav1d.tar.gz"
 taskZlibArchive="$taskSources/dependencies/63e292ea77c8d4d2-zlib.tar.gz"
-# Pin the entire tar, including its source bytes and metadata. Git and archive
-# servers can use different gzip encoders without changing that input.
+# Verify the whole tar: gzip encoders differ between mirrors.
 verify_source_tar() {
   local archive=$1 expected=$2 actual
   actual=$(gzip -cd "$archive" | shasum -a 256 | cut -d' ' -f1)
@@ -92,8 +89,6 @@ cp "$taskBuildRoot/dav1d-build/config.h" "$taskOutput/dav1d-config.h"
 cp "$taskBuildRoot/dav1d/COPYING" "$taskOutput/LICENSE-dav1d"
 
 cd "$taskBuildRoot/ffmpeg"
-# Keep FFmpeg's built-in import decoders, demuxers and filters. Only external
-# dependencies and output encoders are reduced. Dav1d supplies software AV1.
 ./configure --prefix="$taskPrefix" --cc=clang --cxx=clang++ --arch="$taskFfmpegArch" --target-os=darwin --enable-gpl --enable-libx264 --enable-libdav1d --enable-zlib --disable-autodetect --disable-network --disable-shared --enable-static --disable-doc --disable-debug --disable-ffplay --disable-devices --enable-indev=lavfi --disable-encoders --enable-encoder=libx264,aac,mjpeg,png,rawvideo,wrapped_avframe,pcm_s16le,pcm_f32le --disable-protocols --enable-protocol=file,pipe --pkg-config=pkg-config --pkg-config-flags=--static --extra-cflags="-I$taskPrefix/include -mmacosx-version-min=13.0" --extra-ldflags="-L$taskPrefix/lib -mmacosx-version-min=13.0" --extra-version=acroclip-local
 make -j"$taskJobs" ffmpeg ffprobe
 codesign --force --sign - ffmpeg ffprobe

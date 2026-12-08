@@ -7,8 +7,9 @@ export default ts.config(
    },
    js.configs.recommended,
    ...ts.configs.recommended,
+   { rules: { "no-empty": ["error", { allowEmptyCatch: true }] } },
    {
-      // The packaging hook is shared with AttaCut and Deduup, and electron-builder loads it with require.
+      // electron-builder loads this hook with require, so it stays CommonJS.
       files: ["scripts/after-pack.cjs"],
       languageOptions: { sourceType: "commonjs", globals: { require: "readonly", module: "writable", __dirname: "readonly", console: "readonly" } },
       rules: { "@typescript-eslint/no-require-imports": "off" },

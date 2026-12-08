@@ -6,8 +6,6 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { createInterface } from "node:readline";
 import path from "node:path";
 
-// Real application audio through the recorder's OBS filters: saved tracks and
-// live meters must reflect each chain, and changes apply without a restart.
 if (process.platform !== "win32") throw new Error("This audio filter proof requires Windows");
 const folder = path.resolve(".cache/native-audio-filters", randomUUID());
 await mkdir(folder, { recursive: true });
@@ -92,7 +90,6 @@ const near = (actual: number, expected: number, tolerance: number, context: unkn
 let statusTimer: ReturnType<typeof setInterval> | undefined;
 try {
    await wait((event) => event.event === "ready");
-   // Match the app's status polling, which advances capture readiness and recovery.
    statusTimer = setInterval(() => {
       if (helper.exitCode === null && helper.stdin.writable) helper.stdin.write(`${JSON.stringify({ action: "status" })}\n`);
    }, 250);
@@ -108,7 +105,6 @@ try {
       volume: 1,
       muted: false,
    };
-   // Track 0 is Master, 1 is the captured application (997 Hz), 2 is the extra source (577 Hz).
    await command({
       action: "start",
       allowSoftwareEncoder: process.env["ACROCLIP_NATIVE_TEST_SOFTWARE"] === "1",
@@ -156,14 +152,12 @@ try {
    near(disabled[2]!["577"]! - cleared[2]!["577"]!, 0, 1, measured);
    const stacked = await capture("extra-stacked", extraAudio([gain("first", -6), gain("second", -6)]));
    near(stacked[2]!["577"]! - cleared[2]!["577"]!, -12, 1.5, measured);
-   // OBS's equalizer splits bands with overlapping low-pass slopes, so one band alone
-   // has no exact gain at a single tone. Its bands sum to the input, so equal cuts must.
+   // OBS equalizer bands overlap, so only equal cuts across all bands sum to the input.
    const equalized = await capture(
       "extra-equalizer",
       extraAudio([{ id: "eq", kind: "equalizer", enabled: true, settings: { low: -20, mid: -20, high: -20 } }])
    );
    near(equalized[2]!["577"]! - cleared[2]!["577"]!, -20, 1.5, measured);
-   // Every other bundled filter runs together, at defaults, on live audio without stopping capture.
    await capture(
       "every-filter",
       extraAudio(
@@ -182,7 +176,6 @@ try {
       assert.equal(rejected.event, "error", `An invalid filter chain was accepted: ${JSON.stringify(filters)}`);
    }
    await command({ action: "stop" });
-   // Settings meters run before capture and must show filtered levels too.
    await command({ action: "monitor-audio", enabled: true, audioSources: [{ ...extra, filters: [gain("meter", -30)] }], applicationPid: process.pid });
    const peak = async () => {
       await delay(500);

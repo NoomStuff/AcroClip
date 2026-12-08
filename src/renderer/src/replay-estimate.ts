@@ -28,8 +28,7 @@ export function useInstalledMemory(): number | undefined {
 export interface ReplayEstimate extends ReplayCapacity {
    memoryMB: number;
 }
-// Screens scale to the resolution limit. Games are usually fullscreen, so the
-// primary display stands in for an application's size.
+// Games are usually fullscreen, so the primary display stands in for an application's size.
 export function replayEstimate(value: Preferences, memoryBytes: number, memoryMB = resolveReplayMemoryMB(value.replayMemoryMB, memoryBytes)): ReplayEstimate {
    const ratio = window.devicePixelRatio || 1;
    const size = fitResolutionLimit({ width: Math.round(window.screen.width * ratio), height: Math.round(window.screen.height * ratio) }, value.resolutionLimit);
@@ -55,7 +54,7 @@ export function clipLengthWarning(value: Preferences, memoryBytes: number | unde
    const advice = enough
       ? `Raise it to ${memoryLabel(enough.memoryMB)} under Quality > Advanced${error ? ", or shorten the clip." : " for full quality."}`
       : largest
-        ? `${memoryLabel(largest.memoryMB)}, the most offered on this PC, holds about ${durationText(holds(largest))}, so ${remedy}.`
-        : `This is the most replay memory offered on this PC, so ${remedy}.`;
+        ? `Even ${memoryLabel(largest.memoryMB)}, the most this PC allows, only holds about ${durationText(holds(largest))}, so ${remedy}.`
+        : `That's already the most replay memory this PC allows, so ${remedy}.`;
    return { error, message: `${problem} ${advice}` };
 }

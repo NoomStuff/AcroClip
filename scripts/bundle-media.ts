@@ -9,7 +9,6 @@ import { readControlledLinuxBuild, type ControlledLinuxMediaBuild } from "./cont
 import { readControlledMacBuild, type ControlledMacMediaBuild } from "./controlled-media-macos";
 
 const destination = resolve("resources/media");
-// This directory contains generated files only. Remove stale binaries from other platforms.
 if (destination !== join(process.cwd(), "resources", "media")) throw new Error("Unexpected media destination");
 await rm(destination, { recursive: true, force: true });
 await mkdir(destination, { recursive: true });

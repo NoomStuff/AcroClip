@@ -133,12 +133,10 @@ export async function sealCandidate(input: string, output: string): Promise<void
       covered.add(name);
    }
    if (names.some((name) => !covered.has(name))) throw new Error("App download lacks exact-byte verification.");
-   // The blockmap only steers differential downloads. electron-updater still checks
-   // the complete installer against the feed's verified SHA-512.
+   // The blockmap only steers differential downloads; electron-updater verifies the full installer SHA-512.
    const downloads = publishedDownloads(version);
    await prepareDownloads(flat, path.join(output, "downloads"), downloads);
    for (const channel of ["latest.yml", "latest-linux.yml"]) await prepareUpdateFeed(flat, path.join(output, "feeds"), `v${version}`, channel);
-   // Keep each large package once in the sealed artifact.
    for (const name of new Set([...names, ...downloads.map((file) => file.source), ...sources])) await unlink(path.join(flat, name));
    const records = await Promise.all(
       (await files(output)).map(async (file) => ({

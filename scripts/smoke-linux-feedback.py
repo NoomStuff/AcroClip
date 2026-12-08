@@ -34,7 +34,6 @@ def run(desktop):
         config.write_text('hl.monitor({output="",mode="1280x720@60",position="auto",scale=1})\nhl.layer_rule({name="test-no-anim",match={namespace="^acroclip-feedback$"},no_anim=true})\n'
                           # A nested Xwayland can take the parent's display number and remove its socket on exit.
                           'hl.config({xwayland={enabled=false}})\n' if desktop == 'Hyprland' else
-                          # A fractional scale proves the banner draws at the output's density.
                           'output HEADLESS-1 mode 1280x720@60Hz scale 1.5\nseat seat0 fallback true\nxwayland disable\n' if desktop == 'sway' else '')
         log = open(proof / (desktop + '.log'), 'w')
         outer = None
@@ -96,8 +95,6 @@ def run(desktop):
             subprocess.run(['grim', str(proof / (desktop + '.png'))], env=env, check=True)
             if desktop == 'sway':
                 from PIL import Image, ImageChops, ImageStat
-                # At 1.5x the 630x192 banner sits flush right below a 12 px margin. Its opaque text area
-                # must match the 1.5x render proof, which only a buffer drawn at that density does.
                 reference = private / 'reference.png'
                 subprocess.run([helper_path, '--render-proof'], input=json.dumps(dict(message='Capture started', detail='Private fixture',
                                recordingStatus='recording', scale=1.5, proofPath=str(reference))) + '\n', text=True, check=True)
@@ -124,7 +121,6 @@ def run(desktop):
                 assert difference.getbbox(), 'Exclusion did not change captured pixels'
                 frames = proof / 'capture-frames'
                 frames.mkdir(exist_ok=True)
-                # Actual screencopy frames, first visible then excluded. No generated video fixture.
                 for index in range(30):
                     if index == 15:
                         rule(True)
@@ -153,7 +149,6 @@ def run(desktop):
             send(dict(id='muted', visual=False, preserveBanner=True))
             event('critical', 'hidden', 9)
             send(dict(id='invalid-art', message='Saved', artwork='invalid'))
-            # Unreadable artwork leaves an empty tile, like the Windows banner, instead of losing it.
             event('invalid-art', 'shown')
             send(dict(action='exit'))
             helper.wait(timeout=5)

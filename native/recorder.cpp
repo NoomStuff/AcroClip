@@ -52,8 +52,7 @@
 #include <time.h>
 #include <xcb/xcb.h>
 #endif
-// Separate XCB connections avoid process-wide Xlib error handler changes when a
-// captured window disappears. Reply errors simply make that target unavailable.
+// Separate XCB connections keep the process-wide Xlib error handler untouched when a captured window vanishes.
 #ifdef __linux__
 xcb_connection_t *candidateConnection = nullptr;
 std::mutex xcbMutex;
@@ -111,7 +110,6 @@ bool x11Available(uintptr_t window, uint32_t pid, bool requireVisible = true) {
   free(reply);
   return available;
 }
-// Null when the window's process cannot be identified.
 nlohmann::json linuxCandidate(uint64_t window, const std::string &name,
                               uint32_t pid, bool foreground, bool fullscreen) {
   std::error_code error;
@@ -129,8 +127,6 @@ nlohmann::json linuxCandidate(uint64_t window, const std::string &name,
   auto arguments = linuxProcessArguments(pid, executable);
   if (!arguments.empty()) {
     try {
-      // Linux argv is byte-oriented. Invalid UTF-8 must not break the
-      // JSON command channel or create a guessed catalog match.
       nlohmann::json(arguments).dump();
       candidate["arguments"] = arguments;
     } catch (const nlohmann::json::exception &) {
@@ -143,7 +139,6 @@ nlohmann::json linuxCandidate(uint64_t window, const std::string &name,
   }
   return candidate;
 }
-// Set while this desktop lets AcroClip list and capture its screens itself.
 std::unique_ptr<acroclip::wayland::DirectProvider> direct;
 bool directWindows() { return direct && direct->capturesWindows(); }
 bool windowAvailable(uintptr_t window, uint32_t pid,
@@ -224,7 +219,6 @@ nlohmann::json captureCandidates() {
                                       fullscreen);
       if (candidate.is_null())
         continue;
-      // WM_CLASS is an instance name and a class. The class names the desktop entry.
       const auto klass = property(window, "WM_CLASS");
       const auto split = std::find(klass.begin(), klass.end(), uint8_t(0));
       if (split != klass.end()) {
@@ -336,7 +330,6 @@ json captureCandidates() {
              {"pixelSize", [&] { RECT area{}; GetClientRect(window, &area); return json{{"width", area.right - area.left}, {"height", area.bottom - area.top}}; }()},
              {"foreground", window == GetForegroundWindow()},
              {"fullscreen", fullscreen},
-             // Which screen the window fills, so a desktop capture only credits a game on that screen.
              {"monitor", fullscreen ? json{{"left", monitor.rcMonitor.left}, {"top", monitor.rcMonitor.top}, {"right", monitor.rcMonitor.right}, {"bottom", monitor.rcMonitor.bottom}} : json(nullptr)}});
         return TRUE;
       },
@@ -367,8 +360,6 @@ std::vector<std::string> hardwareEncoders() {
   return acroclip::macos::hardwareEncoders();
 #else
   std::vector<std::string> result;
-  // These are hardware encoders, including the upload path on a secondary
-  // GPU. OBS modules register them only after their device availability probe.
   for (const char *preferred :
        {"obs_nvenc_h264_tex", "obs_nvenc_h264", "h264_texture_amf",
         "h264_fallback_amf", "obs_qsv11_v2", "obs_qsv11_soft_v2",
@@ -409,7 +400,6 @@ const char *desktopType() {
 #endif
 }
 #ifdef __linux__
-// New video settings wait out the current frame, which the idle preview's start and end would show.
 constexpr uint32_t idleRate = 10;
 #else
 constexpr uint32_t idleRate = 1;
@@ -430,7 +420,6 @@ void idleVideo(uint32_t fps = idleRate) {
   obs_reset_video(&info);
 }
 #ifdef _WIN32
-/** Why libOBS kept its own frame pacing, or empty when the timer wait replaced it. */
 std::string framePacing = "not installed";
 #endif
 void emit(json value) {
@@ -486,11 +475,8 @@ private:
     uint32_t mixerMask = 0, outputChannel = 0;
     bool managedInput = false;
     uint64_t openedAt = 0;
-    /** Why the source didn't open. Its track stays silent until it does. */
     std::string setupFailure;
-    // An application source follows its executable, so it outlives the window and process it opened with.
     std::string executable;
-    // The app was heard at least once, so losing it means it closed rather than that it is still starting.
     bool hooked = false;
     std::shared_ptr<ExtraMeter> metering;
 #ifdef __linux__
@@ -499,8 +485,6 @@ private:
   };
   std::vector<AdditionalAudio> additionalAudio;
   std::mutex audioSourcesMutex;
-  // Filter chains by audio source id ("capture" for source audio). Sources are
-  // reopened and replaced during capture, so each new source gets its chain.
   std::map<std::string, acroclip::filters::Chain> filterChains;
 #ifdef _WIN32
   acroclip::windows::AudioHealth audioHealth;
@@ -518,8 +502,6 @@ private:
   int64_t recoveryBoundary = 0;
   std::atomic<bool> active{false};
   std::atomic<bool> monitoring{false};
-  /** The app shows level meters. Level messages are only sent while it does, since reading and
-   *  dropping thirty a second cost its main process 3 to 6 ms of CPU a second during a game. */
   std::atomic<bool> metersWanted{true};
   std::string listeningSource, listeningDevice, listeningRequestedDevice, listeningFailure;
   json sessionConfiguration = json::object();
@@ -527,11 +509,7 @@ private:
   int sessionCQ = 23;
   bool presetRecording = false;
   std::atomic<bool> encoderFailed{false};
-  /**
-   * OBS times video by frames encoded. After a sleep it encodes every missed frame as a copy of
-   * the last one, which can take an hour. Packets meanwhile carry times from before the sleep, so
-   * no recovery check would pass until the encoder caught up.
-   */
+  // After sleep OBS encodes every missed frame, and packets keep pre-sleep times until it catches up.
   std::atomic<bool> encoderBehind{false};
   static constexpr int64_t encoderLagLimitUs = 5000000;
   std::atomic<uintptr_t> targetWindow{0};
@@ -546,7 +524,6 @@ private:
   acroclip::windows::MissingSince hookMissing;
   std::mutex blackWatchMutex;
   acroclip::windows::BlackWatch blackWatch;
-  /** A security screen, like a UAC prompt or the lock screen, covers the desktop. */
   bool desktopCovered = false;
 #endif
   acroclip::RecordingSize initialSize{0, 0};
@@ -556,8 +533,6 @@ private:
   uint64_t gameStarted = 0;
   json gameConfig;
   std::string refreshFailure;
-  // After a hook timeout, a hidden game capture keeps trying to hook while
-  // window capture records. Games that load slowly return to game capture.
   obs_source_t *hookProbe = nullptr;
   bool hookProbeMultiAdapter = false;
   uint64_t hookProbeChecked = 0;
@@ -567,8 +542,6 @@ private:
     bool microphone;
   } captureContext{this, false}, microphoneContext{this, true};
   std::atomic<float> captureLevel{0}, microphoneLevel{0};
-  // When each level last came from its meter. A source that goes quiet stops calling back, so
-  // its last level would otherwise ride along on every other source's message and freeze its bar.
   std::atomic<uint64_t> captureLevelAt{0}, microphoneLevelAt{0};
   std::atomic<float> capturePendingPeak{0}, microphonePendingPeak{0};
   static float heard(const std::atomic<float> &level, const std::atomic<uint64_t> &at) {
@@ -582,16 +555,12 @@ private:
   uint64_t microphoneOpenedAt = 0;
   std::atomic<bool> captureAudioEnabled{true};
   std::atomic<bool> screenCapture{true};
-  // A window the Linux portal shares has no known process, so it records like a screen.
   std::atomic<bool> portalWindow{false};
   std::mutex displayIdentityMutex;
   std::string selectedDisplayIdentity;
   uint64_t displayIdentityChecked = 0;
   bool displayIdentityAvailable = true;
   size_t bytes = 0;
-  // Replay history is held in memory. Saves may briefly retain packets the
-  // history has already released while they wait for the writer, up to half
-  // the history limit again.
   size_t historyByteLimit = 512ULL * 1024 * 1024;
   size_t savingByteLimit() const { return historyByteLimit / 2; }
   uint64_t historyLimitedAt = 0;
@@ -604,25 +573,15 @@ private:
   bool bufferedScreen = false;
 #ifdef __linux__
   std::shared_ptr<acroclip::wayland::Capture> portalCapture;
-  // Set instead of portalCapture while the desktop's own capture records.
   std::shared_ptr<acroclip::wayland::DirectCapture> directCapture;
-  // The last portal screen while another source records. Auto switches back to
-  // it without asking the user to pick the screen again. Out of the scene, OBS
-  // hides the source, which pauses its stream.
   std::shared_ptr<acroclip::wayland::Capture> parkedPortal;
-  // A portal request made while nothing records, until the user answers it.
   std::shared_ptr<acroclip::wayland::Capture> choosingPortal;
-  // Bringing back the last choice for the preview. Past this time the desktop is
-  // asking the user, who asked for nothing, so the request is withdrawn.
   uint64_t restoreDeadline = 0;
-  /** The app's Capture page shows the preview. */
   bool previewWanted = false;
-  // While nothing records, the preview shows the chosen screen or window on its own.
   json previewTarget;
   std::shared_ptr<acroclip::wayland::DirectCapture> previewCapture;
   obs_source_t *previewWindow = nullptr;
   bool previewPortal = false;
-  /** The portal source the user just chose, while nothing records. Never one that would ask. */
   obs_source_t *parkedPreview() const {
     const std::string id = previewTarget.is_object() ? previewTarget.value("sourceId", "") : "";
     return parkedPortal && !direct && id == (parkedPortal->window() ? "portal:window" : "portal:screen") &&
@@ -672,11 +631,9 @@ private:
       choosingPortal.reset();
     } else if (health.working()) {
       announcePortal(*choosingPortal);
-      // Held for the preview and the next start, which then need not ask again.
       parkedPortal = std::move(choosingPortal);
     }
   }
-  // A start replaces the video settings itself, so it skips the wait for the idle ones.
   void endIdlePreview(bool starting = false) {
     if (!previewPortal && !previewCapture && !previewWindow)
       return;
@@ -698,7 +655,6 @@ private:
     const bool idle = parked || window || (target && direct);
     if (!idle)
       endIdlePreview();
-    // The temporary profile before the source reports its size is not worth showing.
     if (previewWanted && recording && !waitingForPresetSize)
       acroclip::preview::show();
     else if (!idle)
@@ -726,7 +682,6 @@ private:
 #endif
 public:
 #ifdef __linux__
-  // Asks the portal while nothing records. The answer arrives through status.
   void choosePortal(const json &c) {
     if (!acroclip::wayland::enabled() || direct)
       throw std::runtime_error("This desktop has no system picker");
@@ -746,7 +701,6 @@ public:
     previewTarget = target;
     syncPreview();
   }
-  // Nothing shows or records the shared screen anymore. Its token brings it back.
   void releasePortal() {
     if (scene)
       return;
@@ -797,7 +751,7 @@ public:
                   {"message", result.error}});
         });
   }
-  /** Waits for queued clip writes. Exiting straight after keeps every saved file complete. */
+  // Exiting before queued writes finish leaves saved clips incomplete.
   void finishWrites() { clipWriter->finish(); }
   ~Recorder() {
     blog(LOG_INFO, "Recorder shutdown: stopping capture");
@@ -846,7 +800,6 @@ private:
     capturePendingPeak = 0;
     microphonePendingPeak = 0;
 #ifdef __linux__
-    // Audio monitoring releases sources too, and the idle preview outlives that.
     if (scene || !previewWanted)
       acroclip::preview::hide();
 #endif
@@ -955,8 +908,6 @@ public:
 #ifdef __linux__
     if (shuttingDown)
       endIdlePreview(true);
-    // Audio monitoring also releases sources, so only a stop ends a screen share nothing records.
-    // One the Capture page is showing stays for the preview.
     parkedPortal.reset();
     choosingPortal.reset();
     if (auto shared = std::atomic_load(&portalCapture);
@@ -966,7 +917,6 @@ public:
     }
 #endif
     release();
-    // A normal stop keeps OBS ready for monitoring and another recording.
     // Process shutdown must not initialize a fresh graphics pipeline.
     if (!shuttingDown) {
       idleVideo();
@@ -987,7 +937,6 @@ private:
     if (gameCapture && !gameReady)
       return false;
 #ifdef _WIN32
-    // Asked first, so a screen source that's reopening isn't asked for its size meanwhile.
     if (!captureImageReady)
       return false;
     {
@@ -1041,10 +990,7 @@ private:
 #endif
     return true;
   }
-  /**
-   * Starts the encoders and the video loop over. Footage from before can't share the new stream
-   * headers, so accepted saves take it now and the history starts again.
-   */
+  // Footage from before cannot share the new stream headers, so accepted saves take it and the history restarts.
   void restartEncoding(acroclip::RecordingSize size) {
     active=false;
     if(output && obs_output_active(output))obs_output_force_stop(output);
@@ -1093,7 +1039,6 @@ private:
       if (now - initialSizeSince < 500000000ULL) return;
       bool imageReady = true;
 #ifdef _WIN32
-      // An imageless source falls through to the capture-method fallback below.
       imageReady = captureImageReady;
 #endif
       if (imageReady) try {
@@ -1107,7 +1052,6 @@ private:
 #endif
         const auto size=recordingSize(sessionConfiguration,{int(obs_source_get_width(capture)),int(obs_source_get_height(capture))});
         if (video && size.width == width && size.height == height) {
-          // A source switch that fits the current canvas keeps its encoders.
           waitingForPresetSize = false;
           return;
         }
@@ -1134,8 +1078,6 @@ private:
       recoverScreen();
       return;
     }
-    // A chosen window that closed is the app's to follow: Auto moves on to the next game or
-    // waits. Trying another capture method on it would only fail.
     if (const auto window = reinterpret_cast<HWND>(targetWindow.load()); window && !IsWindow(window))
       return;
     if (!gameCapture) {
@@ -1163,8 +1105,7 @@ private:
     gameReady = called && calldata_bool(&data, "hooked");
     calldata_free(&data);
     if (!gameConfig.value("multiAdapter", false) && sharedTextureFailure.exchange(false)) {
-      // Retry before giving up on game capture. Window capture can show black
-      // for exclusive fullscreen games.
+      // Window capture shows black for exclusive fullscreen games, so game capture is retried first.
       json multiAdapter = gameConfig;
       multiAdapter["multiAdapter"] = true;
       multiAdapter["captureMethod"] = "game";
@@ -1174,7 +1115,6 @@ private:
             {"reason", "This game renders on another GPU. Using multi-adapter game capture"}});
       return;
     }
-    // A game that ran fine and is hooking again, as after a resolution change, gets the full wait too.
     if (hookMissing.missingFor(std::chrono::seconds(3), gameReady, desktopCovered, std::chrono::steady_clock::now())) {
       json fallback = gameConfig;
       fallback["captureMethod"] = "window";
@@ -1200,7 +1140,6 @@ private:
     hookProbe = obs_source_create_private("game_capture", "Capture probe", settings.get());
     if (!hookProbe)
       return;
-    // Silent until promoted. Game capture only hooks while its source shows.
     obs_source_set_audio_mixers(hookProbe, 0);
     obs_source_inc_showing(hookProbe);
     hookProbeMultiAdapter = multiAdapter;
@@ -1224,8 +1163,6 @@ private:
       return;
     promoteHookProbe();
   }
-  // The probe captures the same application, so the history stays continuous.
-  // A full source switch would end it.
   void promoteHookProbe() {
     obs_source_t *next = hookProbe;
     hookProbe = nullptr;
@@ -1282,11 +1219,8 @@ private:
     obs_sceneitem_set_pos(item, &pos);
   }
 #ifdef _WIN32
-  /** Draws the source small and reads it back. Empty when it drew nothing. */
   std::optional<acroclip::windows::PictureSamples> sampleSource(obs_source_t *source, uint32_t sourceWidth, uint32_t sourceHeight) {
     if (!sourceWidth || !sourceHeight) return std::nullopt;
-    // A drawable black frame is valid. Clearing to a distinct transparent color
-    // lets us detect drawing without mistaking a missing texture for black video.
     constexpr uint32_t side = acroclip::windows::PictureSamples::side;
     std::optional<acroclip::windows::PictureSamples> result;
     obs_enter_graphics();
@@ -1333,11 +1267,6 @@ private:
     std::lock_guard<std::mutex> lock(displayIdentityMutex);
     return selectedDisplayIdentity;
   }
-  /**
-   * The capture is black while Windows plainly shows something on that screen. A loading screen or
-   * a black desktop is black in both. The capture is sampled on both sides of the screen, so a
-   * picture that changes in between never counts. This reads the screen back, so it isn't cheap.
-   */
   bool falselyBlack(obs_source_t *source) {
     const auto black = [&] {
       const auto samples = sampleSource(source, obs_source_get_width(source), obs_source_get_height(source));
@@ -1362,16 +1291,13 @@ private:
       source.reset(obs_source_get_ref(capture));
     }
     captureImageChecked = now;
-    // Never hold captureSourceMutex while acquiring the graphics context.
-    // Encoder callbacks may check availability from a graphics-owned thread.
+    // Never hold captureSourceMutex while acquiring the graphics context; encoder callbacks check availability from a graphics-owned thread.
     const auto samples = sampleSource(source.get(), obs_source_get_width(source.get()), obs_source_get_height(source.get()));
     if (!samples) return;
-    // Accepting a picture starts a new history, so a false one would also cost the good footage.
     if (screenCapture && samples->black() && (desktopCovered || falselyBlack(source.get()))) return;
     captureImageSince = now;
     captureImageReady = true;
   }
-  /** Stops taking footage from the capture until it shows a picture again. */
   void forgetPicture() {
     std::lock_guard<std::mutex> sourceLock(captureSourceMutex);
     captureImageReady = false;
@@ -1392,7 +1318,6 @@ private:
     const auto now = std::chrono::steady_clock::now();
     HMONITOR monitor = nullptr;
     const auto connected = [&] { return (monitor = monitorHandle(displayIdentity())) != nullptr; };
-    // A disconnected screen has nothing to reopen. The source finds it again by its identity.
     if (!captureImageReady && !desktopCovered && !connected()) return;
     if (captureImageReady && !desktopCovered && blackLookDue() && falselyBlack(capture)) {
       blog(LOG_WARNING, "The screen capture is black but the screen isn't. Opening it again");
@@ -1402,10 +1327,8 @@ private:
     }
     const auto step = screenRecovery.next(captureImageReady, desktopCovered, now, [&] { return connected() && duplicable(monitor); });
     if (step == ScreenStep::none) return;
-    // Only an upgrade. Windows can leave a screen out for a moment while displays change.
     if (step == ScreenStep::reopen && screenMethod(monitor) == ScreenMethod::duplication) screenRecovery.prefer(ScreenMethod::duplication);
     const ScreenMethod method = screenRecovery.method();
-    // Updating the source reopens it where it is. Replacing it would also reset its audio and canvas.
     forgetPicture();
     resetBlackWatch();
     std::unique_ptr<obs_data_t, decltype(&obs_data_release)> settings(obs_data_create(), &obs_data_release);
@@ -1423,8 +1346,6 @@ private:
     std::string identity;
     acroclip::RecordingSize pixels;
   };
-  // The app sends the screen's pixel bounds. Match them to a live monitor
-  // and report its own size, since the app's bounds can be a pixel off.
   static std::optional<ScreenMonitor> screenMonitor(const json &bounds) {
     std::vector<std::pair<acroclip::ScreenRect, std::string>> monitors;
     EnumDisplayMonitors(
@@ -1454,17 +1375,13 @@ private:
     const auto &match = monitors[size_t(index)];
     return ScreenMonitor{match.second, {int(match.first.right - match.first.left), int(match.first.bottom - match.first.top)}};
   }
-  // OBS's automatic choice uses WGC on any battery-powered multi-GPU system.
-  // WGC repeated about 15% of frames at 60 fps where DXGI repeated under 1%,
-  // so use DXGI whenever this monitor is attached to libOBS's adapter.
-  // ScreenRecovery decides when a screen without an image tries the other.
+  // OBS's automatic WGC choice repeats frames on multi-GPU battery laptops, so use DXGI on libOBS's adapter.
   static acroclip::windows::ScreenMethod screenMethod(HMONITOR monitor) {
     obs_enter_graphics();
     const int index = gs_duplicator_get_monitor_index(monitor);
     obs_leave_graphics();
     return index == -1 ? acroclip::windows::ScreenMethod::graphics : acroclip::windows::ScreenMethod::duplication;
   }
-  /** Windows would duplicate this screen now. Only for a screen this process isn't duplicating yet. */
   static bool duplicable(HMONITOR monitor) {
     obs_enter_graphics();
     const int index = gs_duplicator_get_monitor_index(monitor);
@@ -1510,7 +1427,6 @@ private:
            rect.bottom >= monitor.rcMonitor.bottom;
   }
 #endif
-  /** `present` requires the device to be connected now. Otherwise Windows capture waits for it to connect. */
   obs_source_t *openMicrophone(const std::string &device, const std::string &name, bool present = true) {
     const char *type = microphoneType();
     if (device == "test-tone" && std::getenv("ACROCLIP_NATIVE_TEST_LIFECYCLE")) {
@@ -1548,8 +1464,6 @@ private:
     return source;
   }
   static bool inputWarming(const std::string &error, uint64_t openedAt) {
-    // Opening a microphone is asynchronous. Its expected startup silence must
-    // not interrupt video or erase history, but persistent failure still does.
     return openedAt && os_gettime_ns() - openedAt < 3000000000ULL &&
            (error == "Audio capture is starting" || error == "Audio capture is reconnecting");
   }
@@ -1653,8 +1567,7 @@ public:
     if (filters) filterChains[source] = std::move(*filters);
     applySourceFilters(source);
     audioLock.unlock();
-    // Device destruction can join an audio thread. Do not hold the source lock
-    // while waiting, and acknowledge mute only once OBS has released the input.
+    // Device destruction can join an audio thread, so wait without the source lock and acknowledge mute only after release.
     if (releasedInput) obs_wait_for_destroy_queue();
   }
 private:
@@ -1668,8 +1581,7 @@ private:
     if (found == filterChains.end()) return;
     if (id == "capture") {
 #ifdef __linux__
-      // PulseAudio application audio mixes verified streams in a scene, and
-      // scenes do not run filters, so each stream carries the chain.
+      // PulseAudio application audio needs each stream to carry the filter chain, since scenes do not run filters.
       if (!screenCapture) {
         setApplicationAudioFilters(applicationAudio, found->second);
         return;
@@ -1710,7 +1622,6 @@ private:
 #endif
 #ifdef _WIN32
     if (extra.kind == "application" && !extra.executable.empty()) {
-      // The source matches by executable, so whatever it hooked is this app, even after a restart.
       if (_stricmp(hookedExecutable(extra.source).c_str(), extra.executable.c_str()) == 0) {
         extra.hooked = true;
         return {};
@@ -1729,8 +1640,6 @@ private:
 #endif
     return {};
   }
-  // Problems that belong to one mixer track go to `issues` by track id ("capture" for source audio).
-  // The mixer shows them on the track, so they stay out of the general audio warning.
   std::string additionalAudioError(std::map<std::string, std::string> *issues = nullptr) {
     std::lock_guard<std::mutex> audioLock(audioSourcesMutex);
     std::string warning;
@@ -1744,8 +1653,6 @@ private:
     if (desktop && screenCapture && captureAudioEnabled) {
       const auto error = deviceAudioError(desktop);
 #ifdef _WIN32
-      // Filtered Desktop audio drops any stream it can't capture safely by itself. Unrouting it
-      // for one process it can't open silenced every other app on the track.
       route(desktop, acroclip::windows::filteredDesktop(desktop) ? std::string{} : error, 3);
 #else
       route(desktop, error, 3);
@@ -1757,8 +1664,6 @@ private:
         if (!extra.setupFailure.empty()) found[extra.id] = extra.setupFailure;
         continue;
       }
-      // Retain a silent encoded track while its source is unavailable. Recovery
-      // restores routing, without pausing video or changing the user's mute.
       const auto error = obs_source_muted(extra.source) ? std::string{} : additionalSourceError(extra);
       route(extra.source, error, extra.mixerMask);
       if (!error.empty()) found[extra.id] = error;
@@ -1801,11 +1706,6 @@ private:
     return metering;
   }
 #ifdef _WIN32
-  /**
-   * The match OBS's process audio capture expects. It matches by executable, so the source follows
-   * the app rather than one window: a closed window or a restarted app is found again, and a window
-   * of another app is never picked up in its place.
-   */
   static std::string applicationAudioWindow(uintptr_t handle, uint32_t pid, std::string &executable) {
     auto window = reinterpret_cast<HWND>(handle);
     DWORD actual = 0;
@@ -1831,7 +1731,6 @@ private:
       throw std::runtime_error("The application audio target cannot be identified");
     return match;
   }
-  /** Asks a process audio source which executable it hears now. Empty while it hears none. */
   static std::string hookedExecutable(obs_source_t *source, HWND *window = nullptr) {
     calldata_t state{};
     calldata_init(&state);
@@ -1847,10 +1746,6 @@ private:
     return executable;
   }
   uint64_t applicationAudioFollowedAt = 0;
-  /**
-   * When an application source hooks its restarted app, Desktop audio leaves the new process out
-   * and Master routing sees its new identity, as it did for the first one. Every two seconds at most.
-   */
   void followApplicationAudio() {
     const uint64_t now = os_gettime_ns();
     if (now - applicationAudioFollowedAt < 2000000000ULL) return;
@@ -1879,14 +1774,8 @@ private:
   }
 #endif
 public:
-  /**
-   * Fills the silent track of an application source that wasn't open when capture started, once
-   * the app is. The track already exists, so the buffer keeps running. Windows only.
-   */
   void attachAudio(const json &c) {
 #ifdef _WIN32
-    // Commands run one at a time on this thread, so start and stop can't interleave. The packet
-    // lock stays free, since opening the source can take a moment.
     if (!active) throw std::runtime_error("Capture isn't running");
     const json &settings = c.at("settings");
     const std::string id = settings.at("id").get<std::string>();
@@ -1918,7 +1807,6 @@ public:
       if (!extra->metering) extra->metering = createMeter(extra->id);
       obs_volmeter_attach_source(extra->metering->meter, created);
     }
-    // Desktop audio now leaves this app to its own track, so Master doesn't hear it twice.
     if (sessionConfiguration.contains("audioSources") && sessionConfiguration["audioSources"].is_array())
       for (auto &configured : sessionConfiguration["audioSources"])
         if (configured.value("id", std::string()) == id) {
@@ -1997,8 +1885,6 @@ private:
               "The additional audio source identity is invalid");
         extra.kind=settings.at("kind").get<std::string>();
 #ifdef __APPLE__
-        // No macOS output but System audio can ever be captured, so this is a bad request, not a
-        // missing device, and it's refused before the source gets a track.
         if (extra.kind == "output" && settings.value("enabled", true) && settings.value("deviceId", std::string("default")) != "system")
           throw std::runtime_error("Choose System audio. Individual output-device capture is unavailable on macOS");
 #endif
@@ -2055,7 +1941,6 @@ private:
                                    "available on this platform yet");
 #endif
         } else if (kind == "input") {
-          // Reserve the track without opening a microphone while muted.
           if (!settings.value("muted", false)) {
             extra.source = openMicrophone(extra.deviceId, extra.name, false);
             extra.openedAt = os_gettime_ns();
@@ -2067,7 +1952,6 @@ private:
 #else
           type = desktopType();
 #ifndef _WIN32
-          // Windows Desktop audio waits for its output itself, so a missing one still opens there.
           auto *properties = obs_get_source_properties(
 #ifdef __linux__
               linuxOutputAudioType()
@@ -2148,14 +2032,11 @@ private:
       try {
         add();
       } catch (const std::exception &error) {
-        // A source rejected before it got a track is a bad request, and capture refuses it.
         if (audioNames.size() == named) {
           if (!monitoring) throw;
           blog(LOG_WARNING, "Monitoring skipped an audio source: %s", error.what());
           continue;
         }
-        // A device or app that can't open, like an unplugged microphone, must not cost the
-        // footage or the other sources. Its track stays silent and the warning names it.
         const std::string name = settings.value("name", std::string("An audio source"));
         blog(LOG_WARNING, "Audio source %s is silent: %s", name.c_str(), error.what());
         if (additionalAudio.size() != added) {
@@ -2170,7 +2051,6 @@ private:
         silent.isolatedMask = 1u << uint32_t(named);
         silent.mixerMask = monitoring ? 0u : silent.isolatedMask | 1u;
         silent.outputChannel = uint32_t(additionalAudio.size() + 3);
-        // Unmuting a microphone opens it again, so one plugged back in recovers.
         silent.managedInput = silent.kind == "input";
         silent.setupFailure = error.what();
         additionalAudio.push_back(std::move(silent));
@@ -2178,23 +2058,16 @@ private:
     }
     routeMaster();
   }
-  // Which device or process a source hears, so two sources that hear the same thing are known.
   std::string audioIdentity(const std::string &kind, const std::string &deviceId) {
 #ifdef _WIN32
     try {
       acroclip::windows::ListenRouting routing;
       return kind + ":" + utf8(acroclip::windows::ListenRouting::identity(routing.device(deviceId, kind == "input" ? eCapture : eRender).Get()));
     } catch (const std::exception &) {
-      // An unavailable device is silent anyway. Its own id still tells it apart.
     }
 #endif
     return kind + ":" + deviceId;
   }
-  /**
-   * Master holds every source once. A source that hears what Source audio or an earlier source
-   * already holds, such as Discord added while capturing Discord, keeps its own track and stays
-   * out of Master, so nothing plays twice there.
-   */
   void routeMaster() {
     if (monitoring || !sessionConfiguration.value("automaticMaster", false)) return;
     std::set<std::string> heard;
@@ -2270,7 +2143,6 @@ public:
     acroclip::windows::ListenRouting routing;
     const std::string output=utf8(acroclip::windows::ListenRouting::identity(routing.device(requested).Get()));
     if(!obs_set_audio_monitoring_device("Listening output",output.c_str()))throw std::runtime_error("The listening output could not be opened");
-    // AND_OUTPUT keeps the existing mixer masks, recording gain and record mute.
     obs_source_set_monitoring_type(found.source,active ? OBS_MONITORING_TYPE_MONITOR_AND_OUTPUT : OBS_MONITORING_TYPE_MONITOR_ONLY);
     if(!acroclip::windows::filteredDesktop(found.source) && !routing.audible(GetCurrentProcessId(),output,false)){obs_source_set_monitoring_type(found.source,OBS_MONITORING_TYPE_NONE);throw std::runtime_error("The listening output did not start");}
     listeningSource=id;
@@ -2300,7 +2172,6 @@ public:
       encoderFailed = true;
       {
         std::lock_guard<std::mutex> lock(mutex);
-        // Accepted requests retain their valid history and copied codec headers.
         for (auto &r : requests)
           snapshot(r);
         requests.clear();
@@ -2315,8 +2186,6 @@ public:
       encoderBehind = true;
     if (encoderBehind)
       return;
-    // Keep failed audio out of subsequent mixes between status polls. Audio
-    // health never controls whether video packets enter the replay history.
     if (p->type == OBS_ENCODER_AUDIO) additionalAudioError();
     if (!targetAvailable()) {
       std::lock_guard<std::mutex> lock(mutex);
@@ -2346,9 +2215,7 @@ public:
       lastVideoClock = deliveryClock();
     }
     if (captureInterrupted) {
-      // Keep earlier footage available until recovery produces a decodable
-      // keyframe. Never join the absent interval into a seemingly continuous
-      // clip.
+      // Keep earlier footage until recovery produces a decodable keyframe, and never join the absent interval into a clip.
       if (p->type != OBS_ENCODER_VIDEO || !p->keyframe ||
           p->sys_dts_usec < recoveryBoundary)
         return;
@@ -2367,11 +2234,6 @@ public:
     }
     ring.emplace_back(*p);
     bytes += p->size;
-    // Purge only at keyframes, keeping the retained GOP independently
-    // decodable.
-    // Packets arrive in delivery order, so only the front can be older than
-    // the cutoff. Stopping at the first newer packet keeps this cheap on long
-    // histories. Slightly interleaved timestamps only keep one more GOP.
     int64_t cutoff = p->sys_dts_usec - int64_t(seconds) * 1000000;
     size_t boundary = 0;
     for (size_t i = 0; i < ring.size() && ring[i].p.sys_dts_usec <= cutoff; i++)
@@ -2400,8 +2262,7 @@ public:
       requests.pop_front();
     }
   }
-  // These monotonic clocks include computer sleep. Wall-clock corrections
-  // must not discard healthy footage, while suspend still breaks continuity.
+  // Monotonic clocks include sleep; wall-clock corrections must not discard healthy footage.
 private:
   static uint64_t deliveryClock() {
 #ifdef _WIN32
@@ -2426,9 +2287,7 @@ private:
   static bool deliveryGap(uint64_t last, uint64_t now, uint64_t threshold) {
     return last && now >= last && now - last > threshold;
   }
-  // Caller holds mutex. A frozen process or suspended computer can retain a
-  // valid texture while its encoded timestamps jump. Preserve accepted saves
-  // before waiting for a fresh keyframe instead of joining that gap.
+  // Caller holds mutex. Preserve accepted saves before waiting for a keyframe, since a frozen or suspended process can jump timestamps.
   void checkDeliveryGap() {
     if (!active || !lastVideoClock || captureInterrupted)
       return;
@@ -2474,8 +2333,7 @@ private:
       }
     int64_t begin = end - int64_t(seconds) * 1000000;
     size_t start = ring.size();
-    // Stream-copy boundaries must start on a keyframe. Keep at most one
-    // preceding GOP.
+    // Stream-copy boundaries must start on a keyframe, keeping at most one preceding GOP.
     for (size_t i = 0; i < ring.size(); i++)
       if (ring[i].p.type == OBS_ENCODER_VIDEO && ring[i].p.keyframe &&
           ring[i].p.sys_dts_usec <= begin)
@@ -2514,11 +2372,6 @@ private:
       j.audioNames[1] = bufferedScreen ? "Desktop" : "Application";
     clipWriter->submit(std::move(j));
   }
-  /**
-   * The app describes the application it expects. The footage may predate a source switch, so the
-   * application only stays when the buffered source is the one the app named, and the source name
-   * always comes from the footage itself.
-   */
   static std::string clipTag(const std::string &requested, const std::string &source, const std::string &sourceId) {
     try {
       json tag = json::parse(requested, nullptr, false);
@@ -2540,8 +2393,6 @@ public:
     if (clipWriter->pending() >= 3)
       throw std::runtime_error(
           "Three clips are already saving. Wait for a save to finish");
-    // Saved jobs reference the history's packets rather than copying them.
-    // Count only what queued saves still hold after the history moved on.
     const int64_t oldestShared =
         ring.empty() ? INT64_MAX : ring.front().p.sys_dts_usec;
     if (bytes + clipWriter->retainedBytes(oldestShared) >
@@ -2585,8 +2436,6 @@ public:
     return acroclip::fitRecordingSize(requestedPresetSize(c),pixels);
   }
   void source(const json &c) {
-    // The first usable source establishes the encoded canvas. Later sources and
-    // window resizes fit that canvas without restarting encoders or cancelling saves.
     for(auto &[key,value]:c.items())if(key!="audioSources"&&key!="hookFallback")sessionConfiguration[key]=value;
     releaseHookProbe();
     if (waitingForPresetSize) {
@@ -2778,7 +2627,6 @@ public:
         obs_data_set_string(s, "capture_mode", "window");
         obs_data_set_bool(s, "capture_cursor", true);
         obs_data_set_bool(s, "anti_cheat_hook", true);
-        // Shared memory crosses GPUs, e.g. a dGPU game on a laptop panel.
         obs_data_set_bool(s, "sli_compatibility", c.value("multiAdapter", false));
         sharedTextureFailure = false;
         next = createCaptureSource("game_capture", s);
@@ -2798,7 +2646,6 @@ public:
       nextDirect = openDirect(kind, c);
       next = obs_source_get_ref(nextDirect->source());
     } else if (acroclip::wayland::enabled() && kind == "screen") {
-      // Choosing another screen asks the portal again, without the old token.
       const bool choose = c.value("portalChoose", false);
       auto reusable = choose ? nullptr : std::atomic_load(&portalCapture);
       if ((!reusable || reusable->window() != sharedWindow) && !choose)
@@ -2836,9 +2683,7 @@ public:
           std::to_string(window) + "\r\n" + name + "\r\n" + klass;
       obs_data_set_string(s, "capture_window", identity.c_str());
       obs_data_set_bool(s, "show_cursor", true);
-      // OBS's XComposite texture import needs an X11 graphics context. A Wayland
-      // output uses EGL on Wayland, so read this application's own pixmap with
-      // our source, which imports it when it can and copies it otherwise.
+      // OBS's XComposite import needs an X11 graphics context, so on Wayland our source imports or copies the app's own pixmap.
       captureTextureFailure = acroclip::wayland::enabled();
       next = captureTextureFailure ? nullptr
                                    : createCaptureSource("xcomposite_input", s);
@@ -2896,8 +2741,7 @@ public:
                        &y) != 4)
               continue;
             auto b = c["bounds"];
-            // DIP rounding can lose one pixel at fractional scales. The exact
-            // native origin still identifies the selected physical monitor.
+            // DIP rounding can lose a pixel at fractional scales, so the native origin identifies the monitor.
             if (std::abs(int64_t(w) - b.value("width", int64_t(0))) > 1 ||
                 std::abs(int64_t(h) - b.value("height", int64_t(0))) > 1 ||
                 x != b.value("x", 0) || y != b.value("y", 0))
@@ -3055,8 +2899,6 @@ public:
       selectedSourceId = c.value("sourceId", "");
       if (active) recoveryBoundary = int64_t(os_gettime_ns() / 1000);
     }
-    // Each new source gets its own canvas, so a later game is not scaled into
-    // the first one's size. A switch already ends the continuous history.
     if (active && presetRecording) {
       initialSize = {0, 0};
       initialSizeSince = 0;
@@ -3095,8 +2937,6 @@ public:
       obs_source_set_muted(audioSource, captureMuted || !captureAudioEnabled);
       obs_volmeter_attach_source(captureMeter, audioSource);
     }
-    // A filter failure must not abandon a source switch that already replaced
-    // the capture. The next settings change retries and reports it.
     try {
       applySourceFilters("capture");
     } catch (const std::exception &failure) {
@@ -3123,8 +2963,6 @@ public:
     try {
       initializeSession(c);
     } catch (...) {
-      // A failed start owns no accepted saves. Close every partly initialized
-      // source and return the video loop to idle before reporting the failure.
       stop();
       throw;
     }
@@ -3151,7 +2989,6 @@ private:
   void initializeSession(const json &c) {
 #ifdef __linux__
     endIdlePreview(true);
-    // A start while the picker is open waits for that same answer.
     if (choosingPortal)
       parkedPortal = std::move(choosingPortal);
 #endif
@@ -3159,8 +2996,7 @@ private:
     sessionConfiguration = c;
     configureDesktopExclusions(c);
     seconds = c.value("clipSeconds", 60);
-    // The app resolves Automatic from installed memory. Keep the native bounds
-    // in step with replayMemoryBounds in src/shared/replay-memory.ts.
+    // Keep the native bounds in step with replayMemoryBounds in src/shared/replay-memory.ts.
     historyByteLimit = size_t(std::clamp(c.value("replayMemoryMB", 512), 256, 16384)) * 1024 * 1024;
     avoidOverlap = c.value("avoidOverlap", false);
     clipWriter->resetOverlap();
@@ -3168,16 +3004,12 @@ private:
     const auto size = quality == "custom" && c.value("recordingSizeVersion",0)!=2 ? acroclip::RecordingSize{c.value("customWidth",1920),c.value("customHeight",1080)} : acroclip::RecordingSize{0,0};
     presetRecording = c.value("recordingSizeVersion",0)==2 || quality != "custom";
     waitingForPresetSize = presetRecording;
-    // This temporary profile never enters history. NVENC rejects dimensions below its hardware minimum.
+    // NVENC rejects dimensions below its hardware minimum.
     width=waitingForPresetSize ? 320 : size.width; height=waitingForPresetSize ? 180 : size.height;
-    // Start at the size the source reports up front. When the captured image
-    // confirms it, refreshCapture keeps these encoders instead of restarting.
     std::optional<acroclip::RecordingSize> hint;
     if (c.contains("pixelSize") && c["pixelSize"].is_object())
       hint = acroclip::RecordingSize{c["pixelSize"].value("width", 0), c["pixelSize"].value("height", 0)};
 #ifdef _WIN32
-    // The app's screen size is scaled and rounded, so a 1920x1080 screen at
-    // 121% arrives as 1920x1081. The monitor's own size avoids a canvas restart.
     const std::string hintKind = c.value("sourceKind", "screen") == "auto" ? c.value("resolvedKind", "waiting") : c.value("sourceKind", "screen");
     if (waitingForPresetSize && hintKind == "screen" && c.contains("bounds") && c["bounds"].is_object()) try {
       if (const auto match = screenMonitor(c["bounds"]))
@@ -3246,13 +3078,10 @@ private:
     syncPreview();
 #endif
   }
-  // Quality-targeted encoders still need a ceiling: an incompressible scene
-  // must not push the configured clip length out of the memory history.
   int bitrateCeilingKbps() const {
     const double audioKbps = 160. * double(std::max<size_t>(1, audioNames.size()));
     const double historyKbps =
         0.85 * double(historyByteLimit) * 8. / double(std::max(1, seconds)) / 1000. - audioKbps;
-    // About 50 Mbps at 1080p60. Typical gameplay stays well below it.
     const double pixelKbps = 0.4 * double(width) * double(height) * double(fps) / 1000.;
     return int(std::clamp(std::min(historyKbps, pixelKbps), 15000., 100000.));
   }
@@ -3273,16 +3102,10 @@ private:
     if (!hardware.empty())
       encoder = hardware.front();
     if (encoder.find("nvenc") != std::string::npos) {
-      // Constant quality with a ceiling. At the same CQ it uses fewer bits
-      // than CQP on ordinary footage at equal or better VMAF. Keep OBS's
-      // lookahead and multipass defaults: disabling them measured higher CPU
-      // and GPU load on the cross-adapter upload path.
       obs_data_set_string(d.get(), "rate_control", "CQVBR");
       obs_data_set_int(d.get(), "target_quality", cq);
       obs_data_set_int(d.get(), "bitrate", ceiling);
       obs_data_set_int(d.get(), "max_bitrate", ceiling);
-      // Rate-controlled modes apply AQ, unlike CQP. Temporal AQ runs CUDA
-      // kernels on the game's GPU and measured no quality gain.
       obs_data_set_string(d.get(), "opts", "enableTemporalAQ=0");
     }
     if (encoder.find("amf") != std::string::npos)
@@ -3304,7 +3127,6 @@ private:
         if (std::string(id) == "obs_x264")
           encoder = id;
       if (!encoder.empty()) {
-        // OBS x264 "VBR" is CRF with a VBV ceiling.
         obs_data_set_string(d.get(), "rate_control", "VBR");
         obs_data_set_int(d.get(), "crf", cq);
         obs_data_set_int(d.get(), "bitrate", ceiling);
@@ -3353,19 +3175,14 @@ private:
 #endif
   }
 public:
-  // The command channel reads a state snapshot, not the recorder's mutexes,
-  // encoder handles or replay storage.
   json status() {
     // Destruction belongs to the command thread, never an encoder callback.
     if (encoderFailed.exchange(false))
       stop();
-    // A capture method fallback can fail when its source vanishes mid-switch. Status still
-    // answers, so the app sees what capture is doing now rather than a failed poll.
     try {
       refreshCapture();
       refreshFailure.clear();
 #ifdef __linux__
-      // Starts the preview once the source reports its size.
       syncPreview();
 #endif
     } catch (const std::exception &error) {
@@ -3375,8 +3192,6 @@ public:
     }
     std::lock_guard<std::mutex> lock(mutex);
     checkDeliveryGap();
-    // Audio can arrive before the video encoder delivers usable footage.
-    // Report only the video history that snapshot() can actually save.
     int64_t firstVideo = 0, lastVideo = 0;
     bool hasVideo = false;
     for (const auto &packet : ring) {
@@ -3391,7 +3206,6 @@ public:
       lastVideo = packet.p.sys_dts_usec;
     }
     double available = hasVideo ? (lastVideo - firstVideo) / 1000000. : 0;
-    // The memory limit, rather than the configured length, bounds history.
     std::string historyWarning;
     if (active && historyLimitedAt &&
         os_gettime_ns() - historyLimitedAt < 5000000000ULL &&
@@ -3473,8 +3287,6 @@ public:
         if(!found.source)throw std::runtime_error("The listening source is unavailable");
         if(found.kind=="input"||found.kind=="output") {
           const auto problem=audioHealth.error(found.source);
-          // Keep an explicit listen request during normal asynchronous startup.
-          // Endpoint loss and delivery failures are actual audition failures.
           if(!problem.empty()&&problem!="Audio capture is starting"&&problem!="Audio capture is reconnecting")throw std::runtime_error(problem);
         }
         if(listeningSource=="capture"&&!screenCapture){DWORD pid=0;GetWindowThreadProcessId(reinterpret_cast<HWND>(targetWindow.load()),&pid);if(!IsWindow(reinterpret_cast<HWND>(targetWindow.load()))||pid!=targetProcess)throw std::runtime_error("The listening source is unavailable");}
@@ -3494,8 +3306,6 @@ public:
     if (captureError.empty() && active && captureEnabled && !captureImageReady)
       captureError = desktopCovered ? "Waiting for the Windows security screen to close" : "Waiting for an image from the selected source";
 #endif
-    // The canvas settles on the first frames' size before footage starts. That is still startup,
-    // not a lost screen.
     if (captureError.empty() && active && captureEnabled && waitingForPresetSize)
       captureError = "Waiting for an image from the selected source";
     if (captureError.empty() && active && screenCapture &&
@@ -3587,7 +3397,6 @@ public:
           {"videoEncoder", this->video != nullptr},
           {"audioEncoders", audio.size()},
           {"historyPackets", ring.size()},
-          // libOBS's own count of frames rendered late, for frame pacing checks.
           {"totalFrames", obs_get_total_frames()},
           {"laggedFrames", obs_get_lagged_frames()},
 #ifdef _WIN32
@@ -3628,8 +3437,7 @@ int main(int argc, char **argv) {
     muxExecutable = acroclip::macos::muxPath();
 #endif
 #ifdef __linux__
-    // Match OBS's frontend: a failed mux pipe is a save failure, never a
-    // SIGPIPE termination of the capture process and its retained footage.
+    // A failed mux pipe must be a save failure, never a SIGPIPE that kills the capture process.
     sigset_t brokenPipe{};
     sigemptyset(&brokenPipe);
     sigaddset(&brokenPipe, SIGPIPE);
@@ -3656,9 +3464,7 @@ int main(int argc, char **argv) {
     framePacing = acroclip::windows::installFramePacing(ACROCLIP_OBS_VERSION);
     blog(LOG_INFO, "Frame pacing: %s", framePacing.empty() ? "waits on a high-resolution timer" : framePacing.c_str());
 #endif
-    // win-capture starts an upstream network updater when its cache directory
-    // is writable. Reserve that path as a file. The upstream updater returns
-    // before creating its HTTP thread, while bundled locale data still works.
+    // Reserve win-capture's cache directory as a file so its upstream updater returns before starting its HTTP thread.
     auto config = std::filesystem::temp_directory_path() / "AcroClip" /
                   "offline-module-config";
     std::filesystem::create_directories(config);
@@ -3678,8 +3484,6 @@ int main(int argc, char **argv) {
     )
       throw std::runtime_error("libOBS initialization failed");
 #ifdef __linux__
-    // The app picks host or bundled copies of driver-facing libraries
-    // (src/main/linux-runtime.ts) and names the ones that fell back to ours.
     if (const char *fallbacks = std::getenv("ACROCLIP_LIBRARY_FALLBACKS"))
       blog(LOG_INFO, "Bundled libraries in use instead of the system's: %s",
            fallbacks);
@@ -3722,8 +3526,7 @@ int main(int argc, char **argv) {
     if (obs_reset_video(&initial) != OBS_VIDEO_SUCCESS)
       throw std::runtime_error("Graphics initialization failed");
 #ifdef _WIN32
-    // The pinned win-capture module resolves hook initialization assets through
-    // ../../data, independently of its configured module data path.
+    // The pinned win-capture module resolves hook assets through ../../data, ignoring its configured module data path.
     const auto originalDirectory = std::filesystem::current_path();
     std::filesystem::current_path(root / "obs-plugins/64bit");
     for (auto name : {"win-capture", "win-wasapi", "obs-ffmpeg", "obs-nvenc",
@@ -3755,12 +3558,9 @@ int main(int argc, char **argv) {
       acroclip::wayland::loadModule(
           (root / "obs-plugins/linux-pipewire.so").string(),
           (root / "data/obs-plugins/linux-pipewire").string());
-      // The desktop's own capture first. Its source list needs no system dialog.
-      // A desktop without a working picker has nothing to fall back to.
       const bool preferPicker = std::getenv("ACROCLIP_SYSTEM_PICKER") && (acroclip::wayland::sharedTypes() & 1);
       if (!preferPicker && !std::getenv("ACROCLIP_NATIVE_TEST_PORTAL")) {
         direct = acroclip::wayland::connectImageCopy();
-        // A desktop that offers both gets the one that can also capture windows.
         if (!direct || !direct->capturesWindows())
           if (auto plasma = acroclip::wayland::connectPlasma())
             direct = std::move(plasma);
@@ -3885,9 +3685,6 @@ int main(int argc, char **argv) {
           }
 #endif
           else if (action == "exit") {
-            // The app sends this once every save has reported back. Tearing OBS down takes 3 to 4 s
-            // (capture, encoders, devices, the game hook, obs_shutdown), and the system releases all
-            // of it with the process anyway. Only clip writes still in flight need to finish.
             r.finishWrites();
             blog(LOG_INFO, "Recorder shutdown: clip writes finished, exiting");
             std::cout.flush();

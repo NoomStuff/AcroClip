@@ -4,8 +4,7 @@
 
 int acroclip_recorder_main(int argc, char **argv);
 
-// OBS capture modules dispatch Cocoa work to the main queue. Reading stdin on
-// that thread would deadlock source creation and stop delivery of Mac events.
+// OBS capture runs on the main queue. Reading stdin there deadlocks source creation and stops Mac events.
 int main(int argc, char **argv) {
   @autoreleasepool {
     [NSApplication sharedApplication];
@@ -26,8 +25,7 @@ int main(int argc, char **argv) {
         [NSApp postEvent:event atStart:YES];
       });
     });
-    // The official capture module uses the main callback queue. Let AppKit own
-    // that loop instead of approximating its dispatch with nextEvent polling.
+    // Let AppKit own the loop, as OBS capture does, instead of polling nextEvent.
     [NSApp run];
     commands.join();
     return result;

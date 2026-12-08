@@ -3,11 +3,6 @@ import { Eye, EyeOff } from "lucide-react";
 
 type DataAttributes = { [attribute: `data-${string}`]: string | number | boolean | undefined };
 
-/**
- * One tab in a sidebar list, the same everywhere: Settings sections, library filters and folders,
- * and audio filters. The count sits in the action column at the end, and row actions such as a
- * menu take its place while the row is hovered. `.sidebar-row` in ui.css owns the shared behavior.
- */
 export function SidebarTab({
    icon,
    label,
@@ -30,18 +25,12 @@ export function SidebarTab({
    label: string;
    selected: boolean;
    onSelect: () => void;
-   /** "page" for navigation between pages, "pressed" for a filter or a choice, "none" when the row reports it, as a tree item does. */
    selection?: "page" | "pressed" | "none";
    count?: ReactNode;
-   /** Marks after the label, such as a filter that is off. */
    after?: ReactNode;
-   /** Usually a Menu. Appears over the count on hover. */
    actions?: ReactNode;
-   /** Replaces the icon with an eye that turns the item on and off without opening it. */
    visibility?: { on: boolean; label: string; onToggle: () => void };
-   /** Before the tab, such as a folder's expand arrow. */
    leading?: ReactNode;
-   /** Shown when the label doesn't fit. Defaults to the label. */
    tooltip?: string;
    className?: string;
    tabClassName?: string;

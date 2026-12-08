@@ -3,10 +3,7 @@ import { rm, writeFile } from "node:fs/promises";
 
 const valid = /^[\x21-\x7e]{1,512}$/;
 
-/**
- * Keeps the Wayland screen portal's restore token beside the profile, outside preferences, so
- * diagnostics never export it. A missing or damaged file only means the picker asks again.
- */
+// Kept out of preferences so diagnostics never export the token.
 export function portalTokenStore(
    file: string,
    onError: (message: string) => void = () => undefined

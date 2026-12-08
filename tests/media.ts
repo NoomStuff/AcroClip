@@ -78,7 +78,6 @@ try {
    const finalFrame = join(thumbnailRoot, "final-frame.jpg");
    await runMedia("ffmpeg", [...ffmpegBase, "-y", "-ss", "4.8", "-i", colored, "-frames:v", "1", "-pix_fmt", "yuvj420p", finalFrame]);
    await checkColor(finalFrame, "black");
-   // Clips that end on a fade to black or a loading screen look back for the last frame that shows the moment.
    const textureSpread = async (image: string) => (await sharp(image).greyscale().stats()).channels[0]!.stdev;
    for (const [name, ending] of [
       ["fade-to-black", "drawbox=color=black:t=fill:enable='gte(t,6)'"],
@@ -190,7 +189,6 @@ try {
    assert.equal(fileURLToPath(completedRecording.thumbnail), migratedThumbnail, "save completion exposes the library's near-end thumbnail");
    assert.equal(await fileIdentity(migrationVideo), migrationIdentity, "thumbnail migration never modifies the video");
 
-   // Hover strips: one tile per keyframe slot, the keyframe before each position, never the source touched.
    const migrationClip = migration.clips[0]!;
    const strip = await migration.keyframeStrip(migrationClip.id);
    assert.ok(strip, "a strip is made for an available clip");
@@ -212,14 +210,12 @@ try {
    await checkColor(await tile(0), "red");
    await checkColor(await tile(2), "red");
    await checkColor(await tile(3), "blue");
-   // Black starts at 4.5 s, between keyframes, so the last slot still shows the 4 s keyframe.
    await checkColor(await tile(4), "blue");
    const stripMade = (await stat(stripFile)).mtimeMs;
    assert.deepEqual(await migration.keyframeStrip(migrationClip.id), strip, "a second hover reuses the strip");
    assert.equal((await stat(stripFile)).mtimeMs, stripMade);
    assert.equal(await fileIdentity(migrationVideo), migrationIdentity, "making a strip never modifies the video");
 
-   // Longer clips wrap into rows: 12 frames in rows of 8, red for 6 s, then blue.
    const wrapped = join(thumbnailRoot, "wrapped.mp4");
    await runMedia("ffmpeg", [
       ...ffmpegBase,
@@ -262,7 +258,6 @@ try {
    await checkColor(await cell(8), "blue");
    await checkColor(await cell(11), "blue");
 
-   // The background fill prepares every clip's strip after a scan and clears strips nothing owns.
    const fillRoot = join(workspace, "strip-fill");
    const fillStrips = join(fillRoot, ".acroclip", "thumbnails");
    await mkdir(fillStrips, { recursive: true });
@@ -282,7 +277,6 @@ try {
    }
    assert.ok(!existsSync(orphan) && !existsSync(outdated), "strips for unknown files and old layouts are removed");
    assert.ok(existsSync(unrelated), "other files in the folder are left alone");
-   // Peak moments follow the strips, so the player draws them without decoding the audio.
    const measuredStarted = Date.now();
    for (const name of ["Short.mp4", "Wrapped.mp4"]) {
       while ((await filling.storedLoudness(join(fillRoot, name)))?.levels === undefined) {
@@ -296,7 +290,6 @@ try {
    await sharp(join(fillStrips, expected[1]!)).extract({ left: 8, top: 8, width: 400, height: 224 }).toFile(filledTile);
    await checkColor(filledTile, "red");
 
-   // Loudness follows the actual audio: quiet, a burst from 2 to 3 seconds, quiet again.
    const burst = join(thumbnailRoot, "burst.mp4");
    await runMedia("ffmpeg", [
       ...ffmpegBase,
@@ -423,7 +416,6 @@ try {
       await delay(10);
    }
    assert.deepEqual(await fileIdentity(cancellationSource), cancellationIdentity, "Cancellation leaves the user's source unchanged");
-   // Format coverage: what the player opens directly, what is remuxed, and what is converted.
    const formats = join(workspace, "formats");
    const formatCache = join(workspace, "format-playback");
    await mkdir(formats);
@@ -723,11 +715,9 @@ try {
    await assert.rejects(damaged.createCategory("Do not overwrite recovery data"), /locked while collection info is damaged/);
    assert.equal(await readFile(movedMetadataPath, "utf8"), "broken", "unrecoverable metadata remains untouched");
 
-   // A clip AcroClip saved carries its own tag, so a collection without metadata still knows its game.
    const taggedRoot = join(workspace, "tagged-collection");
    await mkdir(taggedRoot);
    const tag = { version: 1, savedAt: 1_700_000_000_000, source: "Demo game", application: { id: "a".repeat(64), name: "Demo game" } };
-   // The collection moved above, and this is where its clip ended up.
    const untagged = join(external, "moved-original.mp4");
    await runMedia("ffmpeg", [
       ...ffmpegBase,
@@ -751,7 +741,6 @@ try {
    assert.equal(taggedClip?.createdAt, tag.savedAt, "a clip's own tag restores when it was saved");
    assert.equal(tagged.clips.find((entry) => entry.name === "Plain")?.applicationId, undefined, "an untagged clip stays unassigned");
 
-   // Overlapping saves from one capture session merge losslessly.
    const mergeRoot = join(workspace, "merge-collection");
    const mergeTrash = join(workspace, "merge-trash");
    await mkdir(mergeRoot);
@@ -899,14 +888,12 @@ try {
    await mergeReopened.open(mergeRoot);
    assert.equal(mergeReopened.clips.find((entry) => entry.id === newerId)?.mergedFrom, 2, "merge details survive reopening");
 
-   // Trimming keeps one range: copied between keyframes, encoded only at the cuts, checked before publishing.
    const trimRoot = join(workspace, "trim-collection");
    const trimTrash = join(workspace, "trim-trash");
    await mkdir(trimRoot);
    await mkdir(trimTrash);
    const recorderClip = join(trimRoot, "Game moment.mp4");
    await saveFromSession(sessionVideo, 0, 10, recorderClip);
-   // Imported footage: B-frames and a keyframe every three seconds, so both cuts need encoding.
    const importedClip = join(trimRoot, "Imported.mp4");
    await runMedia("ffmpeg", [
       ...ffmpegBase,
@@ -952,7 +939,6 @@ try {
       return found.id;
    };
    const trimToTrash = async (path: string) => rename(path, join(trimTrash, `${Date.now()}-${path.split(/[\\/]/).at(-1)}`));
-   // The same frame in two files, hashed after decoding the way the trim verifies its joins.
    const frameHash = async (path: string, time: number) => {
       const output = await runMedia("ffmpeg", [
          "-v",

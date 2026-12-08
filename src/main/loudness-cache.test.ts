@@ -22,7 +22,6 @@ describe("stored loudness", () => {
       await first.flush();
       const second = new LoudnessCache(file);
       expect(await second.get(LoudnessCache.key("c:\\clips\\a.mp4", 100, 5))).toEqual([128 / 255, 1]);
-      // A trim that replaced the file in place changes its size and time.
       expect(await second.get(LoudnessCache.key("c:\\clips\\a.mp4", 90, 6))).toBeUndefined();
    });
    it("starts empty from a damaged file", async () => {

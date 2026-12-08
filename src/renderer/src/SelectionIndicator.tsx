@@ -17,7 +17,6 @@ export function SelectionIndicator({ value, selector = "button.selected" }: { va
       const media = window.matchMedia("(prefers-reduced-motion: reduce)");
       const motion = createSelectionMotion(
          ({ x, y }) => {
-            // The translate property leaves scale free for the press and the pop.
             element.style.translate = `${x}px ${y}px`;
          },
          { request: (callback) => requestAnimationFrame(callback), cancel: (frame) => cancelAnimationFrame(frame) }
@@ -32,8 +31,6 @@ export function SelectionIndicator({ value, selector = "button.selected" }: { va
          }
          const bounds = parent.getBoundingClientRect(),
             visible = selected.getBoundingClientRect();
-         // A pressed item is scaled down around its center while it springs back. Its center on screen
-         // still follows list motion, so keep that and undo only the item's own scale for the size.
          const own = new DOMMatrixReadOnly(getComputedStyle(selected).transform);
          const rect = { width: visible.width / (Math.hypot(own.a, own.b) || 1), height: visible.height / (Math.hypot(own.c, own.d) || 1) };
          const target = {
@@ -43,10 +40,7 @@ export function SelectionIndicator({ value, selector = "button.selected" }: { va
          const changed = selected !== selectedBefore;
          const layoutChanged =
             !changed && (target.x !== lastTarget.x || target.y !== lastTarget.y || rect.width !== lastSize.width || rect.height !== lastSize.height);
-         // Layout changes never trail the selected control. Only selection changes bounce.
          const immediate = resize || layoutChanged || !shown || media.matches;
-         // A new selection of another size grows or shrinks on the way there, instead of taking its size first and
-         // sliding after. Everything else resizes at once.
          if (changed && !immediate && (rect.width !== lastSize.width || rect.height !== lastSize.height)) {
             element.dataset["resizing"] = "";
             clearTimeout(resizing);
@@ -64,9 +58,6 @@ export function SelectionIndicator({ value, selector = "button.selected" }: { va
          shown = true;
       };
       refresh.current = update;
-      // Observing newly expanded rows also fires here. Snap only when the
-      // selected control's geometry changes, so unrelated resizes do not
-      // interrupt a selection animation.
       const resize = new ResizeObserver(() => update(false));
       const observe = () => {
          resize.observe(parent);
@@ -91,7 +82,6 @@ export function SelectionIndicator({ value, selector = "button.selected" }: { va
          followUntil = performance.now() + 340;
          if (!followFrame) followFrame = requestAnimationFrame(follow);
       };
-      // Holding the selected item presses the indicator with it, so the label never shrinks inside a still background.
       const release = () => {
          delete element.dataset["pressed"];
          window.removeEventListener("pointerup", release);

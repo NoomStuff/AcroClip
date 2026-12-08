@@ -1,6 +1,5 @@
 #include "isolation.h"
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Private window and three real PulseAudio inputs. No user audio is read.
 #include <X11/Xatom.h>
 #include <X11/Xlib.h>
 #include <atomic>

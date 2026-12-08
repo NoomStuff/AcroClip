@@ -1,9 +1,6 @@
 import type { AdditionalAudioSource, GameCandidate } from "../shared/types";
 
-/**
- * An executable with the version folders in its path left open. Squirrel apps like Discord run
- * from Discord\app-1.0.9270, and every update moves them to a new folder.
- */
+// Squirrel apps like Discord move to a new version folder on every update, so the path matches any version.
 function unversioned(executable: string): string {
    return executable
       .replaceAll("\\", "/")
@@ -12,10 +9,8 @@ function unversioned(executable: string): string {
       .join("/")
       .toLowerCase();
 }
-// A window ID can change after an application restarts. The executable remains
-// the saved binding, and the current candidate supplies its verified PID.
-// An application that isn't open keeps its track silent rather than holding up capture or the
-// other meters. It is never bound to another process or to desktop audio instead.
+// Window IDs change when an app restarts, so the executable is the saved binding.
+// A closed app is never bound to another process or to desktop audio.
 export function resolveAudioSources(
    sources: AdditionalAudioSource[],
    candidates: GameCandidate[]
@@ -37,10 +32,6 @@ export function resolveAudioSources(
    return { sources: resolved, missing };
 }
 
-/**
- * Track issues, by source id, for application sources that weren't open when capture started. Where
- * capture attaches them once they open, the issue says so instead of asking for a restart.
- */
 export function missingAudioIssues(missing: readonly Pick<AdditionalAudioSource, "id" | "name">[], attaches = false): Record<string, string> {
    return Object.fromEntries(
       missing.map((source) => [

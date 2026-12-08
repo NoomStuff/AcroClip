@@ -15,21 +15,18 @@ export interface DockDivider {
    index: number;
    axis: DockAxis;
    rect: Rect;
-   /** The split's sizes as laid out, which a drag starts from. */
    sizes: number[];
 }
 export type PanelMinimums = Record<DockPanel, { width: number; height: number }>;
 
 export const dockPanels: readonly DockPanel[] = ["preview", "sources", "mixer", "actions"];
 export const dockGap = 12;
-/** The smallest each component stays usable at, wherever it is docked. */
 export const panelMinimum: PanelMinimums = {
    preview: { width: 220, height: 140 },
    sources: { width: 200, height: 150 },
    mixer: { width: 300, height: 150 },
    actions: { width: 150, height: 120 },
 };
-/** Preview and audio on the left, sources and capture buttons in a side column, as the page was before docking. */
 export function dockFromSizes(side: number, lower: number): DockNode {
    return {
       split: "row",
@@ -76,11 +73,6 @@ export function minimumSize(node: DockNode, axis: DockAxis, minimums = panelMini
    return node.split === axis ? sizes.reduce((total, size) => total + size, 0) + dockGap * (sizes.length - 1) : Math.max(...sizes);
 }
 
-/**
- * Fits a split's stored sizes into `length`. The child holding the preview takes up the difference,
- * so docked controls keep their size while the window changes. No child goes below its minimum,
- * unless the minimums alone don't fit: then every child shrinks by the same share, so nothing overflows.
- */
 export function resolveSizes(node: Extract<DockNode, { split: DockAxis }>, length: number, limits = panelMinimum): number[] {
    const available = length - dockGap * (node.children.length - 1);
    const minimums = node.children.map((child) => minimumSize(child, node.split, limits));
@@ -142,7 +134,6 @@ function replaceAt(root: DockNode, path: readonly number[], next: DockNode): Doc
    return { ...root, children: root.children.map((child, position) => (position === index ? replaceAt(child, rest, next) : child)) };
 }
 
-/** Moves the divider after child `index` of the split at `path` by `delta` pixels, within both neighbours' minimums. */
 export function resizeDock(root: DockNode, divider: Pick<DockDivider, "path" | "index" | "sizes">, delta: number, minimums = panelMinimum): DockNode {
    const node = nodeAt(root, divider.path);
    if ("panel" in node) return root;
@@ -154,25 +145,21 @@ export function resizeDock(root: DockNode, divider: Pick<DockDivider, "path" | "
    return replaceAt(root, divider.path, { ...node, sizes });
 }
 
-/** How far a divider can move back and forward before either neighbour reaches its minimum. */
 export function dividerLimits(root: DockNode, divider: Pick<DockDivider, "path" | "index" | "sizes">, minimums = panelMinimum): [number, number] {
    const node = nodeAt(root, divider.path);
    if ("panel" in node) return [0, 0];
    const { index, sizes } = divider;
    const low = minimumSize(node.children[index]!, node.split, minimums) - sizes[index]!;
    const high = sizes[index + 1]! - minimumSize(node.children[index + 1]!, node.split, minimums);
-   // A squeezed split has no room either way.
    return low > high ? [0, 0] : [Math.min(0, low), Math.max(0, high)];
 }
 
-/** The panels before and after a divider, for naming it. */
 export function dividerSides(root: DockNode, divider: Pick<DockDivider, "path" | "index">): [DockPanel[], DockPanel[]] {
    const node = nodeAt(root, divider.path);
    if ("panel" in node) return [[], []];
    return [panelsOf(node.children[divider.index]!), panelsOf(node.children[divider.index + 1]!)];
 }
 
-/** The panel next to `panel` in the direction of `edge`, for moving panels from the keyboard. */
 export function neighbourPanel(rects: Record<DockPanel, Rect>, panel: DockPanel, edge: DockEdge): DockPanel | null {
    const from = rects[panel];
    const ahead = (rect: Rect) =>
@@ -200,20 +187,16 @@ const crossSpan = (item: Pick<DockDivider, "axis" | "rect">): [number, number] =
    item.axis === "row" ? [item.rect.y, item.rect.y + item.rect.height] : [item.rect.x, item.rect.x + item.rect.width];
 const directDividers = (dividers: readonly DockDivider[], path: readonly number[]) => dividers.filter((other) => other.path.join(".") === path.join("."));
 
-/** Where the splits on both sides of `divider` meet it at the same spot, making a crossing. */
 function crossings(dividers: readonly DockDivider[], divider: DockDivider): number[] {
    const before = directDividers(dividers, [...divider.path, divider.index]).map(dividerPosition);
    const after = directDividers(dividers, [...divider.path, divider.index + 1]).map(dividerPosition);
    return before.filter((spot) => after.some((other) => Math.abs(other - spot) < 1)).sort((a, b) => a - b);
 }
 
-/** A draggable piece of a divider. Crossings cut a divider into arms that each move on their own. */
 export interface DockSegment {
    divider: DockDivider;
    rect: Rect;
-   /** True when the piece is an arm between crossings rather than the whole divider. */
    partial: boolean;
-   /** Which arm of its divider this is, counted from the top or left. */
    piece: number;
 }
 export function dividerSegments(dividers: readonly DockDivider[]): DockSegment[] {
@@ -231,11 +214,6 @@ export function dividerSegments(dividers: readonly DockDivider[]): DockSegment[]
    });
 }
 
-/**
- * Gives the arm `segment` a divider of its own. The splits on both sides of its divider are cut at
- * every crossing and paired up, so the crossing lines join into one and the arms come apart.
- */
-/** Arms that run on in one straight line, across crossings, which move together unless one is picked out. */
 export interface DockLine {
    axis: DockAxis;
    position: number;
@@ -266,12 +244,10 @@ export function dockLines(segments: readonly DockSegment[]): DockLine[] {
       return { axis, position: dividerPosition(arms[0]!.divider), rect: { x: left, y: top, width: right - left, height: bottom - top }, arms };
    });
 }
-/** The dividers a whole line moves. Every arm of a divider sits on the same line, so moving them keeps the layout valid. */
 export function lineDividers(line: DockLine): DockDivider[] {
    return line.arms.map((arm) => arm.divider).filter((divider, index, all) => all.findIndex((other) => other === divider) === index);
 }
 
-/** Where an upright line and a flat line meet, which can be dragged to move both. */
 export interface DockCrossing {
    rect: Rect;
    upright: DockLine;
@@ -356,10 +332,6 @@ function swapPanels(node: DockNode, a: DockPanel, b: DockPanel): DockNode {
    return { ...node, children: node.children.map((child) => swapPanels(child, a, b)) };
 }
 
-/**
- * Docks `moving` against a side of `target`, or of the whole layout when `target` is "root".
- * `targetRect` is where the target sits now, which sets how much room the moved panel gets.
- */
 export function dockPanel(root: DockNode, moving: DockPanel, target: DockPanel | "root", side: DockSide, targetRect: Rect, minimums = panelMinimum): DockNode {
    if (target === moving) return root;
    if (side === "center") return target === "root" ? root : swapPanels(root, moving, target);
@@ -411,10 +383,6 @@ function parentAxis(node: DockNode, panel: DockPanel): DockAxis | null {
    return null;
 }
 
-/**
- * Puts `moving` in a corner of the whole layout by docking it beside the panel that holds that corner.
- * It splits along that panel's own split, unless the panel spans the layout, where that would fill a full edge.
- */
 function dockCorner(root: DockNode, moving: DockPanel, corner: DockCorner, bounds: Rect, minimums: PanelMinimums): DockNode {
    const [vertical, horizontal] = corner.split("-") as ["top" | "bottom", "left" | "right"];
    const remaining = removePanel(root, moving)!;
@@ -431,12 +399,10 @@ function dockCorner(root: DockNode, moving: DockPanel, corner: DockCorner, bound
 export interface DockDrop {
    target: DockPanel | "root";
    side: DockSide;
-   /** The layout after the drop, and where the moved panel ends up in it. */
    next: DockNode;
    preview: Rect;
 }
 
-/** Where a drag at (x, y) would put `moving`, worked out by laying out the result. */
 export function planDrop(root: DockNode, bounds: Rect, moving: DockPanel, x: number, y: number, minimums = panelMinimum): DockDrop | null {
    const { panels } = layoutDock(root, bounds, minimums);
    const hit = dropTarget(panels, bounds, moving, x, y);
@@ -445,7 +411,6 @@ export function planDrop(root: DockNode, bounds: Rect, moving: DockPanel, x: num
    const next = result(hit);
    const key = shape(next);
    if (key === shape(flatten(root))) return null;
-   // Zones that end in the same arrangement share one name and one result: the first in this list.
    const named = hit.side === "center" ? hit : (namedDrops(panels, bounds, moving).find((drop) => shape(result(drop)) === key) ?? hit);
    const chosen = named === hit ? next : result(named);
    return { target: named.target, side: named.side, next: chosen, preview: layoutDock(chosen, bounds, minimums).panels[moving] };
@@ -463,7 +428,6 @@ function namedDrops(rects: Record<DockPanel, Rect>, bounds: Rect, moving: DockPa
 }
 const shape = (node: DockNode): string => ("panel" in node ? node.panel : `${node.split}(${node.children.map(shape).join(",")})`);
 
-/** Lifts a split's children into a parent split along the same axis, scaling their sizes to the slot they shared. */
 export function flatten(node: DockNode): DockNode {
    if ("panel" in node) return node;
    const children: DockNode[] = [];
@@ -486,7 +450,6 @@ export function flatten(node: DockNode): DockNode {
    return { split: node.split, children, sizes };
 }
 
-/** Which part of the layout a drag at (x, y) points at. */
 export function dropTarget(rects: Record<DockPanel, Rect>, bounds: Rect, moving: DockPanel, x: number, y: number): DropHit | null {
    const edge = 22;
    const corner = 96;

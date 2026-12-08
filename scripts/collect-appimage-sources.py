@@ -17,34 +17,26 @@ spec = importlib.util.spec_from_file_location("collector", Path(__file__).with_n
 collector = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(collector)
 
-# electron-builder's `toolsets.appimage: "1.0.3"`. app-builder-lib pins the same archive digest.
 toolset_version = "1.0.3"
 toolset_name = "appimage-tools-runtime-20251108.tar.gz"
 toolset_sha = "84021a78ee214ae6fd33a2d62a92ba25542dd10bc86bf117a9b2d0bba44e7665"
 toolset_url = "https://github.com/electron-userland/electron-builder-binaries/releases/download/appimage%401.0.3/" + toolset_name
 architecture = "x64"
-# The toolset's runtimes are the official AppImage/type2-runtime 20251108 release assets, byte for byte.
 runtime_release = "20251108"
 runtime_commit = "dd6cebedcbddde9c82f89b011e8e1d40b6e43868"
 runtimes = {
     "x64": ("runtime-x86_64", "2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d", 944632),
 }
 runtime_version = "AppImage runtime version: https://github.com/AppImage/type2-runtime/commit/" + runtime_commit[:7]
-# Versions the static runtime reports for the libraries linked into it.
 runtime_markers = [b"squashfuse 0.5.2", b"3.15.0", b"1.5.6", b"1.3.1", runtime_version.split(": ", 1)[1].encode()]
 pins = {"type2-runtime": ("AppImage/type2-runtime", runtime_commit)}
-# The type2-runtime recipe downloads these and checks each digest before building.
 recipe_sources = {
     "libfuse": ("https://github.com/libfuse/libfuse/releases/download/fuse-3.15.0/fuse-3.15.0.tar.xz", "fuse-3.15.0.tar.xz",
                 "70589cfd5e1cff7ccd6ac91c86c01be340b227285c5e200baa284e401eea2ca0"),
     "squashfuse": ("https://github.com/vasi/squashfuse/archive/0.5.2.tar.gz", "squashfuse-0.5.2.tar.gz",
                    "db0238c5981dabbd80ee09ae15387f390091668ca060a7bc38047912491443d3"),
 }
-# type2-runtime builds in alpine:3.21 and links these Alpine static libraries. Its build log has
-# expired, so the recipes come from aports 3.21-stable as of the release build on 2025-11-07.
-# The runtime's own version strings confirm zstd 1.5.6 and zlib 1.3.1.
-# Alpine's own GitLab answers GitHub runners with HTTP 418. Its official GitHub mirror holds the
-# same commits, and the raw objects below prove the bytes whichever host served them.
+# Alpine's GitLab answers GitHub runners with HTTP 418, so the same commits come from its GitHub mirror.
 aports = ("https://github.com/alpinelinux/aports.git", "3eefe013233a0474c75a51fdc0ba509d01efeb79")
 alpine_packages = {
     "main/musl": ("1.2.5", "9", "https://musl.libc.org/releases/musl-1.2.5.tar.gz"),
@@ -52,11 +44,9 @@ alpine_packages = {
     "main/zlib": ("1.3.1", "2", "https://zlib.net/fossils/zlib-1.3.1.tar.gz"),
     "community/mimalloc2": ("2.1.7", "0", "https://github.com/microsoft/mimalloc/archive/v2.1.7/mimalloc-2.1.7.tar.gz"),
 }
-# electron-builder-binaries' recipe for the toolset archive at its appimage@1.0.3 tag.
 packaging = ("https://github.com/electron-userland/electron-builder-binaries.git", "b1a5814ae5230ab85ec9b92c0f23614bec1ebeff",
              ["packages/appimage/build.sh", "packages/appimage/assets/Dockerfile", "packages/appimage/assets/build-appimage.sh",
               "packages/appimage/assets/download-runtime.sh", "packages/appimage/assets/bundle-and-compress.sh"])
-# The toolset copies lib/<arch> into usr/lib: these Ubuntu 18.04 files and one soname link to each.
 libraries = {
     "libXss.so.1.0.0": ("libxss1", "1:1.2.2-1", "libXss.so.1"),
     "libXtst.so.6.1.0": ("libxtst6", "2:1.2.3-1", "libXtst.so.6"),
@@ -88,7 +78,6 @@ def tar_file(file, suffix):
 
 
 def toolset_members(archive):
-    """Map each toolset archive path to its bytes, or to ("link", target) for symlinks."""
     members = {}
     with tarfile.open(archive) as bundle:
         for member in bundle:
@@ -159,7 +148,6 @@ def tree_entries(raw):
 
 
 def capture_git_paths(root, name, url, commit, paths, folder):
-    """Store the raw commit and tree objects that prove each file's bytes belong to the commit."""
     cache = root / "git-cache" / name
     if not cache.exists():
         subprocess.check_call(["git", "init", "--bare", "-q", str(cache)])
@@ -327,7 +315,6 @@ def collect(args):
         subprocess.check_call(["git", "-C", str(cache), "fetch", "-q", "--depth=1", "https://github.com/" + repository + ".git", commit])
         build = root / "build"
         build.mkdir(exist_ok=True)
-        # The same records GitHub's tree API gives, produced from the fetched immutable objects.
         listing = subprocess.check_output(["git", "-C", str(cache), "ls-tree", "-r", "-t", "--full-tree", commit], text=True)
         tree = {"sha": commit, "truncated": False, "tree": []}
         for line in listing.splitlines():

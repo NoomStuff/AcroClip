@@ -66,7 +66,6 @@ async function wait(predicate: (event: Event) => boolean): Promise<Event> {
 let statusTimer: ReturnType<typeof setInterval> | undefined;
 try {
    await wait((event) => event.event === "ready");
-   // Match the app's polling contract. Status advances source-size readiness.
    statusTimer = setInterval(() => {
       if (child.exitCode === null && child.stdin.writable) send({ action: "status" });
    }, 250);
@@ -107,16 +106,13 @@ try {
    assert(software ? recording.encoder === "obs_x264" : recording.encoder?.startsWith("obs_nvenc"), recording.encoder ?? "The actual encoder must be reported");
    await wait((event) => event.event === "status" && (event.availableSeconds ?? 0) > 1.5);
    const first = path.join(folder, "first.mkv");
-   // Exercise both containers the clip writer supports.
    const second = path.join(folder, "second.mp4");
    send({ action: "save", requestId: "first", path: first });
    send({ action: "save", requestId: "second", path: second });
-   // Source switches and immediate Stop must not relabel or discard accepted saves.
    send({ ...screenProfile, action: "source", sourceKind: "screen", screenIndex: 0, sourceName: "Changed screen", captureAudio: true });
    send({ action: "stop" });
    const firstSaved = await wait((event) => event.event === "saved" && event.requestId === "first");
    const secondSaved = await wait((event) => event.event === "saved" && event.requestId === "second");
-   // A screen is always saved as Desktop, whatever the start request called it.
    assert.equal(firstSaved.source, "Desktop");
    assert.equal(secondSaved.source, "Desktop");
    for (const file of [first, second]) {

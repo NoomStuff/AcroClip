@@ -78,8 +78,7 @@ test("folder browsing keeps the real hierarchy and empty directories accessible"
       await expect(applicationsHeading).toBeVisible();
       await expect(page.getByRole("region", { name: "Applications", exact: true })).toHaveAttribute("data-empty", "true");
       await expect(applicationsHeading.getByRole("button", { name: "Add game", exact: true })).toBeVisible();
-      // Read one animation frame, rather than comparing rectangles sampled at
-      // different positions during the directional page transition.
+      // Read one frame: rectangles sampled mid-transition differ.
       await expect
          .poll(() =>
             page.locator(".library-sidebar").evaluate((sidebar) => {
@@ -104,7 +103,6 @@ test("folder browsing keeps the real hierarchy and empty directories accessible"
       await expect(page.getByRole("button", { name: "Open folder Games", exact: true })).toBeVisible();
       await expect(page.getByRole("button", { name: "Open Root moment", exact: true })).toBeVisible();
       expect(await page.locator(".clip-grid .clip-open").first().getAttribute("aria-label")).toMatch(/^Open folder /);
-      // The folder section starts folded.
       const foldersToggle = page.getByRole("button", { name: "Folders", exact: true });
       await expect(foldersToggle).toHaveAttribute("aria-expanded", "false");
       await expect(page.getByRole("treeitem", { name: "Games", exact: true })).toHaveCount(0);

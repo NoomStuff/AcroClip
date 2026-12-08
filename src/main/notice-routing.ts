@@ -2,17 +2,7 @@ import { notificationDelivery, type NotificationAction, type NotificationPrefere
 import type { BannerOpen, NoticeOptions } from "../shared/types";
 import type { RecordingNoticeKind } from "./recording-notices";
 
-/**
- * Where a notice goes.
- * - `action`: answers something done in the window. In-app toast, no banner.
- * - `background`: happens while the user may be in a game. Desktop banner;
- *   errors and warnings also wait in the app as a quiet chip, and toast there
- *   instead when banners are off.
- * - `native`: desktop banner only, like clip saving.
- * - `app`: in-app only, toasting while the window has focus.
- */
 export type NoticeSurface = "action" | "background" | "native" | "app";
-/** `save-note` corrects a save already announced, such as an extension that kept both clips. */
 export type NoticeKind = "info" | "saving" | "saved" | "save-note" | RecordingNoticeKind;
 
 const notificationAction: Record<NoticeKind, NotificationAction> = {
@@ -38,22 +28,18 @@ const feedbackSounds: Partial<Record<NoticeKind, string>> = {
    "recording-stopped": "capture-off.wav",
    "critical-error": "critical-error.wav",
 };
-/** Capture banners open the Capture page. Saves name their clip where they are sent, and the rest only bring the app up. */
 export function bannerOpen(kind: NoticeKind): BannerOpen | undefined {
    return kind.startsWith("recording-") || kind.startsWith("game-") ? { page: "recording" } : undefined;
 }
-/** Every shipped feedback sound, for packaging checks. */
 export const feedbackSoundFiles: readonly string[] = [...new Set(Object.values(feedbackSounds))];
 
-/** Warnings borrow the error banner, which cannot be turned off, but never its sound. */
+// Warnings reuse the error banner, which can't be turned off, but play no sound.
 function noticeAction(error: boolean, kind: NoticeKind, options: NoticeOptions): NotificationAction {
    return error || options.tone === "warning" ? "error" : notificationAction[kind];
 }
 
 export interface NoticeRoute {
-   /** What the renderer receives, if anything. */
    app: ({ message: string; error: boolean } & NoticeOptions) | null;
-   /** Whether the notice reaches the banner helper, which also plays its sound. */
    feedback: boolean;
 }
 
@@ -76,11 +62,8 @@ export function routeNotice(
 
 export interface FeedbackRequest {
    action: NotificationAction;
-   /** The banner shows this notice. */
    visual: boolean;
-   /** A hidden notice leaves a banner from another action on screen. */
    preserveBanner: boolean;
-   /** File name in resources/feedback. */
    sound?: string;
    busy: boolean;
    completed: boolean;
@@ -88,7 +71,6 @@ export interface FeedbackRequest {
    pulse: boolean;
 }
 
-/** How the banner helper presents a notice, given the action whose banner is on screen. */
 export function feedbackRequest(
    error: boolean,
    kind: NoticeKind,
@@ -114,10 +96,6 @@ export function feedbackRequest(
 export type CaptureErrorReport =
    { type: "ignore" } | { type: "log" } | { type: "critical"; title: string; detail: string; key: "capture" | "save" } | { type: "notice" };
 
-/**
- * A failed capture action. A crash already on the banner is not repeated, and
- * a save that timed out may still land, so it states that without inviting a duplicate.
- */
 export function captureErrorReport(
    message: string,
    failure: { save: boolean; timedOut: boolean },

@@ -6,7 +6,6 @@ export const formatTime = (seconds: number): string => {
 export const folderName = (path: string): string => path.split(/[\\/]/).filter(Boolean).at(-1) ?? "Choose a folder";
 const clipDate = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
 const datedClip = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
-/** "5m ago", "3h ago", then the date. A date from another year says which, so last year's clips don't read as this year's. */
 export const age = (timestamp: number, now = Date.now()): string => {
    const minutes = Math.max(0, (now - timestamp) / 60000);
    if (minutes < 1) return "Just now";

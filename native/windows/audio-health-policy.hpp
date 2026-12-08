@@ -59,7 +59,6 @@ public:
       return "Audio capture health is unavailable. Repair the recorder installation";
     if (phase == 1 && ready) { waiting.reset(); return {}; }
     if (!waiting) waiting = now;
-    // Each newly audible process starts its own asynchronous loopback client.
     // Normal startup/reconnect must not poison an otherwise healthy Desktop mix.
     if (now - *waiting < std::chrono::seconds(2)) return {};
     return captureStateError(phase, false, result, false);
@@ -68,17 +67,8 @@ private:
   std::optional<Clock::time_point> waiting;
 };
 
-/**
- * The sessions Desktop audio works from, given the default output's sessions and the processes it
- * already captures. Many games stay on the output they started on when the default changes, and
- * they're still audible there, so a captured process stays while it has a session on any output.
- * New captures still come only from the default output, because a mixer like Voicemeeter replays
- * every app onto the real headset and capturing it there would double them all.
- *
- * `others` returns the sessions on every other output. It only runs when a captured process has
- * left the default output. Failing to list other outputs only costs the processes that moved,
- * never the default mix.
- */
+// Games often stay on the output they started on after the default changes, so captured processes stay captured on any output.
+// New captures come only from the default output: a mixer like Voicemeeter replays every app onto the headset, which would double them.
 template <class Session, class Others>
 std::vector<Session> followCapturedSessions(std::vector<Session> listed, const std::set<uint32_t> &captured, Others &&others) {
   std::set<uint32_t> moved;
@@ -92,25 +82,13 @@ std::vector<Session> followCapturedSessions(std::vector<Session> listed, const s
   return listed;
 }
 
-/** One process Desktop audio needs a parent for, as the last process snapshot and Windows see it. */
 struct SnapshotCheck {
   uint32_t pid;
-  /** The snapshot listed it, or knew it was missing. */
   bool known;
-  /** When it started, in FILETIME units, or 0 when Windows won't say. */
   uint64_t started;
-  /** The process still runs. One that's gone has no parent left to look up. */
   bool exists = true;
 };
 
-/**
- * Whether the process snapshot behind Desktop audio's parent lookups must be retaken. A snapshot
- * walks every process on the system, about 9 ms of CPU, so it used to be retaken every 2 s to
- * catch process ids Windows had reused. Now only a reused id costs one: a process that started
- * after the snapshot. Those still wait for the snapshot to be 2 s old, as before. A process
- * Windows won't describe keeps the old 2 s retake, one that has exited costs nothing, and every
- * snapshot is retaken after 5 minutes as a backstop.
- */
 inline bool snapshotStale(uint64_t takenAt, std::chrono::steady_clock::duration age, const std::vector<SnapshotCheck> &wanted) {
   using namespace std::chrono_literals;
   if (!takenAt || age >= 5min) return true;
@@ -123,7 +101,6 @@ inline bool snapshotStale(uint64_t takenAt, std::chrono::steady_clock::duration 
   return false;
 }
 
-/** Every session from a set of outputs. One that fails to list only loses its own sessions. */
 template <class Session, class Lists>
 std::vector<Session> collectSessions(const Lists &lists) {
   std::vector<Session> found;
@@ -135,11 +112,7 @@ std::vector<Session> collectSessions(const Lists &lists) {
   return found;
 }
 
-/**
- * The other outputs' sessions, listed at most once a second. The default output is checked every
- * round so new apps join quickly, but an app moving between outputs is rare, and listing every
- * output ten times a second would cost the most exactly while a game is running.
- */
+// Listing every output ten times a second would cost most while a game runs, so the other outputs are listed at most once a second.
 template <class Session>
 class SessionCache {
 public:
@@ -154,7 +127,6 @@ public:
     }
     return sessions;
   }
-  /** Forgets the last listing, for when the outputs it covered change. */
   void clear() {
     listedAt.reset();
     sessions.clear();

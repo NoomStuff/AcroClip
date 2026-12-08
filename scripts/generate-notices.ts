@@ -58,10 +58,7 @@ export async function dependencyNotices(project: string): Promise<NoticePackage[
          }
       }
       if (!files.length && info.name === "lazy-val" && info.version === "1.0.5" && info.license === "MIT" && info.author === "Vladimir Krivosheev") {
-         // npm gitHead b69ad4119f1b19bdab13c61ee2fcc88d46b89071 declares MIT
-         // but ships no license file. Retain that declaration and the standard
-         // text, identifying this reconstruction rather than inventing an upstream
-         // copyright year or claiming an upstream LICENSE file exists.
+         // npm's gitHead for this package declares MIT but ships no license file, so the standard text is reconstructed here.
          const text = [
             "lazy-val@1.0.5 declares SPDX MIT in its published package.json. Its author is Vladimir Krivosheev.",
             "Upstream commit: b69ad4119f1b19bdab13c61ee2fcc88d46b89071. Upstream did not include a LICENSE file. The following is the standard MIT text with author attribution, reconstructed from that declaration.",
@@ -85,8 +82,6 @@ export async function dependencyNotices(project: string): Promise<NoticePackage[
          try {
             await visit(await resolvePackage(name, directory));
          } catch (error) {
-            // Skip only absent platform optional packages. An installed package
-            // without its license is still an error.
             if (!(error instanceof Error) || !error.message.startsWith("Missing production dependency:")) throw error;
          }
       }

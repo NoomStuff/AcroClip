@@ -1,4 +1,4 @@
-/** The part of Bun's FFI that windows-desktop.ts uses. The project doesn't load Bun's own types. */
+// Only the Bun FFI surface windows-desktop.ts uses; the project doesn't load Bun's own types.
 declare module "bun:ffi" {
    export type Pointer = number & { readonly __pointer: unique symbol };
    type Type = "ptr" | "i32" | "u32";

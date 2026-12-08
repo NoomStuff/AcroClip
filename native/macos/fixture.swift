@@ -1,4 +1,3 @@
-// Synthetic private CI fixture. This opens no user's files or microphone.
 import Cocoa
 import AVFoundation
 import CoreGraphics
@@ -28,8 +27,7 @@ final class PatternView: NSView {
     var paintedFrames = 0
     var paintedColorMask = 0
     override func draw(_ dirtyRect: NSRect) {
-        // A two-frame repeating pattern can alias when a software renderer
-        // drops frames. Irregular color changes still expose a frozen capture.
+        // Two-frame cycles can alias when a software renderer drops frames, so the pattern is irregular.
         let phase = UInt32(truncatingIfNeeded: count) &* 0x9e3779b9
         let color = (phase & 0x80000000) == 0
             ? NSColor(srgbRed: 228.0 / 255, green: 76.0 / 255, blue: 102.0 / 255, alpha: 1)
@@ -63,8 +61,7 @@ if fullscreenSpace {
 }
 let engine = AVAudioEngine()
 var phase = 0.0
-// The callback must never wait for the main thread to read its health counter.
-// OSAtomic remains available on the older macOS versions used for local proofs.
+// The callback must never wait on the main thread. OSAtomic stays for older macOS versions used in local proofs.
 let renderedFrames = UnsafeMutablePointer<Int64>.allocate(capacity: 1)
 renderedFrames.initialize(to: 0)
 let renderedToneFrames = UnsafeMutablePointer<Int64>.allocate(capacity: 1)

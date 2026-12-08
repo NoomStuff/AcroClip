@@ -18,13 +18,10 @@ import { useKeyframeScrub } from "./useKeyframeScrub";
 import { useThumbnailImage } from "./useThumbnailImage";
 import type { Arrival } from "./saving-clips";
 
-/** The clip's length, which opens up to show the scrubbed position before it while previewing. */
 function Duration({ duration, position }: { duration: number; position: number | null }) {
-   // The last position stays in place while the label closes, so it doesn't empty out mid-animation.
    const shown = useRef(position ?? 0);
    if (position !== null) shown.current = position;
-   // The label opens to the position's measured width. Tabular digits keep it steady while scrubbing, so it
-   // only changes with the digit count or a font swap. An exact width keeps the total from drifting.
+   // Tabular digits keep the label steady while scrubbing; an exact width stops the total drifting.
    const text = useRef<HTMLSpanElement>(null);
    const [width, setWidth] = useState(0);
    useLayoutEffect(() => {
@@ -86,28 +83,21 @@ export const ClipCard = memo(function ClipCard({
    requestMenu: (clipId: string, element: HTMLElement, left: number, top: number) => void;
    closeMenu: (clipId: string) => void;
    openClip: (clip: Clip) => void;
-   /** Opens the clip and plays it from a moment, in seconds. */
    playClip: (clip: Clip, at: number) => void;
    trimClip: (clip: Clip) => void;
    categories: Category[];
-   /** Opens the tag editor, which applies the new tag to this clip. */
    createTag: (clipId: string) => void;
-   /** Set on the clip just left in the player: how far into it playback was, from 0 to 1. */
    watchedAt: number | undefined;
    moveClip: (id: string) => void;
    run: Run;
    ask: Ask;
-   /** Set when this clip came from a save the library showed as a placeholder. */
    arriving: Arrival | undefined;
 }) {
    const shareable = clip.shareables.at(-1);
-   // In sidebar order, so a clip's tags always line up the same way.
    const tags = categories.filter((category) => clip.categories.includes(category.id));
    const tagNames = tags.map((category) => category.name).join(", ");
    const newTags = useNewTags(tags.map((category) => category.id));
-   // Dragging out shares the same file Copy file would.
    const dragPath = defaultClipFile(clip)?.path;
-   // The clip just left in the player rests on the frame it was left at, with that time in its length label.
    const rest = watchedAt ?? null;
    const scrub = useKeyframeScrub(clip, clip.duration > 0 && !clip.originalMissing && !job, { eager: rest !== null });
    const thumbnail = useThumbnailImage(clip.thumbnail);
@@ -120,17 +110,13 @@ export const ClipCard = memo(function ClipCard({
    const scrubbing = scrub.position !== null;
    const { setPosition } = scrub;
    useEffect(() => setPosition(rest), [rest, setPosition]);
-   // The moment the length label shows: the frame under the pointer, or where the clip was left.
    const shownTime =
       rest !== null && scrub.position === rest ? rest * clip.duration : scrub.frame === null ? null : (scrub.frame * clip.duration) / scrub.frames;
-   // Taken when the menu opens, since moving onto the menu ends the scrub. Play starts from there.
    const [menuTime, setMenuTime] = useState<number | null>(null);
    const restTime = rest !== null ? rest * clip.duration : null;
    useEffect(() => {
       if (!scrubbing) return;
-      // Pointer leave misses a card that scrolls out from under a still pointer, a drag taking over,
-      // the window losing focus and a click through to the player. Each would leave the scrub and
-      // its timecode open, so any of them ends it.
+      // Scrub ends on pointer leave, scroll-away, drag, window blur and click-through, since each would leave the timecode open.
       const stop = () => setPosition(rest);
       const moved = (event: PointerEvent) => {
          if (!(event.target instanceof Node && card.current?.contains(event.target))) stop();
@@ -155,8 +141,7 @@ export const ClipCard = memo(function ClipCard({
          data-layout-key={arriving?.layoutKey ?? clip.id}
          data-clip-id={clip.id}
          style={{ "--application-color": applicationColor } as CSSProperties}
-         // Anywhere on a grid card scrubs, mapped across the thumbnail's width. A list row is mostly
-         // text, so there only the thumbnail itself does.
+         // Grid cards scrub from anywhere; list rows scrub only on the thumbnail, where the rest is text.
          onPointerMove={(event) => {
             const frame = event.currentTarget.querySelector(".clip-thumbnail")?.getBoundingClientRect();
             if (event.pointerType !== "mouse" || event.buttons || !frame) return;
@@ -189,7 +174,6 @@ export const ClipCard = memo(function ClipCard({
             aria-label={`Open ${clip.name}`}
          >
             <div className="clip-thumbnail" data-scrubbing={scrub.shown || undefined} data-same-frame={scrub.same || undefined}>
-               {/* Under the thumbnail, which zooms and fades away to reveal it. */}
                <canvas ref={scrub.canvas} className="clip-scrub" aria-hidden="true" />
                {stand && <img src={stand} alt="" data-ready="" className="arriving-thumbnail" />}
                {thumbnail.fallback && !stand && (
@@ -279,8 +263,7 @@ export const ClipCard = memo(function ClipCard({
          </button>
          <div
             className="card-menu"
-            // The menu button sits over the thumbnail, so whatever it scrubbed to on the way isn't a choice. Events from
-            // the open menu, which React passes up through its portal, leave the moment alone.
+            // Scrubs on the way to the menu button are not a choice, and portal events from the open menu leave the moment alone.
             onPointerDownCapture={(event) => event.currentTarget.contains(event.target as Node) && setMenuTime(restTime)}
             onKeyDownCapture={(event) => event.currentTarget.contains(event.target as Node) && setMenuTime(restTime)}
          >
@@ -321,11 +304,9 @@ export const ClipCard = memo(function ClipCard({
    );
 });
 
-// Names and details vary in length, so the stand-ins do too.
 const titleWidths = [68, 52, 80, 60, 74, 56];
 const detailWidths = [42, 50, 36, 46];
 
-/** A card still loading, laid out like a clip card in either view so nothing shifts when it arrives. */
 export function ClipPlaceholder({ index }: { index: number }) {
    return (
       <div
@@ -355,7 +336,6 @@ export function ClipPlaceholder({ index }: { index: number }) {
    );
 }
 
-/** A clip still saving, in the card's layout. Opening it shows the player, which plays the clip once it lands. */
 export function SavingCard({ saving, open }: { saving: SavingClip; open: (saving: SavingClip) => void }) {
    const name = saving.name || "New clip";
    return (

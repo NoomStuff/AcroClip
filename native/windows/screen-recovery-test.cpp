@@ -13,7 +13,6 @@ namespace {
 int asked = 0;
 const auto yes = [] { ++asked; return true; };
 const auto no = [] { ++asked; return false; };
-/** Runs the capture without a picture and returns the first step other than waiting. */
 template <class Duplicable>
 Step untilStep(ScreenRecovery &recovery, Time &now, Duplicable &&duplicable) {
   for (int i = 0; i < 400; ++i, now += 250ms)
@@ -24,8 +23,7 @@ Step untilStep(ScreenRecovery &recovery, Time &now, Duplicable &&duplicable) {
 int main() {
   const Time start{};
   {
-    // The regression: a UAC prompt over a capture that had run for hours switched it to graphics
-    // capture on the first report without a picture, and it never came back.
+    // Regression: under a UAC prompt, a long capture switched to graphics capture on the first blank report and never came back.
     ScreenRecovery recovery;
     recovery.start(ScreenMethod::duplication, start);
     Time now = start + 2h;
@@ -35,13 +33,11 @@ int main() {
     require(recovery.next(false, false, now += 250ms, yes) == Step::reopen);
     require(recovery.method() == ScreenMethod::duplication && !recovery.fellBack());
     require(recovery.next(true, false, now += 250ms, yes) == Step::none);
-    // Lost without a security screen, such as a mode change: opened again within a second or so.
     require(recovery.next(false, false, now += 250ms, yes) == Step::none);
     now += 1s;
     require(recovery.next(false, false, now, yes) == Step::reopen);
   }
   {
-    // A picture that comes and goes keeps duplication, since each return starts the count over.
     ScreenRecovery recovery;
     recovery.start(ScreenMethod::duplication, start);
     Time now = start;
@@ -51,7 +47,6 @@ int main() {
     }
   }
   {
-    // Duplication that worked and stays lost gives way eventually, then returns once it works.
     ScreenRecovery recovery;
     recovery.start(ScreenMethod::duplication, start);
     Time now = start + 1s;
@@ -61,10 +56,8 @@ int main() {
     while ((step = untilStep(recovery, now, no)) == Step::reopen) ++reopened;
     require(step == Step::fallBack && reopened == ScreenRecovery::reopensBeforeFallback);
     require(recovery.fellBack());
-    // Without a picture graphics capture reopens too, and duplication is tried first each time.
     now += 250ms;
     require(untilStep(recovery, now, no) == Step::reopen && recovery.fellBack());
-    // With a picture, duplication is tried less and less often.
     asked = 0;
     for (int second = 0; second < 600; ++second) require(recovery.next(true, false, now += 1s, no) == Step::none);
     require(asked >= 5 && asked <= 8);
@@ -73,7 +66,6 @@ int main() {
     require(recovery.method() == ScreenMethod::duplication && !recovery.fellBack());
   }
   {
-    // A graphics capture opened under a security screen goes back the moment it ends.
     ScreenRecovery recovery;
     recovery.start(ScreenMethod::duplication, start);
     Time now = start + 1s;
@@ -83,8 +75,6 @@ int main() {
     require(recovery.next(false, false, now += 1s, yes) == Step::goBack);
   }
   {
-    // A screen duplication never worked on falls back after three seconds, as before, and a good
-    // graphics capture is then left alone.
     ScreenRecovery recovery;
     recovery.start(ScreenMethod::duplication, start);
     Time now = start;
@@ -93,14 +83,12 @@ int main() {
     asked = 0;
     for (int second = 0; second < 3600; ++second) require(recovery.next(true, false, now += 1s, yes) == Step::none);
     require(asked == 0);
-    // Time under a security screen at login doesn't count toward those three seconds.
     recovery.start(ScreenMethod::duplication, start);
     now = start;
     for (int second = 0; second < 60; ++second) require(recovery.next(false, true, now += 1s, no) == Step::none);
     require(recovery.next(false, false, now += 1s, no) == Step::reopen && !recovery.fellBack());
   }
   {
-    // A screen on another adapter only has graphics capture. It reopens and never asks for duplication.
     ScreenRecovery recovery;
     recovery.start(ScreenMethod::graphics, start);
     Time now = start;
@@ -109,11 +97,9 @@ int main() {
     require(recovery.next(false, true, now += 1s, yes) == Step::none);
     require(recovery.next(false, false, now += 1s, yes) == Step::reopen);
     require(untilStep(recovery, now += 250ms, yes) == Step::reopen && !recovery.fellBack() && asked == 0);
-    // A session that kept its picture through the security screen isn't interrupted.
     require(recovery.next(true, false, now += 1s, yes) == Step::none);
     require(recovery.next(true, true, now += 1s, yes) == Step::none);
     require(recovery.next(true, false, now += 1s, yes) == Step::none);
-    // A false black picture is replaced at once.
     recovery.distrust(now += 1s);
     require(recovery.next(false, false, now, yes) == Step::reopen);
     recovery.prefer(ScreenMethod::duplication);
@@ -129,7 +115,6 @@ int main() {
     }
     require(black.black() && !black.plainlyLit());
     require(pointer.black());
-    // Neither black nor plainly lit, so a nearly black screen never contradicts a capture.
     require(!text.black() && !text.plainlyLit());
     require(!desktop.black() && desktop.plainlyLit());
   }
@@ -149,13 +134,11 @@ int main() {
     require(looks >= 18 && looks <= 24);
     watch.keyframe(270909, 1920, 1080);
     require(!watch.due(now += 1h));
-    // The smallest recording still tells a picture from black.
     watch.reset();
     for (int i = 0; i < 3; ++i) watch.keyframe(400, 320, 180);
     require(!watch.due(now));
   }
   {
-    // A game hook lost for a moment after hours of capture used to count as lost since the start.
     MissingSince hook;
     hook.reset(start);
     require(!hook.missingFor(3s, true, false, start + 2h));

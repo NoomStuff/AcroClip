@@ -36,7 +36,6 @@ const steps = [
    { label: "Save", icon: Clapperboard },
    { label: "Start", icon: Power },
 ] as const;
-// Custom is left to Settings, where the values behind it can be edited.
 const qualityChoices = [
    { quality: "low", title: "Low", detail: "720p at 30 fps. Smallest files, easiest on your computer.", icon: SignalLow },
    { quality: "standard", title: "Standard", detail: "1080p at 60 fps. Balances detail and file size.", icon: SignalMedium },
@@ -91,8 +90,6 @@ export function Onboarding({ state, run }: { state: AppState; run: Run }) {
             setCapabilities(result);
             if (result.supported && !qualityPicked.current)
                setDraft((current) => (current.quality === "custom" ? current : applyRecordingPreset(current, result.recommended)));
-            // Without a hardware encoder, capture needs the CPU. Setup shows this choice, checked, so the
-            // first capture works and the cost is stated where the user can turn it off.
             if (result.supported && result.hardwareEncoders.length === 0) setDraft((current) => ({ ...current, allowSoftwareEncoder: true }));
          })
          .catch((failure: unknown) => {
@@ -145,13 +142,11 @@ export function Onboarding({ state, run }: { state: AppState; run: Run }) {
          const folder = await api.chooseFolder();
          if (folder) change("collection", folder);
       });
-   // The recorder takes a few seconds to answer. Auto-capture stays on until it says it can't run.
    const canRecord = !capabilityError && capabilities?.supported !== false;
    const autoRecord = draft.autoRecord && canRecord;
    const lengthValid = Number.isInteger(draft.clipSeconds) && draft.clipSeconds >= 5 && draft.clipSeconds <= 1800;
    const memoryBytes = useInstalledMemory();
    const lengthWarning = lengthValid ? clipLengthWarning(draft, memoryBytes) : null;
-   // Finishing never starts capture. The source is picked on the Capture page, which setup closes onto.
    const finish = async () => {
       if (busy || navigationPending.current || micPending || !lengthValid || !draft.collection) return;
       setBusy(true);

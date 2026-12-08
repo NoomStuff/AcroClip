@@ -12,7 +12,6 @@ function fixture() {
       () => false
    );
    const state = (changes: Partial<RecorderState>) => feedback.state({ ...stoppedRecorder, ...changes });
-   /** Status arrives about once a second, so time passes between polls. */
    const after = (ms: number, changes: Partial<RecorderState>) => {
       clock += ms;
       state(changes);

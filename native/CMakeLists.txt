@@ -9,8 +9,6 @@ set(CMAKE_OBJCXX_STANDARD_REQUIRED ON)
 set(OBS_SOURCE_DIR "" CACHE PATH "Matching OBS Studio source tree")
 set(OBS_IMPORT_LIBRARY "" CACHE FILEPATH "OBS import library")
 set(OBS_PTHREADS_LIBRARY "" CACHE FILEPATH "OBS w32-pthreads import library")
-# OBS Studio's audio filters and RNNoise, compiled into the recorder rather than
-# loaded as the obs-filters module. See native/vendor/obs-filters/README.md.
 set(ACROCLIP_RNNOISE_SOURCES
   vendor/rnnoise/src/celt_lpc.c vendor/rnnoise/src/denoise.c vendor/rnnoise/src/kiss_fft.c vendor/rnnoise/src/pitch.c
   vendor/rnnoise/src/rnn.c vendor/rnnoise/src/rnn_data.c vendor/rnnoise/src/rnn_reader.c)
@@ -73,9 +71,7 @@ else()
   pkg_check_modules(GIO REQUIRED IMPORTED_TARGET gio-2.0)
   target_sources(acroclip-recorder PRIVATE x11-compat.cpp linux-app-audio.cpp linux-device-audio.cpp linux-process.cpp linux-preview.cpp wayland/platform.cpp
     wayland/direct.cpp wayland/image-copy.cpp wayland/compositor-windows.cpp wayland/plasma.cpp)
-  # Protocol XML is vendored, so every build host generates the same code: KWin's from plasma-wayland-protocols
-  # cd65734c without the deprecated-since attribute that wayland-scanner 1.22 warns about, the rest from
-  # wayland-protocols 1.50.
+  # Vendored protocol XML keeps every build host generating the same code. KWin's drops deprecated-since, which wayland-scanner 1.22 warns about.
   find_program(WAYLAND_SCANNER wayland-scanner REQUIRED)
   set(ACROCLIP_CAPTURE_PROTOCOLS "${CMAKE_CURRENT_BINARY_DIR}/capture-protocols")
   file(MAKE_DIRECTORY "${ACROCLIP_CAPTURE_PROTOCOLS}")

@@ -27,9 +27,7 @@ export function macRecipe(text: string, recipe: string): Recipe {
    let version = "";
    try {
       version = value("version");
-   } catch {
-      /* Some header and x264 recipes specify a commit without a version. */
-   }
+   } catch {}
    return { provider: "obsproject/obs-deps", recipe, uri, revision: hash, version, enabledFlags: [] };
 }
 

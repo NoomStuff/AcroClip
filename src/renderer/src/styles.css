@@ -1,4 +1,4 @@
-/* Every stylesheet loads here, eagerly and in this order, so navigation never changes the cascade. Shared controls come before screen styles. */
+/* Navigation must not change the cascade, so keep this load order: shared controls come before screen styles. */
 @import "./MotionList.css";
 @import "./AudioFilters.css";
 @import "./UpdateChip.css";

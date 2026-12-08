@@ -177,8 +177,6 @@ try:
     target=candidate('AcroClip selected')
     assert target['pid']==selected.pid,target
     print('Exact XWayland candidate verified', target['id'],flush=True)
-    # The animated Wayland test source remains visible behind the small X11
-    # window. It must never enter the selected-window recording.
     settings=dict(sourceKind='app',sourceId=target['id'],pid=target['pid'],sourceName=target['name'],quality='custom',customWidth=640,customHeight=360,customFPS=24,customCQ=28,clipSeconds=2,captureAudio=True,microphone=False,allowSoftwareEncoder=True)
     for source_kind, resolved in [('screen','screen'),('auto','screen')]:
         rejection=command(dict(settings,action='start',sourceKind=source_kind,resolvedKind=resolved,sourceId='screen:0:0'),'error')

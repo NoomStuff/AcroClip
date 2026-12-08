@@ -9,7 +9,6 @@
    --row-hover: #1e1d22;
    --focus: #b197fce6;
    --row-press: #222126;
-   /* Controls and titles that float over scrolling content, so they stay readable over bright clips. */
    --overlay-shadow: 0 1px 3px #000a, 0 6px 22px #000c;
    --overlay-text-shadow: 0 1px 2px #000, 0 2px 10px #000d, 0 0 22px #000a;
    font-family:
@@ -30,9 +29,7 @@
    --text: #eeeeee;
    --base: #0d0c0f;
    --surface: #18171b;
-   /* The fill of a control slot: one step off whatever it sits on. Panels lighten it, rows inside them darken it again. */
    --slot: var(--base);
-   /* Setup and every modal share one card. */
    --panel-background: var(--base);
    --panel-border: #ffffff16;
    --panel-radius: 29px;
@@ -48,7 +45,6 @@
    --subtle: #a6a6a6;
    --line: #ffffff10;
    --red: #ef8585;
-   /* Destructive actions: a true red, so it doesn't read as pink next to the error text. */
    --danger: #ef5350;
    --danger-hover: #f46d6a;
    --green: #8dccaa;
@@ -128,7 +124,6 @@ button:disabled {
 :root[data-keyboard] select:focus-visible,
 :root[data-keyboard] video:focus-visible {
    outline: 2px solid var(--focus);
-   /* Drawn inside the element so scroll areas and cards never clip it. */
    outline-offset: -2px;
 }
 
@@ -136,7 +131,6 @@ button:disabled {
    outline: none;
 }
 
-/* Releasing a press springs back slightly past rest. */
 button {
    transition:
       background 150ms var(--ease),
@@ -145,7 +139,6 @@ button {
       transform 280ms var(--spring);
 }
 
-/* Fields are dark slots, like the segmented control. Focus lifts the slot instead of drawing a border. */
 input,
 select {
    color: inherit;
@@ -196,7 +189,6 @@ p {
 h1 {
    font-size: 24px;
    font-weight: 650;
-   /* Manrope runs wide at display sizes. Scales with each heading size. */
    letter-spacing: -0.02em;
 }
 
@@ -246,8 +238,7 @@ svg {
    }
 }
 
-/* A stand-in for something still loading, in its shape. It breathes so it reads as on its way, not as empty.
-   Surfaces set --skeleton-color when the default would vanish against them. */
+/* Surfaces set --skeleton-color when the default skeleton tone would vanish against them. */
 .skeleton {
    display: block;
    background: var(--skeleton-color, var(--raised));
@@ -255,7 +246,6 @@ svg {
    corner-shape: squircle;
    animation: skeleton-breathe 1.6s ease-in-out infinite;
 }
-/* Loading that finishes before anyone would notice never shows its skeleton. */
 .skeleton-reveal {
    animation: skeleton-reveal 200ms 150ms both;
 }
@@ -294,7 +284,6 @@ progress::-webkit-progress-value {
    background: var(--accent);
 }
 
-/* Reserve the track at each scrolling pane's edge, independently of its content padding. */
 :is(.settings-scroll, .settings-nav, .sidebar-scroll, .library-scroll, .viewer-sidebar-scroll, .mixer-scroll, .source-panel, .dialog-panel) {
    scrollbar-gutter: stable;
    min-height: 0;
@@ -348,7 +337,6 @@ input::placeholder {
    opacity: 1;
 }
 
-/* Selected text takes the accent, the same purple settings search marks matches with. */
 ::selection {
    background-color: color-mix(in srgb, var(--accent) 38%, transparent);
    color: var(--text);

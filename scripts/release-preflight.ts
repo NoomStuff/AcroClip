@@ -3,8 +3,7 @@ import { mediaArchives } from "./media-lock";
 import { publishedDownloads } from "./release-downloads";
 import { targets } from "./ci-candidate";
 
-// Cheap input checks run before downloads and packaging. Publication repeats
-// remote identity checks because main and release state can change meanwhile.
+// Publication repeats the remote identity checks, since release state can change.
 const pkg = JSON.parse(await readFile("package.json", "utf8")) as { version: string; build: { publish: { owner: string; repo: string }[] } };
 const downloads = publishedDownloads(pkg.version).map((file) => file.name);
 if (new Set(downloads).size !== downloads.length) throw new Error("Release downloads must have distinct names.");

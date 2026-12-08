@@ -25,7 +25,6 @@ export interface MediaOptions {
    onProgress?: (fraction: number) => void;
    belowNormal?: boolean;
    timeoutMs?: number;
-   /** Bytes the tool may print before it counts as runaway. */
    maxOutput?: number;
 }
 export const ffmpegBase = ["-hide_banner", "-loglevel", "error", "-nostdin"];
@@ -41,9 +40,7 @@ export function runMedia(name: "ffmpeg" | "ffprobe", args: string[], options: Me
       if (options.belowNormal && child.pid) {
          try {
             os.setPriority(child.pid, os.constants.priority.PRIORITY_BELOW_NORMAL);
-         } catch {
-            /* Best effort. */
-         }
+         } catch {}
       }
       let stdout = "",
          stderr = "",
@@ -104,14 +101,9 @@ export function runMedia(name: "ffmpeg" | "ffprobe", args: string[], options: Me
    });
 }
 
-/**
- * The lines of ffmpeg's error output that say why it stopped. A damaged video makes the decoder
- * report every broken frame, and hundreds of those say less than the last one or two.
- */
 export function mediaFailure(stderr: string): string {
    const lines = stderr
       .split(/\r?\n/)
-      // "[h264 @ 0000020b707b0c40]" names a decoder instance. It differs per run and says nothing.
       .map((line) => line.replace(/^(?:\[[^\]]*@ [0-9a-fx]+\]\s*)+/i, "").trim())
       .filter((line) => line && !/^Last message repeated|^Task finished with error code|^Terminating thread with return code/i.test(line));
    return [...new Set(lines)].slice(-2).join(" ").slice(0, 500);
@@ -146,19 +138,12 @@ export interface MediaInfo {
    frameRate: number;
    videoCodec: string;
    tracks: AudioTrack[];
-   /** What the file says about itself, when AcroClip saved it. */
    tag?: ClipTag;
 }
 
-/**
- * A frame whose middle 80% of pixels spans at most this many brightness levels is a loading screen, a fade or
- * a flash. A scene, even a dark one, spreads further.
- */
 export const flatSpread = 12;
-// How far back from the end a thumbnail may look for a frame that shows something.
 const thumbnailLookBack = 20;
 
-/** Each frame's brightness spread, from ffmpeg's signalstats as the metadata filter prints them. */
 export function frameSpreads(stats: string): number[] {
    const frames: Array<{ low?: number; high?: number }> = [];
    for (const line of stats.split(/\r?\n/)) {
@@ -169,7 +154,6 @@ export function frameSpreads(stats: string): number[] {
    }
    return frames.map(({ low, high }) => (low === undefined || high === undefined ? 0 : Math.max(0, high - low)));
 }
-/** The latest frame that isn't flat, or the most spread one, latest first, when every frame is. */
 export function pickThumbnailFrame(spreads: readonly number[]): number {
    let best = -1;
    for (let index = spreads.length - 1; index >= 0; index--) {
@@ -180,10 +164,6 @@ export function pickThumbnailFrame(spreads: readonly number[]): number {
    return best;
 }
 
-/**
- * Decodes only the keyframes from `from` to the end, measuring how flat each one is on a tiny copy. The
- * keyframes are written with `output`, and their spreads come back in order.
- */
 async function decodeKeyframes(source: string, from: number, output: string[], signal: AbortSignal | undefined): Promise<number[]> {
    const stats = await runMedia(
       "ffmpeg",
@@ -207,8 +187,6 @@ async function decodeKeyframes(source: string, from: number, output: string[], s
          "[frame]",
          "-threads",
          "1",
-         // Container indexes can seek before the last keyframe. Every decoded keyframe is kept, without
-         // decoding the frames between them.
          "-fps_mode",
          "passthrough",
          "-f",
@@ -220,7 +198,6 @@ async function decodeKeyframes(source: string, from: number, output: string[], s
    return frameSpreads(stats);
 }
 
-/** Writes each keyframe from `from` to the end as a thumbnail candidate. Returns the candidates in order. */
 async function thumbnailCandidates(
    source: string,
    directory: string,
@@ -247,9 +224,6 @@ export async function createThumbnail(source: string, output: string, duration: 
    const earlier = `${output}.earlier`;
    let candidates = false;
    const fromKeyframes = async () => {
-      // Clips end on the moment, so the last keyframe usually is the thumbnail. It is written straight to the
-      // output, each keyframe over the one before. Only a flat one, like a loading screen or a fade to black,
-      // is worth looking further back for.
       const spreads = await decodeKeyframes(source, Math.max(0, length - 1), ["-update", "1", output], options.signal);
       if (!spreads.length || !(await stat(output)).size) throw new Error("No thumbnail frame was decoded.");
       if ((spreads.at(-1) ?? 0) > flatSpread || length <= 1.5) return;
@@ -258,7 +232,6 @@ export async function createThumbnail(source: string, output: string, duration: 
          if (options.signal?.aborted) throw error;
          return [];
       });
-      // Without candidates, the flat last keyframe is still a better thumbnail than none.
       const chosen = frames[pickThumbnailFrame(frames.map((frame) => frame.spread))];
       if (chosen) await rename(chosen.file, output);
    };
@@ -301,7 +274,6 @@ export async function createThumbnail(source: string, output: string, duration: 
       else await fromStart();
    } catch (error) {
       if (options.signal?.aborted) throw error;
-      // An incomplete index or unsupported keyframe skip must not leave a clip blank.
       await rm(output, { force: true });
       await fromStart();
    } finally {
@@ -318,7 +290,6 @@ export async function probe(path: string, options: Pick<MediaOptions, "signal" |
    const durationFromPackets = !Number.isFinite(duration) || duration <= 0;
    if (video?.width && video.height && durationFromPackets) {
       // Streaming WebM files may omit Duration, or incorrectly declare zero.
-      // Remux to the null output to measure timestamps without decoding frames.
       const progress = await runMedia("ffmpeg", [...ffmpegBase, "-i", path, "-map", "0:v:0", "-c", "copy", "-progress", "pipe:1", "-f", "null", "-"], {
          belowNormal: true,
          ...options,
@@ -347,21 +318,13 @@ export async function probe(path: string, options: Pick<MediaOptions, "signal" |
    };
 }
 
-/** Frames in a hover strip: about one per second of footage, from 2 up to 48. */
 export function keyframeStripFrames(duration: number): number {
    return Math.max(2, Math.min(48, Math.round(Number.isFinite(duration) ? duration : 0)));
 }
-/** Strips wrap into rows of this many frames, which keeps the image inside GPU texture limits. */
 export function keyframeStripColumns(frames: number): number {
    return Math.min(frames, 8);
 }
 
-/**
- * One image with evenly spaced frames in a grid, for scrubbing a thumbnail on hover. Only
- * keyframes are read and decoded, so the cost follows the keyframe count, not the file size.
- * A position between keyframes shows the keyframe before it, which is the frame a seek would
- * land on first anyway.
- */
 export async function createKeyframeStrip(source: string, output: string, duration: number, frames = keyframeStripFrames(duration)): Promise<void> {
    if (!(duration > 0)) throw new Error("The clip has no duration to sample.");
    const temporary = `${output}.partial.jpg`;
@@ -393,8 +356,7 @@ export async function createKeyframeStrip(source: string, output: string, durati
             "6",
             "-filter_threads",
             "1",
-            // A long recording writes nothing until its single image is done. Progress lines show it
-            // is still reading, so the stall timeout only catches an ffmpeg that has actually stopped.
+            // Progress lines keep the stall timeout from killing a long single-image encode.
             "-progress",
             "pipe:1",
             "-f",
@@ -414,42 +376,31 @@ export async function createKeyframeStrip(source: string, output: string, durati
    }
 }
 
-/** The height and frame rate a shareable is encoded at. */
 export interface ShareRung {
    height: number;
    frameRate: number;
 }
 
-/** Heights a shareable can take, tallest first: the clip's own up to 1080p, then 720p, 540p and 360p. */
 export function shareHeights(height: number): number[] {
    const top = Math.max(2, Math.floor(Math.min(height, 1080) / 2) * 2);
    return [top, ...[720, 540, 360].filter((step) => step < top)];
 }
 
-/** The mean quantizer of a first pass, from x264's stats file, or undefined when it holds no frames. */
 export function passQuantizer(stats: string): number | undefined {
    const values = Array.from(stats.matchAll(/ q:(\d+(?:\.\d+)?)/g), (match) => Number(match[1]));
    return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : undefined;
 }
 
-/**
- * Where the first pass is measured: 720p at the clip's frame rate, up to 60 fps, or the clip's own
- * height when that's smaller.
- */
 export function measuredRung(info: Pick<MediaInfo, "height" | "frameRate">): ShareRung {
    const heights = shareHeights(info.height);
    return { height: heights.find((height) => height <= 720) ?? heights[0]!, frameRate: Math.min(info.frameRate || 30, 60) };
 }
 
-// First-pass mean quantizers at the measured rung that mark each step, calibrated against VMAF on real
-// recordings at 10 to 40 MB. Up to 29 there are bits to spare for the clip's full height. From 39 a
-// smaller picture with fewer blocks looks better. From 44 even that breaks up in motion, and half the
-// frames at twice the bits each look better than all of them smeared.
+// Quantizer steps calibrated against VMAF on 10 to 40 MB recordings: up to 29 keeps full height, from 39 fewer blocks look better, from 44 half the frames at double bits look better.
 const tallerQuantizer = 29;
 const smallerQuantizer = 39;
 const halfRateQuantizer = 44;
 
-/** The rung a shareable is encoded at, from the first pass's mean quantizer at `measuredRung`. */
 export function chooseShareRung(info: Pick<MediaInfo, "height" | "frameRate">, quantizer: number): ShareRung {
    const measured = measuredRung(info);
    const heights = shareHeights(info.height);
@@ -461,16 +412,10 @@ export function chooseShareRung(info: Pick<MediaInfo, "height" | "frameRate">, q
    return { height: smaller, frameRate: measured.frameRate / 2 };
 }
 
-/** Threads one encode may use. 0 lets ffmpeg and x264 pick, which fills the machine. */
 export interface EncodeOptions extends MediaOptions {
    threads?: number;
 }
 
-/**
- * Two-pass software encoding reserves audio/container overhead and never truncates the requested moment.
- * The first pass runs at `measuredRung`. Its mean quantizer says how hard the footage is for this budget,
- * and so which size and frame rate look best. When that's another rung, the first pass runs again there.
- */
 export async function encodeShareable(
    source: string,
    output: string,
@@ -541,10 +486,6 @@ export async function encodeShareable(
    });
 }
 
-/**
- * How loud each slice of the first audio track is, from 0 (silence, -60 dB or below) to 1 (full scale).
- * Measured at 8 kHz mono, which keeps the work small while leaving the shape of the moment intact.
- */
 export async function loudnessEnvelope(path: string, duration: number, buckets = 240, options: Pick<MediaOptions, "signal"> = {}): Promise<number[]> {
    if (!(duration > 0)) return [];
    const samples = Math.max(1, Math.ceil((8000 * duration) / buckets));

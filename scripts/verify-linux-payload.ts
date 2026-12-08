@@ -5,7 +5,6 @@ import { hashFile, inventory } from "./release-sources";
 import { compareFiles, verifyAsar } from "./verify-release";
 import type { ControlledLinuxMediaBuild } from "./controlled-media-linux";
 
-/** Check extracted package bytes. Source closure is a separate required release gate. */
 export async function verifyLinuxPayload(project: string, extracted: string): Promise<{ files: number; compiledFiles: number; digest: string }> {
    const resources = path.join(extracted, "resources");
    const compiled = await verifyAsar(project, path.join(resources, "app.asar"));

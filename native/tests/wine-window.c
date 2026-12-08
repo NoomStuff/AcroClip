@@ -1,6 +1,5 @@
 #include "isolation.h"
 // SPDX-License-Identifier: MIT
-// Private Win32 pixels for actual Wine executable and capture verification.
 #include <windows.h>
 
 #include <math.h>

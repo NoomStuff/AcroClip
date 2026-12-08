@@ -2,7 +2,6 @@ import { execFileSync } from "node:child_process";
 import { dirname } from "node:path";
 import { linuxRecorderEnvironment } from "./linux-runtime";
 
-// The names Chromium grabs these keys by. It takes the rest by their own name.
 const chromiumNames: Record<string, string> = {
    F13: "XF86Tools",
    F14: "XF86Launch5",
@@ -12,10 +11,7 @@ const chromiumNames: Record<string, string> = {
    F18: "XF86Launch9",
 };
 
-/**
- * Whether a key press can reach Chromium's grab. It reports success even for F13 to F24 keys the
- * layout gives another name or none, and those shortcuts then never fire.
- */
+// Reports true for F13 to F24 even when the layout gives them no name, so those shortcuts never fire.
 export function x11Reachable(accelerator: string, names: () => Record<string, string> | null): boolean {
    const key = /(?:^|\+)(F(?:1[3-9]|2[0-4]))$/.exec(accelerator)?.[1];
    if (!key) return true;

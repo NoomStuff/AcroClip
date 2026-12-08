@@ -37,7 +37,7 @@ bool writePacket(os_process_pipe_t *pipe, const encoder_packet &packet,
                                sizeof(info)) == sizeof(info) &&
          os_process_pipe_write(pipe, packet.data, packet.size) == packet.size;
 }
-} // namespace
+}
 
 Packet::Packet(const encoder_packet &value) {
   auto copy = value;
@@ -163,7 +163,6 @@ ClipResult ClipWriter::write(ClipJob &job) {
     throw std::runtime_error(
         "A file already exists at the clip destination. The existing file was "
         "preserved");
-  // A failed save never leaves its partial file in the collection.
   struct Cleanup {
     const std::string &path;
     bool keep = false;
@@ -243,8 +242,6 @@ ClipResult ClipWriter::write(ClipJob &job) {
                    "folder permissions";
     return result;
   }
-  // The tag lets the file say where it came from if the collection's metadata is lost. A clip
-  // without it is still complete, so a failure only logs.
   if (extension == ".mp4" && !job.request.tag.empty() && !appendMp4Tag(temporary, "acroclip", job.request.tag))
     blog(LOG_WARNING, "The clip was saved without its AcroClip tag");
   if (destinationTaken())
@@ -264,4 +261,4 @@ ClipResult ClipWriter::write(ClipJob &job) {
   result.saved = true;
   return result;
 }
-} // namespace acroclip
+}

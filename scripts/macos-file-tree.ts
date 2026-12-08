@@ -10,7 +10,6 @@ export function relativeMember(name: string): string {
    return name;
 }
 
-/** Preserve framework links while refusing links outside the application. */
 export async function macTree(root: string): Promise<MacTreeEntry[]> {
    const canonical = await realpath(root);
    const records: MacTreeEntry[] = [];

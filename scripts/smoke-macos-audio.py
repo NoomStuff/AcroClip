@@ -1,4 +1,3 @@
-"""Actual ScreenCaptureKit audio isolation proof with two independent fixture apps."""
 from test_isolation import require_isolated_runner
 require_isolated_runner()
 import array
@@ -76,8 +75,6 @@ def wait(predicate, timeout=30, after=0):
         if helper.poll() is not None:
             raise RuntimeError(f"Recorder exited {helper.returncode}. Inspect {folder}")
         if time.monotonic() >= next_status and any(event["event"] == "recording" for event in events):
-            # The application polls status while recording. This also flushes
-            # accepted saves if frame delivery stops and records the reason.
             helper.stdin.write(json.dumps(dict(action="status", id=str(uuid.uuid4()))) + "\n")
             helper.stdin.flush()
             next_status = time.monotonic() + 0.5
@@ -108,10 +105,7 @@ def amplitudes(file, track):
         sine = sum(value * math.sin(2 * math.pi * frequency * index / 48000) for index, value in enumerate(samples))
         cosine = sum(value * math.cos(2 * math.pi * frequency * index / 48000) for index, value in enumerate(samples))
         result[str(frequency)] = 2 * math.hypot(sine, cosine) / len(samples)
-    # A single exact-frequency projection can cancel a healthy tone when the
-    # virtual device clock shifts it slightly. Keep nominal measurements as
-    # diagnostics and use independently measured tone amplitudes for the same
-    # gain, mute, isolation and master-mix assertions below.
+    # A single exact-frequency projection can cancel a tone when the virtual device clock drifts.
     peaks = {str(nominal): tone_peak(samples, 48000, nominal) for nominal in (997, 1613)}
     audio_diagnostics.append(dict(file=file.name, track=track, samples=len(samples),
                                  rms=math.sqrt(sum(value * value for value in samples) / len(samples)),
@@ -143,8 +137,6 @@ def verify_capture(name, file, verify_frames):
     subprocess.run([ffmpeg, "-v", "error", "-i", str(file), "-map", "0", "-f", "null", "-"], check=True)
     video = next(stream for stream in info["streams"] if stream["codec_type"] == "video")
     assert (video["width"], video["height"]) == (320, 180), video
-    # The compact fixture's counter crosses its centre. Sample above the text
-    # while still requiring both background colours in the decoded recording.
     pixels = subprocess.run([ffmpeg, "-v", "error", "-i", str(file), "-vf", "crop=2:2:iw/2:ih/4,scale=1:1", "-fps_mode", "passthrough", "-pix_fmt", "rgb24", "-f", "rawvideo", "-"], capture_output=True, check=True).stdout
     colors = ((228, 76, 102), (65, 184, 170))
     classes = [next((color for color, values in enumerate(colors) if all(abs(pixels[offset + index] - values[index]) <= 22 for index in range(3))), None) for offset in range(0, len(pixels), 3)]
@@ -167,7 +159,6 @@ try:
     selected = fixture("Selected", 997)
     decoy = fixture("Decoy", 1613, True)
     # Establish producer readiness before starting the recorder. This does not
-    # discard, delay or retry any captured clip or relax its audio assertions.
     readiness_deadline = time.monotonic() + 20
     while True:
         fixture_health = [
@@ -194,17 +185,13 @@ try:
     assert wait(lambda event: event["event"] == "audio-devices", after=begin)["devices"] == [dict(id="system", name="System audio")]
     application = dict(id="selected", name="Selected app", kind="application", sourceId=f"window:{selected['windowId']}:0", pid=selected["pid"], enabled=True, volume=1, muted=False, includeInMaster=False)
     system = dict(id="system", name="System audio", kind="output", deviceId="system", enabled=True, volume=1, muted=False, includeInMaster=False)
-    # This proof exercises four audio tracks. Keep its synthetic video small
-    # enough for Intel CI's software OpenGL renderer; smoke-macos.py separately
-    # verifies full-display and window inputs with its own capture profile.
+    # Keep the video small enough for Intel CI's software OpenGL renderer.
     configuration = dict(action="start", sourceKind="app", sourceId=f"window:{selected['windowId']}:0", sourceName="Selected fixture", quality="custom", customWidth=320, customHeight=180, customFPS=15, customCQ=28, clipSeconds=2, microphone=False, captureAudio=True, allowSoftwareEncoder=True, audioSources=[application, system])
     rejected = command(dict(configuration, audioSources=[dict(system, deviceId="unavailable-physical-output")]), "error")
     assert "System audio" in rejected["message"], rejected
     command(dict(action="stop"))
     command(configuration)
-    # "isolated" is the reference level for the volume checks below. On Intel CI the audio taps can
-    # take a couple of seconds to deliver after start, which left a quarter of a 2 s clip silent and
-    # the reference too low. Wait until the replay holds only steady tone.
+    # On Intel CI the audio taps take about 2 s to deliver, so wait for a steady tone before measuring.
     time.sleep(6)
     save("isolated")
     command(dict(action="audio", source="selected", volume=0.5, muted=False))
@@ -217,8 +204,6 @@ try:
     command(dict(configuration, captureAudio=False, audioSources=[dict(application, includeInMaster=True), system]))
     time.sleep(3)
     save("included-in-master")
-    # Video remains available in the other app. Losing the selected AUDIO app
-    # must warn and silence that track while fresh video continues.
     command(dict(action="source", sourceKind="app", sourceId=f"window:{decoy['windowId']}:0", sourceName="Decoy fixture", captureAudio=True))
     (fixtures[0]["output"].with_name(fixtures[0]["output"].name + ".stop")).touch()
     deadline = time.monotonic() + 15
@@ -240,9 +225,7 @@ try:
     assert helper.returncode == 0, helper.returncode
     for item in fixtures:
         pathlib.Path(str(item["output"]) + ".stop").touch()
-    # Decoding every track and scanning tone frequencies competes with the
-    # real-time fixture producers on Intel CI. Analyze the original files only
-    # after capture ends, without trimming samples or relaxing any assertion.
+    # Analyze after capture ends: decoding competes with the real-time producers on Intel CI.
     captures = {name: verify_capture(name, file, verify_frames) for name, file, verify_frames in saved_captures}
     baseline = captures["isolated"]
     for track in baseline[:3]:

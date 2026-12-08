@@ -2,9 +2,7 @@ export interface MediaArchive {
    url: string;
    sha256: string;
 }
-// Month-end builds are retained for two years; ordinary daily builds expire after 14 days.
 const build = "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-09-30-13-08/ffmpeg-n8.1.3-9-g29e619e767";
-// Checksums are checked before extraction. Changing a provider's asset fails closed.
 export const mediaArchives: Record<string, MediaArchive[]> = {
    "win32-x64": [{ url: `${build}-win64-gpl-8.1.zip`, sha256: "7b801cdd3a1a0bb54ae6f572187e68b4ed54f52086cfee133fab2180bfb429fa" }],
    "linux-x64": [{ url: `${build}-linux64-gpl-8.1.tar.xz`, sha256: "97ce978979194b5cf7e06a5e68020dbdaa7a4f3294c5452b6a1bc347100dbb79" }],

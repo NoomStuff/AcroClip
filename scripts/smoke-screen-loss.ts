@@ -7,9 +7,6 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { windowsPowerShell } from "./windows-powershell";
 
-// A UAC prompt or the lock screen takes the screen away by switching to another desktop. This does
-// the same with a desktop of its own, and capture must come back showing the real screen. A clip
-// saved afterwards was black when the recorder changed capture methods during the takeover.
 if (process.platform !== "win32") throw new Error("The screen loss proof requires Windows");
 const runtime = path.resolve("resources/recorder");
 const folder = path.resolve(".cache/native-loss", `screen-${randomUUID()}`);
@@ -37,7 +34,6 @@ const powerShell = (script: string) =>
 const cover = powerShell(
    "Add-Type -AssemblyName System.Windows.Forms; $form=New-Object System.Windows.Forms.Form; $form.FormBorderStyle='None'; $form.StartPosition='Manual'; $form.Bounds=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $form.BackColor=[System.Drawing.Color]::DodgerBlue; $form.TopMost=$true; [System.Windows.Forms.Application]::Run($form)"
 );
-/** Shows another desktop for a while, and the original again whatever happens in between. */
 async function takeOver(seconds: number): Promise<void> {
    const child = powerShell(`
 $ErrorActionPreference = 'Stop'
@@ -62,7 +58,6 @@ try {
    const code = await new Promise<number | null>((resolve) => child.once("exit", resolve));
    assert.equal(code, 0, failure);
 }
-/** Suspends every thread of a process for a while. */
 async function freeze(pid: number, seconds: number): Promise<void> {
    const child = powerShell(`
 $ErrorActionPreference = 'Stop'
@@ -102,7 +97,6 @@ async function status(): Promise<Event> {
    await command({ action: "status" });
    return wait((event) => event.event === "status", after);
 }
-/** Polls like the app does, until there is a full clip of current footage. */
 async function footage(seconds: number): Promise<void> {
    const deadline = Date.now() + seconds * 1000;
    let last: Event | undefined;
@@ -153,7 +147,6 @@ try {
       microphone: false,
       automaticMaster: true,
       allowSoftwareEncoder: process.env["ACROCLIP_NATIVE_TEST_SOFTWARE"] === "1",
-      // A microphone that isn't connected keeps a silent track and its own issue, and never stops capture.
       audioSources: [{ id: "unplugged", name: "Unplugged", kind: "input", deviceId: "{0.0.1.00000000}.{missing}", enabled: true, muted: false, volume: 1 }],
    });
    await footage(20);
@@ -161,12 +154,10 @@ try {
    await delay(3500);
    assert.match((await status()).audioIssues?.["unplugged"] ?? "", /unavailable/i, "An unplugged microphone must say so on its own track");
 
-   // Longer than three seconds, which used to be enough to switch capture methods for good.
    for (const [name, seconds] of [
       ["short", 1],
       ["long", 6],
    ] as const) {
-      // Past the first seconds of capture, where a fallback is expected.
       await delay(3500);
       const mark = events.length;
       const taken = takeOver(seconds);
@@ -187,8 +178,6 @@ try {
       assert.equal((await status()).desktopCovered, false);
       assert.ok(!events.slice(mark).some((event) => event.event === "capture-method"), "A takeover must not change the capture method");
    }
-   // A frozen process misses frames the way a sleeping computer does, and OBS encodes each of them
-   // once it runs again. After a night's sleep that took longer than an hour.
    await delay(3500);
    const mark = logs.length;
    await freeze(helper.pid!, 8);

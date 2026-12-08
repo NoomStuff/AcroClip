@@ -170,7 +170,6 @@ try {
    proof["retryRecordedAndFullyDecoded"] = true;
    proof["duplicateStartPreservedRecording"] = true;
    proof["stopped"] = stopped;
-   // Real encoded footage, followed by an injected encoder-failure callback.
    // Hold only the writer so destruction precedes muxing the accepted clip.
    assert.equal((await command({ ...config, customFPS: 1 })).event, "response");
    const historyDeadline = Date.now() + 30_000;

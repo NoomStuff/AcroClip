@@ -1,5 +1,4 @@
 import { useFieldDescription } from "./field-accessibility";
-// Interaction reference: ppy/osu FormSliderBar and RoundedSliderBar. Implemented for native HTML inputs.
 import { useEffect, useRef, useState } from "react";
 import { useSliderMotion } from "./useSliderMotion";
 import { readoutKick, useValueKick } from "./value-kick";
@@ -17,7 +16,6 @@ type SliderProps = Omit<InputHTMLAttributes<HTMLInputElement>, "type" | "value" 
    snapPoints?: readonly number[];
    variant?: "default" | "compact";
    numeric?: boolean;
-   // The value reads best on the side away from the row's label: end in a full-width form, start when the slider sits at a row's right edge.
    numberSide?: "start" | "end";
    unit?: string;
    displayScale?: number;
@@ -55,11 +53,9 @@ export function Slider({
    const display = String(Number((value * displayScale).toFixed(3)));
    const progress = max > min ? ((bounded(value) - min) / (max - min)) * 100 : 0;
    const markers = Array.from(new Set([...snapPoints, ...(defaultValue === undefined ? [] : [defaultValue])])).filter((point) => point > min && point < max);
-   // A range that crosses zero, such as gain in dB, fills outward from zero.
    const origin = min < 0 && max > 0 ? (-min / (max - min)) * 100 : 0;
    const motion = useSliderMotion<HTMLSpanElement>(progress);
    const numberContent = useRef<HTMLSpanElement>(null);
-   // A drag's changes stack up to the kick's limit.
    useValueKick(value, numberContent, readoutKick, () => editing, max - min);
    const snapped = (point: number, input: HTMLInputElement) => {
       if (!pointer.current.active || pointer.current.exact || max <= min) return point;

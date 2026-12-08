@@ -41,7 +41,6 @@ async function session() {
    const calls: string[][] = [];
    const existing: Array<{ modmask: number; key: string; keycode?: number; submap: string; description: string }> = [
       { modmask: 12, key: "C", submap: "", description: "" },
-      // Left behind by a run that crashed.
       { modmask: 13, key: "F16", submap: "", description: "AcroClip shortcut" },
       { modmask: 13, key: "", keycode: 194, submap: "", description: "AcroClip shortcut" },
       { modmask: 0, key: "XF86AudioMicMute", submap: "", description: "" },
@@ -101,7 +100,6 @@ describe.skipIf(process.platform !== "linux")("hyprland shortcuts", () => {
       shortcuts!.unregister("F16");
       expect(calls).toContainEqual(["eval", 'hl.unbind("F16")']);
       expect(calls).toContainEqual(["eval", 'hl.unbind("code:194")']);
-      // Taken under the name the layout gives the key, and by its code.
       expect(shortcuts!.register("F20", () => undefined)).toBe(false);
       expect(shortcuts!.register("F22", () => undefined)).toBe(false);
    });

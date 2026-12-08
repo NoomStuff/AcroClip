@@ -18,13 +18,11 @@ folder.mkdir(parents=True)
 private = pathlib.Path(tempfile.mkdtemp(prefix="acroclip-native-"))
 env = dict(os.environ, ACROCLIP_ISOLATED_TEST_RUNNER="private-linux", XDG_RUNTIME_DIR=str(private), PULSE_SERVER="unix:" + str(private / "audio.sock"), DBUS_SESSION_BUS_ADDRESS="unix:path=" + str(private / "dbus.sock"), WAYLAND_DISPLAY="", XDG_SESSION_TYPE="x11", ACROCLIP_NATIVE_TEST_SOFTWARE="1", LIBGL_ALWAYS_SOFTWARE="1", GALLIUM_DRIVER="llvmpipe")
 recorder_env = dict(env, LD_LIBRARY_PATH=str(runtime / "lib"))
-# Only the recorder uses bundled dependencies. In particular, a host
-# libpulse-simple paired with the bundled libpulse can silently break the tone
-# producer on PipeWire before AcroClip has even started capturing it.
+# A host libpulse-simple with the bundled libpulse silently breaks the tone producer on PipeWire.
 env.pop("LD_LIBRARY_PATH", None)
 env.pop("LD_PRELOAD", None)
 def display_free(number):
-    # Xvfb here listens on TCP only, so it leaves a lock file and a port but no socket file.
+    # Xvfb listens on TCP only, so there is no socket file to clean up.
     if pathlib.Path(f"/tmp/.X11-unix/X{number}").exists() or pathlib.Path(f"/tmp/.X{number}-lock").exists():
         return False
     import socket as probe
@@ -117,7 +115,6 @@ try:
     unrelated=launch(["ffplay","-v","error","-f","lavfi","-i","sine=frequency=1234:sample_rate=48000","-nodisp"],"unrelated")
     candidate=None
     current={"windows":[]}
-    # A loaded runner can take several seconds to map the fixture window.
     deadline=time.monotonic()+20
     while time.monotonic()<deadline and fixture.poll() is None:
         previous=len(events)
@@ -131,8 +128,7 @@ try:
         fixture_log=(folder/"selected.log").read_text(errors="replace")[-2000:]
         raise AssertionError(f"The audio fixture window was not offered for capture. Fixture exit: {fixture.poll()}. "
             f"Offered windows: {[window['name'] for window in current['windows']]}. Fixture log: {fixture_log!r}")
-    # Establish that every real producer is audible before testing isolation.
-    # Otherwise a broken producer can masquerade as a capture regression.
+    # Confirm each producer is audible first, or a silent producer looks like a capture regression.
     deadline = time.monotonic() + 10
     while True:
         inputs = json.loads(subprocess.check_output(["pactl", "-f", "json", "list", "sink-inputs"], env=env, text=True))
@@ -205,8 +201,6 @@ try:
         endpoints[index]=max(endpoints.get(index,0),float(packet.get("pts_time",0))+float(packet.get("duration_time",0)))
     assert all(abs(endpoints[index]-endpoints[0])<.15 for index in endpoints if index),endpoints
     measured["switchedEndpoints"]=endpoints
-    # Exercise physical output publication and removal while encoded callbacks
-    # and their health readers are active, not only app-to-app replacement.
     queued=folder/"accepted-before-switches.mkv"
     command(dict(action="save",path=str(queued),requestId="accepted-before-switches",requestedAt=int(time.time()*1000)))
     for cycle in range(12):
@@ -260,10 +254,7 @@ try:
     measured["additional"]=additional
     assert any(e.get("additional",{}).get("fixture-a",0)>.05 for e in events if e["event"]=="audio-levels")
     assert any(e.get("additional",{}).get("fixture-b",0)>.05 for e in events if e["event"]=="audio-levels")
-    # Play the shipped feedback WAV through a child process, exactly as Linux
-    # feedback does. Silence existing private producers so a missing exclusion
-    # cannot hide underneath unrelated captured audio. On PipeWire the player
-    # is a native client, whose stream names its process only on its client.
+    # On PipeWire the player is a native client, which names its process only on the client.
     command(dict(action="stop"))
     existing_inputs = json.loads(subprocess.check_output(["pactl", "-f", "json", "list", "sink-inputs"], env=env, text=True))
     for item in existing_inputs:
@@ -299,8 +290,6 @@ while True:
         subprocess.run(["pactl", "set-sink-input-mute", str(item["index"]), "1" if item.get("mute") else "0"], env=env, check=True)
     command(dict(config, action="start", captureAudio=False, audioSources=extras))
     time.sleep(1)
-    # A stopped private audio server must warn without stopping video or
-    # substituting another output for the unavailable application tracks.
     pulse.terminate();pulse.wait(timeout=5);time.sleep(1)
     deadline=time.monotonic()+15
     while time.monotonic()<deadline:

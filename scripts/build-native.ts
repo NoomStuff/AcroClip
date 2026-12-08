@@ -13,8 +13,7 @@ const runtime = path.join(root, "resources", "recorder");
 const source = path.join(cache, "obs-source");
 const output = path.join(cache, "native-build");
 const psLiteral = (value: string): string => `'${value.replaceAll("'", "''")}'`;
-// GitHub's git transport sometimes drops a clone mid-handshake ("expected flush after ref
-// listing"). Retry the network step, starting from an empty folder each time.
+// GitHub's git transport sometimes drops a clone mid-handshake, so retry from an empty folder.
 const fetchWithRetry = (folder: string, step: () => void) => {
    for (let attempt = 1; ; attempt++) {
       try {
@@ -120,7 +119,6 @@ if (!installation) throw new Error("Install Visual Studio Build Tools with Deskt
 const versions = (await readdir(path.join(installation, "VC", "Tools", "MSVC"))).sort().reverse();
 const tools = path.join(installation, "VC", "Tools", "MSVC", versions[0]!, "bin", "Hostx64", "x64");
 const generated = path.join(root, "native", "generated");
-// Import libraries for the official runtime DLLs the recorder links against.
 // The vendored OBS compressor filter uses libOBS's w32-pthreads.
 for (const name of ["obs", "w32-pthreads"]) {
    const exports = run(path.join(tools, "dumpbin.exe"), ["/exports", path.join(bin, `${name}.dll`)])

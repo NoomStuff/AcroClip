@@ -34,7 +34,6 @@ float textFromOpacity = 1, imageFromScale = 1, refreshFrom = 0;
 float currentBackground = 0, currentContent = 0, returnBackground = 0, returnContent = 0;
 std::unique_ptr<Bitmap> artwork, thumbnailLayer;
 float cachedImageScale = -1, cachedFlash = -1;
-// An application icon sits inside the tile at the size of the other banner graphics. A clip thumbnail fills it.
 bool artworkIcon = false, cachedArtworkIcon = false;
 int cachedSampling = 0;
 IStream *artworkStream = nullptr;
@@ -92,7 +91,6 @@ TextFrame textFrame(ULONGLONG now) {
 }
 void changeText(const std::wstring &title, const std::wstring &subtitle, bool failure, bool visible, ULONGLONG now) {
   if (visible && (title != text || subtitle != detail || failure != error)) {
-    // Retarget a pending change rather than queuing flashes for every update.
     if (!textTransition || now - textChangedAt >= 65) {
       const auto current = textFrame(now);
       previousText = current.title; previousDetail = current.subtitle; previousError = current.failure;
@@ -173,8 +171,7 @@ void drawThumbnail(Graphics &target, float imageScale, float flash) {
     image.SetSmoothingMode(SmoothingModeAntiAlias);
     image.SetPixelOffsetMode(PixelOffsetModeHalf);
     image.SetInterpolationMode(InterpolationModeHighQualityBicubic);
-    // An even integer span preserves the center through rasterization. The
-    // fixed supersampled layer keeps these subpixel size steps off the screen.
+    // An even integer span keeps the center fixed through rasterization.
     const int side = int(std::round(32 * imageScale * sampling)) * 2;
     const int inset = (size - side) / 2;
     GraphicsPath tile;
@@ -225,7 +222,6 @@ void paint() {
   const double leave = animate && !saving ? max(0., min(1., (age - lifetime + 260.) / 260.)) : 0.;
   const double progress = max(0., min(1., entryAge / 280.));
   const double remaining = 1 - progress;
-  // A quick reveal with a small overshoot, followed by a damped content settle.
   const double backgroundRest = 1.6 * pow(remaining, 3) - .6 * pow(remaining, 2);
   const double seconds = entryAge / 1000.;
   const double contentRest = entryAge >= 480. ? 0. : exp(-14 * seconds) * (cos(18 * seconds) + (14. / 18.) * sin(18 * seconds));
@@ -253,7 +249,6 @@ void paint() {
     g.SetTextRenderingHint(TextRenderingHintAntiAlias);
     g.SetPixelOffsetMode(PixelOffsetModeHalf);
     GraphicsPath shape;
-    // Rounded on the exposed left edge, square where it meets the display edge.
     shape.AddArc(8, 8, 40, 40, 180, 90);
     shape.AddLine(28, 8, 408, 8);
     shape.AddLine(408, 8, 408, 96);
@@ -264,7 +259,6 @@ void paint() {
     backgroundMotion.Translate(backgroundOffset, 0);
     shape.Transform(&backgroundMotion);
     GraphicsPath shadow;
-    // The shadow follows the moving card, without an outline.
     shadow.AddPath(&shape, FALSE);
     Matrix shadowOffset; shadowOffset.Translate(0, 3); shadow.Transform(&shadowOffset);
     for (int spread = 24; spread >= 4; spread -= 4) {
@@ -353,8 +347,6 @@ void paint() {
   SelectObject(dc, previous); DeleteObject(dib); DeleteDC(dc);
 }
 
-// A new banner shows on the screen being captured. Without a capture target it follows the
-// foreground window as before.
 HMONITOR bannerMonitor(const json &input, HWND foreground) {
   auto target = input.find("target");
   if (target != input.end() && target->is_object()) {
@@ -436,7 +428,6 @@ LRESULT CALLBACK events(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
       proofPath = wide(input->value("proofPath", ""));
     lifetime = error ? 6500 : 3200;
     HWND foreground = GetForegroundWindow();
-    // A banner keeps the screen it appeared on until it hides, so its updates never jump between monitors.
     if (!wasVisible) {
       HMONITOR screen = bannerMonitor(*input, foreground);
       MONITORINFO monitor{sizeof(MONITORINFO)};
@@ -499,7 +490,6 @@ std::string narrow(const std::wstring &value) {
   WideCharToMultiByte(CP_UTF8, 0, value.c_str(), int(value.size()), result.data(), size, nullptr, nullptr);
   return result;
 }
-/** An icon as a bitmap that keeps its transparency, which Bitmap::FromHICON drops. */
 std::unique_ptr<Bitmap> iconBitmap(HICON icon) {
   ICONINFO info{};
   if (!GetIconInfo(icon, &info)) return nullptr;
@@ -520,7 +510,6 @@ std::unique_ptr<Bitmap> iconBitmap(HICON icon) {
     const bool read = width > 0 && height > 0 && GetDIBits(screen, info.hbmColor, 0, UINT(height), pixels.data(), &layout, DIB_RGB_COLORS) == height;
     ReleaseDC(nullptr, screen);
     if (read) {
-      // Old icons carry no alpha at all. They draw fully opaque rather than invisible.
       if (std::none_of(pixels.begin(), pixels.end(), [](uint32_t pixel) { return (pixel >> 24) != 0; }))
         for (auto &pixel : pixels) pixel |= 0xFF000000u;
       result = std::make_unique<Bitmap>(width, height, PixelFormat32bppARGB);
@@ -539,7 +528,6 @@ std::unique_ptr<Bitmap> iconBitmap(HICON icon) {
   if (info.hbmMask) DeleteObject(info.hbmMask);
   return result;
 }
-/** The handler's icon as a 32 pixel PNG data URL, or empty when it has none to read. */
 std::string handlerIcon(IAssocHandler *handler) {
   PWSTR location = nullptr;
   int index = 0;
@@ -548,7 +536,6 @@ std::string handlerIcon(IAssocHandler *handler) {
   CoTaskMemFree(location);
   std::unique_ptr<Bitmap> image;
   if (!path.empty() && path[0] == L'@') {
-    // Store apps name their logo through a resource string that resolves to an image file.
     wchar_t resolved[MAX_PATH]{};
     if (SUCCEEDED(SHLoadIndirectString(path.c_str(), resolved, MAX_PATH, nullptr))) image.reset(Bitmap::FromFile(resolved));
   } else {
@@ -593,7 +580,6 @@ std::string handlerIcon(IAssocHandler *handler) {
   stream->Release();
   return url;
 }
-/** Visits the apps Explorer recommends in Open with for a file type, until the visitor returns true. */
 template <typename Visit> void eachOpenWithHandler(const std::wstring &extension, Visit visit) {
   IEnumAssocHandlers *handlers = nullptr;
   if (FAILED(SHAssocEnumHandlers(extension.c_str(), ASSOC_FILTER_RECOMMENDED, &handlers)) || !handlers) return;
@@ -606,7 +592,6 @@ template <typename Visit> void eachOpenWithHandler(const std::wstring &extension
   }
   handlers->Release();
 }
-/** Prints the Open with apps for ACROCLIP_EXTENSION as one JSON array, with the system default marked. */
 int listOpenWith() {
   const std::wstring extension = environmentValue(L"ACROCLIP_EXTENSION");
   if (extension.size() < 2 || extension[0] != L'.') return 2;
@@ -629,7 +614,6 @@ int listOpenWith() {
   std::cout << apps.dump(-1, ' ', false, json::error_handler_t::replace) << std::endl;
   return 0;
 }
-/** Opens ACROCLIP_FILE with the listed app named ACROCLIP_HANDLER, and only with a listed one. */
 int openWith() {
   const std::wstring file = environmentValue(L"ACROCLIP_FILE"), wanted = environmentValue(L"ACROCLIP_HANDLER");
   if (file.empty() || wanted.empty() || GetFileAttributesW(file.c_str()) == INVALID_FILE_ATTRIBUTES) return 3;
@@ -652,7 +636,6 @@ int openWith() {
   std::cout << "opened" << std::endl;
   return 0;
 }
-/** Explorer's own Choose another app dialog for ACROCLIP_FILE. It stays open until the person picks or cancels. */
 int chooseOpenWith() {
   const std::wstring file = environmentValue(L"ACROCLIP_FILE");
   if (file.empty() || GetFileAttributesW(file.c_str()) == INVALID_FILE_ATTRIBUTES) return 3;
@@ -661,7 +644,6 @@ int chooseOpenWith() {
   info.oaifInFlags = OAIF_ALLOW_REGISTRATION | OAIF_REGISTER_EXT | OAIF_EXEC;
   return SUCCEEDED(SHOpenWithDialog(nullptr, &info)) ? 0 : 8;
 }
-/** Runs one of the Open with modes with COM and GDI+ up, for its handlers and icons. */
 template <typename Mode> int withShell(Mode mode) {
   const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
   ULONG_PTR token = 0;
@@ -672,16 +654,11 @@ template <typename Mode> int withShell(Mode mode) {
   if (SUCCEEDED(com)) CoUninitialize();
   return result;
 }
-/**
- * Puts one file on the clipboard the way Explorer's Copy does, for AcroClip's Copy file. Starting
- * PowerShell for this took most of a second. The path arrives in an environment variable, never as
- * part of a command line.
- */
+// The path goes in an environment variable, never on a command line.
 int copyFileToClipboard(HINSTANCE instance) {
   const std::wstring path = environmentValue(L"ACROCLIP_CLIPBOARD_FILE");
   if (path.empty()) return 2;
   if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) return 3;
-  // The list ends with two null characters, which the zeroed allocation supplies.
   HGLOBAL drop = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, sizeof(DROPFILES) + (path.size() + 2) * sizeof(wchar_t));
   HGLOBAL effect = GlobalAlloc(GMEM_MOVEABLE, sizeof(DWORD));
   if (!drop || !effect) {
@@ -696,7 +673,7 @@ int copyFileToClipboard(HINSTANCE instance) {
   GlobalUnlock(drop);
   *static_cast<DWORD *>(GlobalLock(effect)) = DROPEFFECT_COPY;
   GlobalUnlock(effect);
-  // The clipboard needs an owner window for its data to be accepted. The data outlives it.
+  // The clipboard needs an owner window to accept the data.
   HWND owner = CreateWindowExW(0, L"STATIC", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, instance, nullptr);
   // Another app can hold the clipboard for a moment.
   bool opened = false;
@@ -726,7 +703,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR arguments, int) {
   SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
   ULONG_PTR token; GdiplusStartupInput graphics;
   if (GdiplusStartup(&token, &graphics, nullptr) != Ok) return 1;
-  // Draw the real native view to PNG without creating a window or playing audio.
   if (std::wstring(arguments) == L"--render-proof") {
     renderOnly = true; animate = false;
     std::string line;
@@ -770,7 +746,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR arguments, int) {
                          cls.lpszClassName, L"AcroClip feedback", WS_POPUP,
                          0, 0, 368, 100, nullptr, nullptr, instance, nullptr);
   if (!window) { GdiplusShutdown(token); return 1; }
-  // Prevent the popup appearing in screen/window clips. Never acquire focus.
   std::thread input([] {
     std::string line;
     while (std::getline(std::cin, line)) {
@@ -791,7 +766,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR arguments, int) {
   while (GetMessage(&event, nullptr, 0, 0) > 0) {
     TranslateMessage(&event); DispatchMessage(&event);
   }
-  // Normal shutdown closes stdin. Forced process termination also releases it.
   CancelSynchronousIo(input.native_handle());
   input.join(); thumbnailLayer.reset(); artwork.reset();
   if (artworkStream) artworkStream->Release();

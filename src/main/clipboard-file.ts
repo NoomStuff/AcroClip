@@ -8,25 +8,17 @@ interface ClipboardCommand {
    file: string;
    args: string[];
    env: NodeJS.ProcessEnv;
-   /** It prints "copied" once done, which tells it apart from an older helper that ignored the request. */
+   /** Only a helper that prints "copied" proves it ran; older helpers ignore the request. */
    confirms?: boolean;
 }
 
-/**
- * The command that puts one file on the clipboard the way the file manager's Copy does. On Windows,
- * AcroClip's own feedback helper does it in milliseconds where it ships. PowerShell is the fallback.
- */
 export function clipboardCommand(path: string, platform: NodeJS.Platform, environment: NodeJS.ProcessEnv, helper?: string): ClipboardCommand | null {
-   if (platform === "win32" && helper)
-      // The path travels as data, never as part of the command line.
-      return { file: helper, args: ["--copy-file"], env: { ...environment, ACROCLIP_CLIPBOARD_FILE: path }, confirms: true };
+   if (platform === "win32" && helper) return { file: helper, args: ["--copy-file"], env: { ...environment, ACROCLIP_CLIPBOARD_FILE: path }, confirms: true };
    if (platform === "win32")
       return {
-         // Windows PowerShell 5.1 ships with Windows and writes a file drop list (CF_HDROP).
-         // PowerShell 7 dropped Set-Clipboard -LiteralPath, so name the inbox one explicitly.
+         // Use the inbox Windows PowerShell 5.1: PowerShell 7 dropped Set-Clipboard -LiteralPath.
          file: join(environment["SystemRoot"] ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
          args: ["-NoProfile", "-NonInteractive", "-Command", "Set-Clipboard -LiteralPath $env:ACROCLIP_CLIPBOARD_FILE"],
-         // The path travels as data, never as part of the script.
          env: { ...environment, ACROCLIP_CLIPBOARD_FILE: path },
       };
    if (platform === "darwin")
@@ -43,14 +35,11 @@ export async function copyFileToClipboard(path: string, helper?: string): Promis
       try {
          await runClipboardCommand(clipboardCommand(path, process.platform, process.env, helper)!);
          return;
-      } catch {
-         /* PowerShell below still copies it, only slower. */
-      }
+      } catch {}
    }
    const command = clipboardCommand(path, process.platform, process.env);
    if (!command) {
-      // Browsers and chat apps paste a file from its URI list. GNOME's file
-      // manager reads its own copy format. One write publishes both together.
+      // Browsers paste from text/uri-list, while GNOME's file manager reads its own format. One write publishes both.
       const uri = pathToFileURL(path).href;
       await clipboard.write([new ClipboardItem({ "text/uri-list": `${uri}\r\n`, "x-special/gnome-copied-files": `copy\n${uri}` })]);
       return;

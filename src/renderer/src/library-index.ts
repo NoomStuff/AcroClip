@@ -75,7 +75,6 @@ export function visibleFolderRows(children: ReadonlyMap<string, readonly string[
 }
 
 export type LibrarySortField = "date" | "name" | "size" | "length";
-/** Each field sorts in its natural direction first: newest, A to Z, largest, longest. */
 export interface LibrarySort {
    field: LibrarySortField;
    reversed: boolean;
@@ -103,7 +102,6 @@ export interface FolderSummary {
    count: number;
    matchingCount: number;
 }
-/** The bytes a clip takes on disk: its newest shareable once the original is gone. */
 export const storedSize = (clip: Clip): number => (clip.originalMissing ? (clip.shareables.at(-1)?.size ?? clip.size) : clip.size);
 const matchesSearch = (clip: Clip, search: string) => !search || `${clip.name} ${clip.source}`.toLowerCase().includes(search);
 export function parentFolder(path: string): string {
@@ -152,7 +150,6 @@ export function selectChildFolders(paths: readonly string[], search: string, sum
       .sort((a, b) => {
          const first = summaries.get(a),
             second = summaries.get(b);
-         // Folders follow the clips inside them: their newest or oldest clip, or their totals.
          const natural =
             sort.field === "name"
                ? a.localeCompare(b)
@@ -195,10 +192,6 @@ export function selectLibraryClips(
       .sort(compareClips(sort));
 }
 
-/**
- * The sidebar filters a search would still find something under, as filter keys like `category:id`. A folder counts
- * when a matching clip sits anywhere inside it, or its own name matches.
- */
 export function searchHits(clips: readonly Clip[], search: string, applications: ReadonlyMap<string, string>, folders: readonly string[]): Set<string> {
    const hits = new Set<string>();
    for (const clip of clips) {

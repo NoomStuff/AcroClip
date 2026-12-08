@@ -21,9 +21,8 @@
 namespace acroclip::preview {
 namespace {
 // Keep in step with src/main/preview-frames.ts.
-constexpr uint32_t frameMagic = 0x56504341; // "ACPV"
+constexpr uint32_t frameMagic = 0x56504341;
 constexpr uint32_t maximumWidth = 640, maximumHeight = 360;
-// About 15 frames a second. The margin keeps every fourth 60 fps frame.
 constexpr uint64_t frameIntervalNs = 1000000000ULL / 15 - 2000000ULL;
 
 struct Channel {
@@ -35,12 +34,9 @@ struct Channel {
   std::vector<uint8_t> pending, sending;
   uint32_t width = 0, height = 0;
 };
-// The writer thread outlives every Recorder and runs until the process exits,
-// so the channel is never destroyed.
+// Never destroyed: the writer thread outlives every Recorder.
 Channel &channel = *new Channel;
 
-// Graphics thread state. Only the rendered callback and hide() (after removing
-// the callback, inside the graphics context) touch it.
 struct Renderer {
   gs_texrender_t *texrender = nullptr;
   gs_stagesurf_t *stage = nullptr;
@@ -49,7 +45,6 @@ struct Renderer {
   uint64_t stagedFrame = 0, frame = 0, lastStage = 0;
 } renderer;
 std::atomic<bool> shown{false};
-// Set before the callback is added and cleared after it's gone.
 obs_source_t *alone = nullptr;
 
 void releaseRenderer() {
@@ -95,7 +90,6 @@ void writer() {
       width = channel.width;
       height = channel.height;
     }
-    // The main texture is transparent where nothing draws. The preview is opaque.
     uint8_t *pixel = channel.sending.data();
     for (size_t i = 0, count = size_t(width) * height; i < count; i++, pixel += 4)
       pixel[3] = 255;
@@ -103,7 +97,6 @@ void writer() {
     std::memcpy(header.data(), fields, sizeof(fields));
     if (!sendAll(header.data(), header.size()) ||
         !sendAll(channel.sending.data(), channel.sending.size())) {
-      // The app closed its end. Recording carries on without a preview.
       channel.broken = true;
       blog(LOG_WARNING, "Preview: the app stopped reading frames");
       return;
@@ -160,9 +153,6 @@ void drawCanvas(gs_texture_t *source, uint32_t width, uint32_t height, double sc
   gs_enable_framebuffer_srgb(previousSrgb);
 }
 
-// Draws the main texture, which libOBS has just rendered for the encoder, into
-// a small texture and stages it for readback. It runs on every frame but works
-// on about 15 a second; the encoder's frames are untouched.
 void rendered(void *) {
   renderer.frame++;
   if (renderer.staged && renderer.frame - renderer.stagedFrame >= 2) {
@@ -218,7 +208,7 @@ void rendered(void *) {
   renderer.stagedFrame = renderer.frame;
   renderer.lastStage = now;
 }
-} // namespace
+}
 
 bool initialize() {
   const char *value = std::getenv("ACROCLIP_PREVIEW_FD");
@@ -230,7 +220,6 @@ bool initialize() {
     return false;
   // obs-ffmpeg-mux and other helpers must not hold the app's end open.
   fcntl(int(fd), F_SETFD, fcntl(int(fd), F_GETFD) | FD_CLOEXEC);
-  // The writer thread blocks on its own. Frames wait in one slot meanwhile.
   fcntl(int(fd), F_SETFL, fcntl(int(fd), F_GETFL) & ~O_NONBLOCK);
   channel.fd = int(fd);
   std::thread(writer).detach();
@@ -260,4 +249,4 @@ void show(obs_source_t *source) {
     obs_source_inc_showing(alone);
   obs_add_main_rendered_callback(rendered, nullptr);
 }
-} // namespace acroclip::preview
+}

@@ -21,7 +21,6 @@ import {
 import { closePinned, glide, pillTargets, popIn, sweepOut } from "./notification-motion";
 import { NotificationIcon } from "./NotificationToast";
 
-/** The share of the replay ring the fill can cover. The rest is the gap where the oldest footage rolls off. */
 const ringArc = 0.92;
 
 export function RecordingStatus({ state, audioMessage = "" }: { state: AppState | null; audioMessage?: string }) {
@@ -57,7 +56,6 @@ export function RecordingStatus({ state, audioMessage = "" }: { state: AppState 
    const isApplication = recorder?.sourceKind === "app";
    const audioWarning = useAudioWarning(recorder?.audioWarning || audioMessage);
    const paused = recorder?.state === "waiting" && recorder.startingDetail === undefined;
-   // The system picker is open. Nothing is lost, the user is choosing.
    const picking = paused && recorder.portalPicking === true;
    const status =
       recorder && !recorder.supported
@@ -73,7 +71,6 @@ export function RecordingStatus({ state, audioMessage = "" }: { state: AppState 
                  : recorder?.state === "error"
                    ? "Capture stopped"
                    : "Not capturing";
-   // Why capture is paused, such as "Waiting for game". It is the reason, not an error.
    const pauseReason = picking ? "In the system picker" : paused ? recorder?.message || "Waiting for application" : "";
    const captureName =
       recorder?.sourceName || (state?.preferences.sourceKind === "screen" ? "Desktop" : state?.preferences.sourceKind === "auto" ? "Auto" : "Application");
@@ -186,11 +183,6 @@ const toneNames: Record<NotificationTone, [string, string]> = {
 };
 const countLabel = (tone: NotificationTone, count: number) => `${count} ${toneNames[tone][count === 1 ? 0 : 1]}`;
 
-/**
- * Chips grouped into one pill per tone. The most severe group sits on the
- * right with its newest title, so an error is never hidden behind a success.
- * The other groups shrink to an icon and count.
- */
 function NotificationChips() {
    const { entries, open } = useNotifications();
    const groups = chipGroups(entries);
@@ -203,7 +195,6 @@ function NotificationChips() {
       pillTargets.clear();
       const element = area.current;
       if (!element) return;
-      // Final boxes from layout offsets, so flights aim past any glide in progress.
       const origin = element.getBoundingClientRect();
       for (const pill of Array.from(element.querySelectorAll<HTMLElement>(".notification-pill"))) {
          const tone = pill.dataset["tone"] as NotificationTone | undefined;
@@ -219,7 +210,6 @@ function NotificationChips() {
    if (!groups.length) return null;
    const toggle = (entry: NotificationEntry) => {
       if (open === entry.id) return closePinned(entry.id, entry.tone, closeOpen);
-      // Another open message folds back into its pill before this one opens.
       const current = entries.find((item) => item.id === open);
       if (current) closePinned(current.id, current.tone, closeOpen);
       toggleOpen(entry.id);
@@ -291,7 +281,6 @@ function NotificationChips() {
    );
 }
 
-/** Every chip, most severe first. A row reopens its message; dismiss removes it. */
 function NotificationLog({ entries, close, show }: { entries: NotificationEntry[]; close: () => void; show: (entry: NotificationEntry) => void }) {
    return (
       <>

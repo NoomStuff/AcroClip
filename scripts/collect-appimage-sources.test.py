@@ -60,8 +60,6 @@ class ImmutableSourceTest(unittest.TestCase):
             self.archive(root, changed)
             tree = json.loads((root / "tree.json").read_text())
             tree["tree"][1]["sha"] = git_hash("blob", changed)
-            # Even a caller who rewrites the manifest/archive digest cannot
-            # change the Git tree pinned by the actual raw commit object.
             (root / "tree.json").write_text(json.dumps(tree))
             with self.assertRaisesRegex(ValueError, "Git tree"):
                 self.verify(root, expected)

@@ -6,14 +6,9 @@ interface TrayActions {
    toggleRecording: () => void;
    saveClip: () => void;
    exit: () => void;
-   /** Swaps the app's icons for their capturing look. Called only when capture starts or stops. */
    showCapturing: (capturing: boolean) => void;
 }
 
-/**
- * Keeps the tray's tooltip and menu in step with capture. The recorder reports every second, so
- * the native menu is only rebuilt when what it shows has changed.
- */
 export function trayStatus(tray: Pick<Tray, "setToolTip" | "setContextMenu">, actions: TrayActions): (status: RecorderState, starting: boolean) => void {
    let shown = "";
    let capturing: boolean | undefined;

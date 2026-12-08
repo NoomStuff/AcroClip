@@ -24,13 +24,11 @@ test("mismatched and stale sources stay unselected without preview or capture fa
    const app = await electron.launch({ args: [resolve("."), "--disable-gpu-sandbox"], env: { ...process.env, ACROCLIP_TEST: "1", ACROCLIP_PROFILE: profile } });
    try {
       const page = await app.firstWindow();
-      // The fixture retains this state across reloads. Wait for the real window
-      // to show so an early hidden snapshot cannot disable source discovery.
+      // Wait for the window, so an early hidden snapshot cannot disable source discovery.
       await expect.poll(() => page.evaluate(async () => (await window.acroClip.state()).windowVisible)).toBe(true);
       const initial = await page.evaluate(() => window.acroClip.state());
       await app.evaluate(({ ipcMain, BrowserWindow }, initial) => {
-         // Source-selection UI does not require the CI machine to have a recorder.
-         // The machine's own screens, which the app may still be listing, must not replace the fixture's.
+         // The machine's own screens must not replace the fixture's.
          let current = initial;
          const supported = (state: AppState) => ({ ...state, recorder: { ...state.recorder, supported: true } });
          const web = BrowserWindow.getAllWindows()[0]!.webContents;

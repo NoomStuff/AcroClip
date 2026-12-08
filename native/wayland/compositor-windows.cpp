@@ -50,7 +50,6 @@ public:
     }
     return fd >= 0;
   }
-  /** Up to `limit` bytes, or to the end of the stream when `exact` is false. */
   std::string receive(size_t limit, bool exact) {
     std::string result;
     char buffer[16384];
@@ -89,7 +88,7 @@ void collectSway(const json &node, std::map<std::string, CompositorWindow> &resu
       for (const auto &child : *list)
         collectSway(child, result);
 }
-} // namespace
+}
 
 std::map<std::string, CompositorWindow> parseHyprlandClients(const std::string &reply) {
   std::map<std::string, CompositorWindow> result;
@@ -104,7 +103,6 @@ std::map<std::string, CompositorWindow> parseHyprlandClients(const std::string &
       CompositorWindow window;
       window.pid = uint32_t(pid);
       window.foreground = client.value("focusHistoryID", -1) == 0;
-      // 1 is maximised, 2 is fullscreen and 3 is both.
       const auto mode = client.find("fullscreen");
       if (mode != client.end())
         window.fullscreen = mode->is_boolean() ? mode->get<bool>() : mode->is_number_integer() && (mode->get<int>() & 2);
@@ -130,7 +128,6 @@ std::map<std::string, CompositorWindow> compositorWindows() {
     return socket.send("j/clients") ? parseHyprlandClients(socket.receive(replyLimit, false)) : std::map<std::string, CompositorWindow>{};
   }
   Socket socket(environment("SWAYSOCK"));
-  // i3-ipc: magic, payload length, message type 4 (GET_TREE).
   const uint32_t header[2] = {0, 4};
   std::string request = "i3-ipc";
   request.append(reinterpret_cast<const char *>(header), sizeof(header));
@@ -143,4 +140,4 @@ std::map<std::string, CompositorWindow> compositorWindows() {
   std::memcpy(&length, answer.data() + 6, sizeof(length));
   return length && length <= replyLimit ? parseSwayTree(socket.receive(length, true)) : std::map<std::string, CompositorWindow>{};
 }
-} // namespace acroclip::wayland
+}

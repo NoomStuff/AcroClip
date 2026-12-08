@@ -47,8 +47,7 @@ for name, video, audio, options in fixtures:
     png = temporary / f"{name}.png"
     run(controlled, ["-i", str(clip), "-map", "0:v:0", "-frames:v", "1", "-c:v", "png", "-y", str(png)])
     assert png.stat().st_size > 0, f"No PNG thumbnail: {name}"
-    # Decoders are bit-exact, but swscale's conversion to RGB changes between FFmpeg releases.
-    # showinfo checksums the frame as the decoder returned it, before any conversion.
+    # Checksum frames before swscale's RGB conversion, which changes between FFmpeg releases.
     pixels = [first_frame(binary, clip) for binary in (reference, controlled)]
     assert pixels[0] == pixels[1], f"Decoded first frame differs: {name} {pixels}"
     results.append({"format": name, "duration": duration, "fullDecode": True, "firstFrameMatches": True})

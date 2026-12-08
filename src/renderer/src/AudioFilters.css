@@ -2,7 +2,6 @@
    width: min(720px, calc(100vw - 48px));
 }
 
-/* A fixed size keeps the dialog still while switching between filters. */
 .audio-filters {
    display: grid;
    grid-template-columns: 240px minmax(0, 1fr);
@@ -10,8 +9,7 @@
    height: min(420px, calc(100dvh - 120px));
 }
 
-/* Pressed tabs spring back slightly larger than they are. The gutter keeps that from adding a
-   horizontal scrollbar or clipping the row. */
+/* The gutter stops the spring-back from adding a horizontal scrollbar or clipping the row. */
 .audio-filters-list,
 .audio-filter-settings {
    min-width: 0;
@@ -41,7 +39,6 @@
    gap: 2px;
 }
 
-/* A SidebarTab like the Library rows: the row selects and drags, actions appear on hover. */
 .audio-filter[data-disabled] > .sidebar-item > .sidebar-label {
    opacity: 0.45;
 }
@@ -77,7 +74,6 @@
    min-width: 0;
 }
 
-/* Sits on the sidebar heading's title line. */
 .audio-filter-settings-header {
    display: flex;
    align-items: center;

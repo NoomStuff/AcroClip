@@ -1,12 +1,4 @@
-// Test fixture for the default-output check. It plays a tone pinned to one
-// output, which never follows a default change the way many games don't, and
-// switches the default output the way the Sound settings do.
-//
-//   acroclip-endpoint-tone list
-//   acroclip-endpoint-tone enable <endpoint id>
-//   acroclip-endpoint-tone play <endpoint id> <frequency>
-//   acroclip-endpoint-tone play-guarded <endpoint id> <frequency>
-//   acroclip-endpoint-tone default <endpoint id>
+// Plays a tone pinned to one output, which many games do not follow when the default changes.
 #include <windows.h>
 #include <mmdeviceapi.h>
 #include <audioclient.h>
@@ -25,7 +17,7 @@
 using Microsoft::WRL::ComPtr;
 
 namespace {
-// Undocumented, but it's what the Sound settings call, and it has been stable since Windows 7.
+// Undocumented, but the Sound settings call it, and it has been stable since Windows 7.
 struct DECLSPEC_UUID("f8679f50-850a-41cf-9c72-430f290290c8") IPolicyConfig : IUnknown {
   virtual HRESULT STDMETHODCALLTYPE GetMixFormat(PCWSTR, WAVEFORMATEX **) = 0;
   virtual HRESULT STDMETHODCALLTYPE GetDeviceFormat(PCWSTR, INT, WAVEFORMATEX **) = 0;
@@ -85,7 +77,6 @@ int setDefault(const std::wstring &id) {
   return 0;
 }
 
-// Turns on an output the Sound settings list as disabled, like VB-CABLE's 16 channel input.
 int enable(const std::wstring &id) {
   ComPtr<IPolicyConfig> policy;
   HRESULT result = CoCreateInstance(policyConfigClient, nullptr, CLSCTX_ALL, __uuidof(IPolicyConfig), reinterpret_cast<void **>(policy.GetAddressOf()));
@@ -93,7 +84,6 @@ int enable(const std::wstring &id) {
   return 0;
 }
 
-// Stands in for a service or elevated app, which other apps can't get a handle to.
 int refuseHandles() {
   PSECURITY_DESCRIPTOR descriptor = nullptr;
   if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:P(A;;GA;;;SY)", SDDL_REVISION_1, &descriptor, nullptr))

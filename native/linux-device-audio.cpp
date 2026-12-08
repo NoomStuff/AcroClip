@@ -147,9 +147,7 @@ struct Capture {
             throw std::runtime_error("Audio capture did not start");
           connection.iterate();
         }
-        // Connecting may wake an idle input. Verify the post-connect identity
-        // and state before claiming recovery, so a still-suspended input never
-        // briefly looks healthy during retries.
+        // Connecting can wake an idle input, so verify identity and state after connecting.
         const auto started = resolve(connection, input, configured);
         if (started.name != device.name || started.index != device.index)
           throw std::runtime_error("The selected audio device changed");
@@ -166,8 +164,7 @@ struct Capture {
             throw std::runtime_error("Audio capture disconnected");
           if (pa_stream_is_corked(stream))
             throw std::runtime_error("Audio capture has paused");
-          // A loopback source may be suspended while its sink is idle. That is
-          // ordinary silence, not evidence that a client or device failed.
+          // A suspended loopback source while its sink is idle is ordinary silence, not a failure.
           if (elapsedMs() >= nextDeviceCheck) {
             const auto actual = resolve(connection, input, configured);
             if (actual.name != device.name || actual.index != device.index)
@@ -181,7 +178,6 @@ struct Capture {
             if (pa_stream_peek(stream, &data, &bytes) < 0)
               throw std::runtime_error("Audio capture could not read samples");
             if (!bytes) break;
-            // PulseAudio holes contain silent frames. Silence is valid capture.
             std::vector<float> silent;
             if (!data) { silent.resize(bytes / sizeof(float), 0); data = silent.data(); }
             obs_source_audio audio{};
@@ -193,9 +189,7 @@ struct Capture {
             const auto queued = pa_stream_readable_size(stream);
             if (queued == size_t(-1))
               throw std::runtime_error("Audio capture could not inspect queued samples");
-            // Record latency refers to the oldest unread frame. It includes
-            // transport and device buffering. A monitor can be ahead of actual
-            // playback, in which case Pulse returns a negative latency.
+        // Monitor latency can be negative when the monitor runs ahead of playback.
             pa_usec_t latency = 0; int negative = 0;
             uint64_t arrival = now - uint64_t(queued / 8) * 1000000000 / 48000;
             if (pa_stream_get_latency(stream, &latency, &negative) == 0 && latency < 10000000)

@@ -23,8 +23,6 @@ import { useVerticalMixer } from "./useVerticalMixer";
 import { savePreferencesConfirmed } from "./capture-restart";
 import type { Ask } from "./Dialog";
 
-// The source list loads once per session. Its skeleton has as many rows as the list had last time, so the
-// panel keeps its height when the sources arrive.
 const sourceCountKey = "acroclip.capture.source-counts";
 const sourceSkeletonWidths = [64, 46, 72, 54, 60];
 function sourceSkeletonRows(kind: SourceKind): number {
@@ -41,9 +39,7 @@ function rememberSourceCounts(sources: readonly CaptureSource[]): void {
    for (const source of sources) counts[source.kind]++;
    try {
       localStorage.setItem(sourceCountKey, JSON.stringify(counts));
-   } catch {
-      /* The skeleton falls back to two rows. */
-   }
+   } catch {}
 }
 
 export function Recording({
@@ -57,7 +53,6 @@ export function Recording({
 }: {
    state: Pick<AppState, "preferences" | "recorder" | "platform">;
    visible: boolean;
-   /** AcroClip is unfocused or behind a fullscreen app, so the page stops its own polling and previews. */
    background: boolean;
    run: Run;
    pulse: number;
@@ -73,7 +68,6 @@ export function Recording({
    const dock = useDock(layout, minimums);
    const [sourcePhase, setSourcePhase] = useState<"loading" | "ready" | "error">("loading");
    const [sourceRequest, setSourceRequest] = useState(0);
-   /** The desktop's picker is open because of a button here, for a screen or for a window. */
    const [choosing, setChoosing] = useState<"screen" | "app" | null>(null);
    const [sources, setSources] = useState<CaptureSource[]>([]);
    const knownSources = useRef<CaptureSource[]>([]);
@@ -89,7 +83,6 @@ export function Recording({
    latestPreferences.current = state.preferences;
    const recorderState = useRef(state.recorder.state);
    recorderState.current = state.recorder.state;
-   /** Saves a whole value, asking first if it restarts capture. Null when the user backed out. */
    const saveValue = async (value: Preferences) => {
       const next = await savePreferencesConfirmed(latestPreferences.current, value, recorderState.current, ask);
       if (next) latestPreferences.current = next.preferences;
@@ -101,8 +94,7 @@ export function Recording({
    const [monitorError, setMonitorError] = useState("");
    const [monitorSetupError, setMonitorSetupError] = useState("");
    const active = state.recorder.state === "recording" || state.recorder.state === "waiting";
-   // Source lists, the game scan, the preview and the meters only refresh while someone may be looking.
-   // Each refresh enumerates windows or spawns the helper, and a game in front pays for it.
+   // Refreshes enumerate windows or spawn the helper, so they run only while the page may be seen.
    const live = visible && !background;
    const auto = autoCapturePresentation(games, state.recorder, gamesLoaded);
    const findingGames = auto.finding;
@@ -147,17 +139,13 @@ export function Recording({
    const fallbackScreen = selectedCaptureSource(sources, { sourceKind: "screen", sourceId: state.preferences.sourceId });
    const kindSources = useMemo(() => sources.filter((item) => item.kind === state.preferences.sourceKind), [sources, state.preferences.sourceKind]);
    const selectableSources = useMemo(() => kindSources.filter((item) => !item.picker), [kindSources]);
-   /** What the desktop's own picker shares, where AcroClip can't list everything itself. */
    const shared = kindSources.find((item) => item.picker);
    const captureAvailable = state.preferences.sourceKind === "auto" || !!source;
    const recordShortcut = bindingFor(state.preferences, active ? "stopRecording" : "startRecording") || bindingFor(state.preferences, "toggleRecording");
-   // Wayland sessions preview the recorder's own frames. Before capture it can only show what it may capture
-   // without asking: anything the desktop lets it list, or what its picker is sharing already.
    const wayland = !!capabilities?.captureBackend;
    const recorderPreview = wayland && capabilities?.nativePreview === true;
    const previewUnavailable = (wayland || !!source?.picker) && !recorderPreview;
    const picking = choosing ?? (active && state.recorder.portalPicking ? (source?.kind ?? "screen") : null);
-   /** Nothing to preview until the desktop's picker is answered. */
    const pickerPrompt = !source?.picker
       ? null
       : picking === source.kind
@@ -193,7 +181,6 @@ export function Recording({
          try {
             const candidates = await api.games();
             if (!disposed) {
-               // The same answer keeps the same list, so a quiet poll renders nothing.
                setGameScan((current) =>
                   current.scope !== gameScope || (current.loaded && JSON.stringify(current.games) === JSON.stringify(candidates))
                      ? current
@@ -242,7 +229,6 @@ export function Recording({
             }
          } catch {
             if (!gone) setSourcePhase("error");
-            /* Keep the last successful list while source refresh retries. */
          } finally {
             fetching = false;
          }
@@ -298,7 +284,6 @@ export function Recording({
             const heard = await api.monitorAudio(true);
             if (disposed) return;
             setMonitorSetupError("");
-            // An app that isn't open gets its meter once it is.
             const unopened = (JSON.parse(meteredApps) as string[]).some((id) => !heard.includes(id));
             if (unopened) timer = window.setTimeout(() => void configure(0), 2000);
          } catch (error) {
@@ -342,13 +327,11 @@ export function Recording({
       const first = sources.find((item) => item.kind === (kind === "auto" ? "screen" : kind));
       preferences({ sourceKind: kind, sourceId: first?.id ?? "" });
    };
-   // Brings the last screen back for the preview, as long as the desktop does that without asking.
    const restorable =
       live && !choosing && state.preferences.setupComplete && state.recorder.state === "stopped" && source?.kind === "screen" && source.picker === "remembered";
    useEffect(() => {
       if (restorable) void api.restorePortal().then(() => setSourceRequest((value) => value + 1));
    }, [restorable]);
-   /** Opens the desktop's picker, then selects what was chosen. */
    const choose = async (kind: "screen" | "app", id: string, reuse = false) => {
       setChoosing(kind);
       try {
@@ -503,10 +486,10 @@ export function Recording({
                         detail={
                            state.preferences.sourceKind === "auto"
                               ? detectedGame
-                                 ? "Start capturing to save detected games."
+                                 ? "Start capturing to keep its footage."
                                  : active
-                                   ? "Open a game Auto knows, and capture starts keeping footage."
-                                   : "Start capturing, then open a game Auto knows. Add any it misses on the right."
+                                   ? "Launch a game Auto recognizes and footage starts piling up."
+                                   : "Start capturing, then launch a game. Missing one? Add it on the right."
                               : "Pick a screen or application on the right."
                         }
                      />

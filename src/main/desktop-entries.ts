@@ -5,14 +5,11 @@ import { basename, join } from "node:path";
 import { createInterface } from "node:readline";
 import { nativeImage } from "electron";
 
-/** An installed app as its desktop entry describes it. */
 export interface DesktopEntry {
    name: string;
    icon: string;
 }
-/** Rereading every entry takes a few milliseconds, and apps are rarely installed while AcroClip runs. */
 const INDEX_MS = 60_000;
-/** Draws an SVG data URL as a PNG one, or gives nothing while no window is open to draw it. */
 export type RasterizeIcon = (svg: string) => Promise<string | undefined>;
 const ICON_LIMIT = 45_000;
 const sizes = ["64x64", "48x48", "96x96", "128x128", "256x256", "512x512", "32x32"];
@@ -64,7 +61,6 @@ async function readEntry(file: string): Promise<{ entry: DesktopEntry; windowCla
    return entry.name ? { entry, windowClass, steamId } : null;
 }
 
-/** Finds names and icons for windows by the application id or class the desktop reports. */
 export class DesktopEntries {
    private index: { at: number; entries: Promise<Map<string, DesktopEntry>> } | null = null;
    private readonly icons = new Map<string, Promise<string | undefined>>();
@@ -81,7 +77,6 @@ export class DesktopEntries {
       // Some apps report only the last part of a reverse-DNS id, and some the whole id where the entry has the short one.
       return entries.get(id) ?? entries.get(id.split(".").at(-1)!);
    }
-   /** A data URL, or undefined when no icon file can be shown. */
    icon(desktopId: string): Promise<string | undefined> {
       let icon = this.icons.get(desktopId);
       if (!icon) {
@@ -89,7 +84,6 @@ export class DesktopEntries {
             const steam = /^steam_app_(\d+)$/.exec(desktopId)?.[1];
             const name = entry?.icon || (steam ? `steam_icon_${steam}` : desktopId);
             const found = await this.loadIcon(name);
-            // Drawn again later, once there's a window to draw it.
             if (found?.startsWith("data:image/svg")) this.icons.delete(desktopId);
             return found;
          });
@@ -117,7 +111,6 @@ export class DesktopEntries {
                files.slice(start, start + 32).map(async (file) => {
                   const found = await readEntry(join(folder, file));
                   if (!found) return;
-                  // Earlier directories override later ones, and an entry in a subfolder joins its path with dashes.
                   const id = file.replaceAll("/", "-").slice(0, -".desktop".length).toLowerCase();
                   if (!ids.has(id)) ids.set(id, found.entry);
                   const windowClass = found.windowClass.toLowerCase();
@@ -154,7 +147,6 @@ export class DesktopEntries {
       const value = image.resize({ width: 32, height: 32, quality: "best" }).toDataURL();
       return value.length <= ICON_LIMIT ? value : undefined;
    }
-   /** PNGs first. The library stores an app's icon with its clips as a PNG, and games ship one. */
    private *iconFiles(name: string): Generator<string> {
       for (const directory of this.directories) {
          for (const size of sizes) yield join(directory, "icons/hicolor", size, "apps", `${name}.png`);

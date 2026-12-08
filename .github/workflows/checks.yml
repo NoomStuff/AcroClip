@@ -32,9 +32,7 @@ concurrency:
    group: checks-${{ github.workflow }}-${{ github.ref }}-${{ inputs.interactive_suite || 'verify' }}
    cancel-in-progress: true
 jobs:
-   # Release-only packaging steps run on PRs that can affect them, so a release
-   # never discovers them broken after merge. Detection fails open: if the PR's
-   # files cannot be listed, the release smoke runs.
+   # Fails open: if the PR's files cannot be listed, the release smoke runs.
    changes:
       if: inputs.interactive_suite == ''
       runs-on: ubuntu-24.04
@@ -84,8 +82,6 @@ jobs:
       with:
          candidate_sha: ${{ inputs.candidate_sha || github.sha }}
          retain: false
-   # The single result to require for merging. It fails when any job failed or
-   # was cancelled, and allows a skip only where change detection explains it.
    check:
       name: Check
       if: always() && inputs.interactive_suite == ''

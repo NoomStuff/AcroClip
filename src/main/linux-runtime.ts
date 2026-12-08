@@ -6,27 +6,18 @@ import { compareVersions, readElfVersions, runtimeLibraryManifest, type ElfVersi
 export type FallbackReason = "missing" | "older" | "dependency";
 
 export interface LibraryResolution {
-   /** Host files that stand in for our copies, by soname. */
    readonly host: ReadonlyMap<string, string>;
-   /** "host" libraries that load from our copy instead, and why. */
    readonly fallbacks: ReadonlyMap<string, FallbackReason>;
-   /** Recorder-relative directories to search before the host's own, in order. */
    readonly directories: readonly string[];
 }
 
 export interface HostLibraries {
-   /** Directories the host's dynamic loader searches, in order. */
    readonly directories: readonly string[];
    readonly versions: (file: string) => ElfVersions | undefined;
 }
 
-/**
- * Picks the host or the bundled copy of every "host" library. The host copy wins when it
- * defines every version tag the shipped binaries need, so a newer host libstdc++ wins over
- * ours and an older one does not. A host copy also needs versions from its own dependencies;
- * when one of those loads from our copy and lacks them, the host copy would fail to load,
- * so ours loads instead.
- */
+// The host copy wins only when it defines every version tag the shipped binaries need. A host copy
+// whose own dependencies lack tags from our copy would fail to load, so ours loads instead.
 export function resolveRuntimeLibraries(manifest: RuntimeLibraryManifest, system: HostLibraries): LibraryResolution {
    const chosen = new Map<string, { file: string; versions: ElfVersions }>();
    const fallbacks = new Map<string, FallbackReason>();
@@ -64,7 +55,6 @@ export function resolveRuntimeLibraries(manifest: RuntimeLibraryManifest, system
    return { host: new Map([...chosen].map(([soname, { file }]) => [soname, file])), fallbacks, directories: [...directories] };
 }
 
-/** The directories ld.so searches on this host: the distro's standard ones, then ld.so.conf. */
 export function hostLibraryDirectories(
    architecture: string,
    readText: (file: string) => string | undefined,
@@ -105,7 +95,6 @@ const driverDirectories = [
    "/usr/local/lib/dri",
 ];
 
-/** The recorder's environment, and which "host" libraries had to load from our copy. */
 export function linuxRecorderRuntime(
    root: string,
    environment: NodeJS.ProcessEnv = process.env,
@@ -132,14 +121,12 @@ export function linuxRecorderRuntime(
       versions: (file) => (existsSync(file) ? readElfVersions(file) : undefined),
    }
 ): { environment: NodeJS.ProcessEnv; resolution: LibraryResolution | undefined } {
-   // A runtime staged before runtime-libraries.json existed keeps every library in lib/.
+   // Runtimes staged before runtime-libraries.json existed keep every library in lib/.
    const resolution = manifest ? resolveRuntimeLibraries(manifest, system) : undefined;
    const directories = resolution ? resolution.directories.map((directory) => posix.join(root, directory)) : [posix.join(root, "lib")];
-   // LD_LIBRARY_PATH reaches obs-ffmpeg-mux and obs-nvenc-test too, unlike a preload it only
-   // names directories, so a host process the recorder starts still finds its own libraries first.
+   // LD_LIBRARY_PATH reaches the helper processes too. Unlike a preload, it only names directories, so host processes still find their own libraries first.
    const result: NodeJS.ProcessEnv = { ...environment, LD_LIBRARY_PATH: [...directories, ...inheritedLibraryPath(environment)].join(":") };
-   // Our libva looks for drivers in Ubuntu's directory. The host's libva knows its own,
-   // including Fedora's dri-freeworld, so only ours gets a search path.
+   // Only our libva gets a search path: Ubuntu keeps its drivers in one directory and the host libva knows its own.
    if (resolution?.fallbacks.has("libva.so.2") && !environment["LIBVA_DRIVERS_PATH"]) result["LIBVA_DRIVERS_PATH"] = driverDirectories.join(":");
    if (resolution?.fallbacks.size)
       result["ACROCLIP_LIBRARY_FALLBACKS"] = [...resolution.fallbacks].map(([soname, reason]) => `${soname} (${reason})`).join(", ");
@@ -147,10 +134,7 @@ export function linuxRecorderRuntime(
    return { environment: result, resolution };
 }
 
-/**
- * The caller's library path without the AppImage's own usr/lib, which AppRun puts first.
- * Those are Electron's libraries and would shadow the host copies the recorder resolved.
- */
+// Drops the AppImage usr/lib, which AppRun puts first. Electron libraries there would shadow the host copies.
 function inheritedLibraryPath(environment: NodeJS.ProcessEnv): string[] {
    const entries = (environment["LD_LIBRARY_PATH"] ?? "").split(":").filter(Boolean);
    const root = environment["APPDIR"];
@@ -162,17 +146,12 @@ function inheritedLibraryPath(environment: NodeJS.ProcessEnv): string[] {
    });
 }
 
-/** The host's glibc, or undefined on a musl system or when Node can't tell. */
 export function hostGlibc(): string | undefined {
    const header = (process.report.getReport() as { header?: { glibcVersionRuntime?: unknown } }).header;
    return typeof header?.glibcVersionRuntime === "string" ? header.glibcVersionRuntime : undefined;
 }
 
-/**
- * Why the recorder can't run on this host's glibc, or undefined when it can. The recorder is built
- * on Ubuntu 24.04, and an older glibc only fails once the loader starts it, with an error nobody
- * can act on. Electron itself runs on older systems, so the app opens and says so instead.
- */
+// The recorder is built on Ubuntu 24.04, so an older glibc fails with an error nobody can act on.
 export function glibcProblem(
    root: string,
    host: string | null = hostGlibc() ?? null,

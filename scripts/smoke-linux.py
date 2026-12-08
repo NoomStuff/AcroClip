@@ -1,4 +1,3 @@
-"""Real capture test on a private X11 display and private PulseAudio sink."""
 import json
 import os
 import pathlib
@@ -126,7 +125,6 @@ try:
         assert 1.5 < float(probe["format"]["duration"]) < 3.2, probe
         assert [stream["tags"]["title"] for stream in probe["streams"][1:]] == ["Master","Desktop"]
         subprocess.run(["ffmpeg","-v","error","-i",str(file),"-f","null","-"],check=True)
-        # The private X11 fixture must appear in actual encoded pixels.
         frame = subprocess.check_output(["ffmpeg","-v","error","-ss","0.4","-i",str(file),"-frames:v","1","-pix_fmt","gray","-f","rawvideo","-"])
         assert len(frame) == 640*360 and sum(frame)/len(frame)>10, "The encoded private X11 screen is black"
         measured[name] = [volume(file,0),volume(file,1)]
@@ -145,12 +143,10 @@ try:
     command(dict(action="save",path=str(folder/"missing-parent"/"failed.mkv"),requestId="failed-destination",requestedAt=int(time.time()*1000)))
     wait(lambda event: event["event"]=="error" and event.get("requestId")=="failed-destination")
     assert helper.poll() is None, "A failed save destination must not kill capture"
-    # Accepted save requests must survive immediate Stop on the software path.
     command(dict(action="save",path=str(folder/"queued.mkv"),requestId="queued",requestedAt=int(time.time()*1000)))
     command(dict(action="stop"))
     wait(lambda event: event["event"]=="saved" and event.get("requestId")=="queued")
     subprocess.run(["ffmpeg","-v","error","-i",str(folder/"queued.mkv"),"-f","null","-"],check=True)
-    # A name collision must preserve the existing file rather than overwrite it.
     sentinel = folder / "existing.mkv"
     sentinel.write_bytes(b"existing user file")
     command(dict(action="start",sourceKind="screen",screenIndex=0,quality="custom",customWidth=640,customHeight=360,customFPS=24,customCQ=28,clipSeconds=2,captureAudio=False,microphone=False,allowSoftwareEncoder=True))

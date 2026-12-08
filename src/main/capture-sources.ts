@@ -14,7 +14,6 @@ type SourceRecorder = Pick<Recorder, "capabilities" | "applicationCandidates" | 
 
 export class CaptureSources {
    private sources: CaptureSource[] = [];
-   /** The process last seen behind each application window, kept after the window disappears. */
    private readonly processes = new Map<string, number>();
    get cached(): CaptureSource[] {
       return this.sources;
@@ -23,7 +22,6 @@ export class CaptureSources {
       this.sources = value;
       for (const source of value)
          if (source.kind === "app" && source.processId) {
-            // Re-inserting keeps recently seen windows last, so the oldest go first.
             this.processes.delete(source.id);
             this.processes.set(source.id, source.processId);
          }
@@ -40,9 +38,7 @@ export class CaptureSources {
    private query: Promise<CaptureSource[]> | null = null;
    private thumbnailQuery: Promise<CaptureSource[]> | null = null;
    private loadedAt = 0;
-   // Chromium enumerates sources on the main thread: about 300 ms for screens and 150 ms for windows on Windows.
-   // Mouse input reaches the window through that thread, so the Capture page's refresh made drags stall and catch up.
-   // Each part is reused until the displays or the native window list say it changed.
+   // Chromium enumerates sources on the main thread, so refreshing the Capture page stalls drags.
    private screenEnumeration: { signature: string; list: DesktopCapturerSource[] } | null = null;
    private windowEnumeration: { signature: string; list: DesktopCapturerSource[]; complete: boolean; at: number } | null = null;
    private thumbnailAt = new Map<string, number>();
@@ -92,11 +88,9 @@ export class CaptureSources {
          // Electron's independent portal session would ask twice and cannot name the native selection.
          if (isWaylandSession()) return (this.cached = []);
       }
-      // Discovery needs identities, not captured images. Executable icons are fetched afterwards.
       const discovered = ["win32", "linux"].includes(process.platform)
          ? this.recorder.capturableApplications()
          : this.recorder.applicationCandidates().catch(() => []);
-      // A catalog that can't load only means ids fall back to the executable.
       const identified = discovered.then((items) => this.recorder.identifyGames?.(items).catch(() => items) ?? items);
       const [nativeWindows, list] = await this.enumerate(identified);
       const previous = new Map(this.cached.map((source) => [source.id, source]));
@@ -139,9 +133,7 @@ export class CaptureSources {
                      while (this.stableWindowIcons.size > 128) this.stableWindowIcons.delete(this.stableWindowIcons.keys().next().value!);
                   }
                }
-            } catch {
-               /* A missing app icon must not make its capture source unavailable. */
-            }
+            } catch {}
             const thumbnail =
                prior &&
                prior.processId === candidate?.pid &&
@@ -187,7 +179,6 @@ export class CaptureSources {
          capabilities.captureBackend === "wayland-direct" ? (this.recorder.waylandScreens?.() ?? []) : [],
          capabilities.applicationBackend ? this.recorder.applicationCandidates() : [],
       ]);
-      // A catalog that can't load only means names fall back to the desktop entry.
       const candidates = (await this.recorder.identifyGames?.(listed).catch(() => listed)) ?? listed;
       const byId = new Map(candidates.map((candidate) => [candidate.id, candidate]));
       const sources = waylandSources(capabilities, candidates, screens, this.recorder.portalPicks?.()) ?? [];
@@ -213,7 +204,7 @@ export class CaptureSources {
          })
       );
    }
-   /** The next listing asks again. A pick or a lost source must not wait out the reuse window. */
+   // A pick or a lost source must not wait out the reuse window.
    invalidate(): void {
       this.loadedAt = 0;
    }
@@ -222,7 +213,6 @@ export class CaptureSources {
       // Only Windows and Linux list every capturable window natively, so elsewhere a change could go unseen.
       if (!["win32", "linux"].includes(process.platform)) return Promise.all([native, desktopCapturer.getSources({ ...options, types: ["screen", "window"] })]);
       const displays = JSON.stringify(screen.getAllDisplays().map((display) => [display.id, display.bounds, display.scaleFactor, display.rotation]));
-      // Screens depend only on the displays, so they load alongside the native window list.
       const screens =
          this.screenEnumeration?.signature === displays
             ? Promise.resolve(this.screenEnumeration.list)
@@ -230,7 +220,6 @@ export class CaptureSources {
                  this.screenEnumeration = { signature: displays, list };
                  return list;
               });
-      // The screen query is awaited below, unless the native list fails first.
       screens.catch(() => undefined);
       const nativeWindows = await native;
       const windows = JSON.stringify(nativeWindows.map((item) => [item.id, item.pid, item.name]).sort());
@@ -289,10 +278,7 @@ export class CaptureSources {
       this.onChange(this.cached);
       return this.cached;
    }
-   /**
-    * The icon the Capture page shows for an app: its window's own icon when one of its windows was listed, then its
-    * executable's file icon. Listing first means the window icons are there even before Capture was opened.
-    */
+   // Listing first means window icons exist even before Capture is opened.
    async applicationIcon(app: Pick<GameCandidate, "executable" | "gameId" | "pid">): Promise<string | undefined> {
       if (!app.executable) return undefined;
       await this.list().catch(() => undefined);
@@ -301,7 +287,6 @@ export class CaptureSources {
       if (listed) return listed;
       return process.platform === "linux" ? undefined : this.executableIcon(app.executable);
    }
-   /** An executable's own icon as a small data URL, cached. Windows' generic program icon counts as none. */
    executableIcon(path: string): Promise<string | undefined> {
       const executable = process.platform === "win32" ? path.toLowerCase() : path;
       let icon = this.icons.get(executable);

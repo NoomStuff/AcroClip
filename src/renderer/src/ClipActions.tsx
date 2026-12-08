@@ -35,12 +35,9 @@ export function ClipActions({
    run: Run;
    create: () => void;
    createTag: () => void;
-   // Starts trimming in the player. Missing where the clip can't be trimmed right now.
    trim?: (() => void) | undefined;
    move?: (() => void) | undefined;
-   // Deletes the clip, one shareable, or all of its shareables. Each asks first.
    remove?: ((shareableId?: string, scope?: "shareables") => void) | undefined;
-   /** The file Open with opens, such as the version the player shows. The clip itself otherwise. */
    openPath?: string | undefined;
    children?: ReactNode;
 }) {
@@ -55,7 +52,6 @@ export function ClipActions({
       });
       if (typeof name === "string" && name) await run(() => api.renameClip(clip.id, name));
    };
-   // Making something from the clip, then getting the file out, then organizing it, then deleting.
    return (
       <>
          <MenuItem disabled={busy || !!clip.originalMissing || !canCreate} onClick={create}>
@@ -122,17 +118,11 @@ export function ClipActions({
    );
 }
 
-/** The clip when it's there, since opening it elsewhere is mostly for editing. Its newest shareable otherwise. */
 function openableFile(clip: Clip): ClipFile | undefined {
    const { original, shareables } = clipFiles(clip);
    return original.available ? original : shareables.at(-1);
 }
 
-/**
- * Open with, like a file manager's: the default app first, the others the system recommends under it,
- * and its own picker for anything else where it has one. Until the system has listed apps for this
- * file type, or where it can't, it's one item that opens the default app.
- */
 function OpenWithChoice({ path, run }: { path: string | undefined; run: Run }) {
    const list = useOpenWith(path);
    if (!path || !list || (!list.apps.length && !list.canChoose))
@@ -170,7 +160,6 @@ function OpenWithChoice({ path, run }: { path: string | undefined; run: Run }) {
    );
 }
 
-/** One shareable deletes directly. Several ask which, with all of them last. */
 function ShareableDeletion({ clip, busy, remove }: { clip: Clip; busy: boolean; remove: (shareableId?: string, scope?: "shareables") => void }) {
    const { shareables } = clipFiles(clip);
    const only = clip.shareables[0];
@@ -197,7 +186,6 @@ function ShareableDeletion({ clip, busy, remove }: { clip: Clip; busy: boolean; 
    );
 }
 
-/** One action for a clip with no shareables. With shareables, it asks which file. */
 function FileChoice({ clip, label, icon, choose }: { clip: Clip; label: string; icon: ReactNode; choose: (file: ClipFile) => void }) {
    const { original, shareables } = clipFiles(clip);
    if (!shareables.length)

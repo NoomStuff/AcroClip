@@ -14,8 +14,7 @@ export function useVideoReveal(target: RefObject<HTMLElement | null>, ready: boo
          return;
       }
       let disposed = false;
-      // Explicit keyframes also run when the first decoded frame arrives before
-      // the browser has painted the element's initial transparent state.
+      // Explicit keyframes still run if the first frame arrives before the browser paints the transparent start.
       const animation = node.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 140, easing: "ease-out" });
       void animation.finished.then(
          () => {

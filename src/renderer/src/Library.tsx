@@ -91,7 +91,6 @@ import { LibraryViewMenu } from "./LibraryViewMenu";
 import { LibrarySection } from "./LibrarySection";
 import type { PlayQueue } from "./play-queue";
 
-/** A child of the clip grid, in the order the grid lays them out. */
 type LibraryItem =
    | { type: "folder"; key: string; path: string }
    | { type: "group"; key: string; group: ClipGroup; open: boolean }
@@ -101,16 +100,12 @@ type LibraryItem =
 const itemKey = (item: LibraryItem) => item.key;
 const itemKind = (item: LibraryItem): GridItemKind => (item.type === "group" ? "header" : item.type === "pending" ? "placeholder" : "card");
 
-/** "minute", "2 minutes", "90 seconds": how a clip length reads in a sentence. */
 function spokenLength(seconds: number): string {
    if (seconds === 60) return "minute";
    return seconds % 60 === 0 ? `${seconds / 60} minutes` : `${seconds} seconds`;
 }
 
-/**
- * Reads the live save binding and clip length, so it stays true after either changes. "Up to",
- * because replay memory or a capture that only just started can hold less than the full length.
- */
+// 'Up to' because replay memory or a capture that just started can hold less than the full length.
 function saveHint(binding: string, clipSeconds: number, mac: boolean): string {
    const length = spokenLength(clipSeconds);
    return binding
@@ -118,7 +113,6 @@ function saveHint(binding: string, clipSeconds: number, mac: boolean): string {
       : `Use Save clip on the Capture page to keep up to the last ${length}.`;
 }
 
-/** The clip just left in the player, and how far into it playback was, from 0 to 1. */
 export interface JustWatched {
    clipId: string;
    position: number;
@@ -140,7 +134,6 @@ export function Library({
    run: Run;
    ask: Ask;
    openClip: (clip: Clip, queue?: PlayQueue, options?: { trim: true } | { play: number }) => void;
-   /** Opens the player on a clip that is still saving. */
    openSaving: (saving: SavingClip) => void;
    justWatched: JustWatched | null;
    openSettings: () => void;
@@ -175,7 +168,6 @@ export function Library({
       observer.observe(header);
       return () => observer.disconnect();
    }, []);
-   // How many placeholders fill the viewport.
    const [placeholderFit, setPlaceholderFit] = useState(8);
    const [view, setView] = useState<"grid" | "list">(() => {
       try {
@@ -223,7 +215,6 @@ export function Library({
          const { width, height } = entry.contentRect;
          if (view === "list") {
             setGridMetrics((current) => (current.width === width ? current : { ...current, width }));
-            // A row is its 16:9 thumbnail plus padding, its border and the gap below it.
             setPlaceholderFit(Math.max(1, Math.ceil(height / ((thumbnailSizes.list * 9) / 16 + 23))));
             return;
          }
@@ -231,7 +222,6 @@ export function Library({
          const gap = gridElement ? Number.parseFloat(getComputedStyle(gridElement).columnGap) || 0 : 18;
          setGridMetrics((current) => (current.width === width && current.gap === gap ? current : { width, gap }));
          const columns = Math.max(1, Math.floor((width + gap) / (thumbnailSizes.grid + gap)));
-         // A card is its 16:9 thumbnail plus the title and details under it.
          const cardHeight = (((width - (columns - 1) * gap) / columns) * 9) / 16 + 56;
          setPlaceholderFit(columns * Math.max(1, Math.ceil(height / (cardHeight + gap))));
       });
@@ -243,12 +233,10 @@ export function Library({
    const unavailable = state.collectionStatus.phase === "error";
    const initial = state.collectionStatus.phase === "loading" && !state.clips.length;
    const collectionRoot = state.collectionStatus.root || state.preferences.collection;
-   // Asking for the Open with apps early has them ready by the time a clip's menu opens.
    const sampleClip = state.clips.find((clip) => !clip.originalMissing)?.path;
    useEffect(() => {
       if (visible && sampleClip) void loadOpenWith(sampleClip).catch(() => undefined);
    }, [visible, sampleClip]);
-   // Main follows file changes while the window is shown. Opening the library checks once more.
    useEffect(() => {
       if (visible) void api.refresh().catch(() => undefined);
    }, [visible, collectionRoot]);
@@ -378,7 +366,6 @@ export function Library({
       }
    }, [sectionOrder]);
    const sections = useMemo(() => orderLibrarySections(populatedSections, sectionOrder), [populatedSections, sectionOrder]);
-   // Pages in sidebar order, so moving to one further down slides the content up, like Settings. Folders follow the tree.
    const pageOrder = useMemo(
       () => [
          "all",
@@ -396,7 +383,6 @@ export function Library({
    useDirectionalContent(content, filter, pageOrder.indexOf(filter), visible, collectionRoot, "y");
    const [collapsedSections, setCollapsedSections] = useState<string[]>(() => {
       try {
-         // Folders start folded, since the folder tree is long and the filters above it are what most visits need.
          const saved = localStorage.getItem("acroclip.library.collapsed");
          if (saved === null) return ["folders"];
          const stored: unknown = JSON.parse(saved);
@@ -453,7 +439,6 @@ export function Library({
          });
       },
    });
-   // While searching, filters with nothing to find fade back, so the sidebar shows where the matches are.
    const hits = useMemo(() => (search ? searchHits(state.clips, search, appKeys, folders) : null), [state.clips, search, appKeys, folders]);
    const missed = (key: string) => (hits && !hits.has(key)) || undefined;
    const childFolders = useMemo(
@@ -493,7 +478,6 @@ export function Library({
          else keys.add(key);
          return { ...current, [activeGrouping]: [...keys] };
       });
-   // The clips on screen, in the order they appear. Groups can change both.
    const shownClips = useMemo(
       () => (groups.length ? groups.flatMap((group) => (foldedKeys.has(group.key) ? [] : group.clips)) : clips),
       [groups, clips, foldedKeys]
@@ -522,13 +506,11 @@ export function Library({
          : folderPath === null
            ? discovery?.videos
            : (discovery?.byFolder[folderPath] ?? (discovery?.complete ? 0 : undefined));
-   // The skeleton never scrolls, so it holds a screenful at most: the clips found so far, or a guess of 24.
    const slots = Math.min(placeholderFit, discovery && discoveredCount !== undefined && (discovery.complete || discoveredCount > 0) ? discoveredCount : 24);
    const remainingSlots = discovering && !query && discoveredCount !== undefined ? Math.max(0, discoveredCount - clips.length) : 0;
    const showPlaceholders = discovering && !clips.length && !childFolders.length && !query;
    const grid = useRef<HTMLDivElement>(null);
    const arrivals = useArrivals(state.savingClips, state.clips, state.platform);
-   // A clip on its way shows where it will land among ungrouped clips sorted by time, so it never jumps when it arrives.
    const saving = useMemo(
       () =>
          filter === "all" && folderPath === null && !query && sort.field === "date" && !groups.length
@@ -555,13 +537,11 @@ export function Library({
       for (let index = 0; index < remainingSlots; index++) result.push({ type: "pending", key: `pending:${index}`, index });
       return result;
    }, [childFolders, groups, foldedKeys, clips, remainingSlots, saving, sort.reversed]);
-   // A search that finds nothing keeps the last results for one fade, so they leave under the message instead of vanishing.
    const [heldItems, setHeldItems] = useState(items);
    const nextHeld = items.length || !query ? items : heldItems;
    if (nextHeld !== heldItems) setHeldItems(nextHeld);
    const searchEmptied = !!query && !items.length;
    const itemKeys = useMemo(() => new Set(items.map((item) => item.key)), [items]);
-   // A new object whenever the layout can have changed, which is when cards may need to move.
    const layoutSignature = useMemo(
       () => ({ view, width: gridMetrics.width, size: thumbnailSizes[view], items }),
       [view, gridMetrics.width, thumbnailSizes, items]
@@ -575,7 +555,6 @@ export function Library({
       view,
       view === "list" && listSizing
    );
-   // Opening a clip hands the player this view as its queue: the same filter, search, sort and folds.
    const playQueue = useRef<PlayQueue>({ ids: [], label: "" });
    const openFromView = useCallback((clip: Clip) => openClip(clip, playQueue.current), [openClip]);
    const trimFromView = useCallback((clip: Clip) => openClip(clip, playQueue.current, { trim: true }), [openClip]);
@@ -642,12 +621,10 @@ export function Library({
    useLayoutEffect(() => {
       playQueue.current = { ids: shownClips.map((clip) => clip.id), label: viewLabel };
    }, [shownClips, viewLabel]);
-   // The player may have moved on through the queue, so bring the clip it ended on into view.
    useLayoutEffect(() => {
       if (!visible || !justWatched) return;
       scrollArea.current?.querySelector(`[data-clip-id="${CSS.escape(justWatched.clipId)}"]`)?.scrollIntoView({ block: "nearest" });
    }, [visible, justWatched]);
-   // A new tag remembers the clip it was started from, if any, and lands on it.
    const [editingCategory, setEditingCategory] = useState<Category | { clipId: string | undefined } | null>(null);
    const createCategory = useCallback((clipId?: string) => {
       setCollapsedSections((current) => current.filter((id) => id !== "tags"));
@@ -686,7 +663,6 @@ export function Library({
          else if (id === "newFolder") void createFolder(folderPath ?? "");
          else if (id === "openClip" && shownClips[0]) openFromView(shownClips[0]);
          else if (id === "copyClipFile") {
-            // Selected text keeps its usual copy.
             if (window.getSelection()?.toString()) return;
             const focused = document.activeElement?.closest<HTMLElement>(".clip-card[data-clip-id]")?.dataset["clipId"];
             const clip = clips.find((item) => item.id === focused);

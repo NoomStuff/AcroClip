@@ -80,7 +80,7 @@ async function lifecycle() {
 let statusTimer: ReturnType<typeof setInterval> | undefined;
 try {
    await wait((event) => event.event === "ready");
-   // Match the app's status polling, which advances capture readiness and recovery.
+   // Poll like the app: status polling advances capture readiness and recovery.
    statusTimer = setInterval(() => {
       if (helper.exitCode === null && helper.stdin.writable) helper.stdin.write(`${JSON.stringify({ action: "status" })}\n`);
    }, 250);
@@ -103,8 +103,7 @@ try {
       .find((event) => event.event === "audio-devices")
       ?.devices?.find((device) => /CABLE Output.*VB-Audio/i.test(device.name));
    assert.ok(input, "The private Windows input endpoint must be available");
-   // Use a real input before any recording. The test-tone shortcut bypasses
-   // microphone configuration and cannot catch an uninitialized session.
+   // Use a real input: the test-tone shortcut skips microphone setup and hides uninitialized sessions.
    const idleInput = { id: "idle-input", name: "Private input", kind: "input", deviceId: input.id, enabled: true, volume: 1, muted: false };
    await command("monitor-audio", { enabled: true, audioSources: [idleInput] });
    assert.equal((await lifecycle()).monitoring, true);
@@ -183,7 +182,6 @@ try {
    assert.equal(stopped.sources, baseline.sources);
    assert.equal(stopped.attached, baseline.attached);
    assert.equal(stopped.monitoring, false);
-   // A target that changed stays silent instead of failing every other meter.
    await command("monitor-audio", { enabled: true, audioSources: [{ ...source, pid: target.pid + 1 }] });
    assert.equal((await lifecycle()).sources, baseline.sources, "A changed monitoring target must not open a source");
    await command("monitor-audio", { enabled: false });
@@ -249,7 +247,6 @@ try {
       if ((events.slice(mark).find((event) => event.event === "status")?.availableSeconds ?? 0) >= 2) break;
       await delay(200);
    }
-   // A distinct 1733 Hz test source stays record-muted while monitoring plays it.
    await command("test-listener-source");
    await command("listen-audio", { source: "test-listener", deviceId: "default" });
    for (let cycle = 0; cycle < 6; cycle++) await command("test-listener-tone");
@@ -310,8 +307,7 @@ try {
    await command("stop");
    assert.equal((await lifecycle()).sources, baseline.sources);
 
-   // Start Auto before a game is selected. Its first real source establishes
-   // encoder dimensions before any history or accepted save can be lost.
+   // Start Auto before selecting a game: its first source sets encoder dimensions before any save.
    await command("start", {
       sourceKind: "auto",
       resolvedKind: "waiting",
@@ -683,8 +679,6 @@ try {
    await command("stop");
    screenCover.kill();
    screenCover = undefined;
-   // A source that hears what another already does keeps its own track and stays out of Master,
-   // so Master carries the sound once.
    await command("start", { ...routingConfig, audioSources: [{ ...otherApp, sourceId: target.id, pid: target.pid }] });
    await waitForFootage();
    const duplicateApp = await saveProof("duplicate-application");

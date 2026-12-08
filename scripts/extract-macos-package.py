@@ -43,8 +43,7 @@ def inspect(packet, app_name):
             if ancestor in records and records[ancestor][1] != "directory":
                 raise ValueError("Mac ZIP writes through a file or link: " + name)
             ancestor = posixpath.dirname(ancestor)
-    # Follow link identities as data before creating any link. Framework links
-    # can target a directory without an explicit ZIP directory entry.
+    # Read link identities before creating links: framework links can target directories with no ZIP entry.
     def resolve(name, visiting):
         parts = name.split("/")
         for length in range(1, len(parts) + 1):

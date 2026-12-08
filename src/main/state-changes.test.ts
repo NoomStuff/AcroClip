@@ -48,7 +48,6 @@ describe("library changes", () => {
       const state = { ...snapshot(), clips: [clip("a"), clip("b"), clip("c")] };
       changes.event(state);
       let renderer: AppState = structuredClone(state);
-      // A rescan builds new objects with the same content.
       expect(changes.event({ ...state, clips: state.clips.map((item) => ({ ...item })) })).toBeUndefined();
       const renamed = { ...state, clips: [clip("a"), clip("b", "Renamed"), clip("c")] };
       const event = changes.event(renamed);

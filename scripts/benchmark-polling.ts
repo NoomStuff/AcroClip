@@ -4,10 +4,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { createInterface } from "node:readline";
 
-// What AcroClip's recurring checks cost on this machine, with the real recorder. Nothing is
-// captured or played: the helper starts as the app starts it, idle. Run before and after a
-// change on the same machine. Prints one JSON object.
-//
+// Measures recurring checks with the real recorder, idle. Compare runs on one machine.
 //   bun scripts/benchmark-polling.ts [--rounds 40]
 if (process.platform !== "win32") throw new Error("The polling benchmark measures the Windows recorder");
 const roundsFlag = process.argv.indexOf("--rounds");
@@ -22,7 +19,6 @@ const summary = (times: number[], cpuMs: number): Summary => {
    const at = (share: number) => Number(sorted[Math.min(sorted.length - 1, Math.floor(share * sorted.length))]!.toFixed(2));
    return { medianMs: at(0.5), p90Ms: at(0.9), maxMs: Number(sorted.at(-1)!.toFixed(2)), cpuMs: Number(cpuMs.toFixed(2)) };
 };
-/** Total CPU a running process has used, from Windows itself. */
 const cpuOf = (pid: number) =>
    Number(
       execFileSync("powershell.exe", ["-NoProfile", "-Command", `(Get-Process -Id ${pid}).TotalProcessorTime.TotalMilliseconds`], { encoding: "utf8" }).trim()
@@ -30,8 +26,6 @@ const cpuOf = (pid: number) =>
 
 const results: Record<string, unknown> = { rounds };
 
-// 1. Discovery as the app did it on Windows: a new recorder process per listing. PowerShell reads
-// each finished process's CPU time, which Node can't.
 const spawned = JSON.parse(
    execFileSync(
       "powershell.exe",
@@ -45,7 +39,6 @@ const spawned = JSON.parse(
 ) as { wall: number[]; cpu: number[] };
 results["discoverySpawn"] = summary(spawned.wall, spawned.cpu.reduce((a, b) => a + b, 0) / spawned.cpu.length);
 
-// 2. The same listing and a status report from the recorder that's already running.
 const helper = spawn(recorder, [runtime], { cwd: runtime, windowsHide: true, stdio: "pipe" });
 const lines: string[] = [];
 const waiting = new Set<(line: string) => boolean>();
@@ -86,9 +79,6 @@ try {
    if (helper.exitCode === null) helper.kill();
 }
 
-// 2b. What the app's main process pays to read audio level messages it may only throw away:
-// a sender writes one level line every 33 ms, as the recorder does while capturing, and this
-// process reads and parses each, as Recorder does. Compared with the same time without them.
 async function levelReading(perSecond: number): Promise<number> {
    const line = JSON.stringify({ event: "audio-levels", capture: 0.42, microphone: 0.1, additional: { "source-audio": 0.3 } });
    const sender = spawn(
@@ -113,27 +103,22 @@ async function levelReading(perSecond: number): Promise<number> {
 }
 results["levelMessagesCpuMsPerSecond"] = { none: await levelReading(0), thirtyPerSecond: await levelReading(30) };
 
-// 3. Desktop audio rounds, from the native benchmark when the test fixtures are built.
 const sessions = path.resolve(".cache/native-tests/Release/acroclip-audio-sessions-bench.exe");
 if (existsSync(sessions)) {
    const run = spawnSync(sessions, [String(rounds * 25)], { encoding: "utf8", windowsHide: true });
    if (run.status === 0) {
       const audio = JSON.parse(run.stdout) as Record<string, { medianUs: number; cpuUs: number }>;
       results["desktopAudio"] = audio;
-      // What desktop audio costs per second while nothing changes, in CPU microseconds of the recorder.
       const cost = (name: string, perSecond: number) => (audio[name]?.cpuUs ?? 0) * perSecond;
       results["desktopAudioCpuUsPerSecond"] = {
-         // Ten rounds a second, and a snapshot every 2 s.
          polled: Math.round(cost("oldRound", 10) + cost("processSnapshot", 0.5)),
-         // A safety listing every 2 s with its start time checks, and a snapshot every 30 s.
          eventDriven: Math.round(cost("watchedList", 0.5) + cost("sessionStartTimes", 0.5) + cost("processSnapshot", 1 / 30)),
       };
    } else results["desktopAudio"] = { error: run.stderr.trim() };
 }
 console.log(JSON.stringify(results, null, 2));
 
-// --check turns the numbers into budgets for CI. Hosted runners differ in speed from run to run, so
-// most budgets compare the cheap path with the expensive one it replaced on the same machine.
+// Hosted runners vary in speed, so budgets compare the cheap path with the old one on the same machine.
 if (process.argv.includes("--check")) {
    type Micro = { medianUs: number };
    const spawn = results["discoverySpawn"] as Summary;
@@ -161,7 +146,6 @@ if (process.argv.includes("--check")) {
          `Listing watched sessions (${audio["watchedList"].medianUs} us) must stay under the old round (${audio["oldRound"].medianUs} us)`
       );
       expectThat(
-         // 0.64 of the old round on a hosted runner, 0.15 on a desktop PC with more audio drivers.
          audio["round"].medianUs < audio["oldRound"].medianUs * 0.85,
          `A desktop audio round (${audio["round"].medianUs} us) must stay under 85% of the old one (${audio["oldRound"].medianUs} us)`
       );

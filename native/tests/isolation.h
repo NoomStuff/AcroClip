@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: MIT
-// Test fixtures must never attach to the developer's desktop or audio server.
 #pragma once
 #include <stdlib.h>
 #include <string.h>

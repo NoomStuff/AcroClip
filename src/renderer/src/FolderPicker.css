@@ -14,7 +14,6 @@
 .folder-picker[data-navigation-highlight] {
    box-shadow: 0 0 0 2px var(--accent-border);
 }
-/* Reads like a settings row: the folder's name, then where it is. Only the buttons act. */
 .folder-picker-copy {
    flex: 1;
    min-width: 0;

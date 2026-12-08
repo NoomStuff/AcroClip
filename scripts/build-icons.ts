@@ -5,8 +5,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Clapperboard } from "lucide-react";
 
-// Match AttaCut's 240px rounded tile. Lucide has padding inside its viewBox,
-// so a 168px canvas gives the mark the same visible size as AttaCut's scissors.
+// Lucide's viewBox has padding, so 168px matches the visible size of AttaCut's icon.
 const mark = renderToStaticMarkup(createElement(Clapperboard, { size: 168, x: 44, y: 44, color: "#b197fc", strokeWidth: 2 }));
 const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 256 256"><rect x="8" y="8" width="240" height="240" rx="54" fill="#27252b"/>${mark}</svg>`;
 await mkdir("build", { recursive: true });
@@ -14,8 +13,6 @@ await writeFile("build/icon.svg", svg);
 const png = await sharp(Buffer.from(svg)).png().toBuffer();
 await writeFile("build/icon.png", png);
 await writeFile("build/icon.ico", await pngToIco(await sharp(png).resize(256, 256).toBuffer()));
-// While capturing, the tray, the Linux window and the macOS dock show the icon with a red dot, and
-// Windows lays the dot over the taskbar button.
 const dot = `<circle cx="198" cy="58" r="46" fill="#ff5c5c" stroke="#18171b" stroke-width="16" paint-order="stroke"/>`;
 await writeFile(
    "build/icon-recording.png",
@@ -42,7 +39,6 @@ header.writeUInt32BE(png.length + 16, 4);
 await writeFile("build/icon.icns", Buffer.concat([header, element, png]));
 
 // NSIS requires uncompressed BMP artwork. The portable extraction screen matches
-// AttaCut's compact splash layout, with Loading text at the indicator position.
 async function brandedBitmap(file: string, width: number, height: number, splash = false): Promise<void> {
    const iconSize = 64;
    const iconY = splash ? 22 : Math.round(height / 2 - iconSize / 2 - 18);

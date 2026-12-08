@@ -117,7 +117,7 @@ $form.Dispose()
       await expect.poll(async () => (await page.evaluate(() => window.acroClip.games())).some((game) => game.name === title)).toBe(true);
       const candidate = (await page.evaluate(() => window.acroClip.games())).find((game) => game.name === title)!;
       const applicationName = await applicationLabel(candidate.executable);
-      // The picker lists each app once, so the fixture is picked by its app, whichever window stands for it.
+      // The picker lists each app once, so pick the fixture by app, not window.
       await page.getByRole("combobox", { name: "Running application", exact: true }).click();
       await page.getByRole("listbox", { name: "Running application", exact: true }).getByRole("option", { name: applicationName, exact: true }).click();
       await page.getByRole("button", { name: "Add to games", exact: true }).click();
@@ -126,7 +126,6 @@ $form.Dispose()
       await writeFile(action, "focus");
       await expect.poll(async () => (await page.evaluate(() => window.acroClip.state())).recorder.sourceId, { timeout: 20_000 }).toBe(candidate.id);
       await expect.poll(async () => (await page.evaluate(() => window.acroClip.state())).recorder.availableSeconds, { timeout: 15_000 }).toBeGreaterThan(3);
-      // An added game is named after its app by default, not the window title.
       await expect(page.locator(".detected-game")).toContainText(applicationName);
       await expect(page.locator(".detected-game img")).toHaveCount(1);
       await page.screenshot({ path: "test-results/auto-detected-game.png" });

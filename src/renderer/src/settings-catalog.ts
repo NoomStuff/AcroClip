@@ -16,20 +16,14 @@ export type SettingSection = (typeof settingSections)[number]["id"];
 
 interface SettingCopy {
    label: string;
-   /** Settings shown inside this one, like the quality details. They rank like the label. */
    names?: readonly string[];
-   /** The choices it offers. */
    options?: readonly string[];
-   /** The description under the label. Some settings change theirs with their value, so this is the text search knows. */
    detail?: string;
-   /** What people type that the copy doesn't say. */
    keywords?: string;
 }
-/** On Linux, closing the window quits AcroClip instead of leaving it in the tray. */
 export function startWithOSDetail(platform: string): string {
    return platform === "linux" ? "Opens when you sign in. Closing the window quits AcroClip and stops capturing." : settingCopy.startWithOS.detail;
 }
-/** The copy Settings shows and search reads, kept in one place so the two can't drift. */
 export const settingCopy = {
    clip: {
       label: "Save a clip",
@@ -58,7 +52,7 @@ export const settingCopy = {
    },
    systemPicker: {
       label: "Use the desktop's screen picker",
-      detail: "Your desktop asks what to share instead of AcroClip listing it. Try this if captures come out black or glitchy.",
+      detail: "Pick what to share in your desktop's dialog instead of AcroClip's list. Handy if captures come out black or glitchy.",
       keywords: "wayland portal pipewire share region workspace linux black screen nvidia",
    },
    autoRecord: {
@@ -143,9 +137,7 @@ export interface SettingGroup {
    title?: string;
    detail?: string;
    items: readonly SettingId[];
-   /** Essentials repeats settings that live elsewhere. Search only lists a setting where it lives. */
    home: boolean;
-   /** Points from a short list to the full one. */
    more?: SettingSection;
    danger?: boolean;
 }
@@ -170,7 +162,6 @@ const shortcutGroups = shortcutGroupTests.map(({ test, ...group }): SettingGroup
    items: shortcutRegistry.filter(test).map((item) => `shortcut:${item.id}` as const),
 }));
 
-/** Which settings exist here. The picker only matters where AcroClip could do without it. */
 export function settingAvailable(id: SettingId, session: { directCapture: boolean }): boolean {
    return id !== "systemPicker" || session.directCapture;
 }
@@ -207,7 +198,6 @@ export function sectionLabel(id: SettingSection): string {
    return settingSections.find((section) => section.id === id)!.label;
 }
 
-/** How clearly a setting matches: by its name, by one of its choices, or only by its description. */
 export type MatchStrength = 1 | 2 | 3;
 
 function settingTiers(id: SettingId): readonly [string, string, string] {
@@ -226,18 +216,12 @@ export function searchWords(text: string): string[] {
       .filter(Boolean);
 }
 
-/** The visible text search reads for a setting: its names, choices and description. Only these get highlighted. */
 export function searchableText(id: SettingId): string[] {
    if (id.startsWith("shortcut:")) return [shortcutRegistry.find((entry) => `shortcut:${entry.id}` === id)!.label];
    const copy: SettingCopy = settingCopy[id as FixedSetting];
    return [copy.label, ...(copy.names ?? []), ...(copy.options ?? []), ...(copy.detail ? [copy.detail] : [])];
 }
 
-/**
- * Every word typed has to start a word in the setting's own copy, so results narrow as you type. Group and tab names
- * don't count, or typing a tab's name would match everything on it. A setting is only as strong as its weakest word:
- * "save normally" finds Overlapping clips by its choice, not by its name.
- */
 function matchStrength(id: SettingId, wanted: readonly string[]): MatchStrength | 0 {
    const [names, options, context] = settingTiers(id).map(searchWords) as [string[], string[], string[]];
    let strength: MatchStrength = 3;
@@ -250,7 +234,6 @@ function matchStrength(id: SettingId, wanted: readonly string[]): MatchStrength 
    return strength;
 }
 
-/** Groups with a stronger match come first. Equal ones keep the order Settings uses, so close calls never shuffle. */
 export function searchSettings(query: string): { group: SettingGroup; items: SettingId[]; strength: MatchStrength }[] {
    const wanted = searchWords(query);
    if (!wanted.length) return [];

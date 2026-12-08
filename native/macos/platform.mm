@@ -182,8 +182,7 @@ const char *graphicsModule() { return graphics.c_str(); }
 const char *muxPath() { return mux.c_str(); }
 
 bool startup(const char *locale, const char *configuration) {
-  // OBS initializes Carbon keyboard layout APIs. macOS requires those calls on
-  // the main thread, while capture commands must leave that thread's loop free.
+  // macOS requires Carbon keyboard layout calls on the main thread, so capture commands must not block it.
   __block bool initialized = false;
   auto initialize = ^{ initialized = obs_startup(locale, configuration, nullptr); };
   if (NSThread.isMainThread) initialize();
@@ -235,8 +234,7 @@ obs_source_t *createCapture(const nlohmann::json &configuration) {
   auto health = std::make_unique<CaptureHealth>();
   auto *healthState = health.get();
   watchTiming(source, healthState);
-  // SCK can return a source object with a failed or missing stream. Require an
-  // actual frame before calling this a successful acquisition.
+  // SCK can return a source with a failed or missing stream, so require an actual frame.
   const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
   while ((!obs_source_get_width(source) || !obs_source_get_height(source)) && std::chrono::steady_clock::now() < deadline)
     std::this_thread::sleep_for(std::chrono::milliseconds(20));
@@ -245,8 +243,7 @@ obs_source_t *createCapture(const nlohmann::json &configuration) {
     obs_source_release(source);
     throw std::runtime_error("No frames arrived from the selected source. Check Screen Recording permission and select it again");
   }
-  // In the pinned SCK module, this signal follows didStopWithError. The source
-  // can retain its last IOSurface after failure, which must not count as capture.
+  // The source keeps its last IOSurface after failure, so that must not count as capture.
   signal_handler_connect(obs_source_get_signal_handler(source), "update_properties",
       [](void *state, calldata_t *) { static_cast<CaptureHealth *>(state)->failed = true; }, healthState);
   currentHealth = healthState;
@@ -342,8 +339,7 @@ void forgetInput(obs_source_t *source) {
   std::lock_guard<std::mutex> lock(availabilityMutex);
   auto found = inputDelivery.find(source);
   if (found == inputDelivery.end()) return;
-  // OBS holds audio_cb_mutex while invoking callbacks. Removal acquires that
-  // same mutex, so no callback can still access state when we destroy it.
+  // Removal takes the mutex OBS holds during callbacks, so no callback can touch destroyed state.
   obs_source_remove_audio_capture_callback(source, inputFrames, found->second.get());
   inputDelivery.erase(found);
 }
@@ -379,8 +375,7 @@ std::string applicationBundle(CGWindowID window, pid_t pid) {
   unsigned matching = 0;
   for (NSRunningApplication *candidate in NSWorkspace.sharedWorkspace.runningApplications)
     if (!candidate.terminated && [candidate.bundleIdentifier isEqualToString:bundle]) ++matching;
-  // The official audio source selects a bundle, not a PID. Never widen an
-  // exact process choice to another independently running instance.
+  // The official audio source selects a bundle, not a PID, so never widen an exact process choice to another instance.
   if (matching != 1)
     throw std::runtime_error("Multiple instances of this application are running. Close the other instances before capturing its audio");
   return bundle.UTF8String;

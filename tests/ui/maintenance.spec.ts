@@ -50,12 +50,10 @@ test("maintenance clears what each action names and leaves the clips alone", asy
       await page.getByRole("button", { name: "Settings", exact: true }).click();
       await page.locator(".settings-sidebar").getByRole("button", { name: "App", exact: true }).click();
       await expect(page.getByRole("heading", { name: "History" })).toHaveCount(0);
-      // The history is on without a switch, so the launch is already counted.
       expect((await page.evaluate(() => window.acroClip.statsSummary())).app.launches).toBe(1);
       await expect.poll(async () => (await readFile(appLog, "utf8").catch(() => "")).includes("session: AcroClip")).toBe(true);
       const dialog = page.getByRole("dialog");
 
-      // Clearing history defaults to the logs only.
       await page.getByRole("button", { name: "Clear history", exact: true }).click();
       await expect(dialog.getByRole("checkbox", { name: /^Logs/ })).toBeChecked();
       await expect(dialog.getByRole("checkbox", { name: /^Usage stats/ })).not.toBeChecked();
@@ -64,7 +62,6 @@ test("maintenance clears what each action names and leaves the clips alone", asy
       expect(await readFile(appLog, "utf8")).not.toContain("session: AcroClip");
       expect((await page.evaluate(() => window.acroClip.statsSummary())).app.launches).toBe(1);
 
-      // Nothing ticked means nothing to confirm.
       await page.getByRole("button", { name: "Clear history", exact: true }).click();
       await dialog.getByRole("checkbox", { name: /^Logs/ }).uncheck();
       await expect(dialog.getByRole("button", { name: "Clear", exact: true })).toBeDisabled();
@@ -74,7 +71,6 @@ test("maintenance clears what each action names and leaves the clips alone", asy
       await dialog.getByRole("button", { name: "Clear cache", exact: true }).click();
       await expect.poll(() => existsSync(join(metadata, "playback"))).toBe(false);
 
-      // The checklist feeds the native confirmation, and backing out there changes nothing.
       await page.getByRole("button", { name: "Reset…", exact: true }).click();
       await expect(dialog.getByRole("checkbox")).toHaveCount(5);
       await dialog.getByRole("checkbox", { name: /^Layout/ }).uncheck();
@@ -85,7 +81,6 @@ test("maintenance clears what each action names and leaves the clips alone", asy
       );
       expect(JSON.parse(await readFile(preferencesFile, "utf8"))).toMatchObject({ clipSeconds: 45 });
 
-      // Resetting settings defaults to plain settings: the capture setup and the collection stay.
       await page.getByRole("button", { name: "Reset settings", exact: true }).click();
       await expect(dialog.getByRole("checkbox", { name: /^Settings/ })).toBeChecked();
       await expect(dialog.getByRole("checkbox", { name: /^Capture setup/ })).not.toBeChecked();
@@ -100,7 +95,6 @@ test("maintenance clears what each action names and leaves the clips alone", asy
          });
       await expect(page.locator("#setup-heading")).toHaveCount(0);
 
-      // The capture setup on its own goes back to defaults and opens setup.
       await page.getByRole("button", { name: "Reset settings", exact: true }).click();
       await dialog.getByRole("checkbox", { name: /^Settings/ }).uncheck();
       await dialog.getByRole("checkbox", { name: /^Capture setup/ }).check();
@@ -110,7 +104,6 @@ test("maintenance clears what each action names and leaves the clips alone", asy
       expect(reset).toMatchObject({ clipSeconds: defaultPreferences.clipSeconds, collection, setupComplete: false });
       expect(reset).not.toHaveProperty("stats");
 
-      // Confirmed, the reset removes every part asked for and the app exits. Tests skip the relaunch.
       await app.evaluate(() => void ((globalThis as Fixture).answer = 1));
       await page.evaluate(() => void window.acroClip.factoryReset(["settings", "cache", "logs", "stats"]).catch(() => undefined));
       await exited;

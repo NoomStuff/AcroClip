@@ -1,4 +1,3 @@
-/* Fills the panel, like the capture buttons below it fill theirs. */
 .shared-source {
    flex: 1;
    min-height: 64px;
@@ -69,7 +68,6 @@
 .shared-source-choose:disabled {
    opacity: 0.8;
 }
-/* The arrow leaves the screen. */
 .shared-source-choose svg path:nth-last-child(-n + 2) {
    transition: translate 380ms var(--spring);
 }
@@ -132,7 +130,6 @@
    padding-inline: 8px;
 }
 
-/* Above a list of windows, or in a panel too short for the tall layout, it's a row. */
 .shared-source[data-compact] {
    flex: none;
    height: 64px;

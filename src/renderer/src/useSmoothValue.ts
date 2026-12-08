@@ -1,27 +1,17 @@
 import { useEffect, useLayoutEffect, useReducer, useRef } from "react";
 
 const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-/** Time constant for following a pointer: close enough to feel direct, smooth enough to hide jitter. */
 export const pointerSmoothingMs = 20;
 
 interface SmoothOptions {
-   /** How long easing across a jump takes. */
    duration?: number;
-   /** Time constant in ms for continuous input. Retargeting never restarts the frame loop. */
    follow?: number;
-   /** Changes smaller than this snap without animating, so frame stepping stays 1:1. */
    jump?: number;
-   /** True snaps this update, such as while playback drives the value. */
    snap?: () => boolean;
-   /** A new key snaps to the target instead of easing, such as a new drag. */
    key?: string | number;
 }
 
-/**
- * Tweens discrete changes with a cubic ease-out, or follows continuous input with frame-rate
- * independent damping. The same motion as AttaCut's playhead. The loop schedules itself and
- * consumes its frame slot on entry, so a stale id never blocks a restart.
- */
+// The loop consumes its frame slot on entry, so a stale id never blocks a restart.
 export function useSmoothValue(target: number, options: SmoothOptions = {}): number {
    const [, render] = useReducer((count: number) => count + 1, 0);
    const optionsRef = useRef(options);

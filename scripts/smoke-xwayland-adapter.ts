@@ -13,7 +13,6 @@ assert.equal(process.platform, "linux");
 const folder = path.resolve(evidence, "adapter");
 await mkdir(folder, { recursive: true });
 const catalog = path.join(folder, "catalog.json");
-// A fresh isolated cache prevents this local capture proof from depending on a network refresh.
 await writeFile(
    catalog,
    JSON.stringify({ updated: Date.now(), entries: [{ id: "unrelated", name: "Unrelated", executables: [{ name: "not-running", os: "linux" }] }] })

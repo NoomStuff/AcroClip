@@ -1,16 +1,7 @@
-/** Each frame and the thumbnail shrink to this many pixels a side before they are compared. */
 export const signatureSize = 16;
-/**
- * The average difference per color channel, out of 255, below which two shrunken frames count as
- * the same picture. Compression noise and small motion stay well under it, a cut or a camera move
- * goes well over.
- */
+// Tuned so compression noise and small motion match while cuts and camera moves do not.
 const sameFrameLimit = 15;
 
-/**
- * Which strip frames show the same picture as the thumbnail. The strip is shrunk to a grid of
- * signatureSize squares, one per frame, and the thumbnail to a single square, both as RGBA.
- */
 export function sameAsThumbnail(strip: ArrayLike<number>, thumbnail: ArrayLike<number>, frames: number, columns: number, size = signatureSize): boolean[] {
    const rowWidth = columns * size * 4;
    return Array.from({ length: frames }, (_, frame) => {

@@ -7,17 +7,9 @@ import { z } from "zod";
 import type { OpenWithApp, OpenWithList } from "../shared/types";
 import { launchEnvironment } from "./launch-environment";
 
-/**
- * The apps a clip can open with, like a file manager's Open with menu: the system default and the
- * others it recommends for the file type. Windows asks the shell through AcroClip's helper, macOS
- * asks Launch Services, Linux reads `gio mime` and the apps' desktop entries. Lists are per file
- * type and kept for a few minutes. An app only opens a file if it came from that list.
- */
 export interface OpenWithPlatform {
-   /** The apps for this file's type. Empty when the system can't say. */
    list(path: string): Promise<{ apps: OpenWithApp[]; canChoose: boolean }>;
    open(path: string, app: OpenWithApp): Promise<void>;
-   /** The system's own picker for any installed app. Windows only. */
    choose?(path: string): Promise<void>;
 }
 
@@ -80,7 +72,6 @@ const helperListSchema = z
    .array(z.object({ id: z.string().min(1).max(4096), name: z.string().min(1).max(300), icon: z.string().max(400_000), default: z.boolean() }))
    .max(64);
 
-/** Windows: AcroClip's helper asks the shell for Explorer's Open with list, and opens through the same handlers. */
 export function windowsOpenWith(helper: string, environment: NodeJS.ProcessEnv = process.env): OpenWithPlatform {
    return {
       async list(path) {
@@ -103,7 +94,6 @@ export function windowsOpenWith(helper: string, environment: NodeJS.ProcessEnv =
          if (result.code !== 0 || !result.stdout.includes("opened")) throw new Error(`${app.name} couldn't open this file.`);
       },
       choose(path) {
-         // The dialog stays open until the person picks an app, so this only waits for it to start.
          return new Promise((resolve, reject) => {
             const child = spawn(helper, ["--open-with-choose"], { env: { ...environment, ACROCLIP_FILE: path }, stdio: "ignore", windowsHide: false });
             child.once("error", () => reject(new Error("Couldn't show the list of apps.")));
@@ -116,10 +106,6 @@ export function windowsOpenWith(helper: string, environment: NodeJS.ProcessEnv =
    };
 }
 
-/**
- * macOS: Launch Services, through JavaScript for Automation, lists the apps that can open the file.
- * Each app's own icon comes from `icon`, and `open -a` hands it the file.
- */
 const launchServicesScript = `
 ObjC.import("AppKit");
 function run(argv) {
@@ -165,7 +151,6 @@ export function macOpenWith(icon: (path: string) => Promise<string>, environment
    };
 }
 
-/** Linux: the video types AcroClip shows, so a list doesn't need the file's contents sniffed. */
 const linuxVideoTypes: Record<string, string> = {
    ".mp4": "video/mp4",
    ".m4v": "video/x-m4v",
@@ -177,7 +162,6 @@ const linuxVideoTypes: Record<string, string> = {
    ".flv": "video/x-flv",
 };
 
-/** `gio mime`'s answer: the default app, then the recommended ones, falling back on every registered one. */
 export function parseGioMime(output: string): { defaultId: string; ids: string[] } {
    let defaultId = "";
    const sections: Record<string, string[]> = {};
@@ -193,7 +177,6 @@ export function parseGioMime(output: string): { defaultId: string; ids: string[]
    return { defaultId, ids };
 }
 
-/** The parts of a desktop entry a menu needs. Null for one that asks not to be shown. */
 export function parseDesktopEntry(text: string): { name: string; icon: string } | null {
    let inEntry = false;
    const values: Record<string, string> = {};
@@ -210,14 +193,12 @@ export function parseDesktopEntry(text: string): { name: string; icon: string } 
    return { name: values["Name"], icon: values["Icon"] ?? "" };
 }
 
-/** Where desktop entries live, most personal first, as the XDG base directory spec orders them. */
 export function linuxDataDirectories(environment: NodeJS.ProcessEnv, home = homedir()): string[] {
    const user = environment["XDG_DATA_HOME"] || posix.join(home, ".local/share");
    const system = (environment["XDG_DATA_DIRS"] || "/usr/local/share:/usr/share").split(":").filter((directory) => isAbsolute(directory));
    return [...new Set([user, ...system, posix.join(home, ".local/share/flatpak/exports/share"), "/var/lib/flatpak/exports/share"])];
 }
 
-/** A desktop id's file. An id like kde-foo.desktop can also live at kde/foo.desktop. */
 export function desktopEntryCandidates(directories: readonly string[], id: string): string[] {
    const nested = id.includes("-") ? [id.replace(/-/g, "/")] : [];
    return directories.flatMap((directory) => [id, ...nested].map((name) => posix.join(directory, "applications", name)));
@@ -274,19 +255,15 @@ export function linuxOpenWith(environment: NodeJS.ProcessEnv = process.env): Ope
       },
       async open(path, app) {
          const file = entries.get(app.id);
-         // gio launches the entry with its own Exec line and file handling. Older systems have gtk-launch.
          if (file && (await launch("gio", ["launch", file, path], clean)) === 0) return;
          if ((await launch("gtk-launch", [app.id.replace(/\.desktop$/, ""), path], clean)) !== 0) throw new Error(`${app.name} couldn't open this file.`);
       },
    };
 }
 
-/**
- * Runs a launcher that starts an app and exits. The app inherits nothing from AcroClip's pipes, which
- * would otherwise keep the launcher's output open for as long as the app runs.
- */
 function launch(file: string, args: string[], environment: NodeJS.ProcessEnv): Promise<number | null> {
    return new Promise((resolve) => {
+      // Ignored stdio keeps the app from holding AcroClip's pipes open.
       const child = spawn(file, args, { env: environment, stdio: "ignore", detached: true });
       // A launcher still running after this long has handed the file over, as far as anyone can tell.
       const timer = setTimeout(() => {

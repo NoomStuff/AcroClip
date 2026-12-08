@@ -67,22 +67,16 @@ export function shortcutConflict(preferences: Pick<Preferences, "shortcut" | "sh
       }
    return null;
 }
-/** The labels of other shortcuts that share this action's binding where both are active. */
 export function shortcutClashes(preferences: Pick<Preferences, "shortcut" | "shortcuts">, id: ShortcutAction, mac: boolean): string[] {
    const item = shortcutRegistry.find((entry) => entry.id === id)!;
    return shortcutRegistry.filter((other) => other.id !== id && clashes(preferences, item, other, mac)).map((other) => other.label);
 }
 export type ShortcutModifier = "Control" | "Command" | "Alt" | "Shift";
 type BindingEvent = Pick<KeyboardEvent, "code" | "key" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey"> & { getModifierState?: (key: string) => boolean };
-/**
- * The binding for a key press. On Windows, Ctrl+Alt is AltGr: when that types a character on the
- * current layout, the browser drops the Ctrl and Alt flags and reports AltGraph instead, so AltGraph
- * counts as both. `held` adds modifiers tracked from their own key presses, for flags the browser dropped.
- */
+// On Windows, AltGr arrives as AltGraph without the Ctrl and Alt flags, so AltGraph counts as both.
 export function eventBinding(event: BindingEvent, held: ReadonlySet<ShortcutModifier> = new Set()): string {
    const altGraph = event.getModifierState?.("AltGraph") ?? false;
    const key = bindingKey(event);
-   // Keys the browser can't name, such as unassigned macro keys, can't be registered.
    if (!key) return "";
    return [
       (event.ctrlKey || altGraph || held.has("Control")) && "Control",
@@ -94,8 +88,7 @@ export function eventBinding(event: BindingEvent, held: ReadonlySet<ShortcutModi
       .filter(Boolean)
       .join("+");
 }
-// Numpad keys while Num Lock is on, named the way Electron registers them. With Num Lock off they
-// act as arrows and Home or End, and bind by that key instead.
+// With Num Lock off, numpad keys act as arrows or Home and End and bind by that key instead.
 const numpadKeys: Record<string, string> = {
    Numpad0: "num0",
    Numpad1: "num1",
@@ -113,7 +106,6 @@ const numpadKeys: Record<string, string> = {
    NumpadMultiply: "nummult",
    NumpadDivide: "numdiv",
 };
-// Browser key names that Electron spells differently.
 const acceleratorKeys: Record<string, string> = {
    " ": "Space",
    "+": "Plus",
@@ -156,20 +148,14 @@ const keyLabels: Record<string, string> = {
    pageup: "Page Up",
    pagedown: "Page Down",
 };
-/** How one key of a binding reads to people, such as Num 4 for num4. */
 export function keyLabel(key: string): string {
    const lower = key.toLowerCase();
    const digit = /^num(\d)$/.exec(lower);
    return digit ? `Num ${digit[1]}` : (keyLabels[lower] ?? key);
 }
-// Keys that neither type nor move the caret. Alone they make fine global shortcuts.
 const standaloneKeys =
    /^(?:F(?:[1-9]|1\d|2[0-4])|num(?:\d|dec|add|sub|mult|div)|Insert|PrintScreen|Scrolllock|Volume(?:Up|Down|Mute)|Media(?:NextTrack|PreviousTrack|Stop|PlayPause))$/i;
-/**
- * Why a global shortcut would get in the way, or null. A global shortcut takes its key from every
- * app, so a key that types or moves the caret needs Ctrl, Alt or the Windows key with it. Shift alone
- * still types, so it doesn't count.
- */
+// A global shortcut takes its key from every app, so a key that types or moves the caret needs Ctrl, Alt or Win. Shift alone does not count.
 export function globalShortcutProblem(value: string): string | null {
    if (!value) return null;
    const parts = value.split("+");
@@ -177,7 +163,6 @@ export function globalShortcutProblem(value: string): string | null {
    if (parts.some((part) => !/^shift$/i.test(part)) || standaloneKeys.test(key)) return null;
    return `${formatBinding(value, false)} alone would block that key in every app. Hold Ctrl or Alt with it, or use F13 to F24.`;
 }
-// US-layout symbols for punctuation keys, by physical position.
 const physicalSymbols: Record<string, string> = {
    Slash: "/",
    Backslash: "\\",
@@ -191,10 +176,7 @@ const physicalSymbols: Record<string, string> = {
    Equal: "=",
    Backquote: "`",
 };
-/**
- * The binding for a punctuation key by its position on a US layout, or null for other keys.
- * On layouts where / needs Shift, the key in the US / position still opens Ctrl+/ shortcuts.
- */
+// On layouts where / needs Shift, the US / key position still opens Ctrl+/ shortcuts.
 export function physicalBinding(event: Pick<KeyboardEvent, "code" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey">): string | null {
    const symbol = physicalSymbols[event.code];
    if (!symbol) return null;
@@ -210,10 +192,7 @@ export function formatBinding(value: string, mac: boolean): string {
       .replace(/Command/g, "Cmd")
       .replaceAll("+", " + ");
 }
-/**
- * Start / stop capture on the clip key with Ctrl, Alt and Shift held, so both shortcuts share one key.
- * A binding the person already set, or one that would clash, stays as it is.
- */
+// Ctrl+Alt+Shift start and stop capture on the clip key; a binding the person set, or one that clashes, stays unchanged.
 export function withToggleShortcut(preferences: Pick<Preferences, "shortcut" | "shortcuts">, mac: boolean): ShortcutBindings {
    const key = preferences.shortcut.split("+").at(-1);
    if (!key || preferences.shortcuts.toggleRecording !== undefined) return preferences.shortcuts;

@@ -30,15 +30,10 @@ export function submenuPosition(
 type Point = { x: number; y: number };
 type Rect = { left: number; right: number; top: number; bottom: number };
 
-/**
- * The region a pointer crosses while heading from a submenu trigger to its panel: a wedge from where it left the
- * trigger to the panel's near edge, plus the panel itself. Staying inside it means the user is still aiming.
- */
 export function submenuAimArea(exit: Point, trigger: Rect, panel: Rect): Point[] {
    const right = panel.left >= (trigger.left + trigger.right) / 2;
    const near = right ? panel.left : panel.right;
    const far = right ? panel.right : panel.left;
-   // A little slack behind the exit point absorbs the pointer's first, slightly crooked step.
    const start = exit.x + (right ? -6 : 6);
    return [
       { x: start, y: exit.y - 4 },

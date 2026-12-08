@@ -18,7 +18,6 @@ export function LibrarySection({
    open: boolean;
    toggle: () => void;
    action: ReactNode;
-   /** Items for the menu that right-clicking the section's title opens. */
    menu: ReactNode;
    children: ReactNode;
 }) {

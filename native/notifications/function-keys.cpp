@@ -95,7 +95,6 @@ std::optional<Names> waylandNames() {
   Session session;
   wl_registry *registry = wl_display_get_registry(display);
   wl_registry_add_listener(registry, &registryEvents, &session);
-  // One round trip each for the seat, its keyboard and the keymap.
   for (int step = 0; step < 3 && wl_display_roundtrip(display) >= 0; step++) {}
   if (session.keyboard) wl_keyboard_destroy(session.keyboard);
   if (session.seat) wl_seat_destroy(session.seat);
@@ -120,7 +119,7 @@ std::optional<Names> sessionNames() {
   if (auto names = waylandNames()) return names;
   return x11Names();
 }
-} // namespace
+}
 
 std::string functionKeyName(int number) {
   const auto names = sessionNames();

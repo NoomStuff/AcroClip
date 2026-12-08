@@ -23,8 +23,7 @@ export async function provisionMedia(): Promise<{ FFMPEG_PATH: string; FFPROBE_P
    const folder = await mkdtemp(resolve("work/media-toolchain-"));
    for (const archive of archives) {
       const path = join(folder, basename(new URL(archive.url).pathname));
-      // curl retries on every error (--retry alone skips mid-transfer protocol
-      // failures like flaky HTTP/2 hosts); the checksum below catches bad data.
+      // --retry alone skips mid-transfer failures like flaky HTTP/2 hosts; the checksum catches bad data.
       execFileSync(
          "curl",
          [

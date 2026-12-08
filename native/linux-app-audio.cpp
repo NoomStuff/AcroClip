@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// PulseAudio supports monitoring a single sink input without moving or muting
-// playback. Private OBS child sources mix verified process streams together.
+// Monitor one sink input, which captures without moving or muting playback.
 #include "linux-app-audio.hpp"
 #include "audio-filters.hpp"
 #include "audio-submix.hpp"
@@ -109,9 +108,7 @@ struct Connection {
       pa_mainloop_free(loop);
   }
   void iterate() {
-    // Wait only when there is no work. Sleeping after every dispatch throttles
-    // small monitor fragments and makes the audio sample clock fall behind.
-    // PulseAudio specifies this timeout in microseconds.
+    // Sleep only when idle: sleeping after every dispatch falls behind the audio clock on small fragments.
     if (pa_mainloop_prepare(loop, 1000) < 0 || pa_mainloop_poll(loop) < 0 ||
         pa_mainloop_dispatch(loop) < 0)
       throw std::runtime_error("Application audio event loop failed");
@@ -131,8 +128,7 @@ struct Connection {
     return done;
   }
 };
-/** The process behind each client. A native PipeWire stream, such as pw-play's,
- * names its process only on its client, not on the stream itself. */
+// PipeWire streams name their process only on the client, not on the stream.
 std::map<uint32_t, uint32_t> clientProcesses(Connection &connection) {
   std::map<uint32_t, uint32_t> result;
   connection.operation(pa_context_get_client_info_list(
@@ -243,9 +239,7 @@ struct MonitoredInput {
           stream,
           [](pa_stream *stream, size_t, void *data) {
             auto *self = static_cast<MonitoredInput *>(data);
-            // A notification can cover several queued fragments. Leaving any
-            // behind makes old audio wait for another notification and forces
-            // repeated clock resets as the backlog grows.
+            // One notification can cover several fragments. Leaving any queued makes old audio wait for the next one.
             while (!self->quit) {
               auto queuedBytes = pa_stream_readable_size(stream);
               if (queuedBytes == size_t(-1))
@@ -256,9 +250,7 @@ struct MonitoredInput {
                 return;
               if (!self->quit &&
                   process(self->pid).started == self->processStarted) {
-                // PulseAudio holes represent elapsed silence, not absent time.
-                // Dropping them compresses this input's clock and shifts later
-                // samples against the other inputs in the OBS mixer.
+                // PulseAudio holes are elapsed silence. Dropping them shifts later samples against other inputs.
                 std::vector<float> silence;
                 if (!frames) {
                   silence.resize(bytes / sizeof(float), 0.f);
@@ -275,10 +267,7 @@ struct MonitoredInput {
                 auto queuedFrames = queuedBytes / (sizeof(float) * 2);
                 auto arrival = os_gettime_ns() -
                                uint64_t(queuedFrames) * 1000000000ULL / 48000;
-                // Arrival callbacks can jitter by milliseconds. Recomputing each
-                // packet's clock from arrival would cut samples when OBS mixes
-                // several inputs. Keep a continuous sample clock, resynchronizing
-                // only after an actual interruption.
+                // Keep a continuous sample clock: arrival jitter would cut samples when OBS mixes inputs.
                 if (!self->nextTimestamp ||
                     std::abs(int64_t(arrival) - int64_t(self->nextTimestamp)) >
                         200000000) {
@@ -306,8 +295,7 @@ struct MonitoredInput {
       buffer.prebuf = uint32_t(-1);
       buffer.minreq = uint32_t(-1);
       buffer.fragsize = 480 * sizeof(float) * 2;
-      // Set the input before connect_record. Never connect an unrestricted
-      // monitor, including on errors or reconnection.
+      // Set the input before connect_record, so an unrestricted monitor is never connected.
       if (pa_stream_set_monitor_stream(stream, index) < 0 ||
           pa_stream_connect_record(stream, monitor.c_str(), &buffer,
                                    pa_stream_flags_t(PA_STREAM_ADJUST_LATENCY |
@@ -341,7 +329,7 @@ bool inputEnded(obs_source_t *source) {
   auto found = liveInputs.find(source);
   return found == liveInputs.end() || found->second->ended;
 }
-} // namespace
+}
 struct ApplicationAudio {
   uint32_t pid;
   const std::string device;
@@ -537,7 +525,6 @@ struct ApplicationAudio {
                 "Application audio input could not be opened");
           }
           obs_source_set_audio_mixers(source, mixers);
-          // Filter before the stream joins the mix.
           const auto filtered = filterSource(source, 0);
           auto *item = obs_scene_add(scene, source);
           children.emplace(input.index, Child{input, source, item, filtered});

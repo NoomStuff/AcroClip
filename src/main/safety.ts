@@ -3,7 +3,6 @@ import { extname, join } from "node:path";
 import type { Preferences } from "../shared/types";
 import { previewFilename, safeFileStem } from "../shared/filename";
 
-/** `applicationFolder` is the folder this application's clips already use, when clips are grouped by application. */
 export function recordingDestination(
    preferences: Preferences,
    source: string,
@@ -80,7 +79,7 @@ export function isValidShortcut(value: string): boolean {
 }
 export function recordingSourceLabel(preferences: Preferences, sources: Array<{ id: string; name: string; picker?: string }>): string {
    const source = sources.find((item) => item.id === preferences.sourceId);
-   // What the desktop's picker shares has no name of its own, only what its row offers to do.
+   // The desktop picker shares no name, only the actions its row offers.
    const saved = source?.picker ? (preferences.sourceKind === "app" ? "Shared window" : "Screen") : source?.name;
    if (saved) return saved;
    if (preferences.sourceKind === "screen") return "Screen";

@@ -3,11 +3,7 @@ import type { ReactNode } from "react";
 import { TriangleAlert } from "lucide-react";
 import { Button, Empty } from "./ui";
 
-/**
- * Keeps a page's render error inside that page. Without it React unmounts the whole window and
- * leaves it blank, while capture keeps running behind it. The error still reaches the app log
- * through the root's `onCaughtError`.
- */
+// Without this boundary, a render error unmounts the whole window while capture keeps running.
 export class PageBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
    override state = { failed: false };
 

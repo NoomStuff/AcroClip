@@ -5,7 +5,7 @@ const items = '[role="option"], [role="menuitem"], [role="menuitemradio"], [role
 
 type Box = { x: number; y: number; width: number; height: number; instant: boolean };
 
-// Layout offsets ignore transforms, so the menu's open animation cannot skew the measurement.
+// Use offset measurements, which ignore transforms, so the open animation cannot skew them.
 function measure(container: HTMLElement, item: HTMLElement): Omit<Box, "instant"> | null {
    let x = 0,
       y = 0,
@@ -18,7 +18,6 @@ function measure(container: HTMLElement, item: HTMLElement): Omit<Box, "instant"
    return node === container ? { x, y, width: item.offsetWidth, height: item.offsetHeight } : null;
 }
 
-/** One highlight glides between a menu's items instead of each item lighting up on its own. */
 export function useMenuHighlight() {
    const [box, setBox] = useState<Box | null>(null);
    const target = useRef<{ container: HTMLElement; item: HTMLElement } | null>(null);
@@ -49,7 +48,6 @@ export function useMenuHighlight() {
       onPointerOver: (event: PointerEvent<HTMLElement>) => point(event.currentTarget, event.target),
       onFocus: (event: FocusEvent<HTMLElement>) => point(event.currentTarget, event.target),
       onPointerLeave: (event: PointerEvent<HTMLElement>) => {
-         // Keyboard users keep the highlight on the focused item when the pointer wanders off.
          if (!event.currentTarget.contains(document.activeElement) || !document.documentElement.hasAttribute("data-keyboard")) setBox(null);
       },
    };

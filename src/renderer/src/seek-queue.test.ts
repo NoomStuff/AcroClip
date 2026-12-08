@@ -1,7 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { SeekQueue } from "./seek-queue";
 
-// The parts of a video element a seek touches: setting currentTime starts a seek that "seeked" ends.
 class FakeVideo extends EventTarget {
    readyState = 4;
    seeking = false;

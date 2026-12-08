@@ -4,7 +4,6 @@ import type { LibraryGrouping } from "./library-groups";
 import { groupingOptions, sortFields, viewSummary } from "./library-view";
 import { Menu, MenuRadioGroup, MenuRadioItem } from "./ui";
 
-/** Sorting and grouping share one compact control. The group headers show the grouping. */
 export function LibraryViewMenu({
    sort,
    grouping,
@@ -22,7 +21,6 @@ export function LibraryViewMenu({
       <Menu label="Sort and group" title={viewSummary(sort, grouping)} className="library-view-menu" trigger={<Direction size={17} />}>
          <MenuRadioGroup label="Sort by">
             {sortFields.map(({ value, label, icon: Icon }) => (
-               // Choosing a field starts in its natural direction.
                <MenuRadioItem
                   key={value}
                   checked={sort.field === value}

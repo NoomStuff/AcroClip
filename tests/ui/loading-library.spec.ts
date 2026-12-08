@@ -56,7 +56,6 @@ test("cached loading states, enumeration retry, and interrupted library movement
          app.evaluate((_electron, snapshot) => {
             (globalThis as typeof globalThis & { publishFixture?: (snapshot: unknown) => void }).publishFixture?.(snapshot);
          }, value);
-      // Wide enough for all six clips to sit in the mounted rows, whatever the runner's screen.
       await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1380, 900));
       await page.getByRole("button", { name: "Library", exact: true }).click();
       await expect(page.locator(".clip-card")).toHaveCount(6);
@@ -85,7 +84,6 @@ test("cached loading states, enumeration retry, and interrupted library movement
          collectionStatus: { root: collection, phase: "loading", discovery: { videos: 114, byFolder: { "": 114 }, complete: true } },
       });
       await expect(page.getByLabel("Opening collection")).toBeVisible();
-      // The skeleton shows a screenful of the 114 clips on their way.
       await expect(page.locator(".clip-placeholder").first()).toBeVisible();
       expect(await page.locator(".clip-placeholder").count()).toBeLessThan(114);
       await expect(page.getByText(/Loaded 0 of 114 clips/)).toBeVisible();
@@ -107,10 +105,8 @@ test("cached loading states, enumeration retry, and interrupted library movement
       await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1380, 900));
       await send({ ...actual, collectionStatus: { root: collection, phase: "loading", discovery: { videos: 114, byFolder: { "": 114 }, complete: true } } });
       await expect(page.locator(".clip-card")).toHaveCount(6);
-      // Placeholders hold the place of the other 108, as far as the mounted rows reach.
       await expect(page.locator(".clip-placeholder").first()).toBeVisible();
       expect(await page.locator(".clip-placeholder").count()).toBeLessThan(108);
-      // The scrollbar still spans all 114: the last row sits far below the viewport.
       expect(await page.locator(".library-scroll").evaluate((node) => node.scrollHeight)).toBeGreaterThan(114 * 60);
       await expect(page.getByText(/Loaded 6 of 114 clips/)).toBeVisible();
       const contentBounds = await page.locator(".library-content").boundingBox();

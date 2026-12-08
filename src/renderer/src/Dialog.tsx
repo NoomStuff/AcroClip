@@ -16,10 +16,8 @@ export interface DialogRequest {
    title: string;
    detail?: string;
    confirm: string;
-   /** The label of the button that backs out. */
    cancel?: string;
    initial?: string;
-   /** Tickboxes under the detail. The answer is the ticked IDs, and confirming needs one. */
    choices?: DialogChoice[];
    danger?: boolean;
    resolve: (value: DialogAnswer) => void;
@@ -121,7 +119,6 @@ export function DialogPanel({
    label?: string;
    closeLabel?: string;
    initialFocus?: string;
-   // The panel shows its own heading; the title still names the dialog.
    titleHidden?: boolean;
 }) {
    const card = useRef<HTMLDivElement>(null),
@@ -135,8 +132,7 @@ export function DialogPanel({
          if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
          const snapshot = node.cloneNode(true) as HTMLDivElement;
          const parent = node.parentElement;
-         // Strict Mode replays effects without removing the panel. Only animate
-         // an actual removal, including closes initiated by the parent.
+         // Strict Mode replays effects without removing the panel, so only animate real removals.
          queueMicrotask(() => {
             if (node.isConnected || !parent?.isConnected) return;
             snapshot.inert = true;
@@ -151,7 +147,6 @@ export function DialogPanel({
             }
             parent.append(snapshot);
             const easing = getComputedStyle(snapshot).getPropertyValue("--ease").trim() || "ease";
-            // The page fades back while the card drops away slightly, mirroring how it opened.
             const animation = snapshot.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 140, easing, fill: "forwards" });
             const card = snapshot.querySelector<HTMLElement>(".dialog");
             if (card) card.style.animation = "none";
@@ -217,7 +212,6 @@ export function DialogPanel({
             </h2>
             {children}
          </div>
-         {/* The whole backdrop is the dialog, so the close button can sit outside the card, clear of a panel's own header. */}
          <IconButton label={closeLabel ?? `Close ${title.toLowerCase()}`} className="dialog-close" onClick={close}>
             <X size={18} />
          </IconButton>

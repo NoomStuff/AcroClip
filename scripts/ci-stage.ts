@@ -44,8 +44,6 @@ export async function snapshot(target: Target, directory: string): Promise<void>
    if ((await readdir(directory)).length) throw new Error("Snapshot directory must be empty.");
    for (const group of ["out", "resources", "build"]) await cp(group, path.join(directory, group), { recursive: true, verbatimSymlinks: true });
    await mkdir(path.join(directory, "release"));
-   // The source-bound ZIP/AppImage is sufficient on Unix. Windows installer
-   // verification also compares the complete unpacked payload.
    for (const entry of await readdir("release", { withFileTypes: true })) {
       if ((entry.isFile() && /^(AcroClip-|latest)/.test(entry.name)) || (target === "win-x64" && entry.name === "win-unpacked"))
          await cp(path.join("release", entry.name), path.join(directory, "release", entry.name), { recursive: true, verbatimSymlinks: true });
@@ -53,8 +51,7 @@ export async function snapshot(target: Target, directory: string): Promise<void>
    const source = await sourcePacket(target);
    await mkdir(path.join(directory, "work"));
    for (const name of [source, `${source}.json`]) await copyFile(path.join("work", name), path.join(directory, "work", name));
-   // This inventory records the actual files tests must leave unchanged, not
-   // just the transport tar. Tests consume these paths after restoration.
+   // Inventory the unpacked files tests must not change, not just the transport tar.
    const inputs = (
       await Promise.all(
          ["release", "work", "resources", "out", "build"].map(async (group) =>

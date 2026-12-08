@@ -9,7 +9,6 @@ interface Row<T> {
    exiting: boolean;
 }
 
-// Retain disappearing rows for their exit, and translate rows without scaling text.
 export function MotionList<T extends { id: string }>({
    items: sourceItems,
    children,
@@ -25,7 +24,6 @@ export function MotionList<T extends { id: string }>({
    onReorder?: ReorderItems | undefined;
    visible?: boolean;
    followContentSize?: boolean;
-   /** "x" lays the items out side by side and reorders them left to right. */
    axis?: ListAxis;
 }) {
    const reorder = useListReorder(sourceItems, identity, onReorder, axis);
@@ -68,8 +66,7 @@ export function MotionList<T extends { id: string }>({
             resetLayout();
             return;
          }
-         // Nested lists and folds change row positions without changing this
-         // list's items. Keep their settled geometry as the next baseline.
+         // Nested lists move rows without changing this list, so keep their settled geometry as the baseline.
          const baseline = new Map<string, number>();
          let height = 0;
          for (const row of list.querySelectorAll<HTMLElement>(":scope > .motion-list-item:not([data-exiting])")) {
@@ -158,8 +155,7 @@ export function MotionList<T extends { id: string }>({
          delete row.dataset["exitStarted"];
          const top = along.offset(row);
          next.set(key, top);
-         // Nested sections follow their children's changing height directly.
-         // A second FLIP here would chase that resize with another animation.
+         // No FLIP here: a second animation would chase the child's height change.
          if (reduce || reset || !initialized.current || !layoutVisible.current || (followContentSize && !reordered)) continue;
          const start = previous;
          const delta = start === undefined ? 0 : start - top + offset;

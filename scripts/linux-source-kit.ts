@@ -8,7 +8,6 @@ import { readControlledLinuxBuild } from "./controlled-media-linux";
 
 const fileSchema = z.object({ path: z.string().min(1), sha256: z.string().regex(/^[a-f\d]{64}$/), size: z.number().int().nonnegative() });
 type FileRecord = z.infer<typeof fileSchema>;
-/** The static-runtime toolset injects six Ubuntu libraries, each with one soname link. */
 export const appImageLibraryCount = 6;
 const sourceSchema = fileSchema.extend({ url: z.string().optional() });
 const packageSchema = z.object({
@@ -80,7 +79,6 @@ const kitSchema = z.object({
    }),
 });
 
-/** What the toolset puts in the AppImage: its runtime prefix, and usr/lib's library files and soname links. */
 function toolsetInventory(toolset: z.infer<typeof toolsetSchema>): LinuxSourceKit["appimage"] {
    return {
       runtime: toolset.runtime,
@@ -170,7 +168,6 @@ export async function collectLinuxSourceFiles(
    }
    for (const file of native.commonLicenses) await record(file.path, file.sha256);
    for (const module of native.controlledModules) for (const file of module.files) await record(file.path, file.sha256);
-   // Preserve the exact public build/publication records, including historical package inputs.
    for (const file of await inventory(path.join(directory, "history"), "history")) await record(file.path, file.sha256);
    const review = JSON.parse(await readFile(path.join(directory, "static-input-verification.json"), "utf8")) as {
       staticInputs: { path: string; sha256: string }[];
@@ -222,7 +219,7 @@ export async function collectLinuxSourceFiles(
       await copyFile(packetPath(buildDirectory, file.path), destination);
       await record(relative, file.sha256);
    }
-   // Runtime notices are a separate inventory. Keep complete texts in the source asset too.
+   // Runtime notices are a separate inventory; complete texts also go in the source asset.
    const notices = noticeDirectory;
    for (const file of await inventory(notices)) {
       const relative = `runtime-notices/${file.path}`;

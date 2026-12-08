@@ -4,13 +4,7 @@ import { useVideoReveal } from "./useVideoReveal";
 
 type PreviewStatus = "idle" | "connecting" | "live" | "error";
 
-/**
- * Live preview of the capture source on the Capture page.
- *
- * Most sessions open a screen share of their own (getDisplayMedia). With `fromRecorder`, the
- * recorder sends small frames of what it is already capturing instead, so a Wayland session
- * never opens a second portal picker or PipeWire stream. Those frames draw to `canvas`.
- */
+// The recorder's frames replace getDisplayMedia on Wayland, so no second portal picker opens.
 export function useSourcePreview(sourceId: string | undefined, visible: boolean, nativeScreen = false, scope = "", identity = "", fromRecorder = false) {
    const video = useRef<HTMLVideoElement>(null);
    const canvas = useRef<HTMLCanvasElement>(null);

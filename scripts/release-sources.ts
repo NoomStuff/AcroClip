@@ -9,9 +9,7 @@ import type { ControlledMediaBuild } from "./controlled-media";
 import { githubSourceApi } from "./github-source-api";
 import { collectWasapiPacket, exactWasapiException, validateWasapiPacket, wasapiRecordSchema, type WasapiRecord } from "./windows-wasapi-source";
 
-// Windows schannel fails outright when a certificate revocation server is
-// unreachable, which has blocked upstream archive hosts. Best effort still
-// rejects revoked certificates, and every archive is checked against its digest.
+// Windows schannel fails when a revocation server is unreachable, so revocation checks are best effort.
 const curlPlatformOptions = process.platform === "win32" ? ["--ssl-revoke-best-effort"] : [];
 
 interface SourcePin {
@@ -82,8 +80,7 @@ export interface SourceKit {
    controlledWasapi?: WasapiRecord;
 }
 
-// Immutable commits, resolved from upstream release tags. These collect known
-// sources. They do not establish correspondence for every linked dependency.
+// These pins cover known sources only, not correspondence for every linked dependency.
 export const sourcePins: SourcePin[] = [
    { name: "obs-studio", repository: "obsproject/obs-studio", commit: "ba2f32bdf791005443988a4955e963663e16b1ed" },
    { name: "obs-deps-recipes", repository: "obsproject/obs-deps", commit: "8683107a02300923abe4f293920f4b5edc8cb624" },
@@ -93,7 +90,6 @@ export const sourcePins: SourcePin[] = [
    { name: "btbn-build-recipes", repository: "BtbN/FFmpeg-Builds", commit: "6c9aec5fc9a72ec3abedd1fa84db141fa18cf52b" },
    { name: "ffmpeg-btbn-core", repository: "FFmpeg/FFmpeg", commit: "29e619e767cde9045a75c29bc9a8278ae7b3a98b" },
    { name: "json", repository: "nlohmann/json", commit: "55f93686c01528224f448c19128836e7df245f72" },
-   // Gitlink from the MbedTLS source used by OBS's SRT dependency.
    { name: "obs-mbedtls-framework", repository: "Mbed-TLS/mbedtls-framework", commit: "2a3e2c5ea053c14b745dbdf41f609b1edc6a72fa" },
 ];
 
@@ -109,7 +105,6 @@ export async function validateRecorderBuild(parsed: RecorderBuildProvenance, sta
    const inputs = ["native/recorder.cpp", "native/clip-writer.cpp", "native/clip-writer.hpp", "native/CMakeLists.txt", "scripts/build-native.ts"];
    if (existsSync(path.join(project, "native/clip-timing.hpp")) || parsed.sourceHashes?.["native/clip-timing.hpp"])
       inputs.push("native/clip-timing.hpp", "native/clip-timing-test.cpp");
-   // The clip writer includes this header since clips carry their own tag.
    if (existsSync(path.join(project, "native/clip-tags.hpp")) || parsed.sourceHashes?.["native/clip-tags.hpp"]) inputs.push("native/clip-tags.hpp");
    if (staged.some((file) => file.path === "recorder/acroclip-notifier.exe") || parsed.sourceHashes?.["native/notifications/windows.cpp"]) {
       ownBinaries.push("acroclip-notifier.exe");
@@ -178,8 +173,7 @@ async function collectSource(pin: SourcePin, destination: string): Promise<Sourc
    const name = `${pin.name}-${pin.commit}.tar.gz`;
    const file = path.join(destination, name);
    const url = `https://codeload.github.com/${pin.repository}/tar.gz/${pin.commit}`;
-   // Codeload archives address the immutable commit. Record the downloaded digest
-   // rather than pretending we have an independently published archive checksum.
+   // Codeload has no published archive checksum, so the downloaded digest is recorded instead.
    if (!existsSync(file)) {
       const temporary = `${file}.download`;
       run(process.platform === "win32" ? "curl.exe" : "curl", [
@@ -204,8 +198,7 @@ async function collectSource(pin: SourcePin, destination: string): Promise<Sourc
    const licenses: HashedFile[] = [];
    const licenseDirectory = path.join(destination, "licenses", pin.name);
    await mkdir(licenseDirectory, { recursive: true });
-   // Keep each license's source path. A basename-only copy loses attribution when
-   // repositories contain several vendored libraries with separate license files.
+   // Keep each license's path: basenames collide across vendored libraries and lose attribution.
    for (const member of members.filter((member) => /\/(?:COPYING(?:\.[^/]*)?|LICENSE(?:\.[^/]*)?|UNLICENSE)$/i.test(member))) {
       const content = run("tar", ["-xOzf", file, member]);
       const relative = member.substring(member.indexOf("/") + 1);
@@ -243,7 +236,7 @@ function recipeRefs(source: SourceArchive, directory: string): DependencyRecipeR
    });
 }
 
-/** Read dependency declarations as data. Never execute an upstream shell recipe. */
+// Dependency declarations are parsed as data, never executed as an upstream shell recipe.
 export function dependencyClosure(refs: DependencyRecipeRef[], enabled: Set<string>): DependencyRecipeRef[] {
    const selected = new Set<DependencyRecipeRef>();
    const aliases = (ref: DependencyRecipeRef) => [
@@ -256,7 +249,6 @@ export function dependencyClosure(refs: DependencyRecipeRef[], enabled: Set<stri
    const add = (ref: DependencyRecipeRef) => {
       if (selected.has(ref)) return;
       selected.add(ref);
-      // A directory groups a library and its private build prerequisites.
       const parent = path.posix.dirname(ref.recipe);
       if (/\/scripts\.d\/[^/]+$/.test(parent)) for (const sibling of refs) if (path.posix.dirname(sibling.recipe) === parent) add(sibling);
       for (const dependency of ref.dependsOn ?? []) {
@@ -266,8 +258,7 @@ export function dependencyClosure(refs: DependencyRecipeRef[], enabled: Set<stri
    };
    for (const ref of refs) {
       if (ref.provider === "BtbN/FFmpeg-Builds" && ref.enabledFlags.some((flag) => enabled.has(flag))) add(ref);
-      // OBS's FFmpeg recipe set is deliberately small. Include its source inputs
-      // and libraries linked into the staged runtime, excluding generic tools.
+      // Include OBS FFmpeg's source inputs and linked libraries, excluding generic tools.
       if (
          ref.provider === "obsproject/obs-deps" &&
          ((/\/deps\.ffmpeg\//.test(ref.recipe) && !/gas-preprocessor/.test(ref.recipe)) || /\/deps\.windows\/30-curl\.ps1$/.test(ref.recipe))
@@ -341,15 +332,12 @@ async function exportRepository(ref: DependencyRecipeRef, file: string, director
    if (/^[a-f\d]{7,40}$/i.test(ref.revision) && !commit.startsWith(ref.revision)) throw new Error("Fetched Git commit differs from recipe pin.");
    const subset: string[] = [];
    if (uri.pathname === "/GPUOpen-LibrariesAndSDKs/AMF.git") {
-      // The recipe installs headers only. Exclude SDK sample executables and
-      // media assets, which are not source used to build this FFmpeg binary.
+      // Headers-only recipe: exclude SDK samples and media assets, which aren't built into FFmpeg.
       subset.push("amf/public/include");
       const names = (await runAsync("git", ["-C", git, "ls-tree", "--name-only", commit])).trim().split(/\r?\n/);
       subset.push(...names.filter((name) => /^licen[cs]e|^copying/i.test(name)));
    }
-   // Text conversion and the archive prefix are part of the captured input.
-   // Gzip compression itself may differ between Git builds, so controlled inputs
-   // also pin the complete uncompressed tar below.
+   // Gzip output varies between Git builds, so controlled inputs also pin the uncompressed tar.
    await runAsync(
       "git",
       [
@@ -442,9 +430,7 @@ export async function collectDependency(
          ]);
          await rename(temporary, file);
       } catch (error) {
-         // An upstream host can be down at release time. The last published source
-         // packet holds the same archive under the same name, and it still has to
-         // pass the pinned digest and commit checks below.
+         // If the upstream host is down, the last published packet's archive must still pass the pinned digest and commit checks.
          const recovered = process.env["ACROCLIP_RECOVERED_SOURCES"] ? path.join(process.env["ACROCLIP_RECOVERED_SOURCES"], "dependencies", name) : "";
          if (recovered && existsSync(recovered)) {
             console.warn(`Archive download failed for ${ref.uri}. Using the copy from the last published source packet.`);
@@ -513,8 +499,6 @@ async function collectDependencies(kit: SourceKit, directory: string, project: s
    kit.dependencySources = retry ? (kit.dependencySources ?? []) : [];
    kit.dependencyFailures = [];
    let cursor = 0;
-   // Four independent network downloads keep this bounded and avoid a large
-   // sequential wait when one upstream archive host is unavailable.
    await Promise.all(
       Array.from({ length: 4 }, async () => {
          while (cursor < selected.length) {
@@ -577,8 +561,7 @@ export async function collectControlledInputs(kit: SourceKit, directory: string)
       if (!source) {
          const ref = kit.dependencyRecipeRefs?.find((item) => item.uri === input.origin && item.revision === input.commit);
          if (!ref) throw new Error(`Controlled input is absent from pinned recipes: ${input.origin}`);
-         // Reproduce each captured tar's prefix and text conversion. HTTP archive
-         // access differs between hosts, so these inputs always use Git exports.
+         // HTTP archives differ by host, so controlled inputs always come from Git exports.
          source = await collectDependency(ref, kit, directory, !!input.archiveOptions, input.archiveOptions);
          kit.dependencySources.push(source);
       }
@@ -662,9 +645,7 @@ export async function collectKit(project: string, destination: string, downloadS
    let previous: SourceKit | undefined;
    try {
       previous = JSON.parse(await readFile(path.join(destination, "manifest.json"), "utf8")) as SourceKit;
-   } catch {
-      /* A fresh kit does not require an earlier manifest. */
-   }
+   } catch {}
    const staged = await releaseInventory(project);
    const sources: SourceArchive[] = [];
    const blockers: string[] = [];
@@ -776,8 +757,7 @@ export async function collectKit(project: string, destination: string, downloadS
       for (const name of external) if (staged.some((file) => file.path === `recorder/${name}`)) requiredEvidence.push(`obs-runtime:${name}`);
       if (staged.some((file) => /recorder\/avcodec-\d+\.dll$/.test(file.path))) requiredEvidence.push("obs-ffmpeg-core-and-enabled-dependencies");
    }
-   // The static FFmpeg executable contains these enabled external libraries.
-   // Record each separately rather than assuming the core source covers them.
+   // Record linked libraries separately; the core FFmpeg source does not cover them.
    requiredEvidence.push("ffmpeg-core-build-config");
    const internalOrSystem = new Set([
       "gpl",
@@ -802,9 +782,7 @@ export async function collectKit(project: string, destination: string, downloadS
    let evidence: DependencyEvidence | undefined;
    try {
       evidence = JSON.parse(await readFile(path.join(destination, "dependency-evidence.json"), "utf8")) as DependencyEvidence;
-   } catch {
-      /* The missing per-component records remain explicit release blockers. */
-   }
+   } catch {}
    const kit: SourceKit = {
       version: 1,
       createdAt: new Date().toISOString(),
@@ -823,9 +801,7 @@ export async function collectKit(project: string, destination: string, downloadS
          .filter((source) => source.repository === "BtbN/FFmpeg-Builds" || source.repository === "obsproject/obs-deps")
          .flatMap((source) => recipeRefs(source, destination)),
    };
-   // Refreshing staging must not erase already collected immutable source records.
-   // Their recipe paths include the pinned recipe commit; drop records only when
-   // that pinned input actually changes, and validate every retained archive.
+   // Refreshing staging keeps immutable source records unless their pinned recipe input changes.
    if (previous?.dependencySources)
       kit.dependencySources = previous.dependencySources.filter((source) => kit.dependencyRecipeRefs?.some((ref) => source.recipe === ref.recipe));
    if (previous?.dependencyFailures)
@@ -851,7 +827,6 @@ if (import.meta.main) {
    if (!check && process.argv.includes("--controlled-inputs")) await collectControlledInputs(kit, destination);
    console.log(`Source kit: ${destination}\n${kit.staged.length} staged files, ${kit.sources.length} source archives.`);
    for (const blocker of kit.blockers) console.error(`Blocked: ${blocker}`);
-   // This flag only controls archival job exit status. Publication still needs
-   // complete hashed evidence and a review of its actual source correspondence.
+   // Exit status only gates archival; publication still needs complete evidence and review.
    if ((check || !process.argv.includes("--collect-only")) && kit.blockers.length) process.exitCode = 1;
 }

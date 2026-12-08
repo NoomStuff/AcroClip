@@ -1,4 +1,3 @@
-/* A dark slot like the other row controls. Listening fills it with the accent instead of drawing a ring. */
 .shortcut-input {
    border-radius: 16px;
    corner-shape: squircle;
@@ -95,7 +94,6 @@
    }
 }
 
-/* A clash tints the field red and gives it a short shake when it appears. */
 .shortcut-input[data-clash]:not(.editing) {
    color: var(--red);
    background: #ef85851c;

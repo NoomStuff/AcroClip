@@ -6,18 +6,14 @@ import type { AvailableUpdate, UpdateState, UpdateStatus } from "../shared/types
 import { openExternal } from "./launch-environment";
 import { fetchAvailableUpdate, isNewerVersion, UpdateManager } from "./update-manager";
 
-/** Automatic checks run at most this often; manual checks always run. */
 export const BACKGROUND_CHECK_INTERVAL = 4 * 60 * 60 * 1000;
 const installRecordSchema = z.object({ fromVersion: z.string(), targetVersion: z.string(), startedAt: z.number() });
 
 export interface InstallHooks {
-   /** Finishes work and releases the app for the installer. false keeps the app open. */
    prepare: (progress: (message: string) => void) => Promise<boolean>;
-   /** Restores the app when the installer could not start. */
    recover: () => void;
 }
 
-// One state snapshot serves Settings and the titlebar, including events received while hidden.
 export class Updates {
    state: UpdateState = { state: "idle", version: "", progress: 0, message: "" };
    private available: AvailableUpdate | null = null;
@@ -133,7 +129,6 @@ export class Updates {
          fail(error instanceof Error ? error.message : "Couldn't install the update. Download it from the release page.");
       }
    }
-   /** Reports an install the previous session started that did not change the version. */
    async reviewPreviousInstall(): Promise<string | null> {
       const text = await readFile(this.recordPath, "utf8").catch(() => null);
       if (text === null) return null;

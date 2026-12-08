@@ -39,7 +39,6 @@ function source(overrides: Partial<TrimSource> = {}, codec = "h264"): TrimSource
       ...overrides,
    };
 }
-// A recorder clip: 30 fps, a keyframe every second, decoded in display order.
 function packets(seconds = 10, keyEvery = 30): PacketPoint[] {
    return Array.from({ length: seconds * 30 }, (_, frame) => ({ time: frame / 30, dts: frame / 30, key: frame % keyEvery === 0, duration: 1 / 30 }));
 }
@@ -56,13 +55,12 @@ describe("trim planning", () => {
          [7, 7.5, true],
       ]);
       expect(result.encodedSeconds).toBeCloseTo(1);
-      // Reading starts before the keyframe each span depends on.
       expect(result.spans[0]!.readStart).toBe(1);
       expect(result.copiedChecks).toEqual(expect.arrayContaining([3, 7 - 1 / 30]));
       expect(result.encodedChecks).toEqual(expect.arrayContaining([2.5, 7]));
    });
    it("treats an end a moment past the probed length as the clip's end", () => {
-      // Chromium can report a few frames more than ffprobe, and the end handle starts at its length.
+      // Chromium can report a few frames more than ffprobe.
       const result = plan(3, 10.04);
       expect(result.kind === "cut" && result.spans.map(({ start, end, encode }) => [start, end, encode])).toEqual([[3, 10, false]]);
    });
@@ -78,7 +76,6 @@ describe("trim planning", () => {
             const lag = frame === 0 ? 0 : frame % 3 === 0 ? -2 / 30 : 1 / 30;
             reordered.push({ time, dts: time + lag - 1 / 30, key: frame === 0, duration: 1 / 30 });
          }
-      // The frame just before the keyframe at 7 is decoded after it, so copying ends before that frame.
       reordered.find((packet) => Math.abs(packet.time - (7 - 1 / 30)) < 1e-9)!.dts = 7.01;
       const result = plan(2.5, 7.5, source(), reordered);
       expect(result.kind).toBe("cut");

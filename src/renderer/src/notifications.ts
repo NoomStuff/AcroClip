@@ -1,22 +1,17 @@
 import { useEffect, useSyncExternalStore } from "react";
 
-/** Most severe first. The status bar orders and colors chips by this. */
 const notificationTones = ["error", "warning", "success"] as const;
 export type NotificationTone = (typeof notificationTones)[number];
 
-/** `toast` while it counts down in the bottom-right stack, `chip` once it lives in the status bar. */
 type NotificationPhase = "toast" | "chip";
 
 export interface NotificationEntry {
    id: number;
-   /** Set by the producer so it can replace or clear the entry later. */
    key: string | null;
-   /** Conditions stay until the producer clears them, and toast only once. */
    condition: boolean;
    title: string;
    detail: string;
    tone: NotificationTone;
-   /** Chipped entries stay in the status bar after the toast hides; the rest disappear. */
    chip: boolean;
    createdAt: number;
    phase: NotificationPhase;
@@ -26,34 +21,25 @@ export interface NotificationInput {
    message: string;
    detail?: string;
    tone?: NotificationTone;
-   /** Keep the entry as a status-bar chip once its toast ends. */
    chip?: boolean;
-   /** Skip the toast and land straight in the status bar, for messages already shown elsewhere. */
    toast?: boolean;
-   /** A keyed notification replaces the previous one with the same key and can be cleared by it. */
    key?: string;
-   /** Remove the chip after this long. Errors stay until dismissed unless this is set. */
    chipFor?: number;
 }
 
 interface NotificationState {
    entries: NotificationEntry[];
-   /** A chipped entry reopened as a pinned toast. */
    open: number | null;
 }
 
 const MAX_ENTRIES = 20;
-/** How long chips last when the producer gives no `chipFor`. */
 const CHIP_LIFETIME: Record<NotificationTone, number | null> = { error: null, warning: 5 * 60_000, success: 30_000 };
 
 let state: NotificationState = { entries: [], open: null };
 const listeners = new Set<() => void>();
 let nextId = 1;
-/** Conditions the user dismissed, by key, so the same message does not return. */
 const dismissedConditions = new Map<string, string>();
-/** The raw message each active condition was raised with. */
 const conditionMessages = new Map<string, string>();
-/** Chip lifetimes, by entry id; they start once the entry becomes a chip. */
 const lifetimes = new Map<number, number>();
 const timers = new Map<number, ReturnType<typeof setTimeout>>();
 
@@ -62,7 +48,6 @@ function commit(next: NotificationState) {
    for (const listener of listeners) listener();
 }
 
-/** First sentence as the title, the rest as detail. */
 export function splitMessage(message: string): { title: string; detail: string } {
    const text = message.trim();
    const match = /^(.+?[.!?])\s+(\S[\s\S]*)$/.exec(text);
@@ -92,7 +77,6 @@ function create(input: NotificationInput, condition: boolean): NotificationEntry
 
 const same = (a: NotificationEntry, b: NotificationEntry) => a.title === b.title && a.detail === b.detail;
 
-/** Starts or stops chip timers to match the entries. */
 function schedule() {
    for (const [id, timer] of timers)
       if (!state.entries.some((entry) => entry.id === id && entry.phase === "chip")) {
@@ -112,7 +96,6 @@ function schedule() {
 
 function expireChip(id: number) {
    timers.delete(id);
-   // An open message waits until it is closed.
    if (state.open === id) {
       timers.set(
          id,
@@ -132,19 +115,15 @@ function update(entries: NotificationEntry[]) {
 export function notify(input: NotificationInput): void {
    const entry = create(input, false);
    if (!entry) return;
-   // An active condition already says this; don't repeat it.
    if (state.entries.some((item) => item.condition && same(item, entry))) return;
-   // A repeat, or a newer message under the same key, replaces the old one.
    update([entry, ...state.entries.filter((item) => item.condition || (entry.key ? item.key !== entry.key : !same(item, entry)))]);
 }
 
-/** Remove a keyed notification or condition once it no longer applies. */
 export function clearNotification(key: string): void {
    const entries = state.entries.filter((item) => item.key !== key);
    if (entries.length !== state.entries.length) update(entries);
 }
 
-/** Show, update or clear a condition. It toasts once, then stays as a chip until cleared. */
 export function setCondition(key: string, input: NotificationInput | null): void {
    const current = state.entries.find((item) => item.condition && item.key === key);
    if (!input || !input.message.trim()) {
@@ -160,11 +139,9 @@ export function setCondition(key: string, input: NotificationInput | null): void
    if (!entry) return;
    if (current) {
       if (same(current, entry) && current.tone === entry.tone) return;
-      // Updated wording keeps its place instead of toasting again.
       update(state.entries.map((item) => (item.id === current.id ? { ...entry, id: current.id, phase: current.phase } : item)));
       return;
    }
-   // Drop plain notifications that this condition now covers.
    update([entry, ...state.entries.filter((item) => item.condition || !same(item, entry))]);
 }
 
@@ -182,7 +159,6 @@ function remove(id: number) {
    update(state.entries.filter((item) => item.id !== id));
 }
 
-/** The toast countdown ended. Chipped entries move into the status bar; the rest leave. */
 export function expire(id: number): void {
    const entry = state.entries.find((item) => item.id === id);
    if (!entry || entry.phase !== "toast") return;
@@ -200,7 +176,6 @@ export function clearAll(): void {
    for (const entry of state.entries) if (entry.phase === "chip") dismiss(entry.id);
 }
 
-/** Open a chipped entry as a pinned toast, or close it when it already is. */
 export function toggleOpen(id: number): void {
    commit({ ...state, open: state.open === id ? null : id });
 }
@@ -209,7 +184,6 @@ export function closeOpen(): void {
    if (state.open !== null) commit({ ...state, open: null });
 }
 
-/** Chips grouped by tone, most severe first, each group newest. */
 export function chipGroups(entries: NotificationEntry[]): { tone: NotificationTone; entries: NotificationEntry[] }[] {
    return notificationTones
       .map((tone) => ({ tone, entries: entries.filter((entry) => entry.chip && entry.phase === "chip" && entry.tone === tone) }))
@@ -229,7 +203,6 @@ export function useNotifications(): NotificationState {
    return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 }
 
-/** Test hook: start from an empty store. */
 export function resetNotifications(): void {
    dismissedConditions.clear();
    conditionMessages.clear();

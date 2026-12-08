@@ -1,13 +1,3 @@
-// AcroClip's Linux feedback banner. It reads one JSON notice per line on stdin and
-// reports "shown", "clicked", "hidden" and "failed" on stdout, like the Windows helper.
-//
-// Geometry, motion and graphics follow native/notifications/windows.cpp so both
-// platforms show the same banner. Times are milliseconds, sizes logical pixels.
-//
-// Wayland draws on a wlr-layer-shell overlay surface. X11, including XWayland on a
-// compositor without layer-shell, draws on an override-redirect ARGB window. When
-// neither works the helper prints {"event":"unavailable"} and exits, and the app
-// shows system notifications instead.
 #include "function-keys.hpp"
 #include "shortcuts.hpp"
 #include <json.hpp>
@@ -64,7 +54,6 @@ using json = nlohmann::json;
 
 namespace {
 constexpr int bannerWidth = 420, bannerHeight = 128, topMargin = 8;
-/** The card inside the banner's shadow margin. Only the card takes clicks. */
 constexpr int cardX = 20, cardY = 20, cardWidth = 400, cardHeight = 88;
 constexpr uint32_t leftButton = 0x110;
 constexpr double tau = 6.283185307179586;
@@ -117,7 +106,6 @@ void rounded(cairo_t *cr, double x, double y, double w, double h, double r) {
   cairo_close_path(cr);
 }
 
-/** Rounded on the exposed left edge, square where it meets the display edge. */
 void card(cairo_t *cr, double offset) {
   cairo_new_path(cr);
   cairo_arc(cr, offset + 28, 28, 20, tau / 2, tau * .75);
@@ -174,7 +162,6 @@ struct SurfaceRelease {
 };
 using Image = std::unique_ptr<cairo_surface_t, SurfaceRelease>;
 
-/** The app sends PNG data URLs. Anything else is unreadable and leaves an empty tile. */
 Image loadArtwork(const std::string &data, std::string &problem) {
   if (data.empty()) return nullptr;
   const auto comma = data.find(',');
@@ -233,7 +220,6 @@ Image loadArtwork(const std::string &data, std::string &problem) {
   return image;
 }
 
-/** GNOME's reduced motion setting, which GTK followed for the previous helper. Other desktops animate. */
 bool animationsEnabled() {
   static GSettings *settings = [] {
     GSettingsSchemaSource *schemas = g_settings_schema_source_get_default();
@@ -246,7 +232,6 @@ bool animationsEnabled() {
   return !settings || g_settings_get_boolean(settings, "enable-animations");
 }
 
-/** Mirror of the Windows notice handler: motion continues from wherever the banner is. */
 struct Banner {
   bool animate = true, visible = false, renderOnly = false;
   std::string messageID;
@@ -257,7 +242,6 @@ struct Banner {
   std::string status;
   Image image;
   std::string artworkData;
-  /** What is being captured, so the banner shows on that screen. Empty when nothing is. */
   struct Target {
     std::string window, output;
     bool bounded = false;
@@ -279,7 +263,6 @@ struct Banner {
     artworkData = data;
     std::string problem;
     image = loadArtwork(data, problem);
-    // Like the Windows banner, unreadable artwork leaves an empty tile rather than losing the banner.
     if (!problem.empty()) warnOnce("artwork:" + problem, "Banner artwork skipped: " + problem);
   }
 
@@ -345,7 +328,6 @@ struct Banner {
 
   void changeText(const std::string &nextTitle, const std::string &nextDetail, bool nextFailure, bool wasVisible, double at) {
     if (wasVisible && (nextTitle != title || nextDetail != detail || nextFailure != error)) {
-      // Retarget a pending change rather than queuing flashes for every update.
       if (!textTransition || at - textChangedAt >= 65) {
         const auto current = textFrame(at);
         previousTitle = current.title;
@@ -389,7 +371,6 @@ struct Banner {
     const double age = at - started, entryAge = at - entered;
     const double leave = animate && !saving ? std::max(0., std::min(1., (age - lifetime + 260) / 260)) : 0;
     const double remaining = 1 - std::max(0., std::min(1., entryAge / 280));
-    // A quick reveal with a small overshoot, followed by a damped content settle.
     const double backgroundRest = 1.6 * std::pow(remaining, 3) - .6 * std::pow(remaining, 2);
     const double seconds = entryAge / 1000;
     const double contentRest = entryAge >= 480 ? 0 : std::exp(-14 * seconds) * (std::cos(18 * seconds) + 14. / 18. * std::sin(18 * seconds));
@@ -408,10 +389,8 @@ struct Banner {
     if (!animate) background = content = 0;
   }
 
-  /** Whether the banner has settled enough to tell the app it is on screen. */
   bool settled(double at) const { return !animate || at - entered >= 480; }
 
-  /** Whether this frame differs from the resting banner. A resting banner is not redrawn. */
   bool moving(double at) const {
     if (!animate) return false;
     if (at - entered < 480 || saving || status == "starting") return true;
@@ -498,15 +477,12 @@ struct Banner {
     cairo_clip(cr);
     if (image) {
       const double width = cairo_image_surface_get_width(image.get()), height = cairo_image_surface_get_height(image.get());
-      // An application icon sits inside the tile at the size of the other banner graphics.
-      // A clip thumbnail fills the tile from its center.
       const double fit = icon ? side * .62 / std::max(width, height) : side / std::min(width, height);
       cairo_save(cr);
       cairo_translate(cr, 52 - width * fit / 2, 52 - height * fit / 2);
       cairo_scale(cr, fit, fit);
       cairo_set_source_surface(cr, image.get(), 0, 0);
       cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_GOOD);
-      // A thumbnail's edge pixels repeat outward instead of fading into the tile, like the Windows banner.
       if (!icon) cairo_pattern_set_extend(cairo_get_source(cr), CAIRO_EXTEND_PAD);
       cairo_paint(cr);
       cairo_restore(cr);
@@ -564,7 +540,6 @@ struct Banner {
     }
   }
 
-  /** Draws one frame in logical pixels onto a cleared, already scaled context. */
   void draw(cairo_t *cr, double at) {
     cairo_save(cr);
     cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
@@ -577,7 +552,6 @@ struct Banner {
       currentBackground = background;
       currentContent = content;
       cairo_translate(cr, 12, 12);
-      // The shadow follows the moving card, without an outline.
       cairo_save(cr);
       cairo_translate(cr, 0, 3);
       card(cr, background);
@@ -605,12 +579,7 @@ struct Banner {
   }
 };
 
-/**
- * Turns off Hyprland's layer animation for the banner, which animates itself. The banner shows in
- * screen recordings: Hyprland's no_screen_share paints a black box over the surface instead of
- * leaving it out, which looks worse in a clip than the banner does. Builds before 0.35 set that
- * flag on acroclip_feedback_rule, so a session they ran in gets that rule turned off.
- */
+// Hyprland's no_screen_share paints a black box over the banner in recordings. Builds before 0.35 set that flag on acroclip_feedback_rule, so turn that rule off.
 bool configureLayerRule() {
   static const char *code = R"(
 if _G.acroclip_feedback_rule and _G.acroclip_feedback_rule:is_enabled() then
@@ -676,24 +645,18 @@ end
   return supported;
 }
 
-/** A window system that shows the banner. */
 class Backend {
 public:
   virtual ~Backend() = default;
   virtual int descriptor() = 0;
-  /** Called before waiting on the descriptor. */
   virtual void prepare() = 0;
-  /** Handles window system events. Returns false once the connection is gone. */
   virtual bool dispatch(short events) = 0;
   virtual void show(Banner &banner) = 0;
   virtual void hide() = 0;
   virtual void render(Banner &banner) = 0;
   virtual bool mapped() const = 0;
-  /** A click on the card. */
   std::function<void()> onClicked;
 };
-
-// Wayland ---------------------------------------------------------------------------------
 
 struct ShmBuffer {
   wl_buffer *buffer = nullptr;
@@ -766,8 +729,7 @@ public:
 
   void show(Banner &banner) override {
     current = &banner;
-    // The first banner waits for the rule so Hyprland never animates it. Later checks only
-    // restore a rule a compositor reload dropped, without stalling the banner's own animation.
+    // The first banner waits for the rule so Hyprland never animates it. Later checks restore a rule a reload dropped.
     if (hyprland) {
       if (!ruledOnce) {
         ruledOnce = true;
@@ -779,10 +741,8 @@ public:
         }).detach();
       }
     }
-    // Each notice reports "shown" again once the compositor presents a frame of it.
     awaitingPresent = true;
     if (surface) return;
-    // The surface lives until the banner hides, so the banner keeps the output it appeared on.
     surfaceOutput = targetOutput(banner.target);
     surface = wl_compositor_create_surface(compositor);
     frameReportsShown = false;
@@ -794,7 +754,6 @@ public:
     }
     entered.clear();
     if (!fractional) scale = preferredScale ? preferredScale : largestOutputScale();
-    // The shadow lets clicks through to whatever is underneath.
     wl_region *card = wl_compositor_create_region(compositor);
     wl_region_add(card, cardX, cardY, cardWidth, cardHeight);
     wl_surface_set_input_region(surface, card);
@@ -835,7 +794,7 @@ public:
     const double drawScale = fractionalScale ? scale : integerScale;
     const int width = int(std::lround(bannerWidth * drawScale)), height = int(std::lround(bannerHeight * drawScale));
     ShmBuffer *buffer = acquire(width, height);
-    // Every buffer is still on screen. Skip a frame rather than draw over one the compositor reads.
+    // Skip the frame rather than draw over a buffer the compositor still reads.
     if (!buffer) return;
     cairo_surface_t *target = cairo_image_surface_create_for_data(static_cast<unsigned char *>(buffer->data), CAIRO_FORMAT_ARGB32, width, height, width * 4);
     cairo_t *cr = cairo_create(target);
@@ -851,8 +810,7 @@ public:
     else wl_surface_set_buffer_scale(surface, integerScale);
     if (compositorVersion >= 4) wl_surface_damage_buffer(surface, 0, 0, width, height);
     else wl_surface_damage(surface, 0, 0, bannerWidth, bannerHeight);
-    // The compositor answers a frame request once the content reaches the screen. A request
-    // still pending from an earlier commit answers close enough to this one.
+    // A frame request still pending from an earlier commit answers close enough to this one.
     if (banner.settled(at)) frameReportsShown = true;
     if (!frameCallback) {
       frameCallback = wl_surface_frame(surface);
@@ -872,11 +830,9 @@ private:
     wl_output *output;
     uint32_t name;
     int scale;
-    /** Its connector, such as "DP-1", from wl_output version 4. */
     std::string connector;
   };
 
-  /** The output showing what is captured. Null lets the compositor choose, as for a window or the portal's pick. */
   wl_output *targetOutput(const Banner::Target &target) const {
     if (target.output.empty()) return nullptr;
     for (const auto &output : outputs)
@@ -895,7 +851,6 @@ private:
   std::vector<Output> outputs;
   wl_seat *seat = nullptr;
   wl_pointer *pointer = nullptr;
-  /** The pointer is over the banner, so a button release there is a click on it. */
   bool pointing = false;
   std::set<wl_output *> entered;
   wl_surface *surface = nullptr;
@@ -972,8 +927,7 @@ private:
   static void global(void *data, wl_registry *registry, uint32_t name, const char *interface, uint32_t version) {
     auto *self = static_cast<Wayland *>(data);
     const std::string kind = interface;
-    // The host's libwayland-client knows only its own interface versions. Binding past them
-    // would deliver events it cannot decode.
+    // Bind no newer than the host's libwayland-client knows, or it delivers events it cannot decode.
     if (kind == wl_compositor_interface.name) {
       self->compositorVersion = std::min({version, 6u, uint32_t(wl_compositor_interface.version), uint32_t(wl_surface_interface.version)});
       self->compositor = static_cast<wl_compositor *>(wl_registry_bind(registry, name, &wl_compositor_interface, self->compositorVersion));
@@ -986,7 +940,6 @@ private:
     } else if (kind == wp_fractional_scale_manager_v1_interface.name) {
       self->fractionalManager = static_cast<wp_fractional_scale_manager_v1 *>(wl_registry_bind(registry, name, &wp_fractional_scale_manager_v1_interface, 1));
     } else if (kind == wl_seat_interface.name && !self->seat) {
-      // Version 1 sends only the pointer events handled here.
       self->seat = static_cast<wl_seat *>(wl_registry_bind(registry, name, &wl_seat_interface, 1));
       wl_seat_add_listener(self->seat, &seatListener, self);
     } else if (kind == wl_output_interface.name) {
@@ -1053,7 +1006,6 @@ private:
     if (self->pointing && self->surface && button == leftButton && state == WL_POINTER_BUTTON_STATE_RELEASED && self->onClicked) self->onClicked();
   }
   static void pointerAxis(void *, wl_pointer *, uint32_t, uint32_t, wl_fixed_t) {}
-  /** Hosts' headers list different later events, so only the version 1 members are set by name. */
   static const wl_pointer_listener *pointerListener() {
     static const wl_pointer_listener listener = [] {
       wl_pointer_listener events{};
@@ -1125,8 +1077,6 @@ private:
   static void bufferReleased(void *data, wl_buffer *) { static_cast<ShmBuffer *>(data)->busy = false; }
   static constexpr wl_buffer_listener bufferListener{bufferReleased};
 };
-
-// X11 -------------------------------------------------------------------------------------
 
 int ignoreX11Error(::Display *, XErrorEvent *event) {
   char description[256] = "";
@@ -1224,7 +1174,6 @@ public:
 
   void show(Banner &banner) override {
     current = &banner;
-    // A banner keeps the monitor it appeared on until it hides, so its updates never jump between screens.
     if (!shown) place();
     if (!shown) {
       XMapRaised(display, window);
@@ -1263,7 +1212,6 @@ public:
     XFlush(display);
   }
 
-  /** Waits for the X server to process the drawing, so "shown" follows real pixels. */
   void sync() { XSync(display, False); }
 
 private:
@@ -1303,7 +1251,6 @@ private:
     int x, y, width, height;
   };
 
-  /** The monitor holding what is captured, else the active window like Windows, else the primary one. */
   Area monitor() const {
     Area fallback{0, 0, DisplayWidth(display, DefaultScreen(display)), DisplayHeight(display, DefaultScreen(display))};
     int event = 0, failure = 0, major = 0, minor = 0;
@@ -1362,7 +1309,6 @@ private:
     return true;
   }
 
-  /** The top of the work area, so the banner clears a top panel like it does the Windows taskbar. */
   int workTop(const Area &area) const {
     Atom type = 0;
     int format = 0;
@@ -1386,7 +1332,6 @@ private:
     height = int(std::lround(bannerHeight * factor));
     const Area area = monitor();
     XMoveResizeWindow(display, window, area.x + area.width - width, workTop(area) + int(std::lround(topMargin * factor)), unsigned(width), unsigned(height));
-    // The shadow lets clicks through to whatever is underneath.
     if (shaped) {
       XRectangle card{short(std::lround(cardX * factor)), short(std::lround(cardY * factor)), static_cast<unsigned short>(std::lround(cardWidth * factor)),
                       static_cast<unsigned short>(std::lround(cardHeight * factor))};
@@ -1394,8 +1339,6 @@ private:
     }
   }
 };
-
-// Helper ----------------------------------------------------------------------------------
 
 class Helper {
 public:
@@ -1455,10 +1398,8 @@ private:
   Banner banner;
   std::string input;
   bool shownReported = false;
-  /** The last frame drawn was still moving, so the resting frame has not been drawn yet. */
   bool frameOwed = false;
 
-  /** Whether the loop must keep waking at the frame rate rather than when the banner leaves. */
   bool busy(double at) const { return frameOwed || !shownReported || banner.moving(at); }
 
   bool readInput() {
@@ -1474,7 +1415,6 @@ private:
     return input.size() <= 8 * 1024 * 1024;
   }
 
-  /** Handles one request. Returns false when the app asks the helper to exit. */
   bool handle(const std::string &line) {
     std::string request;
     try {
@@ -1554,7 +1494,6 @@ private:
   }
 };
 
-/** Draws the real banner to PNG without a window, like the Windows --render-proof. */
 int renderProofs() {
   char *raw = nullptr;
   size_t capacity = 0;
@@ -1611,11 +1550,7 @@ int renderProofs() {
   return 0;
 }
 
-/**
- * Loads the fonts before anything else draws. Fontconfig prints each configuration directive it
- * can't parse straight to stderr, and the bundled one can be older than the host's configuration,
- * which would put dozens of lines in the app log on every start.
- */
+// Load fonts before anything else draws: Fontconfig prints every unparseable directive to stderr, flooding the app log.
 void loadFonts() {
   fflush(stderr);
   const int saved = dup(STDERR_FILENO);
@@ -1645,7 +1580,7 @@ GLogWriterOutput quietGLib(GLogLevelFlags level, const GLogField *fields, gsize 
     }
   return G_LOG_WRITER_HANDLED;
 }
-} // namespace
+}
 
 int main(int argc, char **argv) {
   signal(SIGPIPE, SIG_IGN);

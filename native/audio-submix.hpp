@@ -3,8 +3,7 @@
 #include <obs.h>
 #include <stdexcept>
 
-// A private mix consumer keeps child scenes rendering while idle meters and
-// listening are open. It creates no encoder, file, or audible output.
+// Keeps child scenes rendering while meters and listening are open, with no encoder, file or audible output.
 class AudioSubmixClock {
   static void consume(void *, size_t, audio_data *) {}
 public:

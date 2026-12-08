@@ -6,11 +6,6 @@ import { linuxRecorderEnvironment } from "./linux-runtime";
 import { nativeImage, Notification } from "electron";
 import type { BannerOpen } from "../shared/types";
 
-/**
- * What is being captured, so the banner shows on that screen and stays there while focus moves.
- * A window's native handle, a screen's bounds in physical pixels, a macOS display ID, or a Wayland
- * output's connector.
- */
 export interface BannerTarget {
    window?: string;
    bounds?: { x: number; y: number; width: number; height: number };
@@ -26,7 +21,6 @@ export interface FeedbackDetails {
    errorTitle?: string;
    detail?: string;
    artwork?: string;
-   /** The artwork is an application icon, drawn inside the tile instead of filling it like a clip thumbnail. */
    artworkIcon?: boolean;
    sound?: string;
    visual?: boolean;
@@ -40,37 +34,30 @@ interface SystemNotice {
    busy: boolean;
    open: BannerOpen | undefined;
 }
-/** The banner's two lines, for desktops that show a system notification instead. */
 function systemNotice(message: string, error: boolean, busy: boolean, details: FeedbackDetails, open?: BannerOpen): SystemNotice {
    if (error) return { title: details.errorTitle || "AcroClip error", body: details.errorTitle ? details.detail || "" : message, busy, open };
    return { title: message, body: details.detail ?? "", busy, open };
 }
 
 const HELPER_RESTARTS = 2;
-/** The Linux helper's exit code when the desktop can't show its banner, such as a Wayland compositor without layer-shell. */
 const HELPER_UNAVAILABLE = 3;
 
-/** Feedback is independent of the library renderer and never acquires focus. */
 export class Feedback {
    private child: ChildProcessWithoutNullStreams | null = null;
    private notification: Notification | null = null;
    private visible: { id: string; notice: SystemNotice } | null = null;
-   /** The system notification on screen, so busy updates with the same title do not post again. */
    private shown: SystemNotice | null = null;
    private displayTimeout: ReturnType<typeof setTimeout> | null = null;
-   /** A helper that has shown a banner is warm. Until then the deadline also covers its start, which a fresh install slows while it is scanned. */
+   // Before the first banner, the deadline also covers the helper's start, which a fresh install slows while it is scanned.
    private helperShown = false;
    private awaitingShown: string | null = null;
    private sequence = 0;
-   /** Failures so far. The helper restarts after each one, up to a limit, then the session stays on system notifications. */
    private helperFailures = 0;
    private readonly executable: string;
    private readonly onWarning: (message: string) => void;
    private readonly icon: string;
    private readonly artwork: string;
-   /** Asked for each banner. Without a target the helper uses the screen in use, as before. */
    locate: () => BannerTarget | undefined = () => undefined;
-   /** Clicking a banner or system notification brings the app up, at what the banner was about. */
    clicked: (open: BannerOpen | undefined) => void = () => undefined;
    constructor(executable: string, onWarning: (message: string) => void, icon: string) {
       this.executable = executable;
@@ -81,7 +68,6 @@ export class Feedback {
    private get helperAvailable(): boolean {
       return this.helperFailures <= HELPER_RESTARTS && existsSync(this.executable);
    }
-   /** Starts the helper ahead of the first banner, so that banner does not wait for the process to load. */
    start(): void {
       if (this.child || !this.helperAvailable) return;
       try {
@@ -207,7 +193,6 @@ export class Feedback {
       this.helperFailures++;
       this.dropHelper(child, `Native feedback failed: ${reason}`);
    }
-   /** Stops using the helper, and shows a banner it still owed as a system notification. */
    private dropHelper(child: ChildProcessWithoutNullStreams, message: string): void {
       this.child = null;
       this.helperShown = false;

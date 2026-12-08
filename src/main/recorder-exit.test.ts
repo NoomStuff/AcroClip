@@ -68,7 +68,6 @@ readline.createInterface({input:process.stdin}).on('line',line=>{
          if (rejectRegistration) throw new Error("Saved clip could not be indexed");
       },
    });
-   // The fixture speaks only the helper protocol. It never simulates a valid media file.
    children.push(child);
    const start = () =>
       child.start({ ...defaultPreferences, collection: root, captureAudio: false }, [

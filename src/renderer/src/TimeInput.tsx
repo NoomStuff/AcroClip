@@ -20,11 +20,6 @@ const unitSeconds: Record<string, number> = {
    second: 1,
    seconds: 1,
 };
-/**
- * Reads a duration the way people type one. A bare number is minutes ("2", "1.5"),
- * colons count up from seconds ("1:30", "1:5", "0:90", "1:00:00"), and units can be
- * mixed ("90s", "2 min", "1m 30", "1h 5m"). A unitless number after a unit takes the next smaller unit.
- */
 export function parseDuration(text: string): number | null {
    const input = text.trim().toLowerCase().replace(",", ".");
    let seconds: number;

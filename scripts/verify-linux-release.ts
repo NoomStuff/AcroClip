@@ -126,9 +126,6 @@ async function containerInventory(
       const file = packetPath(directory, relative);
       if (item.isSymbolicLink()) {
          const target = await readlink(file);
-         // electron-builder generates the two icon links, and the toolset's soname links
-         // point at its reviewed injected libraries. No other link may substitute a
-         // library, application file or runtime notice.
          const icon = [".DirIcon", `${appName}.png`].includes(relative) && target === `usr/share/icons/hicolor/1024x1024/apps/${appName}.png`;
          if (!icon && !libraryLinks.some((link) => link.path === relative && link.target === target))
             throw new Error(`Unexpected link in AppImage: ${relative}`);
@@ -166,8 +163,7 @@ export async function verifyLinuxRelease(project: string, stage: string, sourceA
    linuxPython(project, "scripts/package-linux-sources.py", ["--archive", sourceArchive, "--verify", "--extract", sourceFolder]);
    const archived = await validateLinuxSourceKit(project, sourceFolder);
    if (JSON.stringify(archived) !== JSON.stringify(kit)) throw new Error("Linux source ZIP manifest differs from the reviewed source kit");
-   // Prove that the archived application is the immutable commit, rather than
-   // trusting the self-reported commit field in the packet.
+   // Check the archived app's commit directly rather than trusting the packet's self-reported commit.
    const freshArchive = path.join(scratch, "application.tar");
    execFileSync("git", ["archive", "--format=tar", "--prefix=acroclip/", "--output", freshArchive, appCommit], { cwd: project });
    if ((await hashFile(freshArchive)) !== kit.applicationSource.sha256) throw new Error("Archived application source differs from the immutable Git commit");
@@ -203,8 +199,7 @@ export async function verifyLinuxRelease(project: string, stage: string, sourceA
    );
    const imageBefore = await hashFile(image);
    await verifyAppImageLauncher(image, packetPath(sourceFolder, `toolset/${kit.appimage.runtime.path}`), kit.appimage.runtime);
-   // The launcher has passed the official byte check before we execute its
-   // extraction mode. This does not launch AppRun or Electron.
+   // Run the launcher's extraction mode only after its byte check passes.
    const extractFolder = path.join(scratch, "container");
    await mkdir(extractFolder);
    execFileSync(path.resolve(image), ["--appimage-extract"], { cwd: extractFolder, stdio: "pipe", timeout: 180000, maxBuffer: 32 * 1024 * 1024 });

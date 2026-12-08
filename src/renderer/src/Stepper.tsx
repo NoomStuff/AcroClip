@@ -4,13 +4,10 @@ import { Minus, Plus } from "lucide-react";
 import { useFieldDescription } from "./field-accessibility";
 import { useValueKick } from "./value-kick";
 
-// Interaction reference: Better Osiris NumberField. The value bounces in the direction it moved.
-// Each step kicks the value. Holding a button stacks the kicks up to a limit.
 const stepKick = { strength: 0.8, limit: 1.2, lift: 2.5, grow: 0.06 };
 
 function useValueBump(value: number, content: RefObject<HTMLSpanElement | null>, input: RefObject<HTMLInputElement | null>) {
    const stepped = useRef(false);
-   // Typing already shows the change, so only steps and outside changes move.
    useValueKick(value, content, stepKick, () => {
       const typing = document.activeElement === input.current && !stepped.current;
       stepped.current = false;
@@ -21,7 +18,6 @@ function useValueBump(value: number, content: RefObject<HTMLSpanElement | null>,
    };
 }
 
-/** Holding a step button repeats it, faster the longer it is held. */
 function useHoldRepeat(onStep: (direction: 1 | -1) => void) {
    const latest = useRef(onStep);
    const timer = useRef<number | undefined>(undefined);
@@ -121,7 +117,6 @@ function Stepper({
                if (event.button === 0) repeat.start(1);
             }}
             onClick={(event) => {
-               // A pointer press already stepped. Keyboard and assistive clicks have no detail.
                if (event.detail === 0) onStep(1);
             }}
          >
@@ -192,7 +187,6 @@ export function NumberInput({
    );
 }
 
-/** A text spinbutton that keeps its own draft and commits on blur or Enter, such as a duration. */
 export function DraftStepper({
    label,
    value,

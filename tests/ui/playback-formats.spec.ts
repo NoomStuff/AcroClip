@@ -8,7 +8,6 @@ import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { defaultPreferences } from "../../src/shared/defaults";
 
-// Two tones in separate tracks, so the test can hear which tracks play.
 const twoTracks = [
    "-f",
    "lavfi",
@@ -74,7 +73,6 @@ test("the player opens Matroska, QuickTime and converted formats, and switches a
          await page.getByRole("button", { name: "Library", exact: true }).first().click();
          await page.getByRole("button", { name: `Open ${name}`, exact: true }).click();
          await expect(page.locator(".viewer-title h1")).toHaveText(name);
-         // A converted copy takes a moment, and the previous clip stays loaded meanwhile.
          await expect
             .poll(() => video.evaluate((node: HTMLVideoElement, before) => (node.currentSrc === before ? 0 : node.readyState), previous), { timeout: 60000 })
             .toBeGreaterThanOrEqual(2);
@@ -104,8 +102,6 @@ test("the player opens Matroska, QuickTime and converted formats, and switches a
             await expect.poll(audioDecoded).toBeGreaterThan(decoded);
          };
          await playing();
-         // Shift-click mixes several tracks into one stream from a prepared copy. The original keeps
-         // playing while the copy prepares, and the copy picks up from the same moment.
          const picker = page.getByRole("combobox", { name: "Audio tracks", exact: true });
          const options = page.getByRole("listbox", { name: "Audio tracks", exact: true }).getByRole("option");
          await picker.click();
@@ -119,12 +115,10 @@ test("the player opens Matroska, QuickTime and converted formats, and switches a
          await playing();
          expect(await video.evaluate((node: HTMLVideoElement) => node.currentTime)).toBeGreaterThanOrEqual(mixedAt);
          await expect(picker).toHaveAttribute("data-value", "1,2");
-         // A plain click plays only that track from the original element, with that track enabled.
          await selectOption(page, "Audio tracks", "2");
          await expect.poll(() => video.evaluate((node: HTMLVideoElement) => node.currentSrc), { timeout: 60000 }).toBe(source);
          await expect.poll(enabledTracks).toEqual([false, true]);
          await playing();
-         // Switching straight from one track to another never reloads the element.
          await video.evaluate((node: HTMLVideoElement) => {
             node.dataset["loads"] = "0";
             node.addEventListener("loadstart", () => (node.dataset["loads"] = String(Number(node.dataset["loads"]) + 1)));
@@ -139,7 +133,6 @@ test("the player opens Matroska, QuickTime and converted formats, and switches a
          expect(await video.evaluate((node: HTMLVideoElement) => [node.currentSrc, node.dataset["loads"]])).toEqual([source, "0"]);
          await page.getByRole("button", { name: "Pause", exact: true }).click();
       }
-      // A minimized or covered window hides the player. Coming back, the same clip plays again.
       await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.minimize());
       await page.waitForTimeout(500);
       await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.restore());

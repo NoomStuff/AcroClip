@@ -5,8 +5,6 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import sharp from "sharp";
 
-// File-only native drawing. --render-proof creates no window and plays no sound.
-// Windows draws with GDI+, Linux with Cairo. macOS has no helper.
 if (process.platform !== "win32" && process.platform !== "linux") throw new Error("The thumbnail regression check needs the Windows or Linux helper.");
 const helper = resolve(process.argv[2] ?? `resources/recorder/acroclip-notifier${process.platform === "win32" ? ".exe" : ""}`);
 const directory = await mkdtemp(join(tmpdir(), "acroclip-feedback-render-"));

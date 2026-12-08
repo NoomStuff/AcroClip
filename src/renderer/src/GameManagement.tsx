@@ -11,18 +11,15 @@ import { applicationChoiceName, applicationChoices } from "./application-choices
 import { DialogPanel } from "./Dialog";
 import { ApplicationIcon } from "./ApplicationIcon";
 import { gameSuggestions, storeGame } from "../../shared/game-suggestions";
-// The catalogue is large and rarely changes, so it loads with the Settings page and stays between visits.
 let cachedCatalog: GameCatalogSnapshot | null = null;
 const sameCatalog = (a: GameCatalogSnapshot, b: GameCatalogSnapshot) =>
    a.source === b.source && a.entries.length === b.entries.length && a.entries.every((entry, index) => entry.id === b.entries[index]?.id);
-/** An unchanged catalogue keeps the cached object, so the list doesn't rebuild for nothing. */
 const loadCatalog = () =>
    api.gameCatalog().then((value) => {
       if (!cachedCatalog || !sameCatalog(cachedCatalog, value)) cachedCatalog = value;
       return cachedCatalog;
    });
 void loadCatalog().catch(() => undefined);
-// Rows for the catalog while it loads: a game's name, then its executables, at varied lengths.
 const gameSkeletonWidths: Array<[name: number, executable: number]> = [
    [34, 22],
    [48, 30],
@@ -36,7 +33,6 @@ const withAddedGame = (games: CustomGame[], game: CustomGame): CustomGame[] => [
    ...games.filter((item) => executableKey(item.executable) !== executableKey(game.executable)),
    game,
 ];
-/** A game's own name: the catalog's, then its store folder's, then the app's short name. */
 const suggestedName = (game: GameCandidate | undefined) =>
    (game?.gameName || (game && storeGame(game.executable)?.name) || game?.applicationName || (game ? normalizeApplicationLabel(game.name) : "")).slice(0, 200);
 function AddGameDialog({ additions, add, close }: { additions: CustomGame[]; add: (game: CustomGame) => void | Promise<void>; close: () => void }) {
@@ -52,11 +48,9 @@ function AddGameDialog({ additions, add, close }: { additions: CustomGame[]; add
       setError("");
       try {
          const found = applicationChoices(await api.games());
-         // Unrecognized apps from a store's game library are the likeliest picks, so they come first.
          const suggested = new Set(gameSuggestions(found, additions).map((item) => item.id));
          const games = [...found].sort((a, b) => Number(suggested.has(b.id)) - Number(suggested.has(a.id)));
          setCandidates(games);
-         // A refresh keeps the pick and a typed name while that app is still open.
          const kept = games.find((item) => item.id === chosen.current) ?? games[0];
          if (!edited.current || kept?.id !== chosen.current) {
             edited.current = false;
@@ -72,7 +66,6 @@ function AddGameDialog({ additions, add, close }: { additions: CustomGame[]; add
    }, [additions]);
    useEffect(() => {
       void load();
-      // Opening the game usually means leaving AcroClip, so coming back looks again.
       const refresh = () => void load();
       window.addEventListener("focus", refresh);
       return () => window.removeEventListener("focus", refresh);
@@ -172,7 +165,6 @@ export function GameManagement({
       [limit, setLimit] = useState(80),
       [adding, setAdding] = useState(false),
       [running, setRunning] = useState<GameCandidate[]>([]);
-   // One look at what's running when the page opens. Store-installed games the catalog misses are offered, never assumed.
    useEffect(() => {
       let disposed = false;
       void api
@@ -200,7 +192,6 @@ export function GameManagement({
       };
    }, []);
    const entries = useMemo(() => {
-      // Until the full catalogue downloads, only a short stand-in exists. Listing it would look like the whole catalogue.
       const known = catalog?.source === "saved" ? catalog.entries : [],
          index = new Map<string, Array<{ id: string; suffix: string }>>();
       for (const game of known)
@@ -326,7 +317,6 @@ export function GameManagement({
                {error}
             </p>
          )}
-         {/* Search results slide and fade like the Library's lists instead of jumping. */}
          <div className="game-list" role="list" aria-label="Games">
             <MotionList items={visibleEntries.filter((game) => !game.added)} identity={catalog ? "ready" : "loading"}>
                {renderGame}
@@ -352,7 +342,6 @@ export function GameManagement({
                additions={preferences.customGames}
                add={(game) => {
                   change(withAddedGame(preferences.customGames, game));
-                  // Added games lead the page, so the new one shows without narrowing the catalogue to it.
                   setQuery("");
                   searchRef.current?.closest(".settings-scroll")?.scrollTo({ top: 0, behavior: "smooth" });
                }}

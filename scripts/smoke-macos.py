@@ -23,8 +23,7 @@ logs = []
 env = dict(os.environ, DYLD_LIBRARY_PATH=str(runtime / "Frameworks"), DYLD_FRAMEWORK_PATH=str(runtime / "Frameworks"))
 ffmpeg = str(root / "resources/media/ffmpeg")
 ffprobe = str(root / "resources/media/ffprobe")
-# GitHub's Intel VM has Apple's software OpenGL renderer. Keep a native
-# downscaling test within its pixel budget; Apple Silicon retains 640x360.
+# GitHub's Intel VM has Apple's software renderer, so its downscale test stays within a smaller budget.
 intel_ci = os.environ.get("GITHUB_ACTIONS") == "true" and os.uname().machine == "x86_64"
 width, height = (320, 180) if intel_ci else (640, 360)
 
@@ -64,8 +63,7 @@ def validate(file, audio_expected):
     audio = [stream for stream in info["streams"] if stream["codec_type"] == "audio"]
     assert len(audio) == 2, audio
     subprocess.run([ffmpeg, "-v", "error", "-i", str(file), "-map", "0", "-f", "null", "-"], check=True)
-    # Classify every decoded frame. Sparse seek samples can alias with a periodic
-    # fixture, and compression noise in one color is not proof of real motion.
+    # Classify every frame: sparse seeks can alias the periodic fixture, and noise in one color is not motion.
     raw = subprocess.run([ffmpeg, "-v", "error", "-i", str(file), "-vf", "crop=2:2:iw/2:ih/2,scale=1:1", "-fps_mode", "passthrough", "-pix_fmt", "rgb24", "-f", "rawvideo", "-"], capture_output=True, check=True).stdout
     assert len(raw) >= 6 and len(raw) % 3 == 0, "No complete decoded frames"
     pixels = [list(raw[index:index + 3]) for index in range(0, len(raw), 3)]
@@ -94,8 +92,7 @@ try:
     shutil.copyfile(root / "native/macos/fixture-Info.plist", fixture_contents / "Info.plist")
     fixture_binary = fixture_contents / "MacOS" / "fixture"
     subprocess.run(["swiftc", "-O", str(root / "native/macos/fixture.swift"), "-o", str(fixture_binary)], check=True)
-    # LaunchServices gives the fixture its own app attribution. Shell-launched
-    # siblings can be grouped into the recorder's excluded process audio.
+    # Launch through LaunchServices so the fixture gets its own attribution, or it lands in excluded process audio.
     fixture_output = folder / "fixture-output.jsonl"
     fixture = launch(["open", "-n", "-W", str(fixture_contents.parent), "--args", str(fixture_output)], "fixture")
     deadline = time.monotonic() + 20
@@ -105,8 +102,7 @@ try:
         time.sleep(0.05)
     identity = json.loads(fixture_output.read_text().splitlines()[0])
     (folder / "fixture.json").write_text(json.dumps(identity, indent=2))
-    # Permission belongs to the recorder process, not this independent fixture.
-    # createCapture checks it before opening ScreenCaptureKit.
+    # Screen permission belongs to the recorder process, not this fixture.
     assert identity["audioStarted"], "The runner could not play the generated tone, so audio capture cannot be proven"
     fixture_health = []
     def read_fixture():
@@ -119,7 +115,6 @@ try:
                 else:
                     time.sleep(0.05)
     threading.Thread(target=read_fixture, daemon=True).start()
-    # Compare Apple's display stream against OBS without accepting substitute footage.
     probe = folder / "sck-probe"
     subprocess.run(["swiftc", "-parse-as-library", str(root / "native/macos/sck-probe.swift"), "-o", str(probe)], check=True)
     direct_results = []
@@ -156,8 +151,7 @@ try:
                      microphone=False, allowSoftwareEncoder=True))
         recording = wait(lambda event: event in events[start_index:] and event["event"] == "recording")
         assert recording["encoder"] == "obs_x264" or "videotoolbox" in recording["encoder"], recording
-        # The Intel CI host uses Apple's software renderer. Encoder startup
-        # can take longer than a fixed wall-clock delay; require real footage.
+        # Intel CI starts encoders slowly, so wait for real footage instead of a fixed delay.
         deadline = time.monotonic() + 45
         while True:
             status_index = len(events)

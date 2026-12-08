@@ -15,8 +15,6 @@ int main() {
     return health.error(device, InputHealth::Clock::time_point(std::chrono::milliseconds(milliseconds)), permission, inventory);
   };
   assert(check("usb-headset", 0).empty());
-  // Different rows share the actual permission/inventory read, rather than
-  // triggering expensive hardware queries for each encoder packet.
   for (int ms = 1; ms < 100; ms++) {
     assert(check("usb-headset", ms).empty());
     assert(check("built-in", ms).empty());
@@ -27,7 +25,6 @@ int main() {
   auto revoked = check("usb-headset", 100);
   assert(revoked.find("access") != std::string::npos);
   assert(permissionReads == 2 && inventoryReads == 1);
-  // Denial never tries to open or inspect another input as a substitute.
   assert(check("built-in", 199) == revoked);
   authorized = true;
   assert(check("usb-headset", 200).empty());
@@ -46,11 +43,9 @@ int main() {
   assert(delivery.error(at(0)).empty());
   assert(delivery.error(at(1999)).empty());
   assert(delivery.error(at(2000)).find("not started") != std::string::npos);
-  // Empty callbacks cannot pretend a disconnected AudioUnit recovered.
   delivery.delivered(0, at(2100));
   assert(!delivery.error(at(2200)).empty());
-  // Frames count regardless of amplitude, gain or mute. A quiet microphone is
-  // healthy; waiting for a nonzero peak would reject ordinary silence.
+  // Silence counts as healthy frames; a nonzero-peak check would reject quiet mics.
   delivery.delivered(480, at(2300));
   assert(delivery.error(at(2300)).empty());
   assert(delivery.error(at(4299)).empty());

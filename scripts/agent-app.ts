@@ -1,13 +1,3 @@
-/**
- * A long-running AcroClip that agents can look at and drive without touching the person at the
- * computer. The app runs from out/ with its own profile and collection. On Linux it runs inside the
- * private desktop that the UI tests use: its own X display, D-Bus and audio. On Windows it runs on a
- * Win32 desktop of its own, which keeps its windows off the person's screen. ACROCLIP_SHARED_DESKTOP
- * turns off capture and feedback sounds there, and the main process is patched at launch so it can't
- * take global shortcuts or open links. Every command
- * attaches over CDP and detaches again, so the app keeps its state between commands. See
- * `bun run agent-app help`.
- */
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { appendFileSync, existsSync, openSync, readFileSync } from "node:fs";
 import { chmod, mkdir, readdir, rm, writeFile } from "node:fs/promises";
@@ -106,7 +96,6 @@ async function cdpReady(session: Session): Promise<boolean> {
    }
 }
 
-/** Waits for a launch newer than `after` whose main window has loaded. */
 async function waitForLaunch(after: number): Promise<Session> {
    const deadline = Date.now() + 90_000;
    while (Date.now() < deadline) {
@@ -133,12 +122,11 @@ async function withPage<T>(use: (page: Page) => Promise<T>): Promise<T> {
          );
       return await use(page);
    } finally {
-      // Detaches only. The app was not launched by this connection and keeps running.
+      // Detaches only: this connection did not launch the app.
       await browser?.close().catch(() => undefined);
    }
 }
 
-/** Runtime.evaluate on the main process through its Node inspector. */
 async function evaluateMain(expression: string, inspector = requireSession().inspector): Promise<unknown> {
    const [target] = z.array(z.object({ webSocketDebuggerUrl: z.string() })).parse(await (await fetch(`http://127.0.0.1:${inspector}/json/list`)).json());
    if (!target) throw new Error("The main process inspector has no target.");
@@ -176,13 +164,8 @@ async function evaluateMain(expression: string, inspector = requireSession().ins
    }
 }
 
-/**
- * The private Win32 desktop only holds windows. Global shortcuts share one table with the person's
- * desktop, and toasts, opened links and page audio reach them too. This records what the app opens
- * and registers instead of doing it, and mutes its pages.
- */
 const windowsPatch = (opened: string): string => `{
-   // Until Electron hooks module loading, "electron" resolves to the npm package, and requiring it then would cache that for this context.
+  // Until Electron hooks module loading, 'electron' resolves to the npm package and would be cached.
    if (require.resolve("electron") !== "electron") throw new Error("Electron hasn't loaded yet.");
    const { app, dialog, globalShortcut, Notification, shell, webContents } = require("electron");
    globalShortcut.unregisterAll();
@@ -201,7 +184,6 @@ const windowsPatch = (opened: string): string => `{
    "patched";
 }`;
 
-/** Patches a new launch as soon as its main process inspector answers, or stops it. */
 async function patchWindowsApp(inspector: number, child: ChildProcess): Promise<void> {
    const deadline = Date.now() + 30_000;
    let failure: unknown = "it never answered";
@@ -246,10 +228,9 @@ async function seed(clips: number, onboarding: boolean): Promise<void> {
    }
 }
 
-/** Runs inside run-linux-ui.py, or on the private Win32 desktop. Launches the app and relaunches it when a restart was requested. */
 async function host(): Promise<void> {
    const windows = process.platform === "win32";
-   // The Windows host has no console, so both hosts write their log directly.
+   // The Windows host has no console, so logs are written directly.
    const say = (line: string) => appendFileSync(paths.host, `${line}\n`);
    if (windows) {
       const { currentDesktop, openDesktop } = await import("./windows-desktop");
@@ -258,13 +239,11 @@ async function host(): Promise<void> {
       openDesktop(windowsDesktop);
    } else {
       requireTestIsolation();
-      // Links and folders the app opens are recorded instead of opening on the private desktop.
       await mkdir(paths.bin, { recursive: true });
       await writeFile(join(paths.bin, "xdg-open"), `#!/bin/sh\nprintf '%s\\n' "$1" >> '${paths.opened}'\n`);
       await chmod(join(paths.bin, "xdg-open"), 0o755);
    }
-   // run-linux-ui.py starts the Linux host directly, so its parent owns the private desktop. A Win32
-   // desktop needs no process of its own, so there the host is the whole session.
+   // run-linux-ui.py owns the Linux private desktop, while a Win32 desktop needs no process of its own.
    const runner = windows ? process.pid : process.ppid;
    for (let launch = 1; ; launch++) {
       const [cdp, inspector] = [await freePort(), await freePort()];
@@ -409,7 +388,6 @@ switch (command) {
       print(await withPage((page) => page.evaluate(`(async () => (${required(0, "an expression")}))()`)));
       break;
    case "run": {
-      // An async function body with the main window's Playwright `page` in scope, for steps that must run back to back.
       const body = required(0, "a script body");
       const AsyncFunction = Object.getPrototypeOf(async () => undefined).constructor as new (...parameters: string[]) => (page: Page) => Promise<unknown>;
       const result = await withPage((page) => new AsyncFunction("page", body)(page));

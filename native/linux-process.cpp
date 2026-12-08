@@ -50,8 +50,7 @@ std::string linuxProcessArguments(uint32_t pid,
   auto before = bounded(directory / "stat", 4096);
   auto arguments = bounded(directory / "cmdline", 16 * 1024);
   auto after = bounded(directory / "stat", 4096);
-  // The fields after the closing command name include process start time.
-  // Comparing the whole stat would reject normal CPU/accounting changes.
+  // Compare only the start time field, since the rest of stat changes with CPU accounting.
   auto started = [](const std::string &stat) {
     auto end = stat.rfind(')');
     if (end == std::string::npos)
@@ -68,7 +67,6 @@ std::string linuxProcessArguments(uint32_t pid,
       started(before) != started(after) || arguments.empty() ||
       arguments.back() != '\0')
     return {};
-  // argv[0] identifies the executable, not a required application argument.
   auto end = arguments.find('\0');
   arguments.erase(0, end + 1);
   if (!arguments.empty())

@@ -55,7 +55,6 @@ import { loadOpenWith } from "./open-with";
 import { useKeyframeScrub } from "./useKeyframeScrub";
 import type { TrimEdge, TrimRange } from "./trim-range";
 
-/** A request to play a clip from a moment. `at` tells repeated requests apart. */
 export interface StartRequest {
    clipId: string;
    time: number;
@@ -63,11 +62,8 @@ export interface StartRequest {
    at: number;
 }
 
-/** How long a press on the video waits before it counts as holding, which plays at double speed. */
 const holdMs = 350;
-/** Skips this close together add up in one indicator, like +10s for two presses. */
 const skipStreakMs = 800;
-/** Wheel travel per 5% volume step: one notch of a mouse wheel. */
 const wheelStep = 100;
 
 const autoAdvanceKey = "acroclip.player.autoAdvance";
@@ -97,7 +93,6 @@ export function Viewer({
 }: {
    state: Pick<AppState, "applicationIcons" | "jobs" | "preferences" | "categories">;
    clip: Clip | undefined;
-   /** A clip opened while it was still saving, shown until it lands. */
    saving: { saving: SavingClip; lost: boolean } | null;
    queue: QueuePosition | null;
    autoplay: boolean;
@@ -105,15 +100,10 @@ export function Viewer({
    visible: boolean;
    run: Run;
    ask: Ask;
-   // Asks the player to start trimming this clip, such as from a library card's menu.
    trimRequest: { clipId: string; at: number } | null;
-   // Asks the player to play this clip from a moment, such as Play (0:42) in a library card's menu.
    startRequest: StartRequest | null;
-   // Shows another clip in the player, such as a trimmed copy just saved, optionally from a moment.
    showClip: (id: string, start?: { time: number; play: boolean }) => void;
-   // Told which clip was showing, and how far into it, whenever the player stops showing it.
    left: (watched: JustWatched) => void;
-   /** Called once the open clip itself is deleted, since there's nothing left here to play. */
    openLibrary: () => void;
 }) {
    const layout = useRef<HTMLDivElement>(null);
@@ -128,7 +118,6 @@ export function Viewer({
    useDirectionalContent(versionActions, version, version === "original" ? 0 : 1, visible, clip?.id ?? "");
    const [shareId, setShareId] = useState("");
    const [url, setUrl] = useState("");
-   // The clip that asked for a new tag, which gets it once it exists.
    const [creatingTagFor, setCreatingTagFor] = useState<string | null>(null);
    const [urlOwner, setUrlOwner] = useState("");
    const [urlGeneration, setUrlGeneration] = useState(0);
@@ -143,16 +132,11 @@ export function Viewer({
    const [controlsShown, setControlsShown] = useState(true);
    const controlsTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
    const [track, setTrack] = useState<number[] | undefined>(undefined);
-   // The tracks the loaded file plays: undefined for a file that holds every track, which the
-   // element switches between itself, or the selection a prepared copy carries as one mix.
    const [loadedTracks, setLoadedTracks] = useState<number[] | undefined>(undefined);
-   // A different mix is being prepared while the current file keeps playing.
    const [mixing, setMixing] = useState(false);
-   // What the listener hears right now, so a mix that fails can put the picker back.
    const audible = useRef<number[] | undefined>(undefined);
    const [speed, setSpeed] = useState(1);
-   // A new clip starts from nothing in the same render that shows it. Reset in an effect, the previous
-   // clip's position showed against the new clip's length for a frame.
+   // Reset during render, not in an effect, or the old position shows against the new length for a frame.
    const [shownClip, setShownClip] = useState(clip?.id);
    if (shownClip !== clip?.id) {
       setShownClip(clip?.id);
@@ -160,21 +144,18 @@ export function Viewer({
       setDuration(0);
       if (clip && visible) setLoading(true);
    }
-   // The part to keep while trimming, and whether saving makes a copy or replaces the clip.
    const [trim, setTrim] = useState<TrimRange | null>(null);
    const [trimMode, setTrimMode] = useState<"copy" | "replace">("copy");
    const trimRef = useRef(trim);
    useLayoutEffect(() => {
       trimRef.current = trim;
    }, [trim]);
-   // A trim that replaced the file keeps its path, so the player reloads it by revision.
    const [revision, setRevision] = useState(0);
    const [target, setTarget] = useState(state.preferences.shareSizeMB);
    const [override, setOverride] = useState(false);
    const createRow = useRef<HTMLDivElement>(null);
    const [mediaError, setMediaError] = useState("");
    const video = useRef<HTMLVideoElement>(null);
-   // Seeks from the player's controls wait for the previous one to show, so dragging never freezes the picture.
    const [seeker] = useState(() => new SeekQueue());
    const player = useRef<HTMLDivElement>(null);
    const stage = useRef<HTMLDivElement>(null);
@@ -198,12 +179,8 @@ export function Viewer({
          /* The toggle still works for this session. */
       }
    }, []);
-   // Playback stopped by reaching the end, not by a pause. Moving the playhead from there plays again, like a video site.
    const reachedEnd = useRef(false);
-   // Which way the queue last stepped, so the next clip slides in from that side. Zero for a clip opened directly.
    const stepDirection = useRef<-1 | 0 | 1>(0);
-   // Previous restarts a clip that has been playing for a moment, like a music player.
-   // While trimming, the queue stays put: previous restarts at the start handle and next does nothing.
    const stepBack = useCallback(() => {
       const media = video.current;
       const range = trimRef.current;
@@ -212,7 +189,6 @@ export function Viewer({
          seeker.seek(start);
          seek.current = start;
          setTime(start);
-         // Restarting a clip that played to its end plays it again.
          if (reachedEnd.current && media.paused) {
             reachedEnd.current = false;
             void media.play().catch(() => undefined);
@@ -230,7 +206,6 @@ export function Viewer({
       stepClip(queue.next, !!video.current && !video.current.paused);
    }, [queue?.next, stepClip]);
    const trimming = !!trim;
-   // Media keys step through the queue too, while this player has the media session.
    useEffect(() => {
       if (!visible || !("mediaSession" in navigator)) return;
       const session = navigator.mediaSession;
@@ -241,7 +216,6 @@ export function Viewer({
          session.setActionHandler("nexttrack", null);
       };
    }, [visible, stepBack, stepForward, queue?.next, trimming]);
-   // One watch session per clip while the player shows it, recorded when it ends.
    const watch = useRef<WatchSession | null>(null);
    const watchedClip = clip?.id;
    const watchedDuration = clip?.duration ?? 0;
@@ -275,16 +249,11 @@ export function Viewer({
    }, [visible, watchedClip, left, playedFraction]);
    const shareable = clip?.shareables.find((item) => item.id === shareId) ?? clip?.shareables.at(-1);
    const path = version === "shareable" ? shareable?.path : clip?.path;
-   // Files the player failed to decode, and files whose audio tracks it can't toggle. Both
-   // fall back to copies the main process prepares, once per file for this session.
    const [compatiblePaths, setCompatiblePaths] = useState<ReadonlySet<string>>(() => new Set());
    const [trackCopyPaths, setTrackCopyPaths] = useState<ReadonlySet<string>>(() => new Set());
    const compatible = !!path && compatiblePaths.has(path);
    const nativeTrackSelection = nativeAudioTracks && !!path && !trackCopyPaths.has(path);
-   // Chromium plays one audio track at a time and switches it in place. A mix of several
-   // tracks plays from a prepared copy, requested once the selection settles, so adding tracks
-   // one by one doesn't start conversions that are immediately replaced. Until the copy is
-   // ready, the current file keeps playing with the first chosen track.
+   // Chromium switches one audio track in place, so a mix plays from a copy prepared once the selection settles.
    const mixTracks = version === "original" && track && (track.length > 1 || !nativeTrackSelection) ? track : undefined;
    const [settledMix, setSettledMix] = useState<number[] | undefined>(undefined);
    useEffect(() => {
@@ -295,15 +264,11 @@ export function Viewer({
       const timer = setTimeout(() => setSettledMix(mixTracks), 350);
       return () => clearTimeout(timer);
    }, [mixTracks]);
-   // While a new mix settles, the previous one stays requested, so the file playing doesn't change twice.
    const requestedTrack = mixTracks ? settledMix : undefined;
    const mixSettling = !!mixTracks && settledMix !== mixTracks;
    const singleTrack = !mixTracks;
    const selectedTracks = track ?? clip?.tracks.slice(0, 1).map((item) => item.index) ?? [];
-   // The tracks the element itself enables: the selection, or its first track while a mix prepares.
    const nativeTracks = singleTrack ? selectedTracks : selectedTracks.slice(0, 1);
-   // Which file plays. The audio selection isn't part of it, so a new mix swaps in without
-   // the player giving up the file that is showing meanwhile.
    const playbackIdentity = JSON.stringify([clip?.id, path, version, compatible, revision]);
    const loaded = useRef({ identity: "", url: "" });
    const currentPlayback = useRef({ identity: playbackIdentity, generation: urlGeneration });
@@ -312,7 +277,6 @@ export function Viewer({
    }, [playbackIdentity, urlGeneration]);
    const ownsMedia = (media: HTMLVideoElement) =>
       visible && urlOwner === currentPlayback.current.identity && urlGeneration === currentPlayback.current.generation && media.currentSrc === url;
-   // The envelope describes the original's first track, which every version shares in shape.
    const [loudness, setLoudness] = useState<{ path: string; revision: number; levels: number[] } | null>(null);
    const clipPath = clip?.originalMissing ? undefined : clip?.path;
    const loudnessCurrent = !!loudness && loudness.path === clipPath && loudness.revision === revision;
@@ -336,9 +300,7 @@ export function Viewer({
       if (previousClip.current !== clip?.id) {
          previousClip.current = clip?.id;
          seek.current = 0;
-         // The length shows the clip's own until its file reports one.
          setDuration(0);
-         // Stepping through a queue while playing keeps playing.
          resume.current = autoplayRef.current;
          setTime(0);
          setVersion(clip?.originalMissing ? "shareable" : "original");
@@ -350,10 +312,7 @@ export function Viewer({
          setTarget(state.preferences.shareSizeMB);
       }
    }, [clip?.id, clip?.originalMissing, state.preferences.shareSizeMB]);
-   // While a file loads, the player shows the keyframe of the moment it will start at: the first frame
-   // for a new clip, or where Play (0:42), previous and next, or a saved trim pick up. The clip's
-   // thumbnail is often a frame from elsewhere, and cutting from it to the video suggested a jump.
-   // The keyframe previews are usually made already, so this draws from one decoded image.
+   // Show the keyframe the clip starts at. Its thumbnail is often a frame from elsewhere.
    const placeholder = useKeyframeScrub(clip ?? { id: "", thumbnail: "", width: 0, height: 0 }, visible && !!clip && clip.duration > 0, {
       eager: true,
       fit: "contain",
@@ -361,7 +320,6 @@ export function Viewer({
    const { setPosition: placeAt } = placeholder;
    const clipLength = clip?.duration ?? 0;
    useEffect(() => placeAt(clipLength > 0 ? Math.min(1, Math.max(0, time / clipLength)) : null), [placeAt, time, clipLength]);
-   // The file menu's Open with apps, ready before the menu opens.
    useEffect(() => {
       if (visible && path) void loadOpenWith(path).catch(() => undefined);
    }, [visible, path]);
@@ -374,7 +332,6 @@ export function Viewer({
       seek.current = time;
       resume.current = startRequest.play;
       setTime(time);
-      // The clip already showing doesn't load again, so it moves there now.
       const media = video.current;
       if (media && loaded.current.identity === currentPlayback.current.identity && media.readyState >= HTMLMediaElement.HAVE_METADATA) {
          seeker.seekNow(time);
@@ -388,7 +345,6 @@ export function Viewer({
    }, [clip?.originalMissing]);
    useEffect(() => {
       if (!visible) {
-         // A hidden player gives up its file, so showing it again loads it in full instead of swapping.
          loaded.current = { identity: "", url: "" };
          setPlaying(false);
          setUrlOwner("");
@@ -407,8 +363,6 @@ export function Viewer({
       }
       let disposed = false;
       const requestId = crypto.randomUUID();
-      // The same file with a different audio selection swaps in place. It keeps playing,
-      // and stays controllable, until the prepared copy is ready.
       const swap = loaded.current.identity === playbackIdentity && !!loaded.current.url;
       if (swap) setMixing(true);
       else {
@@ -422,26 +376,23 @@ export function Viewer({
          try {
             const prepared = await api.playback(path, requestedTrack, requestId, compatible ? { compatible: true } : undefined);
             if (prepared === null) return;
-            // The same file path after a trim replaced it. A new address keeps the old footage from being reused.
+            // A new address stops the old footage being reused after a trim replaced the file.
             const result = revision ? `${prepared}?revision=${revision}` : prepared;
             if (disposed) return;
             setMediaError("");
             if (currentUrl.current === result) {
                switching.current = false;
-               // The file already playing carries this selection, so nothing reloads or blinks.
                if (swap) {
                   if (requestedTrack) audible.current = requestedTrack;
                   setLoadedTracks(requestedTrack);
                   setUrlOwner(playbackIdentity);
                   return;
                }
-               // The file is still loaded, so a moment asked for meanwhile, like Play (0:42) in the library, is a seek.
                const media = video.current;
                if (media && media.readyState >= HTMLMediaElement.HAVE_METADATA && Math.abs(media.currentTime - seek.current) > 0.25)
                   seeker.seekNow(seek.current);
                if (resume.current) void video.current?.play().catch(() => undefined);
             } else if (swap) {
-               // Continue from the same moment, and cover the reload with the frame showing now.
                rememberPlayback();
                fade.hold();
                switching.current = true;
@@ -456,7 +407,6 @@ export function Viewer({
          } catch (error) {
             if (disposed) return;
             if (swap) {
-               // The file that is playing stays, and the picker goes back to what it plays.
                reportFeedback({ kind: "notice", message: `Couldn't switch audio tracks. ${describeError(error)}`, error: true });
                setTrack(audible.current);
                return;
@@ -480,10 +430,8 @@ export function Viewer({
       // rememberPlayback, fade.hold and the seeker read refs only.
       // eslint-disable-next-line react-hooks/exhaustive-deps
    }, [path, requestedTrack, compatible, visible, playbackIdentity, revision]);
-   // Track changes apply to the playing element without reloading it.
    useEffect(() => {
       const media = video.current;
-      // The previous clip stays loaded until this one's metadata arrives, which applies the tracks.
       if (
          !media ||
          !clip ||
@@ -511,7 +459,6 @@ export function Viewer({
       setVersion(next);
    };
    const changeTrack = (value: number[]) => setTrack(value);
-   // While trimming, playback stays between the handles. Playing from the end starts over at the start handle.
    // A pending seek may still be catching up when play is pressed, so judge by where the playhead is headed.
    const play = useCallback(
       (media: HTMLVideoElement) => {
@@ -523,7 +470,6 @@ export function Viewer({
       },
       [seeker]
    );
-   // Moves the playhead and answers where it went, which a trim's handles can hold it short of.
    const seekTo = useCallback(
       (value: number): number => {
          const range = trimRef.current;
@@ -566,9 +512,7 @@ export function Viewer({
       return () => cancelAnimationFrame(frame);
    }, [trim, playing, url]);
    const clipDuration = duration || clip?.duration || 0;
-   // One export per clip at a time, so a clip making a shareable can't be trimmed, and the other way round.
    const trimAvailable = !!clip && !clip.originalMissing && clipDuration > 0 && !trimJob && !job;
-   // The trim actions rise in from the bottom when trimming starts. The usual buttons drop back in from the top when it ends.
    const trimLayer = !!trim || !!trimJob;
    const bottomLayer = useRef<HTMLDivElement>(null);
    const shownLayer = useRef({ trimLayer, clip: clip?.id });
@@ -595,7 +539,6 @@ export function Viewer({
       // eslint-disable-next-line react-hooks/exhaustive-deps
    }, [clip, version]);
    const stopTrim = () => setTrim(null);
-   // A request from a library card arrives with the clip it names. Each request starts trimming once.
    const handledTrimRequest = useRef<number | undefined>(undefined);
    useEffect(() => {
       if (!visible || !trimRequest || handledTrimRequest.current === trimRequest.at || clip?.id !== trimRequest.clipId) return;
@@ -606,7 +549,6 @@ export function Viewer({
       setTrim(next);
       const media = video.current;
       if (!media) return;
-      // The player shows the frame under the handle being dragged.
       media.pause();
       reachedEnd.current = false;
       const shown = edge === "start" ? next.start : lastKeptTime(next);
@@ -623,12 +565,9 @@ export function Viewer({
       const clipId = clip.id,
          range = trim,
          mode = trimMode;
-      // Playback carries on between the handles while the trim saves.
       void run(async () => {
          const result = await api.trimClip(clipId, range.start, range.end, mode);
-         // A failed or cancelled trim keeps the handles, and main reports why.
          if (!result || currentClip.current !== clipId) return;
-         // The trimmed clip opens on the frame that was showing, and keeps playing if it was.
          const media = video.current;
          const at = Math.min(range.end - range.start, Math.max(0, (media?.currentTime ?? seek.current) - range.start));
          const playing = !!media && !media.paused;
@@ -643,8 +582,6 @@ export function Viewer({
          }
       });
    };
-   // Copies the file on show: the clip, or the chosen shareable. The shortcut reports it in a notice,
-   // the button with its own checkmark. Resolves to whether the file was copied.
    const copyShown = useCallback(
       (notify: boolean): Promise<boolean> => {
          if (!clip) return Promise.resolve(false);
@@ -658,7 +595,6 @@ export function Viewer({
       },
       [clip, version, shareable, run]
    );
-   // Feedback over the video for what a click or key just did: play or pause, a skip, and double speed while held.
    const [flash, setFlash] = useState<{ id: number; playing: boolean } | null>(null);
    const [skip, setSkip] = useState<{ id: number; seconds: number } | null>(null);
    const skipStreak = useRef({ seconds: 0, at: 0 });
@@ -675,10 +611,8 @@ export function Viewer({
       setFlash({ id: performance.now(), playing: media.paused });
       toggle();
    };
-   // The arrow keys step volume by 5%, like a video site, and the new level shows over the video.
-   // Stepping down past the bottom mutes and keeps the last level, which the next step up comes back to.
    const [level, setLevel] = useState<{ id: number; percent: number } | null>(null);
-   // Read from a ref, so steps faster than a render, like a held key, each build on the last.
+   // Read from a ref so fast key repeats each build on the last step.
    const audio = useRef({ volume, muted });
    useLayoutEffect(() => {
       audio.current = { volume, muted };
@@ -687,19 +621,15 @@ export function Viewer({
       const current = audio.current;
       const next = current.muted ? (step > 0 ? current.volume : 0) : Math.round(Math.min(1, Math.max(0, current.volume + step)) * 100) / 100;
       audio.current = next <= 0 ? { ...current, muted: true } : { volume: next, muted: false };
-      // Already at the top, or already muted at the bottom: nothing changed, so nothing shows.
       if (audio.current.volume === current.volume && audio.current.muted === current.muted) return;
       setVolume(audio.current.volume);
       setMuted(audio.current.muted);
       setLevel({ id: performance.now(), percent: Math.round(next * 100) });
    }, []);
-   // The wheel over the video steps volume too, as desktop players do. The player page doesn't scroll,
-   // so the wheel has no other job there. A trackpad's many small deltas add up to a step.
    const wheel = useRef(0);
    const wheelVolume = (event: WheelEvent<HTMLDivElement>) => {
       if (event.ctrlKey || !url || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
       wheel.current += event.deltaMode === WheelEvent.DOM_DELTA_LINE ? event.deltaY * 33 : event.deltaY;
-      // Reversing direction starts over, so a step never needs undoing first.
       if (Math.sign(wheel.current) !== Math.sign(event.deltaY)) wheel.current = event.deltaY;
       while (Math.abs(wheel.current) >= wheelStep) {
          changeVolume(wheel.current < 0 ? 0.05 : -0.05);
@@ -720,7 +650,6 @@ export function Viewer({
    useEffect(() => () => void endHold(), [endHold, url]);
    // The second click of a double-click that opened this clip from the library lands on the video. It isn't meant for it.
    const press = useRef({ at: 0, paired: false });
-   // Escape stops trimming, unless it closes a menu or dialog first.
    useEffect(() => {
       if (!visible || !trim || trimJob) return;
       const key = (event: KeyboardEvent) => {
@@ -742,8 +671,6 @@ export function Viewer({
             if (node.paused) void run(() => play(node));
             else node.pause();
          } else if (id === "seekBack" || (id === "seekForward" && Number.isFinite(node.duration))) {
-            // The indicator says how far the playhead actually went, and nothing when it couldn't move,
-            // like back at 0:00 or forward at the end.
             const from = seeker.pendingTime() ?? node.currentTime;
             const moved = seekTo(id === "seekBack" ? Math.max(0, from - 5) : Math.min(node.duration, from + 5)) - from;
             if (Math.abs(moved) >= 0.05) showSkip(moved);
@@ -825,11 +752,7 @@ export function Viewer({
       wakeControls();
       return () => clearTimeout(controlsTimer.current);
    }, [wakeControls]);
-   // Previous and next push the clips past each other, like a carousel: the frame that was showing
-   // leaves one side while the new clip comes in from the other, both opaque, clipped by the stage.
-   // Blending them as they passed made a double exposure. The sidebar's details and its clip actions
-   // nudge in from the same side, like the app's other directional changes. The player's own controls
-   // stay still, since they belong to the player rather than the clip.
+   // Clips slide past each other opaque. Blending them as they pass made a double exposure.
    const steppedClip = useRef(clip?.id);
    useLayoutEffect(() => {
       if (steppedClip.current === clip?.id) return;
@@ -875,7 +798,6 @@ export function Viewer({
       await run(async () => {
          await api.deleteClip(clip.id, shareableId, scope);
          const latest = await api.state();
-         // Cancelling the confirmation keeps the clip, so only a clip that's really gone leaves the player.
          if (!latest.clips.some((item) => item.id === clip.id)) {
             openLibrary();
             return;
@@ -917,7 +839,7 @@ export function Viewer({
                      <Empty
                         icon={<FileWarning size={36} />}
                         title="This clip didn't save"
-                        detail="The notification has the details. Footage still in capture can be saved again."
+                        detail="The notification says why. Anything still in replay memory can be saved again."
                      >
                         <Button onClick={openLibrary}>Back to library</Button>
                      </Empty>
@@ -1060,13 +982,11 @@ export function Viewer({
                            <p className="muted">No shareables.</p>
                         )}
                      </div>
-                     {/* Keyed by clip, so switching clips shows their tags in place instead of popping them in. */}
                      <ViewerTags key={clip.id} tags={state.categories.filter((category) => clip.categories.includes(category.id))} />
                   </div>
                </section>
             </div>
             <div className="viewer-sidebar-bottom" ref={versionActions}>
-               {/* A trim keeps showing its progress after the player moved away from it and back. */}
                <div className="viewer-bottom-layer" ref={bottomLayer}>
                   {trimLayer ? (
                      <TrimActions
@@ -1166,8 +1086,6 @@ export function Viewer({
                   setContextMenu({ left: event.clientX, top: event.clientY, restoreFocus: video.current ?? event.currentTarget });
                   wakeControls();
                }}
-               // The whole stage answers, letterboxing included: a click plays or pauses, a double-click
-               // goes fullscreen, and holding plays at double speed until released.
                onPointerDown={(event) => {
                   if (event.button !== 0) return;
                   const now = performance.now();
@@ -1208,10 +1126,8 @@ export function Viewer({
                }}
             >
                <canvas ref={fade.outgoing} className="player-outgoing" aria-hidden="true" hidden={!path || !!mediaError} />
-               {/* What this clip shows, from placeholder to video, in one layer, so previous and next move it as one. */}
                <div className="player-frame" ref={frame}>
-                  {/* A new clip's thumbnail mounts fresh, so the previous one never stands in while it loads.
-                   It leaves once the video shows, so its slightly different edges never peek out. */}
+                  {/* The previous clip's thumbnail never stands in while a new one loads. */}
                   {path && !mediaError && clip.thumbnail && (
                      <img
                         key={clip.thumbnail}
@@ -1239,15 +1155,11 @@ export function Viewer({
                         onLoadedMetadata={(event) => {
                            const media = event.currentTarget;
                            if (!ownsMedia(media)) return;
-                           // Chromium drops a video stream it can't decode, such as HEVC without
-                           // a platform decoder, and keeps playing the audio. Convert it instead.
+                           // Chromium drops video it cannot decode, such as HEVC, and keeps the audio. Convert it instead.
                            if (!media.videoWidth && path && !compatible) {
                               setCompatiblePaths((paths) => new Set(paths).add(path));
                               return;
                            }
-                           // A prepared mix carries one track. Otherwise the element holds all of them.
-                           // When the element can't switch them, its first track plays until a prepared
-                           // copy carries the selection, which then swaps in at the same moment.
                            const tracks = version === "original" && nativeTrackSelection && !loadedTracks ? mediaAudioTracks(media) : undefined;
                            if (tracks) {
                               if (selectAudioTracks(tracks, clip.tracks, nativeTracks)) audible.current = nativeTracks;
@@ -1283,7 +1195,6 @@ export function Viewer({
                            resume.current = false;
                            reachedEnd.current = true;
                            setPlaying(false);
-                           // Trimming keeps this clip open, even with autoplay on.
                            if (autoAdvance && queue?.next && !trimRef.current) {
                               stepDirection.current = 1;
                               stepClip(queue.next, true);
@@ -1372,7 +1283,6 @@ export function Viewer({
                disabled={!url || loading}
                fullscreen={fullscreen}
                onToggle={toggle}
-               // While trimming, previous restarts at the start handle and next is off.
                previousTitle={trim ? undefined : queue?.previous?.name}
                nextTitle={trim ? undefined : queue?.next?.name}
                queueLabel={queue && queue.total > 1 ? `${queue.label} · ${queue.index + 1} of ${queue.total}` : ""}
@@ -1415,7 +1325,6 @@ function ShareSizePicker({
    disabled: boolean;
    onOverride: (value: boolean) => void;
    onTarget: (value: number) => void;
-   // The whole split button, so the custom size popover lines up with it.
    anchor: RefObject<HTMLDivElement | null>;
 }) {
    const [custom, setCustom] = useState(false);
@@ -1458,7 +1367,6 @@ function ShareSizePicker({
             if (!editing || !["Escape", "Enter"].includes(event.key)) return;
             event.preventDefault();
             event.stopPropagation();
-            // Escape discards the draft. Enter and leaving the field commit a valid value.
             if (event.key === "Escape" || commit()) close();
          }}
       >
@@ -1521,7 +1429,6 @@ function ShareSizePicker({
    );
 }
 
-/** Saving a trim takes the place of creating a shareable: one split button, with Cancel above it. */
 function TrimActions({
    trimmed,
    mode,
@@ -1603,9 +1510,7 @@ function TrimActions({
    );
 }
 
-/** An icon button that answers a finished action with a checkmark, then its own icon, each bouncing in. */
 function ConfirmButton({ label, icon, disabled, action }: { label: string; icon: ReactNode; disabled: boolean; action: () => Promise<boolean> }) {
-   // Each change of icon remounts it, which plays the bounce. The first icon shows without one.
    const [phase, setPhase] = useState<"rest" | "working" | "done" | "back">("rest");
    const timer = useRef<number | undefined>(undefined);
    const pending = useRef(false);
@@ -1621,7 +1526,6 @@ function ConfirmButton({ label, icon, disabled, action }: { label: string; icon:
             if (pending.current) return;
             pending.current = true;
             window.clearTimeout(timer.current);
-            // A quick action goes straight to its checkmark. A slow one, like copying a large file, spins until it's done.
             timer.current = window.setTimeout(() => setPhase("working"), 150);
             void action().then((done) => {
                pending.current = false;
@@ -1642,7 +1546,6 @@ function ConfirmButton({ label, icon, disabled, action }: { label: string; icon:
    );
 }
 
-/** The clip's tags in the sidebar. A tag added while the clip is showing pops in. */
 function ViewerTags({ tags }: { tags: Category[] }) {
    const fresh = useNewTags(tags.map((category) => category.id));
    if (!tags.length) return null;

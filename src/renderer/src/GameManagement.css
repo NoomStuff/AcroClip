@@ -41,7 +41,6 @@
    flex-direction: column;
    gap: 3px;
 }
-/* Mirrors a game row: the 20px icon, a 13px name and 11px executables 3px apart. */
 .game-skeleton {
    /* The list sits on the base colour, where the default skeleton tone is too bright. */
    --skeleton-color: var(--surface);

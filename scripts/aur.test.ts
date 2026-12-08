@@ -12,7 +12,6 @@ afterEach(async () => {
    await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
-/** One PKGBUILD array, as bash would read it. Values here never contain quotes. */
 function array(text: string, name: string): string[] {
    const match = new RegExp(`^${name}=\\(([^)]*)\\)`, "m").exec(text);
    if (!match) throw new Error(`No ${name} array`);
@@ -27,7 +26,6 @@ it("downloads the public x64 AppImage that the release publishes", () => {
    const asset = publishedDownloads(release.version).find((file) => file.source === `AcroClip-${release.version}-linux-x86_64.AppImage`)!;
    expect(aurSourceUrl(release.version)).toBe(`https://github.com/NoomStuff/AcroClip/releases/download/v1.2.3/${asset.name}`);
    const text = pkgbuild(release);
-   // The PKGBUILD resolves the tag from pkgver, so a pkgrel bump keeps the same download.
    expect(text).toContain(`source=("\${_appimage}::https://github.com/NoomStuff/AcroClip/releases/download/v\${pkgver}/${asset.name}")`);
    expect(text).toContain("pkgver=1.2.3\npkgrel=1\n");
    expect(array(text, "sha256sums")).toEqual([release.sha256]);

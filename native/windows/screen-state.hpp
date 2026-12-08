@@ -6,13 +6,9 @@
 #include <string>
 
 namespace acroclip::windows {
-/**
- * Another desktop has the screen: a UAC prompt, the lock screen or a screen saver. Compared with
- * this thread's own desktop, since those are separate desktops this process can't capture.
- */
 inline bool desktopCovered() {
   HDESK input = OpenInputDesktop(0, FALSE, DESKTOP_READOBJECTS);
-  // Windows refuses an ordinary process its secure desktop. Other failures say nothing about the screen.
+  // Windows denies ordinary processes the secure desktop; other failures say nothing about the screen.
   if (!input) return GetLastError() == ERROR_ACCESS_DENIED;
   const auto name = [](HDESK desktop) {
     wchar_t value[256]{};
@@ -23,7 +19,6 @@ inline bool desktopCovered() {
   CloseDesktop(input);
   return !shown.empty() && !own.empty() && shown != own;
 }
-/** What Windows shows on a screen, read through GDI so it doesn't depend on either capture method. */
 inline std::optional<PictureSamples> screenSamples(HMONITOR monitor) {
   constexpr int side = PictureSamples::side;
   MONITORINFO info{};

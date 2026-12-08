@@ -1,11 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
-// Any element with data-tooltip gets this tooltip instead of the browser's.
-// data-tooltip-overflow shows it only while the element's text is cut off.
-// data-tooltip-side="right" places it beside the element, for the navigation rail.
 const showDelay = 500;
-// Moving between items shortly after a tooltip closes shows the next one at once.
 const warmWindow = 400;
 
 function truncated(element: HTMLElement): boolean {
@@ -65,7 +61,6 @@ export function TooltipLayer() {
          enter(tooltipTarget(event.target));
       };
       const focus = (event: FocusEvent) => {
-         // Keyboard focus shows tooltips too, but a click's focus should not.
          if (document.documentElement.hasAttribute("data-keyboard")) enter(tooltipTarget(event.target));
       };
       const key = (event: KeyboardEvent) => {

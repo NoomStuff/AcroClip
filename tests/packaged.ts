@@ -14,7 +14,6 @@ import { defaultPreferences } from "../src/shared/defaults";
 import { packagedShareSource } from "./packaged-share-source";
 import { closeTestApplication } from "../scripts/close-test-application";
 
-// This captures the selected screen. Windows uses the real desktop. The Linux
 // runner supplies a private X11/PulseAudio fixture and explicit software opt-in.
 if (process.platform !== "win32" && process.platform !== "linux") throw new Error("Packaged capture verification requires Windows or Linux X11");
 const linux = process.platform === "linux";
@@ -69,9 +68,7 @@ try {
       while (true) {
          try {
             if ((await fetch(`${endpoint}/json/version`, { signal: AbortSignal.timeout(1000) })).ok) break;
-         } catch {
-            /* The launcher is still extracting. */
-         }
+         } catch {}
          if (Date.now() >= deadline) throw new Error("Portable application did not open its test connection");
          await new Promise((resolve) => setTimeout(resolve, 200));
       }
@@ -153,8 +150,7 @@ try {
    if (linux) {
       const frame = await promisify(execFile)(
          ffmpeg,
-         // Initial footage includes the app before minimization. Inspect the
-         // recent desktop fixture instead of asserting on that earlier moment.
+         // Footage starts before minimization, so assert on the recent desktop fixture, not that earlier moment.
          ["-v", "error", "-sseof", "-1", "-i", clip.path, "-frames:v", "1", "-c:v", "png", "-threads", "1", "-f", "image2pipe", "-"],
          { encoding: "buffer", maxBuffer: 4 * 1024 * 1024 }
       );

@@ -83,7 +83,6 @@ test("live preview captures the chosen window and releases tracks on navigation,
          expect(choices.some((source) => source.name === "Protected capture fixture")).toBe(false);
       expect(sourceA).toBeDefined();
       expect(sourceB).toBeDefined();
-      // Delay permission acquisition, but still capture a real window when released.
       const holdPreview = () =>
          page.evaluate(() => {
             const acquire = navigator.mediaDevices.getDisplayMedia.bind(navigator.mediaDevices);
@@ -234,7 +233,6 @@ test("live preview captures the chosen window and releases tracks on navigation,
       const cachedB = await page.locator(".preview-still").evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
       await page.getByRole("button", { name: "Capture", exact: true }).click();
       await expect(page.locator(".preview-surface")).toHaveAttribute("data-preview", "live");
-      // Returning to A must restore A's frame, rather than B's frame or a blank canvas.
       await holdPreview();
       await page.locator(".source-row").filter({ hasText: "Preview fixture A" }).click();
       await expect(page.getByRole("status", { name: "Loading preview" })).toBeVisible();
@@ -260,7 +258,6 @@ test("live preview captures the chosen window and releases tracks on navigation,
       await expect(page.locator(".preview-message")).toHaveCount(0);
       await releasePreview();
       await expect(page.locator(".preview-surface")).toHaveAttribute("data-preview", "live");
-      // Rapid requests must not let an older completion revoke the final source.
       await page.evaluate(
          async ({ a, b }) => {
             for (const id of [a, b, a, b]) {
@@ -273,7 +270,6 @@ test("live preview captures the chosen window and releases tracks on navigation,
       );
       await expect(preview).toHaveAttribute("aria-label", "Live preview of Preview fixture B");
       await expect(page.locator(".preview-surface")).toHaveAttribute("data-preview", "live");
-      // A failed reconnect must expose the error and retry action, even after a cached frame.
       await page.getByRole("button", { name: "Library", exact: true }).click();
       await expect(page.locator(".preview-still")).toHaveClass(/cached/);
       await page.evaluate(() => {

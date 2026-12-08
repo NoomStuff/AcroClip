@@ -25,10 +25,8 @@ export function AdditionalAudio({
    captureKind?: Preferences["sourceKind"] | "waiting" | undefined;
    captureAvailable?: boolean;
    visible: boolean;
-   /** Track problems by audio source id. Source audio uses "capture". */
    issues?: Record<string, string> | undefined;
    save: (patch: Partial<Preferences> | ((current: Preferences) => Partial<Preferences>)) => Promise<void>;
-   /** Saves a whole value and resolves to null when the user backs out of restarting capture for it. */
    saveValue: (value: Preferences) => Promise<AppState | null>;
 }) {
    const [open, setOpen] = useState(false),
@@ -53,7 +51,6 @@ export function AdditionalAudio({
          if (kind === "source") {
             if (!cancelled) setSelected("source");
          } else if (kind === "application") {
-            // Audio comes from the app's process, so each app is one choice whichever window was picked before.
             const items = applicationChoices(await api.games());
             if (!cancelled) {
                setCandidates(items);

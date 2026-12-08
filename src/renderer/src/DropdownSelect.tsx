@@ -10,7 +10,6 @@ export interface DropdownOption {
    value: string;
    label: string;
    disabled?: boolean;
-   /** Shown before the label, in the menu and on the trigger while chosen. */
    icon?: ReactNode;
 }
 export function DropdownSelect({
@@ -38,8 +37,6 @@ export function DropdownSelect({
    placement?: "up";
    menuWidth?: number;
    iconOnly?: boolean;
-   /** With `multiple`: a plain click picks only that option and closes, while Shift-click or
-       right-click adds or removes it. Suits lists where one choice is the usual case. */
    soloClick?: boolean;
    required?: boolean;
 } & ({ multiple?: false; value: string; onChange: (value: string) => void } | { multiple: true; value: string[]; onChange: (value: string[]) => void })) {
@@ -215,7 +212,6 @@ export function DropdownSelect({
                               if (multiple) onChange([option.value]);
                               else onChange(option.value);
                               close();
-                              // The trigger takes the choice with a small pop.
                               selectionBounce(trigger.current);
                            }}
                            onContextMenu={

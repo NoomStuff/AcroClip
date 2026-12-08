@@ -3,12 +3,7 @@ import { extname } from "node:path";
 import { ffmpegBase, probe, runMedia } from "./media";
 import type { MediaInfo, MediaOptions } from "./media";
 
-/**
- * Overlapping clips from one capture session are stream copies of the same
- * encoder output, so their shared footage is the same packets byte for byte.
- * A merge keeps the older clip up to the newer clip's first packet in each
- * stream and the whole newer clip after it. Nothing is decoded or encoded.
- */
+// Overlapping clips are stream copies of one encoder output, so shared packets match byte for byte.
 interface ListedPacket {
    dts: number;
    duration: number;
@@ -19,7 +14,6 @@ interface ListedStream {
    index: number;
    kind: string;
    timeBase: number;
-   // Codec parameters, extradata and time base, as one comparable line.
    description: string;
    packets: ListedPacket[];
 }
@@ -35,9 +29,7 @@ export type MergePlan =
    | { kind: "contained" }
    | {
         kind: "join";
-        // Older-clip time of the newer clip's timestamp zero.
         offset: number;
-        // Packets kept from the older clip, per stream.
         cuts: number[];
         olderCounts: number[];
         expected: ExpectedPacket[][];
@@ -66,7 +58,6 @@ export function parsePacketListing(text: string): PacketListing {
          }
          continue;
       }
-      // Side data columns may follow the hash. Only the packet itself is compared.
       const fields = line.split(",").map((field) => field.trim());
       const [index, dts, , duration, size, hash] = fields;
       if (hash === undefined || !/^[\da-f]{32}$/.test(hash)) throw new Error("The clip's packet listing is unreadable.");
@@ -92,8 +83,7 @@ export function parsePacketListing(text: string): PacketListing {
 }
 
 const seconds = (stream: ListedStream, packet: ListedPacket) => packet.dts * stream.timeBase;
-// Both clips rescale one session clock into each stream's time base, so mapped
-// timestamps can differ by a rounding tick.
+// Both clips rescale one session clock into each stream's time base, so timestamps can differ by a rounding tick.
 const tolerance = (stream: ListedStream) => Math.max(stream.timeBase * 1.5, 0.0005);
 const trackLabel = (stream: ListedStream) => `${stream.kind} track ${stream.index}`;
 const milliseconds = (time: number) => `${(time * 1000).toFixed(2)} ms`;
@@ -110,12 +100,7 @@ function nearest(stream: ListedStream, time: number): number {
    return low;
 }
 
-/**
- * Map `inner` into `outer` at `offset`. "extends" means inner continues past
- * outer's end, as a newer clip does. "inside" means inner lies wholly within
- * outer. Returns the outer index of each track's first shared packet, or why
- * the clips do not line up.
- */
+// extends: inner continues past outer's end. inside: inner lies wholly within outer.
 function align(outer: PacketListing, inner: PacketListing, offset: number, mode: "extends" | "inside"): number[] | string {
    const misaligned = (stream: ListedStream, difference: number) =>
       `The clips' tracks don't line up: ${trackLabel(stream)} is ${milliseconds(difference)} off.`;
@@ -129,8 +114,7 @@ function align(outer: PacketListing, inner: PacketListing, offset: number, mode:
       const limit = tolerance(outerStream);
       const first = seconds(innerStream, innerPackets[0]!) + offset;
       if (mode === "extends" && first > outerEnd + limit) {
-         // The newer clip starts after the older one's last packet in this
-         // track. Accept only an exact continuation, never a gap.
+         // Accept only an exact continuation of the older clip, never a gap.
          const last = outerPackets.at(-1)!;
          if (Math.abs(first - (outerEnd + last.duration * outerStream.timeBase)) > limit) return "The clips leave a gap between them.";
          cuts.push(outerPackets.length);
@@ -139,9 +123,6 @@ function align(outer: PacketListing, inner: PacketListing, offset: number, mode:
       const start = nearest(outerStream, first);
       const startDifference = seconds(outerStream, outerPackets[start]!) - first;
       if (Math.abs(startDifference) > limit) return misaligned(outerStream, startDifference);
-      // Every shared packet must be the same packet. A newer clip shares
-      // everything through the older clip's end. An older clip inside a
-      // newer one is shared entirely.
       const shared = mode === "extends" ? outerPackets.length - start : innerPackets.length;
       if (mode === "extends" ? innerPackets.length < shared : outerPackets.length - start < shared) return "The clips' shared footage is incomplete.";
       for (let step = 0; step < shared; step++) {
@@ -180,7 +161,6 @@ export function planMerge(older: PacketListing, newer: PacketListing): MergePlan
    }
    if (candidates.length > 1) return { kind: "refuse", reason: "The clips' shared footage is ambiguous." };
    if (!candidates.length) {
-      // The newer clip may already hold all of the older one.
       const olderFirst = olderVideo.packets[0]!;
       const holders = newerVideo.packets.filter((packet) => packet.hash === olderFirst.hash && packet.size === olderFirst.size);
       const contained = holders.filter((packet) => {
@@ -207,7 +187,6 @@ export function planMerge(older: PacketListing, newer: PacketListing): MergePlan
    };
 }
 
-/** The merged file must hold exactly the planned packets, in order, at the planned times. */
 export function verifyMerged(listing: PacketListing, plan: Extract<MergePlan, { kind: "join" }>): string | null {
    if (listing.streams.length !== plan.expected.length) return "The merged clip has a different number of tracks.";
    const video = listing.streams.findIndex((stream) => stream.kind === "video");
@@ -243,7 +222,6 @@ async function formatStart(path: string, options: MediaOptions): Promise<number>
    return Number.isFinite(value) ? value : 0;
 }
 
-/** Track names as stored, never the player's fallback names. */
 async function trackNames(path: string, options: MediaOptions): Promise<Map<number, string>> {
    const text = await runMedia("ffprobe", ["-v", "error", "-show_entries", "stream=index:stream_tags=title,name", "-of", "json", path], options);
    const parsed = JSON.parse(text) as { streams?: { index?: number; tags?: { title?: string; name?: string } }[] };
@@ -263,20 +241,13 @@ export interface MergeResult {
    info?: MediaInfo;
 }
 
-/**
- * Write the merge of `older` and `newer` to `output` and verify it packet by
- * packet. Throws with a plain reason when the clips cannot merge losslessly.
- * Never touches either source.
- */
 export async function mergeClips(older: string, newer: string, output: string, workFile: string, options: MediaOptions = {}): Promise<MergeResult> {
    const [olderListing, newerListing] = [await listPackets(older, options), await listPackets(newer, options)];
    const plan = planMerge(olderListing, newerListing);
    if (plan.kind === "refuse") throw new Error(plan.reason);
    if (plan.kind === "contained") return { kind: "contained", duration: 0 };
    const [olderStart, newerStart] = [await formatStart(older, options), await formatStart(newer, options)];
-   // The concat demuxer starts the second file where the first file's stated
-   // duration ends, after removing each file's own start time. Its automatic
-   // H.264 conversion is off: it would add parameter sets to the seam keyframe.
+   // Concat's H.264 auto-conversion is off: it would add parameter sets to the seam keyframe.
    const duration = plan.offset - olderStart + newerStart;
    await writeFile(workFile, `ffconcat version 1.0\nfile ${concatPath(older)}\nduration ${duration.toFixed(6)}\nfile ${concatPath(newer)}\n`);
    try {
@@ -285,16 +256,14 @@ export async function mergeClips(older: string, newer: string, output: string, w
       );
       // MP4 stores a track's name in user data that the concat demuxer drops.
       const names = [...(await trackNames(newer, options))].flatMap(([index, name]) => [`-metadata:s:${index}`, `title=${name}`]);
-      // MP4 rounds each track's start down to a movie tick. At the default of 1 ms that alone moves
-      // tracks apart by more than the merge allows. Like the recorder's clips, the index goes at the
-      // end: moving it to the front would write the whole file twice.
+      // MP4 rounds each track's start to a movie tick, which at 1 ms moves tracks apart by more than the merge allows.
+      // The index stays at the end: moving it to the front would write the whole file twice.
       const container =
          extname(output).toLowerCase() === ".mkv" ? ["-f", "matroska"] : ["-f", "mp4", "-movflags", "+use_metadata_tags", "-movie_timescale", "48000"];
       await runMedia(
          "ffmpeg",
          [
             ...ffmpegBase,
-            // Output is what shows that a long write to a busy drive is still running.
             "-nostats",
             "-progress",
             "pipe:1",

@@ -1,9 +1,5 @@
 #include "isolation.h"
 // SPDX-License-Identifier: GPL-2.0-or-later
-// A window whose buffers replace each other, like a game's. Eight black or
-// white columns show a frame counter. "present" hands pixmaps to the Present
-// extension, which flips them even without a GPU. "gl" swaps an EGL surface.
-// Prints what the X server did with the frames when it stops.
 #include <X11/Xatom.h>
 #include <X11/Xlib.h>
 #include <array>

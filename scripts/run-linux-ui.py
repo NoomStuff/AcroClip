@@ -15,7 +15,6 @@ evidence = root / '.cache/linux-ui' / str(uuid.uuid4())
 evidence.mkdir(parents=True)
 temporary = root / '.cache/linux-ui-tmp'
 temporary.mkdir(parents=True, exist_ok=True, mode=0o700)
-# Tests create their profiles and collections under TMPDIR. A per-run folder keeps them from piling up.
 run = pathlib.Path(tempfile.mkdtemp(prefix='run-', dir=temporary))
 private = pathlib.Path(tempfile.mkdtemp(prefix='acroclip-ui-', dir=run))
 env = dict(os.environ, ACROCLIP_ISOLATED_TEST_RUNNER='private-linux', PWTEST_CACHE_DIR=str(temporary / 'playwright-cache'),

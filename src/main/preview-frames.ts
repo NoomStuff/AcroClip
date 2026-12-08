@@ -1,19 +1,9 @@
 import type { PreviewFrame } from "../shared/types";
 
-/** "ACPV", little-endian. Keep in step with native/linux-preview.cpp. */
 export const PREVIEW_FRAME_MAGIC = 0x56504341;
 export const PREVIEW_HEADER_BYTES = 16;
-/** The recorder sends at most 640x360. Anything past this is a broken stream, not a frame. */
 const MAXIMUM_SIDE = 1920;
 
-/**
- * Splits the recorder's preview stream into RGBA frames.
- *
- * Each frame is a 16 byte header (magic, width, height, byte length, all u32
- * little-endian) and width * height * 4 bytes of RGBA. Socket chunks are about
- * 64 KB, so each frame collects into its own buffer instead of re-joining the
- * backlog on every chunk.
- */
 export class PreviewFrameReader {
    private header = Buffer.alloc(PREVIEW_HEADER_BYTES);
    private headerFilled = 0;

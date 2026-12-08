@@ -3,12 +3,7 @@ import { existsSync } from "node:fs";
 import { connect, type Socket } from "node:net";
 import { join } from "node:path";
 
-/**
- * Global shortcuts on Hyprland. Wayland gives apps no global key grabs, and Hyprland's shortcut
- * portal only works after the user writes a bind for each shortcut by hand. Hyprland can add binds at
- * runtime instead: each one raises a custom event on the compositor's event socket, which works no
- * matter which window has focus.
- */
+// Hyprland has no global key grabs, so runtime binds raise custom events on its socket, which fire whatever window has focus.
 
 type Run = (args: string[]) => string;
 interface Binding {
@@ -18,7 +13,7 @@ interface Binding {
    callback: () => void;
    fired: number;
 }
-/** A layout that gives F16 its own name fires both of its binds for one press. */
+// A layout that names F16 fires both of its binds for one press.
 const SAME_PRESS_MS = 30;
 
 const modifiers: Record<string, number> = {
@@ -35,7 +30,6 @@ const modifiers: Record<string, number> = {
    command: 64,
    cmd: 64,
 };
-// Electron accelerator keys by their XKB keysym names, which Hyprland binds by.
 const keysyms: Record<string, string> = {
    space: "space",
    plus: "plus",
@@ -84,7 +78,7 @@ const keysyms: Record<string, string> = {
    "`": "grave",
 };
 
-// Most layouts give F13 to F24 other names, or none. Their key codes are the kernel's plus 8.
+// Most layouts rename F13 to F24 or omit them, so bind these by kernel key code plus 8.
 const functionKeySymbols: Record<string, string> = {
    F13: "XF86Tools",
    F14: "XF86Launch5",
@@ -101,13 +95,11 @@ function functionKeyCode(key: string): number | null {
    const number = Number(/^F(1[3-9]|2[0-4])$/.exec(key)?.[1]);
    return number ? number + 178 : null;
 }
-/** The keys to bind for one shortcut. A layout may put F16 itself on another key, which its code wouldn't catch. */
 function boundKeys(key: string): string[] {
    const code = functionKeyCode(key);
    return code === null ? [key] : [key, `code:${code}`];
 }
 
-/** The Hyprland bind for an Electron accelerator, or null when Hyprland can't name the key. */
 export function hyprlandBinding(accelerator: string): { key: string; modmask: number } | null {
    const parts = accelerator.split("+");
    // "Plus" is the key name for +, so a binding never ends in an empty part.
@@ -129,7 +121,6 @@ export function hyprlandBinding(accelerator: string): { key: string; modmask: nu
 }
 
 const lua = (value: string) => JSON.stringify(value);
-/** Marks AcroClip's binds, so a later run can tell them from the user's own. */
 const description = "AcroClip shortcut";
 function bindText(modmask: number, key: string): string {
    const names = [
@@ -172,7 +163,6 @@ export class HyprlandShortcuts {
       this.listen();
    }
 
-   /** A Hyprland session whose config is Lua, so binds can be added at runtime, or null. */
    static detect(
       environment: NodeJS.ProcessEnv = process.env,
       onWarning: (message: string) => void = () => undefined,
@@ -228,7 +218,6 @@ export class HyprlandShortcuts {
       }
    }
 
-   /** Someone else's bind on the same keys. Ours would fire alongside it, so the keys count as taken. */
    private taken(binding: { key: string; modmask: number }): boolean {
       const code = functionKeyCode(binding.key);
       const names = [binding.key, functionKeySymbols[binding.key]].map((name) => name?.toLowerCase());

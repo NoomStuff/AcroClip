@@ -5,11 +5,9 @@ import { sameAsThumbnail, signatureSize } from "./frame-difference";
 
 type Strip = Awaited<ReturnType<DesktopAPI["keyframes"]>>;
 type Loaded = { key: string; image: HTMLImageElement; frames: number; columns: number; same: boolean[] | null };
-// One request per clip file for the whole session. A failed request may be retried on a later hover.
 const requests = new Map<string, Promise<Strip>>();
 const stripKey = (clip: Pick<Clip, "id" | "thumbnail">) => `${clip.id}\n${clip.thumbnail}`;
 function requestStrip(clip: Pick<Clip, "id" | "thumbnail">): Promise<Strip> {
-   // The thumbnail URL changes with the file, so an edited clip asks again.
    const key = stripKey(clip);
    let request = requests.get(key);
    if (!request) {
@@ -36,10 +34,6 @@ function pixels(image: HTMLImageElement, width: number, height: number): Uint8Cl
    context.drawImage(image, 0, 0, width, height);
    return context.getImageData(0, 0, width, height).data;
 }
-/**
- * Loads a strip and works out which of its frames look like the thumbnail, so revealing one of
- * those can skip the zoom. If the pixels can't be read, every frame counts as different.
- */
 async function loadStrip(result: NonNullable<Strip>, thumbnail: string): Promise<Omit<Loaded, "key">> {
    const strip = { frames: result.frames, columns: result.columns };
    try {
@@ -57,16 +51,10 @@ async function loadStrip(result: NonNullable<Strip>, thumbnail: string): Promise
    }
 }
 
-/** Which frame of a strip a pointer position shows. Positions run from 0 to 1 across the thumbnail. */
 function stripFrame(position: number, frames: number): number {
    return Math.min(frames - 1, Math.max(0, Math.floor(position * frames)));
 }
 
-/**
- * Scrubs a clip by pointer position. Frames come from a keyframe strip that main makes on first
- * hover, so moving the pointer decodes nothing and cuts straight between frames. A card drops the
- * decoded strip shortly after the pointer leaves; the player keeps it while the clip is open.
- */
 export function useKeyframeScrub(
    clip: Pick<Clip, "id" | "thumbnail" | "width" | "height">,
    enabled: boolean,
@@ -75,7 +63,6 @@ export function useKeyframeScrub(
       fit = "thumbnail",
    }: {
       eager?: boolean;
-      /** "thumbnail" frames it like a card's thumbnail. "contain" shows the whole frame, as the player does. */
       fit?: "thumbnail" | "contain";
    } = {}
 ) {
@@ -114,8 +101,6 @@ export function useKeyframeScrub(
       };
    }, [wanted, strip, eager, key, id, thumbnail]);
    const frame = strip && position !== null ? stripFrame(position, strip.frames) : null;
-   // Whether the frame shown last matches the thumbnail. It holds after the pointer leaves, so the
-   // way out matches the frame being covered, and resets once the strip is dropped.
    const [settledSame, setSettledSame] = useState(false);
    const same = frame !== null && strip ? strip.same?.[frame] === true : strip ? settledSame : false;
    useEffect(() => {
@@ -138,7 +123,6 @@ export function useKeyframeScrub(
       const left = (frame % strip.columns) * frameWidth;
       const top = Math.floor(frame / strip.columns) * frameHeight;
       context.clearRect(0, 0, canvasWidth, canvasHeight);
-      // Same framing as the thumbnail: portrait clips fit inside, the rest fill the frame.
       if (fit === "contain" || height > width) {
          const fit = Math.min(canvasWidth / frameWidth, canvasHeight / frameHeight);
          const drawWidth = frameWidth * fit;
@@ -174,11 +158,9 @@ export function useKeyframeScrub(
    return {
       canvas,
       position: enabled ? position : null,
-      // The frame on the canvas and how many the strip has, while one is shown.
       frame: hovering ? frame : null,
       frames: strip?.frames ?? 0,
       shown: hovering && !!strip,
-      // The frame on show looks like the thumbnail, so revealing it shouldn't look like a change.
       same,
       setPosition,
    };

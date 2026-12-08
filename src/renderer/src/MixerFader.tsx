@@ -3,7 +3,6 @@ import { useSliderMotion } from "./useSliderMotion";
 import { boundedGain, gainText, parseGain } from "./audio-meter";
 import { useHandleReset } from "./slider-handle";
 import { readoutKick, useValueKick } from "./value-kick";
-// The fader tops out at +6 dB. Typed values can still go to +12 dB, past its end.
 const faderMax = 2;
 export function MixerFader({
    value,

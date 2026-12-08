@@ -168,7 +168,6 @@
    pointer-events: none;
 }
 
-/* Shared by real toasts and their flight copies, so both look the same. */
 .toast-surface {
    --tone: var(--accent);
    --tone-surface: var(--raised);
@@ -256,7 +255,6 @@
    color: var(--muted);
 }
 
-/* Countdown until the toast moves into the status bar. */
 .toast-timer {
    position: absolute;
    left: 0;
@@ -280,7 +278,6 @@
    }
 }
 
-/* A fixed box that resizes between toast and pill; see notification-motion.ts. */
 .notification-ghost {
    position: fixed;
    z-index: 125;
@@ -323,7 +320,6 @@
    font-size: 12px;
 }
 
-/* Activity chips (saving, shareables). */
 .status-chips {
    display: flex;
    align-items: center;
@@ -344,7 +340,6 @@
    color: var(--muted);
 }
 
-/* Chipped notifications and conditions: one pill showing the newest. */
 .notification-area {
    position: relative;
    display: flex;
@@ -415,7 +410,6 @@
    padding: 0 7px;
 }
 
-/* Its message is open above, so the pill keeps its size and shows a collapse arrow instead of repeating the text. */
 .notification-pill-main {
    position: relative;
 }

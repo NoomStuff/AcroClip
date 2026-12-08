@@ -3,10 +3,6 @@ import { AppWindow, LoaderCircle, Monitor, ScreenShare } from "lucide-react";
 import type { CaptureSource } from "../../shared/types";
 import { Button } from "./ui";
 
-/**
- * A screen or window on a desktop that only shares what its own picker was told to. It stands in for
- * the source list, so it's one big button until something is chosen, and shows that choice after.
- */
 export function SharedSource({
    source,
    selected,
@@ -21,15 +17,13 @@ export function SharedSource({
    selected: boolean;
    choosing: boolean;
    capturing: boolean;
-   /** Sits above windows AcroClip can list itself. */
    compact: boolean;
    select: () => void;
-   /** `reuse` brings back the last choice where the desktop still can. */
    choose: (reuse: boolean) => void;
    forget: () => void;
 }) {
    const what = source.kind === "screen" ? "screen" : "window";
-   // A remembered screen comes back by itself. For a window that isn't open the desktop would ask, so that takes a click.
+   // Only a screen is restored silently: an unopened window makes the desktop picker ask again.
    const reconnect = source.picker === "remembered" && what === "window" && !capturing;
    const restoring = source.picker === "remembered" && what === "screen" && !capturing;
    const empty = choosing || reconnect || source.picker === "choose" || source.picker === "lost";
@@ -46,7 +40,6 @@ export function SharedSource({
             : [source.name, restoring ? "Reconnecting" : pixels ? `${pixels.width} × ${pixels.height}` : "Shared by your desktop"];
    const body = (
       <>
-         {/* Takes the shape of what's shared. */}
          <span className="shared-source-frame" style={pixels && !empty ? ({ "--shape": `${pixels.width} / ${pixels.height}` } as CSSProperties) : undefined}>
             <Icon strokeWidth={1.7} className={choosing ? "spin" : undefined} />
          </span>

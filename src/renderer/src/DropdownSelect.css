@@ -3,7 +3,6 @@
    min-width: 0;
    width: 100%;
 }
-/* A dark slot like the segmented control and number fields, so selects need no border. */
 .select-trigger:not(.icon-button) {
    width: 100%;
    min-height: var(--control-height);
@@ -36,7 +35,6 @@
 .select-trigger[aria-expanded="true"] .select-chevron {
    color: var(--accent);
 }
-/* Icon triggers center their icon instead of sitting it on a text baseline. */
 .select-trigger.icon-button > span {
    display: grid;
    place-items: center;
@@ -104,7 +102,6 @@
    height: 14px;
    flex: 0 0 14px;
 }
-/* An icon leads its label, and the label takes the room between it and the check or chevron. */
 .select-icon {
    display: inline-flex;
    flex: none;
