@@ -27,7 +27,11 @@ const allGames = [
    { id: "cs2", name: "Counter-Strike 2", weight: 2 },
    { id: "hades", name: "Hades II", weight: 1 },
    { id: "stardew", name: "Stardew Valley", weight: 1 },
-];
+   // Whole monitors, which have no application and are told apart by their screen.
+   { id: "", name: "Desktop", weight: 4, screen: "Screen 1" },
+   { id: "", name: "Desktop", weight: 2, screen: "Screen 2" },
+] as Array<{ id: string; name: string; weight: number; folder?: string; screen?: string }>;
+const owner = (game: (typeof allGames)[number]) => (game.screen ? { screen: game.screen } : { application: game.name });
 const allTags = [
    { name: "Clutch", color: "#b197fc", icon: "trophy" },
    { name: "Funny", color: "#ffd43b", icon: "laugh" },
@@ -90,7 +94,7 @@ export const demoScenarios = {
       days: 730,
       activity: [0.75, 0.95],
       saves: 3,
-      games: 10,
+      games: 12,
       tags: 8,
       clips: 90,
       history: true,
@@ -135,8 +139,8 @@ export async function seedDemo({ profile, collection }: DemoPaths, name: DemoSce
          type: "capture",
          startedAt: start,
          seconds,
-         sourceKind: "app",
-         application: game.name,
+         sourceKind: game.screen ? "screen" : "app",
+         ...owner(game),
          source: game.name,
          ended: "stopped",
       });
@@ -153,7 +157,7 @@ export async function seedDemo({ profile, collection }: DemoPaths, name: DemoSce
             seconds: clipSeconds,
             outcome: extend ? "extended" : "saved",
             ...(extend ? { into: saves.at(-1)!.id } : {}),
-            application: game.name,
+            ...owner(game),
             source: game.name,
             trigger: random() < 0.92 ? "shortcut" : "tray",
             bufferSeconds: 60,
@@ -176,7 +180,7 @@ export async function seedDemo({ profile, collection }: DemoPaths, name: DemoSce
          clipCreatedAt: Math.round(save.at),
          duration: save.seconds,
          watched,
-         application: save.game.name,
+         ...(save.game.screen ? {} : { application: save.game.name }),
       });
    }
 
@@ -189,7 +193,8 @@ export async function seedDemo({ profile, collection }: DemoPaths, name: DemoSce
       const relativePath = save.game.folder ? join(save.game.folder, `${name}.mp4`) : `${name}.mp4`;
       const path = join(collection, relativePath);
       await mkdir(join(path, ".."), { recursive: true });
-      const tag: ClipTag = { version: 1, savedAt: Math.round(save.at), source: save.game.name, application: { id: save.game.id, name: save.game.name } };
+      const application = save.game.id ? { application: { id: save.game.id, name: save.game.name } } : {};
+      const tag: ClipTag = { version: 1, savedAt: Math.round(save.at), source: save.game.name, ...application };
       renders.push(renderArgs(path, index, random, tag));
       const viewed = random() < 0.7;
       const views = viewed ? 1 + Math.floor(random() * random() * 12) : 0;
@@ -231,7 +236,7 @@ export async function seedDemo({ profile, collection }: DemoPaths, name: DemoSce
          identity: "",
          name,
          source: save.game.name,
-         application: { id: save.game.id, name: save.game.name },
+         ...application,
          createdAt: Math.round(save.at),
          categories: clipTags,
          shareables: [],

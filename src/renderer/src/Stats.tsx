@@ -18,6 +18,7 @@ import {
    Gem,
    Heart,
    Lock,
+   Monitor,
    Moon,
    Play,
    Repeat,
@@ -164,7 +165,7 @@ export function Stats({
 }) {
    const [page, setPage] = useState<Page>("overview");
    const [direction, setDirection] = useState<"forward" | "back">("forward");
-   const [range, setRange] = useState<Range>("month");
+   const [range, setRange] = useState<Range>("all");
    const [data, setData] = useState<Data | null>(null);
    const [error, setError] = useState("");
    // Highlights are records, which only mean something across the whole history.
@@ -338,8 +339,14 @@ interface Bucket {
 
 function timeBuckets(range: Range, since: number | null): Bucket[] {
    const end = today();
-   if (range === "week" || range === "month") {
-      const length = range === "week" ? 7 : 30;
+   const first = since === null ? end : new Date(since);
+   const months: Date[] = [];
+   for (let date = new Date(first.getFullYear(), first.getMonth()); date <= end; date = new Date(date.getFullYear(), date.getMonth() + 1)) months.push(date);
+   // A history shorter than three months has too few months to chart, so all time counts its days instead.
+   const daily = range === "all" && months.length < 3;
+   if (range === "week" || range === "month" || daily) {
+      const start = new Date(first.getFullYear(), first.getMonth(), first.getDate());
+      const length = daily ? Math.max(7, Math.round((end.getTime() - start.getTime()) / day) + 1) : range === "week" ? 7 : 30;
       return Array.from({ length }, (_, index) => {
          const date = addDays(end, index - length + 1);
          const tick = range === "week" ? weekdayNames[date.getDay()] : index % 7 === 0 ? shortDate.format(date) : undefined;
@@ -353,9 +360,6 @@ function timeBuckets(range: Range, since: number | null): Bucket[] {
          return { start: date.getTime(), end: addDays(date, 7).getTime(), name: `Week of ${shortDate.format(date)}` };
       });
    }
-   const first = since === null ? end : new Date(since);
-   const months: Date[] = [];
-   for (let date = new Date(first.getFullYear(), first.getMonth()); date <= end; date = new Date(date.getFullYear(), date.getMonth() + 1)) months.push(date);
    const ticks = new Map(monthTicks(months).map((tick) => [tick.index, tick.label]));
    return months.map((date, index) => ({
       start: date.getTime(),
@@ -365,14 +369,12 @@ function timeBuckets(range: Range, since: number | null): Bucket[] {
    }));
 }
 
-/** Every month for a year or less, else every quarter. January and the first month carry the year. */
+/** Every month for a year or less, else every quarter. January carries the year instead of its name. */
 function monthTicks(months: Date[]): Array<{ index: number; label: string }> {
    const every = months.length > 14 ? 3 : 1;
    return months.flatMap((date, index) => {
-      // The first month's year would crowd a January right after it.
-      const opensYear = index === 0 && months.slice(1, every === 1 ? 2 : 3).every((next) => next.getMonth() !== 0);
-      if (date.getMonth() === 0 || opensYear) return [{ index, label: String(date.getFullYear()) }];
-      return index > 0 && date.getMonth() % every === 0 ? [{ index, label: monthName.format(date) }] : [];
+      if (date.getMonth() === 0) return [{ index, label: String(date.getFullYear()) }];
+      return date.getMonth() % every === 0 ? [{ index, label: monthName.format(date).replace(/^Sept$/, "Sep") }] : [];
    });
 }
 
@@ -449,10 +451,10 @@ function Overview({
    const tracked = Math.max(1, Math.round((today().getTime() - new Date(summary.historyStart ?? Date.now()).setHours(0, 0, 0, 0)) / day) + 1);
    const days = Math.min(rangeDays(range) ?? tracked, tracked);
    const clips = summary.saves.newClips;
-   const unit = range === "all" ? "month" : "day";
+   const unit = range === "all" && buckets.length > 0 && buckets[0]!.end - buckets[0]!.start > 2 * day ? "month" : "day";
    const ticks = buckets.flatMap((bucket, index) => (bucket.tick ? [{ index, label: bucket.tick }] : []));
    const byGame = useMemo(() => gameStacks(buckets, summary.days, looks), [buckets, summary.days, looks]);
-   const chart = !clips ? "blank" : range === "week" ? "dots" : range === "year" ? "heatmap" : range === "all" && buckets.length >= 3 ? "area" : "bars";
+   const chart = !clips ? "blank" : range === "week" ? "dots" : range === "year" ? "heatmap" : unit === "month" ? "area" : "bars";
    return (
       <>
          <section className="stats-hero">
@@ -483,7 +485,9 @@ function Overview({
                )}
                {chart === "dots" && <DotColumns buckets={buckets} days={summary.days} looks={looks} />}
                {chart === "heatmap" && <Heatmap days={summary.days} />}
-               {chart === "area" && <AreaChart label="Clips per month" values={series.clips} names={names} ticks={ticks} format={clipCount} partial />}
+               {chart === "area" && (
+                  <AreaChart label="Clips per month" values={series.clips} names={names} ticks={ticks} format={clipCount} partial rest="peak" />
+               )}
                {chart === "bars" && (
                   <BarChart
                      label={`Clips per ${unit}`}
@@ -532,7 +536,8 @@ function gameStacks(buckets: Bucket[], days: StatsSummary["days"], looks: GameLo
    const totals = new Map<string, number>();
    for (const entry of days) for (const [name, count] of Object.entries(entry.games)) if (isGameLabel(name)) totals.set(name, (totals.get(name) ?? 0) + count);
    const ranked = [...totals].sort((a, b) => b[1] - a[1]).map(([name]) => name);
-   const named = ranked.slice(0, 4);
+   // Only games with a color of their own get named; the rest share the gray.
+   const named = ranked.filter((name) => looks.color(name)).slice(0, 4);
    const stacks = buckets.map(() => new Map<string, number>());
    for (const entry of days) {
       const [year, month, date] = entry.date.split("-").map(Number) as [number, number, number];
@@ -730,12 +735,22 @@ function DotColumns({ buckets, days, looks }: { buckets: Bucket[]; days: StatsSu
    const tallest = Math.max(1, ...columns.map((column) => column.games.reduce((sum, [, count]) => sum + Math.ceil(count / per), 0)));
    const weekTotals = new Map<string, number>();
    for (const column of columns) for (const [name, count] of column.games) weekTotals.set(name, (weekTotals.get(name) ?? 0) + count);
-   const weekGames = [...weekTotals].sort((a, b) => b[1] - a[1]).map(([name]) => name);
+   const weekGames = [...weekTotals]
+      .filter(([name]) => isGameLabel(name) && looks.color(name))
+      .sort((a, b) => b[1] - a[1])
+      .map(([name]) => name);
    return (
       <figure className="stats-bars">
          <figcaption>
             <span>Clips per day</span>
-            <GameLegend games={{ named: weekGames.slice(0, 4), others: Math.max(0, weekGames.length - 4) }} looks={looks}>
+            <GameLegend
+               games={{
+                  named: weekGames.slice(0, 4),
+                  others: [...weekTotals.keys()].filter((name) => isGameLabel(name)).length - Math.min(4, weekGames.length),
+                  rest: weekTotals.size > Math.min(4, weekGames.length),
+               }}
+               looks={looks}
+            >
                {per > 1 && <span className="stats-blocks-per">A block is {per} clips</span>}
             </GameLegend>
          </figcaption>
@@ -816,38 +831,55 @@ function GameLink({
 
 /** Games in the range by time played, which also keys the game colors in the week chart. */
 function Playing({ summary, icons, looks, openGame }: { summary: StatsSummary; icons: Record<string, string>; looks: GameLooks; openGame: OpenGame }) {
-   const rows = summary.applications.filter((entry) => entry.moments > 0).sort((a, b) => b.captureSeconds - a.captureSeconds || b.moments - a.moments);
+   const games = summary.applications.filter((entry) => entry.moments > 0);
+   const screens = summary.screens.filter((entry) => entry.moments > 0);
+   // One monitor is just the desktop; several are told apart by their screen.
+   const screenName = (name: string) => (screens.length > 1 && name !== "Desktop" ? `Desktop (${name})` : "Desktop");
+   const rows = [...games, ...screens].sort((a, b) => b.captureSeconds - a.captureSeconds || b.moments - a.moments);
    if (!rows.length) return null;
    const longest = Math.max(1, rows[0]!.captureSeconds);
    return (
       <section className="stats-section">
-         <SectionHeading title="What you've been capturing">
-            <span>{plural(rows.length, "game")}</span>
-         </SectionHeading>
+         <SectionHeading title="What you've been capturing">{games.length > 0 && <span>{plural(games.length, "game")}</span>}</SectionHeading>
          <ol className="stats-playing">
-            {rows.slice(0, 5).map((row, index) => (
-               <GameLink
-                  as="li"
-                  key={row.key}
-                  open={openGame(row.name)}
-                  label={`Show ${row.name} in the library`}
-                  style={{ "--color": looks.color(row.name) ?? otherColor, "--fill": row.captureSeconds / longest, "--index": index } as CSSProperties}
-               >
-                  <span className="stats-playing-name">
-                     <ApplicationIcon src={icons[looks.iconKey(row.name, row.key)]} size={20} />
-                     <span data-tooltip={row.name} data-tooltip-overflow="">
-                        {row.name}
+            {rows.slice(0, 5).map((row, index) => {
+               const name = row.screen ? screenName(row.name) : row.name;
+               return (
+                  <GameLink
+                     as="li"
+                     key={row.key}
+                     open={row.screen ? undefined : openGame(row.name)}
+                     label={`Show ${name} in the library`}
+                     style={
+                        {
+                           "--color": (!row.screen && looks.color(row.name)) || otherColor,
+                           "--fill": row.captureSeconds / longest,
+                           "--index": index,
+                        } as CSSProperties
+                     }
+                  >
+                     <span className="stats-playing-name">
+                        {row.screen ? (
+                           <span className="application-icon" aria-hidden="true">
+                              <Monitor size={20} />
+                           </span>
+                        ) : (
+                           <ApplicationIcon src={icons[looks.iconKey(row.name, row.key)]} size={20} />
+                        )}
+                        <span data-tooltip={name} data-tooltip-overflow="">
+                           {name}
+                        </span>
                      </span>
-                  </span>
-                  <span className="stats-playing-bar" aria-hidden="true" />
-                  <span className="stats-playing-figures">
-                     <strong>{row.captureSeconds ? formatDuration(row.captureSeconds) : clipCount(row.moments)}</strong>
-                     {row.captureSeconds > 0 && <small>{clipCount(row.moments)}</small>}
-                  </span>
-               </GameLink>
-            ))}
+                     <span className="stats-playing-bar" aria-hidden="true" />
+                     <span className="stats-playing-figures">
+                        <strong>{row.captureSeconds ? formatDuration(row.captureSeconds) : clipCount(row.moments)}</strong>
+                        {row.captureSeconds > 0 && <small>{clipCount(row.moments)}</small>}
+                     </span>
+                  </GameLink>
+               );
+            })}
          </ol>
-         {rows.length > 5 && <p className="stats-sentence stats-after">Plus {plural(rows.length - 5, "other game")}.</p>}
+         {rows.length > 5 && <p className="stats-sentence stats-after">Plus {rows.length - 5} more.</p>}
       </section>
    );
 }
@@ -907,6 +939,7 @@ function Highlights({
       const clip = clipById.get(entry.clipId);
       return clip ? [{ entry, clip }] : [];
    });
+   const runners = top.slice(1, 5).filter(({ entry }) => entry.views >= 2);
    const saves = summary.saves.newClips;
    return (
       <>
@@ -916,9 +949,10 @@ function Highlights({
             {top.length > 0 ? (
                <>
                   <TopClip clip={top[0]!.clip} entry={top[0]!.entry} openClip={openClip} />
-                  {top.length > 1 && (
+                  {/* A short or thin list of runners-up reads as noise, so it shows only when it's full. */}
+                  {runners.length === 4 && (
                      <ol className="stats-clips stats-runners">
-                        {top.slice(1, 5).map(({ entry, clip }, index) => (
+                        {runners.map(({ entry, clip }, index) => (
                            <li key={clip.id} style={{ "--index": index } as CSSProperties}>
                               <button className="stats-clip" onClick={() => openClip(clip, undefined, playFrom(entry))}>
                                  <ClipThumb clip={clip} />
@@ -1243,7 +1277,7 @@ function Library({
                      names={months.map((entry) => entry.name)}
                      ticks={monthTicks(months.map((entry) => entry.date))}
                      format={(value) => `${clipCount(value)} total`}
-                     note={`${plural(months.at(-1)!.clips, "clip")} added this month`}
+                     {...(months.at(-1)!.clips ? { note: `${plural(months.at(-1)!.clips, "clip")} added this month` } : {})}
                   />
                ) : (
                   <div className="stats-blank stats-blank-short">
@@ -1464,40 +1498,33 @@ function TopTags({ clips, categories, icons, looks }: { clips: Clip[]; categorie
       [clips, categories]
    );
    const largest = tags[0]?.count ?? 1;
+   // A ranking of one or two tags says nothing the library doesn't.
+   if (tags.length < 3) return null;
    // Three always show; past that a tag earns a row by being at least a quarter the size of the top one.
    const shown = tags.filter((tag, index) => index < 3 || tag.count >= largest * 0.25).slice(0, 6);
    return (
       <section className="stats-section">
          <SectionHeading title="Top tags" />
-         {tags.length === 0 ? (
-            <p className="stats-sentence">
-               {categories.length ? "None of your clips have a tag yet." : "No tags yet. Tag clips in the library to group them, and your top tags show here."}
-            </p>
-         ) : (
-            <ol className="stats-top-tags">
-               {shown.map(({ category, count, games }, index) => {
-                  const colors = categoryColors(category.color);
-                  return (
-                     <li
-                        key={category.id}
-                        style={{ "--color": colors.ink, "--tint": colors.tint, "--fill": count / largest, "--index": index } as CSSProperties}
-                     >
-                        <span className="stats-top-tag-name">
-                           <CategoryMark category={category} size={16} />
-                           <strong data-tooltip={category.name} data-tooltip-overflow="">
-                              {category.name}
-                           </strong>
-                        </span>
-                        <span className="stats-top-tag-bar" data-tip={`${percent(count / clips.length)} of your library`} aria-hidden="true">
-                           <span data-tip-anchor="" />
-                        </span>
-                        <strong className="stats-top-tag-count">{count.toLocaleString()}</strong>
-                        <TagGames games={games} total={count} icons={icons} looks={looks} />
-                     </li>
-                  );
-               })}
-            </ol>
-         )}
+         <ol className="stats-top-tags">
+            {shown.map(({ category, count, games }, index) => {
+               const colors = categoryColors(category.color);
+               return (
+                  <li key={category.id} style={{ "--color": colors.ink, "--tint": colors.tint, "--fill": count / largest, "--index": index } as CSSProperties}>
+                     <span className="stats-top-tag-name">
+                        <CategoryMark category={category} size={16} />
+                        <strong data-tooltip={category.name} data-tooltip-overflow="">
+                           {category.name}
+                        </strong>
+                     </span>
+                     <span className="stats-top-tag-bar" data-tip={`${percent(count / clips.length)} of your library`} aria-hidden="true">
+                        <span data-tip-anchor="" />
+                     </span>
+                     <strong className="stats-top-tag-count">{count.toLocaleString()}</strong>
+                     <TagGames games={games} total={count} icons={icons} looks={looks} />
+                  </li>
+               );
+            })}
+         </ol>
          {tags.length > shown.length && <p className="stats-sentence stats-after">Plus {plural(tags.length - shown.length, "more tag")}.</p>}
       </section>
    );
@@ -1832,6 +1859,7 @@ function AreaChart({
    format,
    note,
    partial = false,
+   rest = "latest",
 }: {
    label: string;
    values: number[];
@@ -1842,12 +1870,31 @@ function AreaChart({
    note?: string;
    /** The last point is a period still running, drawn dashed so its dip doesn't read as a drop. */
    partial?: boolean;
+   /** Where the cursor sits unhovered: the highest point, the latest on a tie, or the latest point. */
+   rest?: "peak" | "latest";
 }) {
    const top = niceCeiling(Math.max(...values));
    const lines = top >= 2 && top % 2 === 0 ? [top, top / 2] : [top];
-   const peak = values.indexOf(Math.max(...values));
+   const resting = rest === "peak" ? values.lastIndexOf(Math.max(...values)) : values.length - 1;
    const [hovered, setHovered] = useState<number | null>(null);
-   const shown = hovered ?? peak;
+   // Leaving fades the cursor out where it was and back in where it rests, rather than gliding across.
+   const [away, setAway] = useState(false);
+   const settle = useRef<number | undefined>(undefined);
+   useEffect(() => () => clearTimeout(settle.current), []);
+   const leave = () => {
+      setAway(true);
+      clearTimeout(settle.current);
+      settle.current = window.setTimeout(() => {
+         setHovered(null);
+         settle.current = window.setTimeout(() => setAway(false), 40);
+      }, 180);
+   };
+   const enter = (index: number) => {
+      clearTimeout(settle.current);
+      setAway(false);
+      setHovered(index);
+   };
+   const shown = hovered ?? resting;
    const points = values.map((value, index): [number, number] => [((index + 0.5) / values.length) * 100, 100 - (value / top) * 100]);
    const line = smoothPath(points);
    const area = `${line} L${points.at(-1)![0]} 100 L${points[0]![0]} 100Z`;
@@ -1869,7 +1916,7 @@ function AreaChart({
             </div>
             <div
                className="stats-bars-plot stats-area"
-               onPointerLeave={() => setHovered(null)}
+               onPointerLeave={leave}
                role="img"
                aria-label={`${label}. ${values.map((value, index) => `${names[index]}: ${format(value)}`).join(", ")}`}
             >
@@ -1884,10 +1931,20 @@ function AreaChart({
                   {open && <path className="stats-area-open" d={smoothPath(points.slice(-2))} vectorEffect="non-scaling-stroke" />}
                </svg>
                {/* One cursor that glides from point to point, rather than a dot per point. */}
-               <span className="stats-area-guide" style={{ left: `${points[shown]![0]}%` }} data-active={hovered !== null || undefined} aria-hidden="true" />
-               <span className="stats-area-cursor" style={{ left: `${points[shown]![0]}%`, bottom: `${100 - points[shown]![1]}%` }} aria-hidden="true" />
+               <span
+                  className="stats-area-guide"
+                  style={{ left: `${points[shown]![0]}%` }}
+                  data-active={(hovered !== null && !away) || undefined}
+                  aria-hidden="true"
+               />
+               <span
+                  className="stats-area-cursor"
+                  data-away={away || undefined}
+                  style={{ left: `${points[shown]![0]}%`, bottom: `${100 - points[shown]![1]}%` }}
+                  aria-hidden="true"
+               />
                {values.map((value, index) => (
-                  <span key={index} className="stats-area-point" data-tip={tip(index)} onPointerEnter={() => setHovered(index)}>
+                  <span key={index} className="stats-area-point" data-tip={tip(index)} onPointerEnter={() => enter(index)}>
                      <span data-tip-anchor="" style={{ bottom: `${(value / top) * 100}%` }} />
                   </span>
                ))}

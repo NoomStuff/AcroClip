@@ -336,8 +336,8 @@ json captureCandidates() {
              {"pixelSize", [&] { RECT area{}; GetClientRect(window, &area); return json{{"width", area.right - area.left}, {"height", area.bottom - area.top}}; }()},
              {"foreground", window == GetForegroundWindow()},
              {"fullscreen", fullscreen},
-             // Which screen the window fills, so a desktop capture only credits a game on that screen.
-             {"monitor", fullscreen ? json{{"left", monitor.rcMonitor.left}, {"top", monitor.rcMonitor.top}, {"right", monitor.rcMonitor.right}, {"bottom", monitor.rcMonitor.bottom}} : json(nullptr)}});
+             // The screen the window is on, so a desktop capture only credits a game filling that screen and a clip knows its monitor.
+             {"monitor", monitor.cbSize && monitor.rcMonitor.right > monitor.rcMonitor.left ? json{{"left", monitor.rcMonitor.left}, {"top", monitor.rcMonitor.top}, {"right", monitor.rcMonitor.right}, {"bottom", monitor.rcMonitor.bottom}} : json(nullptr)}});
         return TRUE;
       },
       reinterpret_cast<LPARAM>(&windows));

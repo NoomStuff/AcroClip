@@ -495,6 +495,7 @@
 }
 
 .stats-bars-axis > span {
+   justify-self: unsafe center;
    white-space: nowrap;
 }
 
@@ -1130,6 +1131,11 @@
 
 .stats-area-guide[data-active] {
    opacity: 1;
+}
+
+.stats-area-cursor[data-away] {
+   opacity: 0;
+   transition: opacity 160ms var(--stats-ease);
 }
 
 .stats-area-cursor {
@@ -1885,10 +1891,6 @@
    translate: 0 0;
 }
 
-.stats-playing > li.stats-game-link {
-   padding-right: 40px;
-}
-
 .stats-playing > li.stats-game-link:hover {
    background: var(--raised);
 }
@@ -1919,7 +1921,8 @@
    grid-template-columns: minmax(120px, 220px) minmax(0, 1fr) 150px;
    align-items: center;
    gap: 20px;
-   padding: 10px 14px;
+   /* Room for the arrow, kept on every row so the bars line up. */
+   padding: 10px 40px 10px 14px;
    border-radius: 12px;
    background: var(--surface);
    animation: stats-rise 560ms var(--stats-ease) both;

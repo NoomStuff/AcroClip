@@ -42,7 +42,7 @@ export interface GameCandidate {
    pixelSize?: { width: number; height: number };
    foreground: boolean;
    fullscreen: boolean;
-   /** The screen a fullscreen window fills, in physical pixels. Windows only. */
+   /** The screen the window is on, in physical pixels. Windows only. */
    monitor?: { left: number; top: number; right: number; bottom: number } | null;
    arguments?: string;
    runtime?: "wine";

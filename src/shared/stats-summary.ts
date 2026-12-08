@@ -1,4 +1,4 @@
-import { isGameLabel } from "./application-label";
+import { isGameLabel, normalizeApplicationLabel } from "./application-label";
 import { saveTriggers, statsActions, watchedBuckets } from "./stats";
 import type { SaveTrigger, StatsAction } from "./stats";
 import type { StatsEvent } from "./stats-log";
@@ -38,6 +38,8 @@ interface ApplicationStats {
    captureSeconds: number;
    views: number;
    watchSeconds: number;
+   /** A monitor captured as a whole, named by the screen when the log knows it. */
+   screen?: true;
 }
 
 interface ClipStats {
@@ -147,6 +149,8 @@ export interface StatsSummary {
    /** Saves by weekday (Sunday first) and then by local hour. */
    week: number[][];
    applications: ApplicationStats[];
+   /** Monitors captured as a whole, apart from the games. */
+   screens: ApplicationStats[];
    /** What became of the clips saved in the range. Each counts once, by the furthest it got: deleted, then shared, then watched. */
    fates: Record<ClipFate, number>;
    library: {
@@ -174,6 +178,8 @@ export interface SummaryOptions {
    /** Only events at or after this time count. The library is always whole. */
    from?: number;
    topClips?: number;
+   /** The monitor credited with screen captures from before the log named one: a guess, the one in use now. */
+   screen?: string;
 }
 
 const pad = (value: number) => String(value).padStart(2, "0");
@@ -236,15 +242,21 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
       return entry;
    };
    const applications = new Map<string, ApplicationStats>();
-   const application = (id: string | undefined, source: string | undefined) => {
-      const key = id || `source:${source || "Unknown"}`;
+   const application = (id: string | undefined, source: string | undefined, screen?: string) => {
+      const desktop = !id && normalizeApplicationLabel(source ?? "") === "Desktop";
+      screen ||= options.screen;
+      const key = desktop ? `screen:${screen ?? ""}` : id || `source:${source || "Unknown"}`;
       let entry = applications.get(key);
       if (!entry) {
          entry = { key, name: source || id || "Unknown", moments: 0, savedSeconds: 0, captureSeconds: 0, views: 0, watchSeconds: 0 };
+         if (desktop) {
+            entry.name = screen || "Desktop";
+            entry.screen = true;
+         }
          applications.set(key, entry);
       }
       // The newest label wins, so a renamed game shows its current name.
-      if (source) entry.name = source;
+      if (source && !desktop) entry.name = source;
       return entry;
    };
    // Which application each clip came from, for crediting views. Extensions credit the clip they grew.
@@ -308,6 +320,7 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
       weekdays: { moments: zeros(7), captureSeconds: zeros(7) },
       week: Array.from({ length: 7 }, () => zeros(24)),
       applications: [],
+      screens: [],
       fates: { deleted: 0, shared: 0, edited: 0, watched: 0, untouched: 0 },
       library: librarySummary(clips),
    };
@@ -343,7 +356,7 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
             summary.capture.longestSessionSeconds = Math.max(summary.capture.longestSessionSeconds, event.seconds);
             if (event.ended === "error") summary.capture.endedByError++;
             if (event.sourceKind) summary.capture.bySourceKind[event.sourceKind] += event.seconds;
-            const owner = event.application || event.source ? application(event.application, event.source) : undefined;
+            const owner = event.application || event.source ? application(event.application, event.source, event.screen) : undefined;
             if (owner) owner.captureSeconds += event.seconds;
             forEachHour(event.startedAt, event.startedAt + event.seconds * 1000, (at, seconds) => {
                day(at).captureSeconds += seconds;
@@ -375,7 +388,7 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
                bufferSeconds += Math.min(1, event.seconds / event.bufferSeconds);
                bufferedSaves++;
             }
-            const owner = application(event.application, event.source);
+            const owner = application(event.application, event.source, event.screen);
             owner.moments++;
             owner.savedSeconds += event.seconds;
             clipApplication.set(event.clipId, owner);
@@ -385,7 +398,8 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
             entry.savedSeconds += event.seconds;
             if (event.outcome !== "extended") {
                entry.clips++;
-               entry.games[owner.name] = (entry.games[owner.name] ?? 0) + 1;
+               const game = owner.screen ? "Desktop" : owner.name;
+               entry.games[game] = (entry.games[game] ?? 0) + 1;
             }
             const date = new Date(event.at);
             summary.hours.moments[date.getHours()]!++;
@@ -529,8 +543,7 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
    summary.saves.savedSeconds = round(summary.saves.savedSeconds);
    summary.watching.seconds = round(summary.watching.seconds);
    summary.sharing.encodeSeconds = round(summary.sharing.encodeSeconds);
-   summary.applications = [...applications.values()]
-      .filter((entry) => isGameLabel(entry.name))
+   const ranked = [...applications.values()]
       .map((entry) => ({
          ...entry,
          savedSeconds: round(entry.savedSeconds),
@@ -538,6 +551,8 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
          watchSeconds: round(entry.watchSeconds),
       }))
       .sort((a, b) => b.moments - a.moments || b.captureSeconds - a.captureSeconds || a.name.localeCompare(b.name));
+   summary.applications = ranked.filter((entry) => !entry.screen && isGameLabel(entry.name));
+   summary.screens = ranked.filter((entry) => entry.screen);
    return summary;
 }
 

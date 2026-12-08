@@ -27,6 +27,7 @@ import type {
    RecorderState,
    RecordingCapabilities,
    SavingClip,
+   SourceKind,
 } from "../shared/types";
 import { recordingArtwork, type RecordingArtwork } from "./recording-artwork";
 import { DISCORD_CLIENT_ID, DiscordPresence, PresenceSession, discordGameIcon, discordIpcPaths, presenceActivity, type PresenceGame } from "./discord-presence";
@@ -370,13 +371,58 @@ async function writeLogArchive(destination: string) {
    await writeFile(destination, createZip(entries));
 }
 // The capture session in progress, recorded as one event when it ends.
-let captureSession: { startedAt: number; sourceKind?: "screen" | "app"; application?: string; source?: string } | null = null;
+let captureSession: {
+   startedAt: number;
+   sourceKind?: "screen" | "app";
+   mode?: SourceKind;
+   application?: string;
+   source?: string;
+   screen?: string;
+} | null = null;
+/** Saves requested in the capture session so far, which numbers each clip within it. */
+let sessionSaves = 0;
+// The screen a captured window sat on when last asked. Windows move rarely, so this is asked once a minute.
+let windowScreen: { sourceId: string; screen: string | undefined; at: number } | null = null;
+let locatingWindow = false;
+/** The monitor a screen source shows, or the one a window's center is on. With a single monitor, it's that one. */
+function screenAt(monitor: GameCandidate["monitor"]): string | undefined {
+   const screens = captureSources.cached.filter((source) => source.kind === "screen");
+   if (screens.length === 1) return screens[0]!.name;
+   if (!monitor) return undefined;
+   const x = (monitor.left + monitor.right) / 2,
+      y = (monitor.top + monitor.bottom) / 2;
+   return screens.find(({ bounds }) => bounds && x >= bounds.x && x < bounds.x + bounds.width && y >= bounds.y && y < bounds.y + bounds.height)?.name;
+}
+function footageScreen(footage: ReturnType<typeof bufferedCaptureSource>): string | undefined {
+   if (footage.kind === "screen") return captureSources.cached.find((source) => source.id === footage.id)?.name;
+   if (footage.kind !== "app" || !footage.id) return undefined;
+   const known = windowScreen?.sourceId === footage.id ? windowScreen : null;
+   if ((!known || Date.now() - known.at > 60_000) && !locatingWindow) {
+      locatingWindow = true;
+      const sourceId = footage.id;
+      void recorder
+         .capturableApplications()
+         .then((windows) => {
+            const window = windows.find((candidate) => candidate.id === sourceId);
+            windowScreen = { sourceId, screen: window ? screenAt(window.monitor) : undefined, at: Date.now() };
+         })
+         .catch(() => undefined)
+         .finally(() => (locatingWindow = false));
+   }
+   return known?.screen;
+}
 function trackCaptureSession(current: RecorderState) {
    if (current.state === "recording") {
-      captureSession ??= { startedAt: current.startedAt ?? Date.now() };
+      if (!captureSession) {
+         captureSession = { startedAt: current.startedAt ?? Date.now() };
+         sessionSaves = 0;
+      }
       const footage = bufferedCaptureSource(current);
       if (footage.kind === "screen" || footage.kind === "app") captureSession.sourceKind = footage.kind;
+      captureSession.mode = preferences.sourceKind;
       if (footage.name) captureSession.source = footage.name;
+      const screen = footageScreen(footage);
+      if (screen) captureSession.screen = screen;
       if (lastRecordingArtwork?.application.id) captureSession.application = lastRecordingArtwork.application.id;
    } else if (captureSession && current.state !== "waiting" && current.state !== "starting") endCaptureSession(current.state === "error" ? "error" : "stopped");
 }
@@ -652,7 +698,7 @@ const recorder = new Recorder({
                ...(into ? { into } : {}),
                ...(capture.application?.id ? { application: capture.application.id } : {}),
                ...(clip.source ? { source: clip.source } : {}),
-               ...(request ? { trigger: request[1].trigger } : {}),
+               ...(request ? { trigger: request[1].trigger, ...request[1].capture } : {}),
                bufferSeconds: preferences.clipSeconds,
             },
             landedAt
@@ -903,7 +949,10 @@ function updatePresence() {
    presence.set(presenceActivity({ level: preferences.discordPresence, ...presenceSession.update(recorder.status.state, named, Date.now()) }));
 }
 // Saves waiting for the recorder, by destination, and the last clip a new save may merge into.
-const savesRequested = new Map<string, { requestedAt: number; session: string; trigger: SaveTrigger }>();
+const savesRequested = new Map<
+   string,
+   { requestedAt: number; session: string; trigger: SaveTrigger; capture: { mode?: SourceKind; screen?: string; sessionClip?: number } }
+>();
 const saveChain = new SaveChain(async (olderId, newerId) => {
    const sharesCancelled = await collections.cancelAutomaticShareables(olderId);
    const outcome = await collections.mergeRecordings(olderId, newerId, (path) => shell.trashItem(path));
@@ -1297,14 +1346,18 @@ async function saveClip(trigger: SaveTrigger) {
       const session = status.startedAt ? `${status.startedAt}:${status.bufferedSourceId || status.sourceId || ""}` : "";
       // A save the recorder rejects never reports back here. One it no longer waits for is over.
       for (const path of savesRequested.keys()) if (!recorder.pendingSavePaths.some((pending) => samePath(pending, path))) savesRequested.delete(path);
-      savesRequested.set(destination, { requestedAt, session, trigger });
+      // Numbered as requested, so a save that fails still uses up its number and the next stays honest about order.
+      const sessionClip = captureSession ? ++sessionSaves : undefined;
+      const screen = footageScreen(footage);
+      const capture = { mode: preferences.sourceKind, ...(screen ? { screen } : {}), ...(sessionClip ? { sessionClip } : {}) };
+      savesRequested.set(destination, { requestedAt, session, trigger, capture });
       // Saves wait for file changes such as a merge's last step, and each second of waiting is one the clip's start loses.
       const waited = Date.now() - requestedAt;
       log(
          `save: requested by ${trigger}, ${preferences.clipSeconds} s, ${status.availableSeconds.toFixed(1)} s available from ${footage.kind ?? "unknown"}${waited > 500 ? `, ${waited} ms after the shortcut` : ""}`
       );
       try {
-         await recorder.save(destination, requestedAt, application);
+         await recorder.save(destination, requestedAt, application, { mode: capture.mode, ...(screen ? { screen } : {}), trigger });
       } catch (error) {
          savesRequested.delete(destination);
          throw error;
@@ -2171,7 +2224,12 @@ function registerIPC() {
    handle("stats-summary", async (from) => {
       const since = z.number().int().min(0).optional().parse(from);
       const events = collections.root ? await stats.read(collections.root) : [];
-      return summarizeStats(events, collections.clips, since === undefined ? {} : { from: since });
+      // Older logs don't say which monitor a screen capture showed; the one in use now is the best guess.
+      const screens = captureSources.cached.filter((source) => source.kind === "screen");
+      const current =
+         (preferences.sourceKind === "screen" && screens.find((source) => source.id === preferences.sourceId)) ||
+         screens.find((source) => source.displayId === String(screen.getPrimaryDisplay().id));
+      return summarizeStats(events, collections.clips, { ...(since === undefined ? {} : { from: since }), ...(current ? { screen: current.name } : {}) });
    });
    handle("diagnostics-error", (value) => {
       const report = rendererErrorSchema.parse(value);

@@ -62,6 +62,34 @@ describe("stats insights", () => {
       expect(summary.fates).toEqual({ deleted: 1, shared: 1, edited: 1, watched: 2, untouched: 0 });
    });
 
+   it("keeps monitors and unnamed sources out of the games", () => {
+      const desktop = (time: number, clipId: string, screen?: string): StatsEvent => ({
+         v: 1,
+         at: time,
+         type: "save",
+         clipId,
+         seconds: 30,
+         outcome: "saved",
+         source: "Desktop",
+         ...(screen ? { screen } : {}),
+      });
+      const events: StatsEvent[] = [
+         save(at(1, 12), "a"),
+         desktop(at(1, 13), "b", "Screen 1"),
+         desktop(at(1, 14), "c", "Screen 2"),
+         desktop(at(1, 15), "d", "Screen 2"),
+         { v: 1, at: at(1, 16), type: "save", clipId: "e", seconds: 30, outcome: "saved", source: "Unknown" },
+         desktop(at(1, 17), "f"),
+      ];
+      // A save from before the log named screens counts toward the monitor in use now.
+      const summary = summarizeStats(events, [], { now: at(2, 12), screen: "Screen 1" });
+      expect(summary.applications.map((entry) => entry.name)).toEqual(["Game"]);
+      expect(summary.screens.map((entry) => [entry.name, entry.moments])).toEqual([
+         ["Screen 1", 2],
+         ["Screen 2", 2],
+      ]);
+   });
+
    it("says nothing about style before a handful of saves", () => {
       expect(clipperTraits(summarizeStats([save(at(1, 23), "a")], [], { now: at(2, 0) }))).toEqual([]);
    });

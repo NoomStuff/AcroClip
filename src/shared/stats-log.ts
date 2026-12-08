@@ -38,6 +38,12 @@ export const statsEventSchema = z.discriminatedUnion("type", [
          into: id.optional(),
          application: label.optional(),
          source: label.optional(),
+         // The monitor the footage showed, such as "Screen 2": the captured screen, or the one the captured window was on.
+         screen: label.optional(),
+         // The capture choice behind the footage, where auto picks the game itself.
+         mode: z.enum(["screen", "app", "auto"]).optional(),
+         // This clip's place among the saves of its capture session, from 1.
+         sessionClip: z.number().int().min(1).max(100_000).optional(),
          trigger: z.enum(saveTriggers).optional(),
          // The clip length setting at the time, to compare with what clips end up as.
          bufferSeconds: seconds.optional(),
@@ -51,6 +57,8 @@ export const statsEventSchema = z.discriminatedUnion("type", [
          sourceKind: z.enum(["screen", "app"]).optional(),
          application: label.optional(),
          source: label.optional(),
+         screen: label.optional(),
+         mode: z.enum(["screen", "app", "auto"]).optional(),
          // Why capture ended: stopped by the user, an error, AcroClip exiting, or a collection switch.
          ended: z.enum(["stopped", "error", "exit", "collection"]).optional(),
       })
