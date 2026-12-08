@@ -82,7 +82,7 @@ describe("stats insights", () => {
          desktop(at(1, 17), "f"),
       ];
       // A save from before the log named screens counts toward the monitor in use now.
-      const summary = summarizeStats(events, [], { now: at(2, 12), screen: "Screen 1" });
+      const summary = summarizeStats(events, [], { now: at(2, 12), assume: { auto: false, screen: "Screen 1" } });
       expect(summary.applications.map((entry) => entry.name)).toEqual(["Game"]);
       expect(summary.screens.map((entry) => [entry.name, entry.moments])).toEqual([
          ["Screen 1", 2],

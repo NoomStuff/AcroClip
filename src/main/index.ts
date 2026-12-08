@@ -2224,12 +2224,15 @@ function registerIPC() {
    handle("stats-summary", async (from) => {
       const since = z.number().int().min(0).optional().parse(from);
       const events = collections.root ? await stats.read(collections.root) : [];
-      // Older logs don't say which monitor a screen capture showed; the one in use now is the best guess.
+      // Older logs don't say which monitor or capture mode a save used; the setup in use now is the guess.
       const screens = captureSources.cached.filter((source) => source.kind === "screen");
       const current =
          (preferences.sourceKind === "screen" && screens.find((source) => source.id === preferences.sourceId)) ||
          screens.find((source) => source.displayId === String(screen.getPrimaryDisplay().id));
-      return summarizeStats(events, collections.clips, { ...(since === undefined ? {} : { from: since }), ...(current ? { screen: current.name } : {}) });
+      return summarizeStats(events, collections.clips, {
+         ...(since === undefined ? {} : { from: since }),
+         assume: { auto: preferences.sourceKind === "auto", ...(current ? { screen: current.name } : {}) },
+      });
    });
    handle("diagnostics-error", (value) => {
       const report = rendererErrorSchema.parse(value);

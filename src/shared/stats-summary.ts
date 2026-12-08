@@ -178,8 +178,28 @@ export interface SummaryOptions {
    /** Only events at or after this time count. The library is always whole. */
    from?: number;
    topClips?: number;
-   /** The monitor credited with screen captures from before the log named one: a guess, the one in use now. */
+   /** What the capture setup is now, which stands in for what older events didn't record. */
+   assume?: CaptureAssumption;
+}
+
+export interface CaptureAssumption {
+   /** The monitor selected now, or the primary one. */
    screen?: string;
+   /** Auto capture is selected now. */
+   auto: boolean;
+}
+
+/**
+ * Fills in the capture mode and monitor that captures and saves logged before they were recorded. It's a
+ * naive guess from the setup in use now: auto if that's selected, else what the footage itself shows.
+ * Only AcroClip's own events are filled, so clips from elsewhere never get a monitor or mode.
+ */
+function assumeCapture(event: StatsEvent, assume: CaptureAssumption | undefined): StatsEvent {
+   if (!assume || (event.type !== "save" && event.type !== "capture")) return event;
+   const desktop = normalizeApplicationLabel(event.source ?? "") === "Desktop";
+   const shown = event.type === "capture" && event.sourceKind ? event.sourceKind : desktop ? "screen" : "app";
+   const screen = event.screen ?? assume.screen;
+   return { ...event, mode: event.mode ?? (assume.auto ? "auto" : shown), ...(screen ? { screen } : {}) };
 }
 
 const pad = (value: number) => String(value).padStart(2, "0");
@@ -217,7 +237,10 @@ const countBy = <K extends string>(keys: readonly K[]) => Object.fromEntries(key
 export function summarizeStats(events: StatsEvent[], clips: Clip[], options: SummaryOptions = {}): StatsSummary {
    const now = options.now ?? Date.now();
    const from = options.from;
-   const inRange = events.filter((event) => (from === undefined || event.at >= from) && event.at <= now).sort((a, b) => a.at - b.at);
+   const inRange = events
+      .filter((event) => (from === undefined || event.at >= from) && event.at <= now)
+      .map((event) => assumeCapture(event, options.assume))
+      .sort((a, b) => a.at - b.at);
    const clipById = new Map(clips.map((clip) => [clip.id, clip]));
    const days = new Map<string, DayStats>();
    const day = (at: number) => {
@@ -244,7 +267,6 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
    const applications = new Map<string, ApplicationStats>();
    const application = (id: string | undefined, source: string | undefined, screen?: string) => {
       const desktop = !id && normalizeApplicationLabel(source ?? "") === "Desktop";
-      screen ||= options.screen;
       const key = desktop ? `screen:${screen ?? ""}` : id || `source:${source || "Unknown"}`;
       let entry = applications.get(key);
       if (!entry) {
