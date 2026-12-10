@@ -1864,7 +1864,7 @@ function registerIPC() {
       return chosen;
    });
    handle("record-stop", () => stopRecording());
-   handle("record-save", () => saveClip("app"));
+   handle("record-save", (seconds) => saveClip("app", z.number().int().min(5).max(1800).optional().parse(seconds)));
    handle("share", (id, target) => {
       const clipId = idSchema.parse(id);
       const targetMB = target === undefined ? preferences.shareSizeMB : z.number().min(1).max(2000).parse(target);

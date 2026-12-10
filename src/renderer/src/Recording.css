@@ -1459,3 +1459,38 @@
    color: var(--accent);
    background: var(--accent-soft);
 }
+
+.record-action {
+   grid-row: 1;
+}
+.clip-action,
+.clip-action-menu {
+   grid-row: 1;
+   grid-column: 2;
+}
+.clip-action-menu {
+   z-index: 1;
+   align-self: start;
+   justify-self: end;
+   margin: 6px;
+}
+.capture-actions:has(> .clip-action:not(:disabled)) > .clip-action-menu > .icon-button {
+   color: #17121f;
+}
+@container (max-aspect-ratio: 1 / 1) and (min-height: 240px) {
+   .clip-action,
+   .clip-action-menu {
+      grid-row: 2;
+      grid-column: 1 / -1;
+   }
+}
+@container (max-width: 279px) and (max-height: 239px) {
+   .clip-action,
+   .clip-action-menu {
+      grid-row: 2;
+      grid-column: 1 / -1;
+   }
+   .clip-action-menu {
+      align-self: center;
+   }
+}

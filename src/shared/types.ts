@@ -333,7 +333,7 @@ export interface DesktopAPI {
    restorePortal(): Promise<boolean>;
    forgetPortal(kind: "screen" | "app"): Promise<void>;
    stopRecording(): Promise<void>;
-   saveClip(): Promise<void>;
+   saveClip(seconds?: number): Promise<void>;
    createShareable(clipId: string, targetMB?: number): Promise<void>;
    cancelJob(id: string): Promise<void>;
    renameClip(id: string, name: string): Promise<void>;
