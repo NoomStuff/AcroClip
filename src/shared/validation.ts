@@ -50,6 +50,10 @@ export const preferencesSchema = z
       collection: z.string().trim().min(1).max(4096),
       clipSeconds: z.number().int().min(5).max(1800),
       shortcut: z.string().max(100),
+      extraClips: z
+         .array(z.object({ seconds: z.number().int().min(5).max(1800), shortcut: z.string().max(100) }))
+         .max(3)
+         .default([]),
       shortcuts: z
          .preprocess(
             (value) => {

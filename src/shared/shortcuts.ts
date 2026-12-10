@@ -50,26 +50,45 @@ export function normalizeBinding(value: string, mac: boolean): string {
       .join("+");
 }
 type ShortcutDefinition = (typeof shortcutRegistry)[number];
-function clashes(preferences: Pick<Preferences, "shortcut" | "shortcuts">, a: ShortcutDefinition, b: ShortcutDefinition, mac: boolean): boolean {
-   const key = bindingFor(preferences, a.id);
-   return (
-      !!key &&
-      normalizeBinding(key, mac) === normalizeBinding(bindingFor(preferences, b.id), mac) &&
-      (a.page === "all" || b.page === "all" || a.page === b.page)
-   );
+type Bindings = Pick<Preferences, "shortcut" | "shortcuts"> & Partial<Pick<Preferences, "extraClips">>;
+interface Bound {
+   label: string;
+   key: string;
+   page: ShortcutDefinition["page"];
 }
-export function shortcutConflict(preferences: Pick<Preferences, "shortcut" | "shortcuts">, mac: boolean): string | null {
-   for (let i = 0; i < shortcutRegistry.length; i++)
-      for (let j = i + 1; j < shortcutRegistry.length; j++) {
-         const a = shortcutRegistry[i]!,
-            b = shortcutRegistry[j]!;
-         if (clashes(preferences, a, b, mac)) return `${a.label} and ${b.label} use the same shortcut.`;
+export function clipLengthLabel(seconds: number): string {
+   return `Save the last ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+}
+function boundKeys(preferences: Bindings): { actions: Bound[]; extras: Bound[] } {
+   return {
+      actions: shortcutRegistry.map((item) => ({ label: item.label, key: bindingFor(preferences, item.id), page: item.page })),
+      extras: (preferences.extraClips ?? []).map((length) => ({ label: clipLengthLabel(length.seconds), key: length.shortcut, page: "all" })),
+   };
+}
+function clashes(a: Bound, b: Bound, mac: boolean): boolean {
+   return !!a.key && normalizeBinding(a.key, mac) === normalizeBinding(b.key, mac) && (a.page === "all" || b.page === "all" || a.page === b.page);
+}
+export function shortcutConflict(preferences: Bindings, mac: boolean): string | null {
+   const { actions, extras } = boundKeys(preferences);
+   const all = [...actions, ...extras];
+   for (let i = 0; i < all.length; i++)
+      for (let j = i + 1; j < all.length; j++) {
+         const a = all[i]!,
+            b = all[j]!;
+         if (clashes(a, b, mac)) return `${a.label} and ${b.label} use the same shortcut.`;
       }
    return null;
 }
-export function shortcutClashes(preferences: Pick<Preferences, "shortcut" | "shortcuts">, id: ShortcutAction, mac: boolean): string[] {
-   const item = shortcutRegistry.find((entry) => entry.id === id)!;
-   return shortcutRegistry.filter((other) => other.id !== id && clashes(preferences, item, other, mac)).map((other) => other.label);
+export function shortcutClashes(preferences: Bindings, id: ShortcutAction, mac: boolean): string[] {
+   const { actions, extras } = boundKeys(preferences);
+   const index = shortcutRegistry.findIndex((entry) => entry.id === id);
+   const item = actions[index]!;
+   return [...actions.filter((_, other) => other !== index), ...extras].filter((other) => clashes(item, other, mac)).map((other) => other.label);
+}
+export function extraClipClashes(preferences: Bindings, index: number, mac: boolean): string[] {
+   const { actions, extras } = boundKeys(preferences);
+   const item = extras[index]!;
+   return [...actions, ...extras.filter((_, other) => other !== index)].filter((other) => clashes(item, other, mac)).map((other) => other.label);
 }
 export type ShortcutModifier = "Control" | "Command" | "Alt" | "Shift";
 type BindingEvent = Pick<KeyboardEvent, "code" | "key" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey"> & { getModifierState?: (key: string) => boolean };

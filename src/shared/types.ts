@@ -98,6 +98,7 @@ export interface Preferences {
    collection: string;
    clipSeconds: number;
    shortcut: string;
+   extraClips: { seconds: number; shortcut: string }[];
    recordingPresetVersion: 1;
    recordingSizeVersion: 2;
    resolutionLimit: number;

@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { defaultPreferences } from "./defaults";
 import { preferencesSchema } from "./validation";
-import { bindingFor, globalShortcutProblem, shortcutConflict, withToggleShortcut } from "./shortcuts";
+import { bindingFor, extraClipClashes, globalShortcutProblem, shortcutClashes, shortcutConflict, withToggleShortcut } from "./shortcuts";
 describe("shortcut migration and global keys", () => {
    it("migrates old preferences without replacing the saved clip key", () => {
       const old = { ...defaultPreferences, collection: "/clips", shortcut: "Control+Shift+F9" };
@@ -14,6 +14,19 @@ describe("shortcut migration and global keys", () => {
       for (const binding of ["4", "C", "Shift+4", "Space", "Left", "Enter"]) expect(globalShortcutProblem(binding)).toContain("block that key");
       for (const binding of ["Alt+C", "Control+4", "Command+Shift+F", "F13", "F8", "Shift+F9", "num4", "MediaPlayPause", "PrintScreen", ""])
          expect(globalShortcutProblem(binding)).toBeNull();
+   });
+   it("treats extra clip lengths as global shortcuts", () => {
+      const preferences = {
+         ...defaultPreferences,
+         shortcut: "Alt+C",
+         extraClips: [
+            { seconds: 30, shortcut: "alt+c" },
+            { seconds: 300, shortcut: "Control+Alt+Shift+C" },
+         ],
+      };
+      expect(shortcutConflict(preferences, false)).toBe("Save clip and Save the last 0:30 use the same shortcut.");
+      expect(shortcutClashes(preferences, "saveClip", false)).toEqual(["Save the last 0:30"]);
+      expect(extraClipClashes(preferences, 1, false)).toEqual(["Start / stop capture"]);
    });
 });
 

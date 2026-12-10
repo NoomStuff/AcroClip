@@ -45,7 +45,7 @@ import type { PreferenceCapture } from "./preferences";
 import { CollectionService, withinRoot } from "./collection";
 import { isValidShortcut, recordingDestination, recordingSourceLabel, samePath } from "./safety";
 import { functionKeyNames, x11Reachable } from "./x11-shortcuts";
-import { bindingFor, globalShortcutProblem, shortcutRegistry, shortcutConflict } from "../shared/shortcuts";
+import { bindingFor, clipLengthLabel, globalShortcutProblem, shortcutRegistry, shortcutConflict } from "../shared/shortcuts";
 import type { ShortcutAction } from "../shared/shortcuts";
 import { CaptureClosed, CaptureTimeout, Recorder } from "./recorder";
 import { CaptureSources } from "./capture-sources";
@@ -96,6 +96,7 @@ import { SaveChain } from "./save-chain";
 import type { ChainSettled } from "./save-chain";
 import type { MergeOutcome } from "./collection";
 import { saveOutcomeNotice, savingNotice } from "../shared/save-outcome";
+import { clipArgument } from "../shared/clip-lengths";
 import type { SaveOutcome } from "../shared/save-outcome";
 import { ActivityTracker } from "./activity";
 import { libraryWorkers, shareableThreads } from "./library-work";
@@ -620,7 +621,7 @@ const recorder = new Recorder({
          );
       const candidate = mergeCandidate(previous, footage, {
          mode: preferences.overlapClips,
-         clipSeconds: preferences.clipSeconds,
+         clipSeconds: request?.[1].seconds ?? preferences.clipSeconds,
          previousUntouched: !!previous && collections.untouched(previous.clipId),
       });
       const banner: FeedbackDetails = {
@@ -849,7 +850,7 @@ function updatePresence() {
    const named: PresenceGame | undefined = name ? { name, ...(art ? { icon: discordGameIcon(art.id, art.icon) } : {}) } : undefined;
    presence.set(presenceActivity({ level: preferences.discordPresence, ...presenceSession.update(recorder.status.state, named, Date.now()) }));
 }
-const savesRequested = new Map<string, { requestedAt: number; session: string; trigger: SaveTrigger }>();
+const savesRequested = new Map<string, { requestedAt: number; session: string; trigger: SaveTrigger; seconds: number }>();
 const saveChain = new SaveChain(async (olderId, newerId) => {
    const sharesCancelled = await collections.cancelAutomaticShareables(olderId);
    const outcome = await collections.mergeRecordings(olderId, newerId, (path) => shell.trashItem(path));
@@ -1030,7 +1031,11 @@ function showWindowCapturing(window: BrowserWindow) {
 }
 function updateTray() {
    noteBannerTarget();
-   showTrayStatus?.(recorder.status, !!startingCapture);
+   showTrayStatus?.(
+      recorder.status,
+      !!startingCapture,
+      preferences.extraClips.map((clip) => clip.seconds)
+   );
 }
 async function ensureMicrophoneAccess(value: Preferences): Promise<void> {
    if (process.platform === "darwin" && needsMicrophonePermission(value) && systemPreferences.getMediaAccessStatus("microphone") !== "granted") {
@@ -1166,7 +1171,8 @@ async function watchDesktopGame(): Promise<void> {
       desktopWatching = false;
    }
 }
-async function saveClip(trigger: SaveTrigger) {
+async function saveClip(trigger: SaveTrigger, requested?: number) {
+   const seconds = Math.min(requested ?? preferences.clipSeconds, preferences.clipSeconds);
    const requestedAt = Date.now();
    if (closingRequested) throw new Error("AcroClip is preparing to exit. Keep the app open to save another clip.");
    if (!capturing()) {
@@ -1188,11 +1194,7 @@ async function saveClip(trigger: SaveTrigger) {
       const application =
          lastRecordingArtwork?.application ??
          (watched
-            ? desktopWatch.pick(
-                 footageWindow(requestedAt, 0, Math.min(preferences.clipSeconds, recorder.status.availableSeconds)).start,
-                 requestedAt,
-                 await shownGame
-              )
+            ? desktopWatch.pick(footageWindow(requestedAt, 0, Math.min(seconds, recorder.status.availableSeconds)).start, requestedAt, await shownGame)
             : await shownGame);
       const captureLabel = normalizeApplicationLabel(
          footage.name || (preferences.sourceKind === "auto" ? "Game" : recordingSourceLabel(preferences, captureSources.cached))
@@ -1213,14 +1215,14 @@ async function saveClip(trigger: SaveTrigger) {
       const status = recorder.status;
       const session = status.startedAt ? `${status.startedAt}:${status.bufferedSourceId || status.sourceId || ""}` : "";
       for (const path of savesRequested.keys()) if (!recorder.pendingSavePaths.some((pending) => samePath(pending, path))) savesRequested.delete(path);
-      savesRequested.set(destination, { requestedAt, session, trigger });
+      savesRequested.set(destination, { requestedAt, session, trigger, seconds });
       // Saves wait for file changes, since each second of waiting is lost from the clip's start.
       const waited = Date.now() - requestedAt;
       log(
-         `save: requested by ${trigger}, ${preferences.clipSeconds} s, ${status.availableSeconds.toFixed(1)} s available from ${footage.kind ?? "unknown"}${waited > 500 ? `, ${waited} ms after the shortcut` : ""}`
+         `save: requested by ${trigger}, ${seconds} s, ${status.availableSeconds.toFixed(1)} s available from ${footage.kind ?? "unknown"}${waited > 500 ? `, ${waited} ms after the shortcut` : ""}`
       );
       try {
-         await recorder.save(destination, requestedAt, application);
+         await recorder.save(destination, requestedAt, application, seconds);
       } catch (error) {
          savesRequested.delete(destination);
          throw error;
@@ -1231,16 +1233,16 @@ async function saveClip(trigger: SaveTrigger) {
          savesRequested.size === 1
             ? mergeCandidate(
                  saveChain.previous,
-                 { clipId: "", session, ...footageWindow(requestedAt, 0, Math.min(preferences.clipSeconds, status.availableSeconds)) },
+                 { clipId: "", session, ...footageWindow(requestedAt, 0, Math.min(seconds, status.availableSeconds)) },
                  {
                     mode: preferences.overlapClips,
-                    clipSeconds: preferences.clipSeconds,
+                    clipSeconds: seconds,
                     previousUntouched: !!saveChain.previous && collections.untouched(saveChain.previous.clipId),
                  }
               )
             : { merge: false as const };
       notice(
-         savingNotice(extending.merge ? extending.seconds : undefined),
+         savingNotice(extending.merge ? extending.seconds : undefined, seconds === preferences.clipSeconds ? undefined : seconds),
          false,
          "saving",
          "native",
@@ -1574,8 +1576,15 @@ app.on("will-quit", () => {
    hyprlandShortcuts?.close();
    portalShortcuts?.close();
 });
-const installedShortcuts = new Map<ShortcutAction, string>();
-function globalAction(id: ShortcutAction): void {
+// Extra clip lengths share one desktop label, so changing a length doesn't ask the desktop about the key again.
+type GlobalBinding = ShortcutAction | `clipLength:${number}`;
+const installedShortcuts = new Map<GlobalBinding, string>();
+function globalAction(id: GlobalBinding): void {
+   if (id.startsWith("clipLength:")) {
+      const length = preferences.extraClips[Number(id.slice("clipLength:".length))];
+      if (length) void saveClip("shortcut", length.seconds).catch(captureActionError);
+      return;
+   }
    const active = capturing();
    const operation =
       id === "saveClip"
@@ -1587,7 +1596,16 @@ function globalAction(id: ShortcutAction): void {
              : startRecording();
    void operation.catch(captureActionError);
 }
-const shortcutLabel = (id: ShortcutAction) => shortcutRegistry.find((item) => item.id === id)!.label;
+const shortcutLabel = (id: GlobalBinding) =>
+   id.startsWith("clipLength:") ? "Save clip (other length)" : shortcutRegistry.find((item) => item.id === id)!.label;
+function globalBindings(value: Preferences): Map<GlobalBinding, string> {
+   return new Map<GlobalBinding, string>(
+      [
+         ...shortcutRegistry.filter((item) => item.scope === "global").map((item) => [item.id, bindingFor(value, item.id)] as const),
+         ...value.extraClips.map((length, index) => [`clipLength:${index}`, length.shortcut] as const),
+      ].filter(([, key]) => key)
+   );
+}
 function suspendShortcuts(enabled: boolean): void {
    if (hotkeysSuspended === enabled) return;
    hotkeysSuspended = enabled;
@@ -1600,12 +1618,7 @@ function suspendShortcuts(enabled: boolean): void {
 function installShortcuts(next: Preferences, current: Preferences | null): () => void {
    // Desktop shortcut prompts would open behind AcroClip's window before setup.
    if (portalShortcuts && !next.setupComplete) return () => {};
-   const desired = new Map(
-      shortcutRegistry
-         .filter((item) => item.scope === "global")
-         .map((item) => [item.id, bindingFor(next, item.id)] as const)
-         .filter(([, key]) => key)
-   );
+   const desired = globalBindings(next);
    if (JSON.stringify([...desired]) === JSON.stringify([...installedShortcuts])) return () => {};
    const previous = new Map(installedShortcuts);
    const clear = () => {
@@ -1620,7 +1633,7 @@ function installShortcuts(next: Preferences, current: Preferences | null): () =>
    for (const [id, key] of desired) {
       if (globalKeys.register(key, () => globalAction(id), shortcutLabel(id))) installedShortcuts.set(id, key);
       else if (!current) notice(`${shortcutLabel(id)} shortcut is unavailable. Choose another in Settings.`, true);
-      else if (bindingFor(current, id) !== key) {
+      else if (globalBindings(current).get(id) !== key) {
          restore();
          throw new Error(`${shortcutLabel(id)} shortcut isn't available. Choose another key combination.`);
       }
@@ -1755,6 +1768,12 @@ function registerIPC() {
                const problem = item.scope === "global" && key !== bindingFor(preferences, item.id) ? globalShortcutProblem(key) : null;
                if (problem) throw new Error(problem);
             }
+            for (const length of next.extraClips) {
+               if (length.seconds > next.clipSeconds) throw new Error("Other clip lengths can't be longer than the main one.");
+               if (length.shortcut && !isValidShortcut(length.shortcut)) throw new Error(`Choose a valid shortcut for ${clipLengthLabel(length.seconds)}.`);
+               const problem = preferences.extraClips.some((saved) => saved.shortcut === length.shortcut) ? null : globalShortcutProblem(length.shortcut);
+               if (problem) throw new Error(problem);
+            }
             const rollbackShortcuts = installShortcuts(next, preferences);
             const sourceChanged =
                next.sourceId !== preferences.sourceId ||
@@ -1810,6 +1829,7 @@ function registerIPC() {
             if (changed.length) stats.record({ type: "settings", keys: changed.slice(0, 80) });
             recorder.updatePreferences(next);
             updatePresence();
+            if (changed.includes("extraClips")) updateTray();
             emitState();
             return state();
          });
@@ -2249,8 +2269,9 @@ else {
    }
    app.on("second-instance", (_event, arguments_) => {
       if (closingRequested || quitting) return;
-      if (arguments_.includes("--clip")) {
-         void saveClip("command").catch(captureActionError);
+      const command = clipArgument(arguments_);
+      if (command) {
+         void saveClip("command", command.seconds).catch(captureActionError);
          return;
       }
       if (arguments_.includes(startupArgument)) return;
@@ -2374,7 +2395,7 @@ else {
                mainWindow?.focus();
             },
             toggleRecording: () => void (capturing() ? stopRecording() : startRecording()).catch(captureActionError),
-            saveClip: () => void saveClip("tray").catch(captureActionError),
+            saveClip: (seconds) => void saveClip("tray", seconds).catch(captureActionError),
             exit: () => void requestExit(),
             showCapturing: (capturing) => showCapturing(tray, capturing),
          });
@@ -2388,7 +2409,12 @@ else {
             const problem = globalShortcutProblem(bindingFor(preferences, item.id));
             if (problem) notice(`${item.label}: ${problem} Change it in Settings.`, true);
          }
-         if (process.argv.includes("--clip")) void saveClip("command").catch(captureActionError);
+         for (const length of preferences.extraClips) {
+            const problem = globalShortcutProblem(length.shortcut);
+            if (problem) notice(`${clipLengthLabel(length.seconds)}: ${problem} Change it in Settings.`, true);
+         }
+         const command = clipArgument(process.argv);
+         if (command) void saveClip("command", command.seconds).catch(captureActionError);
          if (preferences.autoRecord && preferences.setupComplete && process.env["ACROCLIP_TEST"] !== "1")
             void startRecording({ quiet: !(preferences.startInTray && launchedAtLogin()) }).catch(captureActionError);
          if (process.env["ACROCLIP_TEST"] !== "1") setTimeout(() => void recorder.gameCatalog().catch(() => undefined), 5000).unref();
@@ -2398,7 +2424,7 @@ else {
             version: app.getVersion(),
             ...(previousSession && previousSession.version !== app.getVersion() ? { previousVersion: previousSession.version } : {}),
             unclean: !!previousSession && !previousSession.clean,
-            command: process.argv.includes("--clip"),
+            command: !!clipArgument(process.argv),
          });
          const previousInstall = await updates.reviewPreviousInstall();
          if (previousInstall) notice(previousInstall, true);

@@ -80,7 +80,10 @@ try:
         except OSError:
             assert time.monotonic() < deadline, "Private Xvfb did not start"
             time.sleep(0.1)
-    launch(["pulseaudio", "-n", "--daemonize=no", "--exit-idle-time=-1", "--use-pid-file=no", "--disable-shm=true", "--load=module-native-protocol-unix socket=" + str(private / "audio.sock") + " auth-anonymous=1", "--load=module-null-sink sink_name=acroclip-test rate=48000 channels=2"], "pulse")
+    if "--pipewire" in sys.argv[2:]:
+        launch([sys.executable, str(root / "scripts/private-pipewire.py")], "pipewire")
+    else:
+        launch(["pulseaudio", "-n", "--daemonize=no", "--exit-idle-time=-1", "--use-pid-file=no", "--disable-shm=true", "--load=module-native-protocol-unix socket=" + str(private / "audio.sock") + " auth-anonymous=1", "--load=module-null-sink sink_name=acroclip-test rate=48000 channels=2"], "pulse")
     deadline = time.monotonic() + 10
     while not (private / "audio.sock").exists():
         assert time.monotonic() < deadline, "Private PulseAudio did not start"
@@ -147,6 +150,16 @@ try:
     command(dict(action="stop"))
     wait(lambda event: event["event"]=="saved" and event.get("requestId")=="queued")
     subprocess.run(["ffmpeg","-v","error","-i",str(folder/"queued.mkv"),"-f","null","-"],check=True)
+    command(dict(action="start",sourceKind="screen",screenIndex=0,quality="custom",customWidth=640,customHeight=360,customFPS=24,customCQ=28,clipSeconds=6,captureAudio=False,microphone=False,allowSoftwareEncoder=True))
+    wait(lambda event: event["event"]=="recording" and event is not recording)
+    time.sleep(7)
+    lengths = {}
+    for name, seconds in [("shorter", 2), ("buffer", None)]:
+        command(dict(action="save",path=str(folder/(name+".mkv")),requestId=name,requestedAt=int(time.time()*1000),**({"seconds": seconds} if seconds else {})))
+        wait(lambda event: event["event"]=="saved" and event.get("requestId")==name)
+        lengths[name] = float(json.loads(subprocess.check_output(["ffprobe","-v","error","-show_format","-of","json",str(folder/(name+".mkv"))], text=True))["format"]["duration"])
+    assert 1.5 < lengths["shorter"] < 3.3 and lengths["buffer"] > 5, lengths
+    command(dict(action="stop"))
     sentinel = folder / "existing.mkv"
     sentinel.write_bytes(b"existing user file")
     command(dict(action="start",sourceKind="screen",screenIndex=0,quality="custom",customWidth=640,customHeight=360,customFPS=24,customCQ=28,clipSeconds=2,captureAudio=False,microphone=False,allowSoftwareEncoder=True))

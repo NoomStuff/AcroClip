@@ -776,3 +776,42 @@
    background-color: color-mix(in srgb, var(--accent) 38%, transparent);
    color: var(--text);
 }
+
+.clip-pair-spacer {
+   width: 30px;
+}
+.settings-body .settings-item > .clip-lengths > .settings-surface,
+.settings-body .settings-item > .clip-lengths > .motion-list > .motion-list-item > .motion-list-content > .settings-row {
+   margin: 0;
+   border-radius: var(--settings-row-join);
+}
+.settings-body .settings-item:not(.settings-item + .settings-item) > .clip-lengths > .settings-surface {
+   border-top-left-radius: var(--radius-panel);
+   border-top-right-radius: var(--radius-panel);
+}
+.settings-body .settings-item:not(:has(+ .settings-item)) > .clip-lengths:not(:has(.motion-list-item:not([data-exiting]))) > .settings-surface,
+.settings-body
+   .settings-item:not(:has(+ .settings-item))
+   > .clip-lengths
+   > .motion-list
+   > .motion-list-item:not([data-exiting]):not(:has(~ .motion-list-item:not([data-exiting])))
+   > .motion-list-content
+   > .settings-row {
+   border-bottom-left-radius: var(--radius-panel);
+   border-bottom-right-radius: var(--radius-panel);
+}
+.settings-body .clip-lengths .motion-list-item {
+   padding-top: var(--settings-gap);
+}
+.settings-item:has(+ .settings-item > .clip-lengths) > .settings-surface:last-child {
+   border-bottom-left-radius: var(--settings-row-join);
+   border-bottom-right-radius: var(--settings-row-join);
+}
+.settings-item:has(> .clip-lengths) + .settings-item > .settings-surface:first-child {
+   border-top-left-radius: var(--settings-row-join);
+   border-top-right-radius: var(--settings-row-join);
+}
+.settings-body .settings-row.clip-length-extra {
+   min-height: 62px;
+   padding-block: 10px;
+}
