@@ -18,8 +18,9 @@ function length(seconds: number): string {
    return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
 }
 
-export function savingNotice(extendTo?: number): string {
-   return extendTo === undefined ? "Saving clip…" : `Extending clip to ${length(extendTo)}`;
+export function savingNotice(extendTo?: number, shorter?: number): string {
+   if (extendTo !== undefined) return `Extending clip to ${length(extendTo)}`;
+   return shorter === undefined ? "Saving clip…" : `Saving ${length(shorter)}…`;
 }
 
 export function saveOutcomeNotice(outcome: SaveOutcome): SaveNotice {

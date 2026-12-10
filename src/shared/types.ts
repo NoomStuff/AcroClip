@@ -98,6 +98,7 @@ export interface Preferences {
    collection: string;
    clipSeconds: number;
    shortcut: string;
+   extraClips: { seconds: number; shortcut: string }[];
    recordingPresetVersion: 1;
    recordingSizeVersion: 2;
    resolutionLimit: number;
@@ -332,7 +333,7 @@ export interface DesktopAPI {
    restorePortal(): Promise<boolean>;
    forgetPortal(kind: "screen" | "app"): Promise<void>;
    stopRecording(): Promise<void>;
-   saveClip(): Promise<void>;
+   saveClip(seconds?: number): Promise<void>;
    createShareable(clipId: string, targetMB?: number): Promise<void>;
    cancelJob(id: string): Promise<void>;
    renameClip(id: string, name: string): Promise<void>;

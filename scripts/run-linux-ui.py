@@ -15,7 +15,8 @@ evidence = root / '.cache/linux-ui' / str(uuid.uuid4())
 evidence.mkdir(parents=True)
 temporary = root / '.cache/linux-ui-tmp'
 temporary.mkdir(parents=True, exist_ok=True, mode=0o700)
-run = pathlib.Path(tempfile.mkdtemp(prefix='run-', dir=temporary))
+# Unix socket paths cap at 108 bytes, so a deep checkout like a worktree runs from the system temp dir.
+run = pathlib.Path(tempfile.mkdtemp(prefix='run-', dir=temporary if len(str(temporary)) < 60 else None))
 private = pathlib.Path(tempfile.mkdtemp(prefix='acroclip-ui-', dir=run))
 env = dict(os.environ, ACROCLIP_ISOLATED_TEST_RUNNER='private-linux', PWTEST_CACHE_DIR=str(temporary / 'playwright-cache'),
            TMPDIR=str(run), XDG_RUNTIME_DIR=str(private), XDG_CONFIG_HOME=str(private / 'config'),

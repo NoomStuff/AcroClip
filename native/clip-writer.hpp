@@ -27,6 +27,7 @@ struct ClipRequest {
   int64_t end;
   std::string sourceId;
   std::string tag;
+  int seconds = 0;
 };
 
 // The writer only reads sealed job data, never live encoders or capture sources.

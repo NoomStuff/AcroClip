@@ -24,6 +24,9 @@
 #include <thread>
 #include <util/platform.h>
 #include <vector>
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 #ifdef _WIN32
 #include "windows/audio-health.hpp"
 #include "windows/desktop-audio.hpp"
@@ -338,6 +341,7 @@ json captureCandidates() {
 }
 #endif
 std::mutex stdoutMutex;
+FILE *eventChannel = stdout;
 std::atomic<bool> captureTextureFailure{false};
 // A game rendering on another GPU than libOBS cannot share its texture.
 std::atomic<bool> sharedTextureFailure{false};
@@ -423,8 +427,10 @@ void idleVideo(uint32_t fps = idleRate) {
 std::string framePacing = "not installed";
 #endif
 void emit(json value) {
+  const std::string line = value.dump() + '\n';
   std::lock_guard<std::mutex> lock(stdoutMutex);
-  std::cout << value.dump() << std::endl;
+  std::fwrite(line.data(), 1, line.size(), eventChannel);
+  std::fflush(eventChannel);
 }
 void logger(int level, const char *format, va_list args, void *) {
   if (strstr(format, "Cannot create EGLImage"))
@@ -2331,7 +2337,8 @@ private:
         end = std::min(end, i->p.sys_dts_usec);
         break;
       }
-    int64_t begin = end - int64_t(seconds) * 1000000;
+    const int length = r.seconds > 0 ? std::min(r.seconds, seconds) : seconds;
+    int64_t begin = end - int64_t(length) * 1000000;
     size_t start = ring.size();
     // Stream-copy boundaries must start on a keyframe, keeping at most one preceding GOP.
     for (size_t i = 0; i < ring.size(); i++)
@@ -2410,6 +2417,7 @@ public:
     Request r{c.at("requestId"), c.at("path"), sourceName,
               int64_t(os_gettime_ns() / 1000) - age * 1000};
     r.tag = c.value("tag", std::string());
+    r.seconds = c.value("seconds", 0);
     clipWriter->accept();
     requests.push_back(r);
     emit({{"event", "saving"}, {"requestId", r.id}});
@@ -3432,6 +3440,12 @@ int main(int argc, char **argv) {
   try {
     std::filesystem::path root =
         std::filesystem::absolute(argc > 1 ? argv[1] : ".");
+#ifndef _WIN32
+    // obs-ffmpeg-mux inherits fd 1 and prints to it, so events get their own copy and fd 1 becomes stderr.
+    const int channel = dup(STDOUT_FILENO);
+    if (channel < 0 || dup2(STDERR_FILENO, STDOUT_FILENO) < 0 || !(eventChannel = fdopen(channel, "w")))
+      throw std::runtime_error("Could not open the event channel");
+#endif
 #ifdef __APPLE__
     acroclip::macos::prepareProcess(root);
     muxExecutable = acroclip::macos::muxPath();
@@ -3687,7 +3701,7 @@ int main(int argc, char **argv) {
           else if (action == "exit") {
             r.finishWrites();
             blog(LOG_INFO, "Recorder shutdown: clip writes finished, exiting");
-            std::cout.flush();
+            std::fflush(eventChannel);
             std::fflush(stderr);
             std::_Exit(0);
           }

@@ -707,9 +707,16 @@ export class Recorder {
          if (!this.expectedExit) this.error("Capture stopped unexpectedly.");
       });
       createInterface({ input: child.stdout }).on("line", (line: string) => {
+         let value: unknown;
          try {
-            const value: unknown = JSON.parse(line);
-            if (value && typeof value === "object" && "event" in value && typeof value.event === "string") this.message(value as NativeMessage);
+            value = JSON.parse(line);
+         } catch {
+            this.options.onOutput?.(`${line}\n`);
+            return;
+         }
+         if (!value || typeof value !== "object" || !("event" in value) || typeof value.event !== "string") return;
+         try {
+            this.message(value as NativeMessage);
          } catch {
             this.error("Capture stopped unexpectedly.");
          }
@@ -1349,7 +1356,7 @@ export class Recorder {
    get pendingSavePaths(): readonly string[] {
       return [...this.requests.values()];
    }
-   async save(file?: string, requestedAt = Date.now(), application?: ApplicationArtwork): Promise<void> {
+   async save(file?: string, requestedAt = Date.now(), application?: ApplicationArtwork, seconds?: number): Promise<void> {
       if (this.current.state !== "recording" && this.current.state !== "waiting") throw new Error("Start capturing before saving a clip");
       if (!file) throw new Error("A destination path is required for the clip");
       const requestId = randomUUID();
@@ -1363,7 +1370,15 @@ export class Recorder {
          ...(application ? { application: { id: application.id, ...(application.name ? { name: application.name } : {}) } } : {}),
          sourceId,
       } satisfies ClipTag & { sourceId: string };
-      const command = { action: "save", path: file, requestId, requestedAt, requestAgeMs: Math.max(0, Date.now() - requestedAt), tag: JSON.stringify(tag) };
+      const command = {
+         action: "save",
+         path: file,
+         requestId,
+         requestedAt,
+         requestAgeMs: Math.max(0, Date.now() - requestedAt),
+         tag: JSON.stringify(tag),
+         ...(seconds ? { seconds } : {}),
+      };
       await this.command(command, () => {
          this.requests.delete(requestId);
          this.requestArtwork.delete(requestId);

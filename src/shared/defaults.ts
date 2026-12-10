@@ -5,6 +5,7 @@ export const defaultPreferences: Preferences = {
    shortcuts: {},
    clipSeconds: 60,
    shortcut: "Alt+C",
+   extraClips: [],
    recordingPresetVersion: 1,
    recordingSizeVersion: 2,
    resolutionLimit: 1080,

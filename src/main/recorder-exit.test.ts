@@ -14,7 +14,17 @@ afterEach(async () => {
    for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 async function fixture(
-   mode: "crash" | "pending" | "normal" | "fatal" | "reject-save" | "unacknowledged-save" | "save-failure" | "saved-source-mismatch" | "hang-exit",
+   mode:
+      | "crash"
+      | "pending"
+      | "normal"
+      | "fatal"
+      | "reject-save"
+      | "unacknowledged-save"
+      | "save-failure"
+      | "saved-source-mismatch"
+      | "stray-output"
+      | "hang-exit",
    invalidExecutable = false,
    rejectRegistration = false
 ) {
@@ -46,6 +56,7 @@ readline.createInterface({input:process.stdin}).on('line',line=>{
  if(v.action==='save' && mode==='unacknowledged-save') return;
  if(v.action==='save' && mode==='save-failure') setTimeout(()=>emit({event:'error',requestId:v.requestId,message:'Clip write failed'}),10);
  if(v.action==='save' && mode==='saved-source-mismatch') emit({event:'saved',requestId:v.requestId,path:v.path,source:'Previous game',sourceId:'window:previous:0'});
+ if(v.action==='save' && mode==='stray-output') {process.stdout.write('Using muxer settings:\\n\\tmovie_timescale=48000\\n');emit({event:'saved',requestId:v.requestId,path:v.path,source:'Isolated fixture'});}
  if(v.action==='exit' && mode==='hang-exit') return;
  if(v.action==='exit') process.exit(0);
  if(v.id) emit({event:'response',id:v.id});
@@ -108,6 +119,17 @@ describe("recorder helper termination", () => {
          const { child, root, saved } = await fixture("saved-source-mismatch");
          await child.save(join(root, "earlier.mkv"), Date.now(), { id: "new-application", icon: "new-icon" });
          await expect.poll(() => saved).toEqual([{ source: "Previous game" }]);
+      },
+      helperTestTimeout
+   );
+   it(
+      "keeps capturing when a child process prints to the event channel",
+      async () => {
+         const { child, root, saved, errors } = await fixture("stray-output");
+         await child.save(join(root, "clip.mkv"));
+         await expect.poll(() => saved).toEqual([{ source: "Isolated fixture" }]);
+         expect(errors).toEqual([]);
+         expect(child.status.state).toBe("recording");
       },
       helperTestTimeout
    );

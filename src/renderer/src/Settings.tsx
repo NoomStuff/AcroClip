@@ -4,7 +4,6 @@ import {
    Bug,
    Check,
    ChevronRight,
-   Clock3,
    Copy,
    Download,
    Eraser,
@@ -30,12 +29,13 @@ import {
 } from "lucide-react";
 import { requiresCaptureRestart } from "../../shared/capture-restart";
 import { captureRunning, confirmCaptureRestart } from "./capture-restart";
+import { ClipLengths } from "./ClipLengths";
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { filenameFields, filenamePatterns, filenameTemplateError, filenameTemplateWarning, previewFilename } from "../../shared/filename";
 import { preferenceResetCopy, resetPartCopy, resetParts } from "../../shared/maintenance";
 import type { ShortcutAction } from "../../shared/shortcuts";
-import { bindingFor, formatBinding, shortcutClashes, shortcutConflict, shortcutRegistry } from "../../shared/shortcuts";
+import { bindingFor, extraClipClashes, formatBinding, shortcutClashes, shortcutConflict, shortcutRegistry } from "../../shared/shortcuts";
 import type { AppState, DiscordPresenceLevel, OverlapClips, Preferences, RecorderState } from "../../shared/types";
 import type { Run } from "./desktop";
 import { api, reportFeedback } from "./desktop";
@@ -68,7 +68,6 @@ import {
 import { Field, Toggle } from "./SettingsControls";
 import { ShortcutInput } from "./ShortcutInput";
 import { SidebarTab } from "./SidebarTab";
-import { TimeInput } from "./TimeInput";
 import { Button, Empty, SearchInput, Select } from "./ui";
 import { noMatchTitle } from "./empty-flavor";
 import { updateAction, updateDownloading, updateDownloadLabel } from "./update-action";
@@ -449,26 +448,16 @@ export function Settings({
    const setting = (id: SettingId): ReactNode => {
       if (id.startsWith("shortcut:")) return shortcutRow(id.slice("shortcut:".length) as ShortcutAction);
       switch (id as Exclude<SettingId, `shortcut:${string}`>) {
-         case "clip": {
-            const clashes = shortcutClashes(draft, "saveClip", mac);
+         case "clip":
             return (
-               <Field icon={Clock3} label={settingCopy.clip.label} detail={clipDetail()} className={clashes.length ? "shortcut-clash" : ""}>
-                  <div className="clip-combo">
-                     <div className="clip-length-control">
-                        <WarningIcon message={lengthWarning?.message ?? ""} error={!!lengthWarning?.error} id="clip-length-message" />
-                        <TimeInput min={5} max={1800} value={draft.clipSeconds} label="Clip length" onValueChange={(value) => change("clipSeconds", value)} />
-                     </div>
-                     <ShortcutInput
-                        global
-                        clash={clashes.length > 0}
-                        label="Clip shortcut"
-                        value={draft.shortcut}
-                        onChange={(value) => change("shortcut", value)}
-                     />
-                  </div>
-               </Field>
+               <ClipLengths
+                  draft={draft}
+                  write={write}
+                  detail={clipDetail()}
+                  clash={(index) => (index ? extraClipClashes(draft, index - 1, mac) : shortcutClashes(draft, "saveClip", mac))}
+                  warning={lengthWarning}
+               />
             );
-         }
          case "overlap":
             return (
                <Field icon={Scissors} label={settingCopy.overlap.label} detail={overlapDetail(draft.overlapClips, draft.clipSeconds)}>

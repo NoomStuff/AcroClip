@@ -1,8 +1,20 @@
-import { AppWindow, Circle, CirclePause, CircleStop, Clapperboard, Gamepad2, LoaderCircle, Monitor, RefreshCw, ScreenShare } from "lucide-react";
+import {
+   AppWindow,
+   Circle,
+   CirclePause,
+   CircleStop,
+   Clapperboard,
+   Gamepad2,
+   LoaderCircle,
+   Monitor,
+   MoreHorizontal,
+   RefreshCw,
+   ScreenShare,
+} from "lucide-react";
 import type { CSSProperties } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { portalWindowId, previewCaptureSource, selectedCaptureSource, sourceChoices } from "../../shared/capture-policy";
-import { bindingFor, formatBinding } from "../../shared/shortcuts";
+import { bindingFor, clipLengthLabel, formatBinding } from "../../shared/shortcuts";
 import type { AppState, CaptureSource, GameCandidate, Preferences, RecordingCapabilities, SourceKind } from "../../shared/types";
 import { AdditionalAudio } from "./AdditionalAudio";
 import { ApplicationIcon } from "./ApplicationIcon";
@@ -15,7 +27,7 @@ import { DockGrip, DockOverlay, useDock } from "./DockLayout";
 import { MotionList } from "./MotionList";
 import { SelectionIndicator } from "./SelectionIndicator";
 import { SharedSource } from "./SharedSource";
-import { Button, ContextHeader, Empty, Field, Segmented, Select } from "./ui";
+import { Button, ContextHeader, Empty, Field, Menu, MenuItem, Segmented, Select } from "./ui";
 import { useApplicationColors } from "./useApplicationColors";
 import { useDirectionalContent } from "./useDirectionalContent";
 import { useSourcePreview } from "./useSourcePreview";
@@ -347,10 +359,10 @@ export function Recording({
          setChoosing(null);
       }
    };
-   const save = async () => {
+   const save = async (seconds?: number) => {
       setSaving(true);
       setPulsing(true);
-      await run(() => api.saveClip(), { feedback: "external" });
+      await run(() => api.saveClip(seconds), { feedback: "external" });
       setSaving(false);
       window.setTimeout(() => setPulsing(false), 550);
    };
@@ -549,6 +561,15 @@ export function Recording({
                         <span>{saving ? "Saving…" : "Save clip"}</span>
                         {state.preferences.shortcut && <kbd>{formatBinding(state.preferences.shortcut, state.platform === "darwin")}</kbd>}
                      </button>
+                     {state.preferences.extraClips.length > 0 && (
+                        <Menu label="Save a different length" className="clip-action-menu" trigger={<MoreHorizontal size={18} />}>
+                           {[state.preferences.clipSeconds, ...state.preferences.extraClips.map((clip) => clip.seconds)].map((seconds, index) => (
+                              <MenuItem key={index} disabled={!active || state.recorder.availableSeconds < 1 || saving} onClick={() => void save(seconds)}>
+                                 {clipLengthLabel(seconds)}
+                              </MenuItem>
+                           ))}
+                        </Menu>
+                     )}
                   </div>
                </div>
             </div>
