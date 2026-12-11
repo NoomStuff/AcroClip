@@ -17,7 +17,6 @@ import {
    Crown,
    Gem,
    Heart,
-   Lock,
    Monitor,
    Moon,
    Play,
@@ -40,7 +39,7 @@ import { CategoryMark } from "./CategoryEditor";
 import { categoryColors } from "./category-color";
 import { Button, Empty, Segmented } from "./ui";
 import { formatDuration, formatSize, formatTime } from "./format";
-import { clipperTraits, statsInsights } from "./stats-insights";
+import { clipperTraits, statsInsights, type Trait } from "./stats-insights";
 import "./Stats.css";
 
 type Page = "overview" | "highlights" | "library";
@@ -80,13 +79,12 @@ const cellDate = new Intl.DateTimeFormat(undefined, { weekday: "short", month: "
 const dayDate = new Intl.DateTimeFormat(undefined, { weekday: "short", month: "short", day: "numeric" });
 const shortDate = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
 const monthName = new Intl.DateTimeFormat(undefined, { month: "short" });
+const shortMonth = (date: Date) => monthName.format(date).replace(/^Sept$/, "Sep");
 const monthYear = new Intl.DateTimeFormat(undefined, { month: "short", year: "numeric" });
 /** Validated for the dark surface: neighbours stay apart for color-blind readers. Games past it fold into Other. */
-const gamePalette = ["#00a888", "#e76624", "#338ced", "#e24d8b", "#c9a227"];
+const gamePalette = ["#9887ef", "#00a888", "#e76624", "#338ced", "#e24d8b"];
 const otherColor = "#57545e";
-// Desktop captures keep this purple, so games stay off its hue.
-const desktopColor = "#9887ef";
-const desktopHue = 250;
+const desktopColor = "#e8e6ee";
 const isDesktop = (name: string) => gameName(name) === "desktop";
 /** The tag colors, so the page isn't one accent throughout. */
 type Tone = "lavender" | "blue" | "mint" | "gold" | "coral" | "pink" | "red";
@@ -170,8 +168,12 @@ export function Stats({
    const [range, setRange] = useState<Range>("all");
    const [data, setData] = useState<Data | null>(null);
    const [error, setError] = useState("");
+   // A range with no clips in it has nothing to show, so it isn't offered.
+   const newest = useMemo(() => state.clips.reduce((latest, clip) => Math.max(latest, clip.createdAt), 0), [state.clips]);
+   const offered = ranges.filter((option) => option.days === undefined || newest >= today().getTime() - (option.days - 1) * day);
+   const active: Range = offered.some((option) => option.value === range) ? range : "all";
    // Highlights are records, which only mean something across the whole history.
-   const shown: Range = page === "highlights" ? "all" : range;
+   const shown: Range = page === "highlights" ? "all" : active;
    useEffect(() => {
       if (!visible) return;
       let current = true;
@@ -240,7 +242,7 @@ export function Stats({
                <h1>Stats</h1>
                <Segmented label="Page" value={page} values={pages} onChange={choosePage} />
                <div className="stats-range" data-hidden={page !== "overview" || undefined} inert={page !== "overview"}>
-                  <Segmented compact label="Time range" value={range} values={ranges} onChange={chooseRange} />
+                  <Segmented compact label="Time range" value={active} values={offered} onChange={chooseRange} />
                </div>
             </header>
             <div className="stats-body" data-loading={(page !== "library" && data?.range !== shown) || undefined}>
@@ -290,7 +292,7 @@ const hueOf = (color: string) => Number(/^hsl\((\d+)/.exec(color)?.[1] ?? NaN);
 function gameLooks(summary: StatsSummary | undefined, sampled: Record<string, string>): GameLooks {
    const colors = new Map<string, string>();
    const keys = new Map<string, string>();
-   const hues: number[] = [desktopHue];
+   const hues: number[] = [];
    let fallback = 0;
    const paint = (name: string, key: string) => {
       if (colors.has(gameName(name)) || colors.size >= gamePalette.length) return;
@@ -329,29 +331,49 @@ interface Bucket {
    tick?: string;
 }
 
-function timeBuckets(range: Range, since: number | null): Bucket[] {
+/** How all time draws: a history of a week or a month looks like that range, anything longer is a line. */
+function allTimeView(since: number | null): Range {
+   const first = since === null ? today() : new Date(since);
+   const historyDays = Math.round((today().getTime() - new Date(first.getFullYear(), first.getMonth(), first.getDate()).getTime()) / day) + 1;
+   return historyDays <= 7 ? "week" : historyDays <= 30 ? "month" : "all";
+}
+
+/** Half a year of weeks still reads as a line; beyond that, months do. */
+const WEEKLY_UP_TO = 26;
+
+function timeBuckets(view: Range, since: number | null): Bucket[] {
    const end = today();
-   const first = since === null ? end : new Date(since);
-   const months: Date[] = [];
-   for (let date = new Date(first.getFullYear(), first.getMonth()); date <= end; date = new Date(date.getFullYear(), date.getMonth() + 1)) months.push(date);
-   // A history shorter than three months has too few months to chart, so all time counts its days instead.
-   const daily = range === "all" && months.length < 3;
-   if (range === "week" || range === "month" || daily) {
-      const start = new Date(first.getFullYear(), first.getMonth(), first.getDate());
-      const length = daily ? Math.max(7, Math.round((end.getTime() - start.getTime()) / day) + 1) : range === "week" ? 7 : 30;
+   if (view === "week" || view === "month") {
+      const length = view === "week" ? 7 : 30;
       return Array.from({ length }, (_, index) => {
          const date = addDays(end, index - length + 1);
-         const tick = range === "week" ? weekdayNames[date.getDay()] : index % 7 === 0 ? shortDate.format(date) : undefined;
+         const tick = view === "week" ? weekdayNames[date.getDay()] : index % 7 === 0 ? shortDate.format(date) : undefined;
          return { start: date.getTime(), end: addDays(date, 1).getTime(), name: dayDate.format(date), ...(tick ? { tick } : {}) };
       });
    }
-   if (range === "year") {
+   if (view === "year") {
       const first = addDays(end, -((end.getDay() + 6) % 7) - 52 * 7);
       return Array.from({ length: 53 }, (_, index) => {
          const date = addDays(first, index * 7);
          return { start: date.getTime(), end: addDays(date, 7).getTime(), name: `Week of ${shortDate.format(date)}` };
       });
    }
+   const first = since === null ? end : new Date(since);
+   const firstWeek = addDays(new Date(first.getFullYear(), first.getMonth(), first.getDate()), -((first.getDay() + 6) % 7));
+   const weeks = Math.floor((end.getTime() - firstWeek.getTime()) / (7 * day)) + 1;
+   if (weeks <= WEEKLY_UP_TO)
+      return Array.from({ length: weeks }, (_, index) => {
+         const date = addDays(firstWeek, index * 7);
+         const month = addDays(date, 6).getDate() <= 7 || index === 0;
+         return {
+            start: date.getTime(),
+            end: addDays(date, 7).getTime(),
+            name: `Week of ${shortDate.format(date)}`,
+            ...(month ? { tick: shortMonth(addDays(date, 6)) } : {}),
+         };
+      });
+   const months: Date[] = [];
+   for (let date = new Date(first.getFullYear(), first.getMonth()); date <= end; date = new Date(date.getFullYear(), date.getMonth() + 1)) months.push(date);
    const ticks = new Map(monthTicks(months).map((tick) => [tick.index, tick.label]));
    return months.map((date, index) => ({
       start: date.getTime(),
@@ -366,7 +388,7 @@ function monthTicks(months: Date[]): Array<{ index: number; label: string }> {
    const every = months.length > 14 ? 3 : 1;
    return months.flatMap((date, index) => {
       if (date.getMonth() === 0) return [{ index, label: String(date.getFullYear()) }];
-      return date.getMonth() % every === 0 ? [{ index, label: monthName.format(date).replace(/^Sept$/, "Sep") }] : [];
+      return date.getMonth() % every === 0 ? [{ index, label: shortMonth(date) }] : [];
    });
 }
 
@@ -389,9 +411,7 @@ function Quiet({ summary, range, setRange, openLibrary }: { summary: StatsSummar
          <ChartNoAxesColumn size={30} aria-hidden="true" />
          <strong>{range === "all" ? "Nothing recorded yet" : `Nothing ${scopeText(range, summary.since)}`}</strong>
          <span>
-            {range === "all"
-               ? `AcroClip counts captures, saves and views from ${summary.since === null ? "now" : shortDate.format(summary.since)} on.`
-               : "No captures, saves or views in this range."}
+            {range === "all" && `AcroClip counts captures, saves and views from ${summary.since === null ? "now" : shortDate.format(summary.since)} on.`}
             {clips > 0 && ` The ${clipCount(clips)} already in your folder are on the Library page.`}
          </span>
          <div className="stats-quiet-actions">
@@ -428,7 +448,8 @@ function Overview({
    openGame: OpenGame;
 }) {
    const { summary, range } = data;
-   const buckets = useMemo(() => timeBuckets(range, summary.since), [range, summary.since]);
+   const view = range === "all" ? allTimeView(summary.since) : range;
+   const buckets = useMemo(() => timeBuckets(view, summary.since), [view, summary.since]);
    const names = buckets.map((bucket) => bucket.name);
    const series = useMemo(
       () => ({
@@ -443,10 +464,10 @@ function Overview({
    const tracked = Math.max(1, Math.round((today().getTime() - new Date(summary.historyStart ?? Date.now()).setHours(0, 0, 0, 0)) / day) + 1);
    const days = Math.min(rangeDays(range) ?? tracked, tracked);
    const clips = summary.saves.newClips;
-   const unit = range === "all" && buckets.length > 0 && buckets[0]!.end - buckets[0]!.start > 2 * day ? "month" : "day";
    const ticks = buckets.flatMap((bucket, index) => (bucket.tick ? [{ index, label: bucket.tick }] : []));
    const byGame = useMemo(() => gameStacks(buckets, summary.days, looks), [buckets, summary.days, looks]);
-   const chart = !clips ? "blank" : range === "week" ? "dots" : range === "year" ? "heatmap" : unit === "month" ? "area" : "bars";
+   const chart = !clips ? "blank" : view === "week" ? "dots" : view === "year" ? "heatmap" : view === "all" ? "area" : "bars";
+   const lineUnit = buckets[0] && buckets[0].end - buckets[0].start > 8 * day ? "month" : "week";
    return (
       <>
          <section className="stats-hero">
@@ -478,16 +499,16 @@ function Overview({
                {chart === "dots" && <DotColumns buckets={buckets} days={summary.days} looks={looks} />}
                {chart === "heatmap" && <Heatmap days={summary.days} />}
                {chart === "area" && (
-                  <AreaChart label="Clips per month" values={series.clips} names={names} ticks={ticks} format={clipCount} partial rest="peak" />
+                  <AreaChart label={`Clips per ${lineUnit}`} values={series.clips} names={names} ticks={ticks} format={clipCount} partial rest="peak" />
                )}
                {chart === "bars" && (
                   <BarChart
-                     label={`Clips per ${unit}`}
+                     label="Clips per day"
                      values={series.clips}
                      names={names}
                      ticks={ticks}
                      format={clipCount}
-                     average={{ unit, over: days }}
+                     average={{ unit: "day", over: days }}
                      stacks={byGame.stacks}
                      legend={<GameLegend games={byGame.games} looks={looks} />}
                   />
@@ -621,12 +642,12 @@ function Rhythm({ summary }: { summary: StatsSummary }) {
       const crown = hours.reduce((best, value, hour) => (dayPart(hour) === part && value > (hours[best] ?? 0) ? hour : best), -1);
       return { day: weekdayLong[Number(weekday)]!, part: part!, count, weekday: Number(weekday), hour: crown };
    }, [summary.week]);
-   const crown = sparse ? null : peak;
+   if (sparse || !peak) return null;
    return (
       <section className="stats-section">
          <SectionHeading title="When you clip" />
          <div className="stats-rhythm" data-tone="red">
-            <div className="stats-punch" data-sparse={sparse || undefined} role="img" aria-label="Clips saved by weekday and hour">
+            <div className="stats-punch" role="img" aria-label="Clips saved by weekday and hour">
                {weekdayOrder.map((weekday, row) => (
                   <div key={weekday} className="stats-punch-row">
                      <span className="stats-punch-day">{weekdayNames[weekday]}</span>
@@ -636,7 +657,7 @@ function Rhythm({ summary }: { summary: StatsSummary }) {
                            className="stats-punch-cell"
                            data-tip={count ? `${weekdayNames[weekday]} ${pad(hour)}:00 · ${clipCount(count)}` : undefined}
                         >
-                           {crown?.weekday === weekday && crown.hour === hour ? (
+                           {peak.weekday === weekday && peak.hour === hour ? (
                               <Crown size={22} strokeWidth={1.5} className="stats-punch-crown" aria-label="Your busiest hour" />
                            ) : (
                               <span style={{ "--size": Math.sqrt(count / max), "--on": count ? 1 : 0, "--index": hour + row } as CSSProperties} />
@@ -653,23 +674,13 @@ function Rhythm({ summary }: { summary: StatsSummary }) {
                </div>
             </div>
             <div className="stats-rhythm-text">
-               {sparse || !peak ? (
-                  <>
-                     <strong>{saves ? `${clipCount(saves)} so far` : "No clips yet"}</strong>
-                     <p>Your busiest time shows once you've saved {minimums.rhythm} in this range.</p>
-                     <Meter fraction={saves / minimums.rhythm} />
-                  </>
-               ) : (
-                  <>
-                     <span>You clip most on</span>
-                     <strong>
-                        {peak.day}
-                        <br />
-                        {peak.part}
-                     </strong>
-                     <p>{clipCount(peak.count)} so far</p>
-                  </>
-               )}
+               <span>You clip most on</span>
+               <strong>
+                  {peak.day}
+                  <br />
+                  {peak.part}
+               </strong>
+               <p>{clipCount(peak.count)}</p>
             </div>
          </div>
       </section>
@@ -689,32 +700,29 @@ function Fates({ summary }: { summary: StatsSummary }) {
    const total = fates.reduce((sum, fate) => sum + summary.fates[fate.key], 0);
    // A sliver under one percent reads as noise next to the rest.
    const shown = fates.filter((fate) => summary.fates[fate.key] / Math.max(1, total) >= 0.01);
+   if (total < minimums.fates) return null;
    return (
       <section className="stats-section">
          <SectionHeading title="Where your clips went" />
-         {total < minimums.fates ? (
-            <p className="stats-sentence">Once you've saved {minimums.fates} clips in this range, this shows how many you went on to watch, share or delete.</p>
-         ) : (
-            <>
-               <ShareBar
-                  className="stats-fates-bar"
-                  segments={shown.map((fate) => ({ key: fate.key, name: fate.label, value: summary.fates[fate.key], color: fate.color }))}
-                  format={clipCount}
-               />
-               <ul className="stats-fates" style={{ "--count": shown.length } as CSSProperties}>
-                  {shown.map((fate) => {
-                     const value = summary.fates[fate.key];
-                     return (
-                        <li key={fate.key} style={{ "--color": fate.color } as CSSProperties}>
-                           <span>{fate.label}</span>
-                           <strong>{value.toLocaleString()}</strong>
-                           <small>{percent(value / total)}</small>
-                        </li>
-                     );
-                  })}
-               </ul>
-            </>
-         )}
+         <>
+            <ShareBar
+               className="stats-fates-bar"
+               segments={shown.map((fate) => ({ key: fate.key, name: fate.label, value: summary.fates[fate.key], color: fate.color }))}
+               format={clipCount}
+            />
+            <ul className="stats-fates" style={{ "--count": shown.length } as CSSProperties}>
+               {shown.map((fate) => {
+                  const value = summary.fates[fate.key];
+                  return (
+                     <li key={fate.key} style={{ "--color": fate.color } as CSSProperties}>
+                        <span>{fate.label}</span>
+                        <strong>{value.toLocaleString()}</strong>
+                        <small>{percent(value / total)}</small>
+                     </li>
+                  );
+               })}
+            </ul>
+         </>
       </section>
    );
 }
@@ -939,13 +947,22 @@ function Highlights({
       return clip ? [{ entry, clip }] : [];
    });
    const runners = top.slice(1, 5).filter(({ entry }) => entry.views >= 2);
-   const saves = summary.saves.newClips;
+   const traits = useMemo(() => clipperTraits(summary).slice(0, 4), [summary]);
+   const showRecords = summary.saves.newClips >= minimums.records && records.length > 0;
+   if (!traits.length && !top.length && !showRecords)
+      return (
+         <div className="stats-blank stats-quiet">
+            <ChartNoAxesColumn size={30} aria-hidden="true" />
+            <strong>Nothing to highlight yet</strong>
+            <span>Your clipping style, most watched clips and records show up here as you save and watch more.</span>
+         </div>
+      );
    return (
       <>
-         <Style summary={summary} />
-         <section className="stats-section">
-            <SectionHeading title="Most watched" />
-            {top.length > 0 ? (
+         <Style traits={traits} />
+         {top.length > 0 && (
+            <section className="stats-section">
+               <SectionHeading title="Most watched" />
                <>
                   <TopClip clip={top[0]!.clip} entry={top[0]!.entry} openClip={openClip} />
                   {/* A short or thin list of runners-up reads as noise, so it shows only when it's full. */}
@@ -967,17 +984,11 @@ function Highlights({
                      </ol>
                   )}
                </>
-            ) : (
-               <p className="stats-sentence">Clips you rewatch show up here, with the part you replay most.</p>
-            )}
-         </section>
-         <section className="stats-section">
-            <SectionHeading title="Records" />
-            {saves < minimums.records ? (
-               <Locked title={`Records start at ${minimums.records} clips`} detail={`${clipCount(saves)} so far.`} fraction={saves / minimums.records} />
-            ) : records.length === 0 ? (
-               <p className="stats-sentence">No records stand out yet.</p>
-            ) : (
+            </section>
+         )}
+         {showRecords && (
+            <section className="stats-section">
+               <SectionHeading title="Records" />
                <div className="stats-spotlight">
                   {records.map((insight, index) => {
                      const [columns, rows] = recordSpans[records.length]?.[index] ?? [1, 1];
@@ -1040,8 +1051,8 @@ function Highlights({
                      );
                   })}
                </div>
-            )}
-         </section>
+            </section>
+         )}
       </>
    );
 }
@@ -1058,38 +1069,10 @@ function bestWeek(days: StatsSummary["days"], best: string) {
    return week.map((entry) => ({ ...entry, fill: entry.count / max, best: entry.date === best }));
 }
 
-function Locked({ title, detail, fraction }: { title: string; detail: string; fraction: number }) {
-   return (
-      <div className="stats-locked">
-         <div>
-            <strong>
-               <Lock size={14} aria-hidden="true" />
-               {title}
-            </strong>
-            <span>{detail}</span>
-         </div>
-         {fraction < 1 && <Meter fraction={fraction} />}
-      </div>
-   );
-}
-
 /** The strongest trait leads; the runners-up sit beside it. */
-function Style({ summary }: { summary: StatsSummary }) {
-   const traits = useMemo(() => clipperTraits(summary).slice(0, 4), [summary]);
-   const saves = summary.saves.moments;
-   const missing = minimums.style - saves;
+function Style({ traits }: { traits: Trait[] }) {
    const [main, ...rest] = traits;
-   if (!main)
-      return (
-         <section className="stats-section">
-            <SectionHeading title="Your style" />
-            <Locked
-               title={missing > 0 ? `Save ${missing} more ${missing === 1 ? "clip" : "clips"} to see your style` : "No clear style yet"}
-               detail={missing > 0 ? `${clipCount(saves)} of ${minimums.style} so far.` : "Your habits are nicely mixed."}
-               fraction={missing > 0 ? saves / minimums.style : 1}
-            />
-         </section>
-      );
+   if (!main) return null;
    // Each trait keeps its own color unless one shown before it already took that color.
    const tones = traits.reduce<Tone[]>((taken, trait) => {
       const wanted = traitLook(trait.id).tone;
@@ -1246,7 +1229,7 @@ function Library({
    const waiting = useMemo(() => backlogClips(clips, backlog), [clips, backlog]);
    return (
       <>
-         <section className="stats-banner">
+         <section className="stats-banner" data-single={months.length > 2 ? undefined : ""}>
             <div className="stats-banner-text">
                <span className="stats-banner-label">Your library</span>
                <strong className="stats-hero-number">
@@ -1268,8 +1251,8 @@ function Library({
                   )}
                </dl>
             </div>
-            <div className="stats-banner-chart">
-               {months.length > 2 ? (
+            {months.length > 2 && (
+               <div className="stats-banner-chart">
                   <AreaChart
                      label="How it grew"
                      values={growth}
@@ -1278,20 +1261,19 @@ function Library({
                      format={(value) => `${clipCount(value)} total`}
                      {...(months.at(-1)!.clips ? { note: `${plural(months.at(-1)!.clips, "clip")} added this month` } : {})}
                   />
-               ) : (
-                  <div className="stats-blank stats-blank-short">
-                     <strong>A young library</strong>
-                     <span>How it grew shows once your clips span a few months.</span>
-                  </div>
-               )}
-            </div>
+               </div>
+            )}
          </section>
          <GameShelves shelves={shelves} total={clips.length} icons={icons} looks={looks} openGame={openGame} />
          <TopTags clips={clips} categories={categories} icons={icons} looks={looks} />
          {waiting.length >= backlogSize && (
             <section className="stats-section">
-               <SectionHeading title="Awaiting their premiere">
-                  {unwatched > 0 && <span>{percent(unwatched / clips.length)} of your library is unwatched</span>}
+               <SectionHeading title="Not watched yet">
+                  {unwatched > 0 && (
+                     <span>
+                        {clipCount(unwatched)} · {percent(unwatched / clips.length)} of your library
+                     </span>
+                  )}
                </SectionHeading>
                <div className="stats-clips stats-backlog">
                   {waiting.map((clip, index) => {
@@ -1628,10 +1610,6 @@ function SectionHeading({ title, children }: { title: string; children?: ReactNo
          {children}
       </div>
    );
-}
-
-function Meter({ fraction }: { fraction: number }) {
-   return <span className="stats-progress" style={{ "--fill": Math.min(1, fraction) } as CSSProperties} aria-hidden="true" />;
 }
 
 /** Counts from the previous value to the new one, so a range change reads as a change. */

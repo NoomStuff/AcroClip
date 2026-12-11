@@ -76,8 +76,8 @@ export function clipperTraits(summary: StatsSummary): Trait[] {
    const tracked = summary.historyStart === null ? 0 : Math.ceil((Date.now() - summary.historyStart) / 86_400_000);
    if (tracked >= 14 && summary.activeDays / tracked >= 0.5)
       add((summary.activeDays / tracked) * 0.8, "regular", "Regular", `You've clipped on ${percent(summary.activeDays / tracked)} of days.`);
-   const seen = saves.newClips ? watching.clipsViewed / saves.newClips : 0;
-   if (seen >= 0.8 && saves.newClips >= 10) add(0.6, "completionist", "Completionist", `You've watched ${percent(Math.min(1, seen))} of the clips you saved.`);
+   const seen = library.clips ? 1 - library.unwatched / library.clips : 0;
+   if (seen >= 0.8 && library.clips >= 10) add(0.6, "completionist", "Completionist", `You've watched ${Math.floor(seen * 100)}% of your library.`);
    return traits.sort((a, b) => b.strength - a.strength).map((entry) => entry.trait);
 }
 
