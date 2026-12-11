@@ -1,13 +1,15 @@
 import { constants, existsSync, type Dirent } from "node:fs";
-import { copyFile, mkdir, readdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { spawnSync } from "node:child_process";
+import { copyFile, mkdir, open, readdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { delimiter, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { z } from "zod";
 
-export const realCopyHelp = `--real-copy[=GB|all]  Run on a copy of your real AcroClip data in .cache/real-copy. Copies the
-                      profile and the collection's .acroclip, plus the newest clips up to GB
-                      (default 10, 0 for none, all for every file). Each run refreshes the copy.
-                      Capture and global shortcuts are off, and writes outside the copy are refused.`;
+export const realCopyHelp = `--real-copy[=GB|all]  Run on a copy of your real AcroClip data in .cache/real-copy: the profile,
+                      the collection's .acroclip and every clip. Clips up to GB (default 10, all for
+                      every file) play; the newest of each game come first. The rest are placeholders
+                      that list, tag and count like the real clip but don't play. Each run refreshes
+                      the copy. Capture and global shortcuts are off, and writes outside the copy are refused.`;
 const DEFAULT_BUDGET_GB = 10;
 const profileFiles = ["preferences.json", "preferences.json.bak", "game-catalog.json"];
 const profileFolders = ["Local Storage"];
@@ -50,6 +52,9 @@ interface Source {
    size: number;
    mtimeMs: number;
 }
+interface Wanted extends Source {
+   stub?: boolean;
+}
 
 async function walk(root: string, skip: (rel: string, entry: Dirent) => boolean, base = root): Promise<Map<string, Source>> {
    const files = new Map<string, Source>();
@@ -67,20 +72,74 @@ async function walk(root: string, skip: (rel: string, entry: Dirent) => boolean,
    return files;
 }
 
-/** Makes `target` hold `wanted`, recopying a file when its size or time differs. Files `keep` accepts are left alone. */
-async function mirror(copyRoot: string, target: string, wanted: Map<string, Source>, keep: (rel: string) => boolean) {
-   const result = { copied: 0, unchanged: 0, removed: 0, skipped: [] as string[], bytes: 0 };
+const STUB_EDGE = 256 * 1024;
+const isoMedia = new Set([".mp4", ".mov", ".m4v"]);
+
+/** Byte ranges of the top-level `moov` box, which holds an MP4's index wherever the recorder put it. */
+async function indexRanges(path: string, size: number): Promise<Array<[number, number]>> {
+   if (!isoMedia.has(extname(path).toLowerCase())) return [];
+   const file = await open(path, "r");
+   try {
+      const header = Buffer.alloc(16);
+      for (let position = 0; position + 8 <= size;) {
+         await file.read(header, 0, 16, position);
+         let length = header.readUInt32BE(0);
+         if (length === 1) length = Number(header.readBigUInt64BE(8));
+         else if (length === 0) length = size - position;
+         if (length < 8) return [];
+         if (header.toString("latin1", 4, 8) === "moov") return [[position, Math.min(size, position + length)]];
+         position += length;
+      }
+      return [];
+   } finally {
+      await file.close();
+   }
+}
+
+/**
+ * A placeholder with the clip's size, its first and last bytes and its MP4 index, and nothing between. The library
+ * identifies a clip by exactly those bytes, so the placeholder keeps its thumbnail, tags and stats; it just won't play.
+ */
+async function writeStub(source: Source, destination: string): Promise<void> {
+   const ranges: Array<[number, number]> = [
+      [0, Math.min(source.size, STUB_EDGE)],
+      [Math.max(0, source.size - STUB_EDGE), source.size],
+      ...(await indexRanges(source.path, source.size)),
+   ];
+   await writeFile(destination, "");
+   if (process.platform === "win32") spawnSync("fsutil", ["sparse", "setflag", destination], { stdio: "ignore", windowsHide: true });
+   const [input, output] = await Promise.all([open(source.path, "r"), open(destination, "r+")]);
+   try {
+      await output.truncate(source.size);
+      for (const [from, to] of ranges) {
+         const bytes = Buffer.alloc(to - from);
+         await input.read(bytes, 0, bytes.length, from);
+         await output.write(bytes, 0, bytes.length, from);
+      }
+   } finally {
+      await Promise.all([input.close(), output.close()]);
+   }
+}
+
+/**
+ * Makes `target` hold `wanted`, rewriting a file when its size, time or kind differs. `stubs` names the files that were
+ * placeholders last time, so a clip that comes into the budget gets its real bytes. Files `keep` accepts are left alone.
+ */
+async function mirror(copyRoot: string, target: string, wanted: Map<string, Wanted>, keep: (rel: string) => boolean, stubs = new Set<string>()) {
+   const result = { copied: 0, stubbed: 0, unchanged: 0, removed: 0, skipped: [] as string[] };
    for (const [rel, source] of wanted) {
       const destination = join(target, rel);
       if (!inside(copyRoot, destination)) throw new Error(`Refusing to write ${destination} outside ${copyRoot}.`);
       const current = await stat(destination).catch(() => null);
-      if (current && current.size === source.size && Math.abs(current.mtimeMs - source.mtimeMs) < 2) {
+      if (current && current.size === source.size && Math.abs(current.mtimeMs - source.mtimeMs) < 2 && stubs.has(rel) === !!source.stub) {
          result.unchanged++;
          continue;
       }
       await mkdir(dirname(destination), { recursive: true });
+      await rm(destination, { force: true });
       try {
-         await copyFile(source.path, destination, constants.COPYFILE_FICLONE);
+         if (source.stub) await writeStub(source, destination);
+         else await copyFile(source.path, destination, constants.COPYFILE_FICLONE);
       } catch (error) {
          // Chromium holds some profile files open while the installed app runs.
          if (["EBUSY", "EPERM", "EACCES"].includes((error as NodeJS.ErrnoException).code ?? "")) {
@@ -90,8 +149,8 @@ async function mirror(copyRoot: string, target: string, wanted: Map<string, Sour
          throw error;
       }
       await utimes(destination, new Date(), new Date(source.mtimeMs));
-      result.copied++;
-      result.bytes += source.size;
+      if (source.stub) result.stubbed++;
+      else result.copied++;
    }
    for (const rel of (await walk(target, () => false)).keys()) {
       if (wanted.has(rel) || keep(rel)) continue;
@@ -99,6 +158,29 @@ async function mirror(copyRoot: string, target: string, wanted: Map<string, Sour
       result.removed++;
    }
    return result;
+}
+
+/** The newest clips that fit the budget, taken a game folder at a time so every game gets some. */
+export function pickWithinBudget(files: ReadonlyMap<string, Source>, budget: number): Set<string> {
+   const folders = new Map<string, Array<[string, Source]>>();
+   for (const entry of [...files].sort(([, a], [, b]) => b.mtimeMs - a.mtimeMs)) {
+      const folder = entry[0].includes(sep) ? entry[0].split(sep)[0]! : "";
+      folders.set(folder, [...(folders.get(folder) ?? []), entry]);
+   }
+   const picked = new Set<string>();
+   let used = 0;
+   for (let round = 0, more = true; more; round++) {
+      more = false;
+      for (const queue of folders.values()) {
+         const entry = queue[round];
+         if (!entry) continue;
+         more = true;
+         if (used + entry[1].size > budget) continue;
+         used += entry[1].size;
+         picked.add(entry[0]);
+      }
+   }
+   return picked;
 }
 
 function rewritePaths(value: unknown, swaps: readonly [string, string][]): unknown {
@@ -135,19 +217,15 @@ export async function prepareRealCopy(budget: number, root = resolve(".cache/rea
    const profileResult = await mirror(root, paths.profile, profile, (rel) => !rel.startsWith(profileFolders[0]! + sep));
 
    const metadata = await walk(join(sourceCollection, ".acroclip"), (rel, entry) => rel === "playback" || (entry.isFile() && rel.endsWith(".temp")));
-   const videos = [...(await walk(sourceCollection, (rel) => rel === ".acroclip"))].sort(([, a], [, b]) => b.mtimeMs - a.mtimeMs);
-   const wanted = new Map([...metadata].map(([rel, source]) => [join(".acroclip", rel), source]));
-   let used = 0,
-      left = 0;
-   for (const [rel, source] of videos) {
-      if (used + source.size > budget) {
-         left++;
-         continue;
-      }
-      used += source.size;
-      wanted.set(rel, source);
-   }
-   const collectionResult = await mirror(root, paths.collection, wanted, (rel) => rel.startsWith(join(".acroclip", "playback") + sep));
+   const videos = await walk(sourceCollection, (rel) => rel === ".acroclip");
+   const playable = pickWithinBudget(videos, budget);
+   const wanted = new Map<string, Wanted>([...metadata].map(([rel, source]) => [join(".acroclip", rel), source]));
+   for (const [rel, source] of videos) wanted.set(rel, playable.has(rel) ? source : { ...source, stub: true });
+   const stubsFile = join(root, "placeholders.json");
+   const stubs = new Set(existsSync(stubsFile) ? z.array(z.string()).parse(JSON.parse(await readFile(stubsFile, "utf8"))) : []);
+   const collectionResult = await mirror(root, paths.collection, wanted, (rel) => rel.startsWith(join(".acroclip", "playback") + sep), stubs);
+   await writeFile(stubsFile, JSON.stringify([...videos.keys()].filter((rel) => !playable.has(rel))));
+   const used = [...playable].reduce((sum, rel) => sum + videos.get(rel)!.size, 0);
 
    const swaps: [string, string][] = [
       [sourceCollection, paths.collection],
@@ -162,8 +240,8 @@ export async function prepareRealCopy(budget: number, root = resolve(".cache/rea
 
    const skipped = [...profileResult.skipped, ...collectionResult.skipped];
    console.log(
-      `Real copy in ${root}: ${videos.length - left} of ${videos.length} files from ${sourceCollection} (${gb(used)}), ` +
-         `${collectionResult.copied + profileResult.copied} copied, ${collectionResult.unchanged + profileResult.unchanged} unchanged, ` +
+      `Real copy in ${root}: all ${videos.size} files from ${sourceCollection}, ${playable.size} playable (${gb(used)}) and the rest as placeholders. ` +
+         `${collectionResult.copied + profileResult.copied} copied, ${collectionResult.stubbed} placeholders written, ${collectionResult.unchanged + profileResult.unchanged} unchanged, ` +
          `${collectionResult.removed + profileResult.removed} removed.${skipped.length ? ` Skipped locked: ${skipped.join(", ")}.` : ""}`
    );
    return {

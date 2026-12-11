@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, stat, utimes, writeFile } from "node:fs/p
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { prepareRealCopy, realCopyBudget } from "./real-copy";
+import { pickWithinBudget, prepareRealCopy, realCopyBudget } from "./real-copy";
 
 let base: string;
 const real = () => ({ profile: join(base, "real-profile"), collection: join(base, "real-clips") });
@@ -40,7 +40,7 @@ it("reads the budget from the flag", () => {
    expect(realCopyBudget(["--real-copy=all"])).toBe(Number.POSITIVE_INFINITY);
 });
 
-it("copies metadata and the newest clips that fit, pointing every stored path at the copy", async () => {
+it("copies metadata and the clips that fit, leaving placeholders for the rest, with every stored path in the copy", async () => {
    const copy = await prepareRealCopy(1000, join(base, "copy"));
    const preferences = JSON.parse(await readFile(join(copy.profile, "preferences.json"), "utf8"));
    expect(preferences.collection).toBe(copy.collection);
@@ -48,7 +48,8 @@ it("copies metadata and the newest clips that fit, pointing every stored path at
    const collection = JSON.parse(await readFile(join(copy.collection, ".acroclip", "collection.json"), "utf8"));
    expect(collection.clips[0].absolutePath).toBe(join(copy.collection, "Game", "new.mp4"));
    await expect(stat(join(copy.collection, "Game", "new.mp4"))).resolves.toBeTruthy();
-   await expect(stat(join(copy.collection, "old.mp4"))).rejects.toThrow();
+   expect(JSON.parse(await readFile(join(copy.root, "placeholders.json"), "utf8"))).toEqual(["old.mp4"]);
+   expect((await stat(join(copy.collection, "old.mp4"))).size).toBe(600);
    await expect(stat(join(copy.collection, ".acroclip", "playback", "big.mp4"))).rejects.toThrow();
    await expect(stat(join(copy.profile, "Cache"))).rejects.toThrow();
    expect(copy.env["ACROCLIP_REAL_COPY_ORIGINALS"]).toContain(real().collection);
@@ -69,4 +70,37 @@ it("refreshes edits in the copy from the real data and leaves the originals alon
 
 it("refuses a copy inside the originals", async () => {
    await expect(prepareRealCopy(0, join(real().collection, "copy"))).rejects.toThrow("overlaps");
+});
+
+it("keeps a placeholder's edges and MP4 index, so it identifies as the real clip", async () => {
+   const { collection } = real();
+   const sized = (type: string, body: Buffer) => {
+      const bytes = Buffer.concat([Buffer.alloc(4), Buffer.from(type, "latin1"), body]);
+      bytes.writeUInt32BE(bytes.length, 0);
+      return bytes;
+   };
+   const mdat = sized("mdat", Buffer.alloc(2 * 1024 * 1024, 7));
+   const moov = sized("moov", Buffer.alloc(400 * 1024, 9));
+   const tail = Buffer.alloc(1000, 3);
+   const video = Buffer.concat([sized("ftyp", Buffer.alloc(24, 1)), mdat, moov, sized("free", tail)]);
+   await writeFile(join(collection, "big.mp4"), video);
+   const copy = await prepareRealCopy(1000, join(base, "copy"));
+   const stub = await readFile(join(copy.collection, "big.mp4"));
+   expect(stub.length).toBe(video.length);
+   const moovAt = 32 + mdat.length;
+   expect(stub.subarray(0, 256 * 1024).equals(video.subarray(0, 256 * 1024))).toBe(true);
+   expect(stub.subarray(moovAt, moovAt + moov.length).equals(moov)).toBe(true);
+   expect(stub.subarray(-256 * 1024).equals(video.subarray(-256 * 1024))).toBe(true);
+   expect(stub[1024 * 1024]).toBe(0);
+});
+
+it("spreads the budget over game folders, newest first", () => {
+   const file = (mtimeMs: number) => ({ path: "", size: 10, mtimeMs });
+   const files = new Map([
+      [join("A", "1.mp4"), file(5)],
+      [join("A", "2.mp4"), file(4)],
+      [join("A", "3.mp4"), file(3)],
+      [join("B", "1.mp4"), file(1)],
+   ]);
+   expect([...pickWithinBudget(files, 20)].sort()).toEqual([join("A", "1.mp4"), join("B", "1.mp4")]);
 });
