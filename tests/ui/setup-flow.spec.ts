@@ -120,7 +120,7 @@ test("onboarding UI persists choices without starting recording or OS startup", 
          .poll(async () => (await page.evaluate(() => window.acroClip.state())).preferences)
          .toMatchObject({ resolutionLimit: 1440, customFPS: 48, customCQ: 25, allowSoftwareEncoder: true, replayMemoryMB: 1024 });
       await page.locator(".settings-sidebar").getByRole("button", { name: "Clips", exact: true }).click();
-      const sizes = page.getByRole("group", { name: "Shareable size choices", exact: true });
+      const sizes = page.getByRole("group", { name: "Default shareable size choices", exact: true });
       await expect(sizes.getByRole("button", { name: "20 MB", exact: true })).toHaveAttribute("aria-pressed", "true");
       await sizes.getByRole("button", { name: "Custom", exact: true }).click();
       await expect(page.getByRole("spinbutton", { name: "Shareable size in MB" })).toHaveValue("20");
