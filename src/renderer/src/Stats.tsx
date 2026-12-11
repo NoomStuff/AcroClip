@@ -64,6 +64,7 @@ const today = () => {
 const addDays = (date: Date, days: number) => new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
 const rangeDays = (range: Range) => ranges.find((item) => item.value === range)?.days;
 const rangeStart = (range: Range) => {
+   if (range === "year") return yearStart().getTime();
    const days = rangeDays(range);
    return days ? addDays(today(), 1 - days).getTime() : undefined;
 };
@@ -174,6 +175,8 @@ export function Stats({
    const active: Range = offered.some((option) => option.value === range) ? range : "all";
    // Highlights are records, which only mean something across the whole history.
    const shown: Range = page === "highlights" ? "all" : active;
+   // Thumbnails and jobs replace the clip list often; the summary only changes when clips come, go or get watched.
+   const clipsKey = useMemo(() => `${state.clips.length}:${newest}:${state.clips.filter((clip) => clip.watched).length}`, [state.clips, newest]);
    useEffect(() => {
       if (!visible) return;
       let current = true;
@@ -188,7 +191,7 @@ export function Stats({
       return () => {
          current = false;
       };
-   }, [visible, shown, state.clips]);
+   }, [visible, shown, clipsKey]);
 
    // Opening the page shows it as it is; only switching pages or ranges animates.
    const [still, setStill] = useState(true);
@@ -355,6 +358,12 @@ interface Bucket {
 const DAILY_UP_TO = 60;
 const WEEKLY_UP_TO = 26;
 
+/** The 12 month heatmap runs in whole weeks, from the Monday 52 weeks before this week's. */
+function yearStart() {
+   const end = today();
+   return addDays(end, -((end.getDay() + 6) % 7) - 52 * 7);
+}
+
 function timeBuckets(view: Range, since: number | null): Bucket[] {
    const end = today();
    if (view === "week" || view === "month") {
@@ -366,7 +375,7 @@ function timeBuckets(view: Range, since: number | null): Bucket[] {
       });
    }
    if (view === "year") {
-      const first = addDays(end, -((end.getDay() + 6) % 7) - 52 * 7);
+      const first = yearStart();
       return Array.from({ length: 53 }, (_, index) => {
          const date = addDays(first, index * 7);
          return { start: date.getTime(), end: addDays(date, 7).getTime(), name: `Week of ${shortDate.format(date)}` };

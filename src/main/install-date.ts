@@ -1,4 +1,4 @@
-import { readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 
@@ -19,6 +19,8 @@ export async function installDate(profile: string, seedFrom = profile, now = Dat
       () => 0
    );
    const installedAt = created > 0 ? Math.min(created, now) : now;
-   await writeFile(file, JSON.stringify({ installedAt })).catch(() => undefined);
+   await mkdir(profile, { recursive: true })
+      .then(() => writeFile(file, JSON.stringify({ installedAt })))
+      .catch(() => undefined);
    return installedAt;
 }

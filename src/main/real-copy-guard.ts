@@ -136,7 +136,8 @@ export function guardRealCopy(rootPath: string, originals: readonly string[], el
          processHost,
          name,
          (args) => {
-            const mentioned = mentionsOriginal([args[0], ...(Array.isArray(args[1]) ? args[1] : [])], originals);
+            const cwd = args.find((arg): arg is { cwd?: unknown } => typeof arg === "object" && arg !== null && !Array.isArray(arg))?.cwd;
+            const mentioned = mentionsOriginal([args[0], ...(Array.isArray(args[1]) ? args[1] : []), cwd instanceof URL ? cwd.pathname : cwd], originals);
             if (mentioned) throw refuse(name, mentioned);
          },
          "sync"

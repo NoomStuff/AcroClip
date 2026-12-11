@@ -362,7 +362,10 @@ export function App() {
       else
          void api
             .statsSummary()
-            .then((summary) => summary.saves.newClips >= statsUnlock.saves && summary.activeDays >= statsUnlock.days && unlock())
+            .then(
+               (summary) =>
+                  summary.saves.newClips >= statsUnlock.saves && summary.days.filter((entry) => entry.moments > 0).length >= statsUnlock.days && unlock()
+            )
             .catch(() => undefined);
       return () => {
          current = false;

@@ -588,8 +588,8 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
    return summary;
 }
 
-function libraryApplication(clip: Clip | undefined, application: (id: string | undefined, source: string | undefined) => ApplicationStats) {
-   return clip ? application(clip.applicationId, clip.source) : undefined;
+function libraryApplication(clip: Clip | undefined, application: (id: string | undefined, source: string | undefined, screen?: string) => ApplicationStats) {
+   return clip ? application(clip.applicationId, clip.source, clip.capture?.screen) : undefined;
 }
 
 function streaks(dates: string[], now: number): StatsSummary["streaks"] {
