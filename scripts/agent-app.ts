@@ -8,6 +8,7 @@ import { chromium, type Browser, type Page } from "@playwright/test";
 import { z } from "zod";
 import { defaultPreferences } from "../src/shared/defaults";
 import { demoScenarios, isDemoScenario, seedDemo } from "./demo-data";
+import { prepareRealCopy, realCopyBudget, realCopyHelp } from "./real-copy";
 import { requireTestIsolation } from "./test-isolation";
 
 const home = resolve(".cache/agent-app");
@@ -24,18 +25,27 @@ const paths = {
 };
 const windowsDesktop = "acroclip-agent";
 const electron = resolve("node_modules/electron/dist", readFileSync("node_modules/electron/path.txt", "utf8").trim());
-const Session = z.object({ runner: z.number(), host: z.number(), app: z.number(), cdp: z.number(), inspector: z.number(), launch: z.number() });
+const Session = z.object({
+   runner: z.number(),
+   host: z.number(),
+   app: z.number(),
+   cdp: z.number(),
+   inspector: z.number(),
+   launch: z.number(),
+   profile: z.string(),
+});
 type Session = z.infer<typeof Session>;
 
 const help = `bun run agent-app <command>
 
-  start [--fresh] [--clips N] [--demo [scenario]] [--onboarding] [--no-build]
+  start [--fresh] [--clips N] [--demo [scenario]] [--real-copy[=GB|all]] [--onboarding] [--no-build]
         Build out/ and start the app in a private desktop. The profile and collection in
         .cache/agent-app persist between starts; --fresh clears them. --clips N adds N generated
         clips, --demo clips and usage history (as bun run dev:demo shows), --onboarding leaves
         setup unfinished. Demo scenarios: ${Object.entries(demoScenarios)
            .map(([name, scenario]) => `${name} (${scenario.description})`)
            .join(", ")}. A different scenario needs --fresh.
+        ${realCopyHelp.replaceAll("\n", "\n        ")}
   status                 Whether it runs, and its pids and ports.
   snapshot [selector]    Accessibility tree of the main window (or of one element).
   shot [selector]        Screenshot of the main window or one element. Prints the PNG path.
@@ -249,6 +259,7 @@ async function host(): Promise<void> {
    }
    // run-linux-ui.py owns the Linux private desktop, while a Win32 desktop needs no process of its own.
    const runner = windows ? process.pid : process.ppid;
+   const profile = process.env["ACROCLIP_REAL_COPY"] ? process.env["ACROCLIP_PROFILE"]! : paths.profile;
    for (let launch = 1; ; launch++) {
       const [cdp, inspector] = [await freePort(), await freePort()];
       const log = openSync(paths.app, "a");
@@ -257,7 +268,7 @@ async function host(): Promise<void> {
          env: {
             ...process.env,
             ACROCLIP_TEST: "1",
-            ACROCLIP_PROFILE: paths.profile,
+            ACROCLIP_PROFILE: profile,
             // Capture and its preview would record the person's real screen, and sounds would play aloud.
             ...(windows ? { ACROCLIP_SHARED_DESKTOP: "1" } : {}),
             ...(windows ? {} : { PATH: `${paths.bin}${delimiter}${process.env["PATH"] ?? ""}` }),
@@ -265,7 +276,7 @@ async function host(): Promise<void> {
       });
       const exited = new Promise<number | null>((done) => child.once("exit", done));
       if (windows) await patchWindowsApp(inspector, child);
-      const session: Session = { runner, host: process.pid, app: child.pid ?? 0, cdp, inspector, launch };
+      const session: Session = { runner, host: process.pid, app: child.pid ?? 0, cdp, inspector, launch, profile };
       await writeFile(paths.session, JSON.stringify(session));
       say(`Launch ${launch}: app ${child.pid}, CDP ${cdp}, inspector ${inspector}`);
       say(`App exited with ${await exited}`);
@@ -286,23 +297,29 @@ async function start(args: string[]): Promise<void> {
    const option = (name: string) => args.indexOf(name);
    if (option("--fresh") >= 0) await rm(home, { recursive: true, force: true });
    await mkdir(home, { recursive: true });
+   const realBudget = realCopyBudget(args);
    const demoAt = option("--demo");
+   if (realBudget !== null && (demoAt >= 0 || option("--clips") >= 0 || option("--onboarding") >= 0))
+      throw new Error("--real-copy runs on your own data, so it can't combine with --demo, --clips or --onboarding.");
+   if (realBudget !== null) Object.assign(process.env, (await prepareRealCopy(realBudget)).env);
+   else delete process.env["ACROCLIP_REAL_COPY"];
    if (demoAt >= 0 && !existsSync(join(paths.collection, ".acroclip", "collection.json"))) {
       const name = args[demoAt + 1];
       await seedDemo(paths, isDemoScenario(name) ? name : "year");
    }
    const clipsAt = option("--clips");
-   await seed(
-      clipsAt >= 0
-         ? z.coerce
-              .number()
-              .int()
-              .min(0)
-              .max(200)
-              .parse(args[clipsAt + 1])
-         : 0,
-      option("--onboarding") >= 0
-   );
+   if (realBudget === null)
+      await seed(
+         clipsAt >= 0
+            ? z.coerce
+                 .number()
+                 .int()
+                 .min(0)
+                 .max(200)
+                 .parse(args[clipsAt + 1])
+            : 0,
+         option("--onboarding") >= 0
+      );
    if (option("--no-build") < 0) build();
    await rm(paths.session, { force: true });
    await rm(paths.restart, { force: true });
@@ -318,7 +335,7 @@ async function start(args: string[]): Promise<void> {
       spawn("python3", ["scripts/run-linux-ui.py", process.execPath, ...hostCommand], { detached: true, stdio: ["ignore", log, log] }).unref();
    }
    const session = await waitForLaunch(0);
-   console.log(`AcroClip is running in a private desktop (CDP ${session.cdp}). Profile: ${paths.profile}, collection: ${paths.collection}`);
+   console.log(`AcroClip is running in a private desktop (CDP ${session.cdp}). Profile: ${session.profile}`);
 }
 
 async function stop(): Promise<void> {
@@ -362,7 +379,7 @@ switch (command) {
       break;
    case "status": {
       const session = readSession();
-      print(session ? { running: true, ...session, profile: paths.profile, collection: paths.collection } : { running: false });
+      print(session ? { running: true, ...session } : { running: false });
       break;
    }
    case "restart": {
@@ -417,9 +434,14 @@ switch (command) {
          .parse(args[0] ?? 40);
       const tail = (file: string) => (existsSync(file) ? readFileSync(file, "utf8").trimEnd().split("\n").slice(-lines).join("\n") : "(none)");
       print(
-         [`== app stdout (${paths.app})`, tail(paths.app), `== app.log`, tail(join(paths.profile, "logs", "app.log")), `== opened`, tail(paths.opened)].join(
-            "\n"
-         )
+         [
+            `== app stdout (${paths.app})`,
+            tail(paths.app),
+            `== app.log`,
+            tail(join(readSession()?.profile ?? paths.profile, "logs", "app.log")),
+            `== opened`,
+            tail(paths.opened),
+         ].join("\n")
       );
       break;
    }

@@ -10,7 +10,7 @@ import { PortalShortcuts } from "./portal-shortcuts";
 import { mkdir, realpath, rm, stat, statfs, writeFile } from "node:fs/promises";
 import { arch, availableParallelism, cpus, freemem, homedir, release, totalmem, version as kernelVersion } from "node:os";
 import { createHash, randomUUID } from "node:crypto";
-import { basename, dirname, extname, isAbsolute, join, resolve } from "node:path";
+import { basename, delimiter, dirname, extname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import type {
@@ -103,6 +103,7 @@ import { ActivityTracker } from "./activity";
 import { libraryWorkers, shareableThreads } from "./library-work";
 import { desktopGame, DesktopGameWatch, presenceDesktopGame } from "./desktop-game";
 import { copyFileToClipboard } from "./clipboard-file";
+import { guardRealCopy } from "./real-copy-guard";
 
 protocol.registerSchemesAsPrivileged([
    { scheme: "acroclip-media", privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } },
@@ -113,6 +114,8 @@ const portalDesktop = process.platform === "linux" && !!process.env["WAYLAND_DIS
 const here = dirname(fileURLToPath(import.meta.url));
 const testProfile = process.env["ACROCLIP_PROFILE"];
 if (testProfile) app.setPath("userData", resolve(testProfile));
+const realCopy = process.env["ACROCLIP_REAL_COPY"];
+if (realCopy) guardRealCopy(realCopy, (process.env["ACROCLIP_REAL_COPY_ORIGINALS"] ?? "").split(delimiter).filter(Boolean), shell);
 const sharedDesktop = process.env["ACROCLIP_TEST"] === "1" && process.env["ACROCLIP_SHARED_DESKTOP"] === "1";
 app.setName("AcroClip");
 const appStartedAt = Date.now();
@@ -1126,6 +1129,7 @@ function rememberSourceApplication(available: CaptureSource[]): void {
 }
 async function startRecording(options: { quiet?: boolean; restart?: boolean } = {}) {
    if (sharedDesktop) throw new Error("Capture is off in this test run, because it would record the screen of the person at the computer.");
+   if (realCopy) throw new Error("Capture is off on a copy of your data, so clips can't land in the real collection.");
    if (!preferences.setupComplete) throw new Error("Finish setup before capturing.");
    if (closingRequested) throw new Error("AcroClip is preparing to exit. Keep the app open to capture.");
    if (captureActive()) throw new Error("Capture is already running.");
@@ -1630,14 +1634,16 @@ interface GlobalKeys {
    unregister: (accelerator: string) => void;
    unregisterAll: () => void;
 }
-const globalKeys: GlobalKeys = hyprlandShortcuts ??
-   portalShortcuts ?? {
-      register: (accelerator, callback) =>
-         (process.platform !== "linux" || x11Reachable(accelerator, () => functionKeyNames(helperPath("acroclip-notifier")))) &&
-         globalShortcut.register(accelerator, callback),
-      unregister: (accelerator) => globalShortcut.unregister(accelerator),
-      unregisterAll: () => globalShortcut.unregisterAll(),
-   };
+const globalKeys: GlobalKeys = realCopy
+   ? { register: () => true, unregister: () => undefined, unregisterAll: () => undefined }
+   : (hyprlandShortcuts ??
+     portalShortcuts ?? {
+        register: (accelerator, callback) =>
+           (process.platform !== "linux" || x11Reachable(accelerator, () => functionKeyNames(helperPath("acroclip-notifier")))) &&
+           globalShortcut.register(accelerator, callback),
+        unregister: (accelerator) => globalShortcut.unregister(accelerator),
+        unregisterAll: () => globalShortcut.unregisterAll(),
+     });
 // Hyprland keeps runtime binds after AcroClip ends, for example on a signal from the session.
 app.on("will-quit", () => {
    hyprlandShortcuts?.close();
