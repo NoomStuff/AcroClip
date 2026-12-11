@@ -1133,6 +1133,17 @@ private:
     }
 #endif
   }
+  // Releasing a capture source can enter the graphics context, while graphics-owned threads take captureSourceMutex.
+  void releaseOutsideSourceLock(obs_source_t *next) {
+    obs_source_t *previous = nullptr;
+    {
+      std::lock_guard<std::mutex> sourceLock(captureSourceMutex);
+      previous = capture;
+      capture = next;
+    }
+    if (previous)
+      obs_source_release(previous);
+  }
 #ifdef _WIN32
   void startHookProbe(obs_data_t *base, bool multiAdapter) {
     std::unique_ptr<obs_data_t, decltype(&obs_data_release)> settings(obs_data_create(), &obs_data_release);
@@ -1298,17 +1309,6 @@ private:
     if (screenCapture && samples->black() && (desktopCovered || falselyBlack(source.get()))) return;
     captureImageSince = now;
     captureImageReady = true;
-  }
-  // Releasing a capture source can enter the graphics context, while graphics-owned threads take captureSourceMutex.
-  void releaseOutsideSourceLock(obs_source_t *next) {
-    obs_source_t *previous = nullptr;
-    {
-      std::lock_guard<std::mutex> sourceLock(captureSourceMutex);
-      previous = capture;
-      capture = next;
-    }
-    if (previous)
-      obs_source_release(previous);
   }
   void forgetPicture() {
     std::lock_guard<std::mutex> sourceLock(captureSourceMutex);
