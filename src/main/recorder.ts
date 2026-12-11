@@ -640,6 +640,8 @@ export class Recorder {
          const timeout = setTimeout(() => {
             this.commands.delete(id);
             reject(new CaptureTimeout("Capture didn't respond in time."));
+            // A slow save may still finish, but any other command timing out means the recorder hung and has to be replaced.
+            if (value["action"] !== "save") this.process?.kill();
          }, 20_000);
          this.commands.set(id, { resolve, reject, timeout, onNotAccepted });
          try {
@@ -984,7 +986,7 @@ export class Recorder {
                     message: value.waiting
                        ? (value.message && (this.autoPreferences || value.message !== "Waiting for game") ? value.message : "") ||
                          this.autoFailure ||
-                         (this.autoPreferences ? "Waiting for game" : value.sourceKind === "screen" ? "Waiting for the screen" : "Waiting for application")
+                         (this.autoPreferences ? "Waiting for game" : value.sourceKind === "screen" ? "Waiting for the screen" : "Waiting for the app")
                        : this.autoFailure
                          ? `Capturing current source. ${this.autoFailure}`
                          : value.sourceKind === "screen" && this.autoPreferences

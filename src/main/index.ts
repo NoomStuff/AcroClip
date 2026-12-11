@@ -367,7 +367,7 @@ function endCaptureSession(ended: "stopped" | "error" | "exit" | "collection") {
 let loggedCapture = "";
 function logCaptureState(current: RecorderState) {
    const source = current.sourceKind ? ` ${current.sourceKind}${current.sourceName ? ` "${current.sourceName}"` : ""}` : "";
-   const audio = [current.audioWarning, ...Object.entries(current.audioIssues ?? {}).map(([id, issue]) => `${id}: ${issue}`)].filter(Boolean).join("; ");
+   const audio = [current.audioWarning, ...Object.values(current.audioIssues ?? {})].filter(Boolean).join("; ");
    const line = `${current.state}${source}${current.message ? `: ${current.message}` : ""}${audio ? ` (audio: ${audio})` : ""}`;
    if (line === loggedCapture) return;
    loggedCapture = line;
@@ -480,7 +480,7 @@ function chosenApplicationClosed(): boolean {
 }
 const recordingNotices = new RecordingNotices(
    (entry) => {
-      if (entry.kind === "recording-starting") send({ type: "notice-clear", key: "capture" });
+      if (["recording-starting", "recording-started", "recording-resumed", "game-found"].includes(entry.kind)) send({ type: "notice-clear", key: "capture" });
       notice(
          entry.message,
          entry.error,
@@ -687,8 +687,10 @@ function recorderState(): RecorderState {
    const current = recorder.status;
    const exposed: RecorderState = startingCapture && current.state === "stopped" ? { ...current, state: "starting", message: "Starting capture" } : current;
    const startingDetail = recordingNotices.startingDetail;
-   return startingDetail === undefined ? exposed : { ...exposed, startingDetail };
+   const restarting = recordingNotices.restartKind ?? (resumingCapture && exposed.state === "stopped" ? "capture" : undefined);
+   return { ...exposed, ...(startingDetail === undefined ? {} : { startingDetail }), ...(restarting ? { restarting } : {}) };
 }
+let resumingCapture = false;
 let savingClips: SavingClip[] = [];
 function setSaving(id: string, patch: Partial<SavingClip> | null) {
    savingClips = patch ? savingClips.map((item) => (item.id === id ? { ...item, ...patch } : item)) : savingClips.filter((item) => item.id !== id);
@@ -1065,7 +1067,7 @@ function rememberSourceApplication(available: CaptureSource[]): void {
    recorder.updatePreferences(written);
    emitState();
 }
-async function startRecording(options: { quiet?: boolean } = {}) {
+async function startRecording(options: { quiet?: boolean; restart?: boolean } = {}) {
    if (sharedDesktop) throw new Error("Capture is off in this test run, because it would record the screen of the person at the computer.");
    if (!preferences.setupComplete) throw new Error("Finish setup before capturing.");
    if (closingRequested) throw new Error("AcroClip is preparing to exit. Keep the app open to capture.");
@@ -1076,6 +1078,7 @@ async function startRecording(options: { quiet?: boolean } = {}) {
       appKnown: preferences.sourceKind !== "app" || !!preferences.sourceApplicationId,
       mode: preferences.sourceKind,
       quiet: options.quiet === true,
+      restart: options.restart === true,
    });
    startingCapture = (async () => {
       await preferenceWrites.catch(() => undefined);
@@ -1100,10 +1103,12 @@ async function startRecording(options: { quiet?: boolean } = {}) {
 }
 async function switchCaptureSource(value: Preferences, sources: CaptureSource[]) {
    recordingNotices.switching(value.sourceKind);
+   emitState();
    try {
       await recorder.switchSource(value, sources);
    } finally {
       recordingNotices.switched();
+      emitState();
    }
 }
 async function stopRecording(options: { restart?: boolean } = {}) {
@@ -1483,6 +1488,7 @@ const collectionIndependent = new Set([
    "audio-devices",
    "games",
    "game-catalog",
+   "game-icons",
    "diagnostics-error",
    "logs-export",
    "bug-report",
@@ -1662,6 +1668,11 @@ function registerIPC() {
       );
    });
    handle("game-catalog", () => recorder.gameCatalog());
+   handle("game-icons", async (value) => {
+      const executables = z.array(z.string().max(1000)).max(500).parse(value);
+      const icons = await Promise.all(executables.map((executable) => captureSources.applicationIcon({ executable, pid: 0 }).catch(() => undefined)));
+      return Object.fromEntries(executables.flatMap((executable, index) => (icons[index] ? [[executable, icons[index]]] : [])));
+   });
    handle("preview-source", async (id, token) => {
       const owner = z.string().max(100).optional().parse(token);
       const requested = z.string().max(200).nullable().parse(id);
@@ -1749,10 +1760,10 @@ function registerIPC() {
       const operation = preferenceWrites
          .catch(() => undefined)
          .then(async () => {
+            // A change made while capture starts applies to the started capture, by switching or restarting it.
+            await startingCapture?.catch(() => undefined);
             const capture = currentPreferenceCapture();
             const next = withSourceApplication(build(capture));
-            if (capture.starting && JSON.stringify(next) !== JSON.stringify(preferences))
-               throw new Error("Capture is starting. Wait before applying settings.");
             if (!next.collection.trim()) throw new Error("Choose a collection folder.");
             if (next.shortcut && !isValidShortcut(next.shortcut))
                throw new Error("That key combination isn't supported. Try a letter, number or function key.");
@@ -1788,6 +1799,7 @@ function registerIPC() {
                   log(
                      `preferences: restarting capture to apply ${(Object.keys(next) as Array<keyof Preferences>).filter((key) => JSON.stringify(next[key]) !== JSON.stringify(preferences[key])).join(", ")}`
                   );
+                  resumingCapture = true;
                   await stopRecording({ restart: true });
                   resume = true;
                }
@@ -1837,7 +1849,8 @@ function registerIPC() {
       void operation
          .catch(() => undefined)
          .then(() => {
-            if (resume) void startRecording({ quiet: true }).catch(() => undefined);
+            resumingCapture = false;
+            if (resume) void startRecording({ quiet: true, restart: true }).catch(() => undefined);
          });
       return operation;
    }
@@ -1895,14 +1908,17 @@ function registerIPC() {
       const selected = folderPathSchema.parse(path);
       const target = folderPathSchema.parse(destination);
       const contents = await collections.inspectFolder(selected);
-      const result = await dialog.showMessageBox({
-         type: "question",
-         message: `Move "${selected.split(/[\\/]/).at(-1)}" to "${target || "Collection"}"?`,
-         detail: `${contents.clips} ${contents.clips === 1 ? "clip" : "clips"}, ${contents.otherFiles} other ${contents.otherFiles === 1 ? "file" : "files"}, ${contents.folders} ${contents.folders === 1 ? "subfolder" : "subfolders"}. All contents will move.`,
-         buttons: ["Cancel", "Move folder"],
-         defaultId: 1,
-         cancelId: 0,
-      });
+      const empty = !contents.clips && !contents.otherFiles && !contents.folders;
+      const result = empty
+         ? { response: 1 }
+         : await dialog.showMessageBox({
+              type: "question",
+              message: `Move "${selected.split(/[\\/]/).at(-1)}" to "${target || "Collection"}"?`,
+              detail: `${contents.clips} ${contents.clips === 1 ? "clip" : "clips"}, ${contents.otherFiles} other ${contents.otherFiles === 1 ? "file" : "files"}, ${contents.folders} ${contents.folders === 1 ? "subfolder" : "subfolders"}. All contents will move.`,
+              buttons: ["Cancel", "Move folder"],
+              defaultId: 1,
+              cancelId: 0,
+           });
       if (result.response !== 1) return null;
       const moved = await collections.moveFolder(selected, target, contents.fingerprint);
       action("folder-move");
@@ -1918,14 +1934,17 @@ function registerIPC() {
       assertFolderChangesAllowed();
       const selected = folderPathSchema.parse(path);
       const contents = await collections.inspectFolder(selected);
-      const result = await dialog.showMessageBox({
-         type: "warning",
-         message: `Move "${selected.split(/[\\/]/).at(-1)}" and all its contents to the trash?`,
-         detail: `${contents.clips} ${contents.clips === 1 ? "clip" : "clips"}, ${contents.otherFiles} other ${contents.otherFiles === 1 ? "file" : "files"}, ${contents.folders} ${contents.folders === 1 ? "subfolder" : "subfolders"}.`,
-         buttons: ["Cancel", "Move to trash"],
-         defaultId: 0,
-         cancelId: 0,
-      });
+      const empty = !contents.clips && !contents.otherFiles && !contents.folders;
+      const result = empty
+         ? { response: 1 }
+         : await dialog.showMessageBox({
+              type: "warning",
+              message: `Move "${selected.split(/[\\/]/).at(-1)}" and all its contents to the trash?`,
+              detail: `${contents.clips} ${contents.clips === 1 ? "clip" : "clips"}, ${contents.otherFiles} other ${contents.otherFiles === 1 ? "file" : "files"}, ${contents.folders} ${contents.folders === 1 ? "subfolder" : "subfolders"}.`,
+              buttons: ["Cancel", "Move to trash"],
+              defaultId: 0,
+              cancelId: 0,
+           });
       if (result.response !== 1) return false;
       await collections.trashFolder(selected, contents.fingerprint, (directory) => shell.trashItem(directory));
       action("folder-delete");
@@ -2251,8 +2270,24 @@ function registerIPC() {
       }
    });
 }
-if (!app.requestSingleInstanceLock()) app.quit();
-else {
+const instanceHandoff = { acroclip: "handoff" };
+const instanceWait = { acroclip: "wait" };
+// Development builds share the installed app's profile and lock. An installed app exits for them; any other running instance comes forward.
+async function takeOverInstance(): Promise<boolean> {
+   for (let attempt = 0; attempt < 40; attempt++) {
+      await new Promise((done) => setTimeout(done, 500));
+      if (app.requestSingleInstanceLock(instanceWait)) return true;
+   }
+   return false;
+}
+if (app.requestSingleInstanceLock(isPackagedApp() ? undefined : instanceHandoff)) startApp();
+else if (isPackagedApp()) app.quit();
+else
+   void takeOverInstance().then((taken) => {
+      if (taken) startApp();
+      else app.quit();
+   });
+function startApp() {
    // The portal only recognizes apps with a desktop entry, so it must exist before Chromium asks.
    let desktopIdentityError = "";
    if (process.platform === "linux" && process.env["ACROCLIP_TEST"] !== "1") {
@@ -2267,8 +2302,15 @@ else {
          desktopIdentityError = errorMessage(error);
       }
    }
-   app.on("second-instance", (_event, arguments_) => {
+   app.on("second-instance", (_event, arguments_, _directory, data) => {
       if (closingRequested || quitting) return;
+      const request = data && typeof data === "object" && "acroclip" in data ? data.acroclip : undefined;
+      if (request === instanceWait.acroclip) return;
+      if (request === instanceHandoff.acroclip && isPackagedApp()) {
+         log("instance: exiting for a development build");
+         void requestExit();
+         return;
+      }
       const command = clipArgument(arguments_);
       if (command) {
          void saveClip("command", command.seconds).catch(captureActionError);

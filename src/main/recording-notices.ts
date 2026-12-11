@@ -32,6 +32,8 @@ export class RecordingNotices {
    private stopping = false;
    private restarting = false;
    private quiet = false;
+   private restartStart = false;
+   private switchSettling = false;
    private mode: CaptureMode = "screen";
    private appKnown = true;
    private pendingText = "";
@@ -53,8 +55,10 @@ export class RecordingNotices {
       this.sourceClosed = sourceClosed;
    }
 
-   starting(source: string, options: { mode: CaptureMode; quiet?: boolean; appKnown?: boolean }): void {
+   starting(source: string, options: { mode: CaptureMode; quiet?: boolean; appKnown?: boolean; restart?: boolean }): void {
       this.active = true;
+      this.restartStart = options.restart === true;
+      this.switchSettling = false;
       this.confirmed = this.stopping = this.restarting = false;
       this.quiet = options.quiet === true;
       this.mode = options.mode;
@@ -77,10 +81,17 @@ export class RecordingNotices {
    switched(): void {
       if (!this.switchingSource) return;
       this.switchingSource = false;
+      this.switchSettling = true;
       this.held = "";
       this.seen = false;
       this.adopting = true;
       this.idleSince = this.lostSince = undefined;
+   }
+
+   get restartKind(): "capture" | "source" | undefined {
+      if (!this.active) return undefined;
+      if (this.switchingSource || (this.switchSettling && !this.stopping)) return "source";
+      return (this.stopping && this.restarting) || (this.restartStart && !this.confirmed && !this.stopping) ? "capture" : undefined;
    }
 
    get startingDetail(): string | undefined {
@@ -157,7 +168,7 @@ export class RecordingNotices {
    private beforeConfirmed(current: RecorderState, footage: boolean, target: string): void {
       if (idle(current)) {
          this.idleSince ??= this.now();
-         const reason = current.message || (this.mode === "auto" ? "Waiting for game" : this.mode === "app" ? "Waiting for application" : "Waiting for source");
+         const reason = current.message || (this.mode === "auto" ? "Waiting for game" : this.mode === "app" ? "Waiting for the app" : "Waiting for source");
          if (this.now() - this.idleSince < (current.sourceKind === "waiting" ? ARMED_AFTER_MS : SOURCE_READY_MS)) {
             this.progress(reason);
             return;
@@ -186,6 +197,7 @@ export class RecordingNotices {
 
    private adopt(current: RecorderState, target: string): void {
       if (target !== "") {
+         this.switchSettling = false;
          this.held = target;
          this.seen = true;
          this.adopting = false;
@@ -196,7 +208,7 @@ export class RecordingNotices {
       this.idleSince ??= this.now();
       if (this.now() - this.idleSince < (idle(current) && current.sourceKind === "waiting" ? ARMED_AFTER_MS : SOURCE_READY_MS)) return;
       this.idleSince = undefined;
-      this.adopting = false;
+      this.adopting = this.switchSettling = false;
    }
 
    private follow(target: string): void {

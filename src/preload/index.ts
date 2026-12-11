@@ -14,6 +14,7 @@ const api: DesktopAPI = {
    sources: (options) => ipcRenderer.invoke("sources", options),
    games: () => ipcRenderer.invoke("games"),
    gameCatalog: () => ipcRenderer.invoke("game-catalog"),
+   gameIcons: (executables) => ipcRenderer.invoke("game-icons", executables),
    recordingCapabilities: () => ipcRenderer.invoke("recording-capabilities"),
    previewSource: (sourceId, owner) => ipcRenderer.invoke("preview-source", sourceId, owner),
    listenAudio: (source) => ipcRenderer.invoke("listen-audio", source),

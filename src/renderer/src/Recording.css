@@ -391,17 +391,47 @@
 }
 
 .source-panel {
+   --source-kind-height: 59px;
    grid-column: 3;
    grid-row: 1;
-   overflow: auto;
+   overflow: hidden;
    min-width: 0;
-   padding: 16px calc(16px - var(--scrollbar-size)) 16px 16px;
+   min-height: 0;
+   /* Chromium blur bleeds over squircle clips, so the panel keeps a round corner matching them. */
    border-radius: 22px;
-   corner-shape: squircle;
+   corner-shape: round;
    background: var(--surface);
+   display: grid;
+   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+.source-kind {
+   grid-area: 1 / 1;
+   align-self: start;
+   position: relative;
+   z-index: 3;
+   padding: 16px 16px 0;
+}
+.source-kind::before {
+   content: "";
+   position: absolute;
+   z-index: -1;
+   inset: 0 0 -40px;
+   background: linear-gradient(to bottom, var(--surface) 10px, color-mix(in srgb, var(--surface) 80%, transparent) 64px);
+   backdrop-filter: blur(6px);
+   mask-image: linear-gradient(to bottom, #000 0%, #000e 30%, #000a 50%, #0005 70%, #0001 88%, transparent 100%);
+   pointer-events: none;
+}
+.source-scroll {
+   grid-area: 1 / 1;
+   min-height: 0;
+   overflow-y: auto;
    display: flex;
    flex-direction: column;
-   min-height: 0;
+   padding: var(--source-kind-height) calc(16px - var(--scrollbar-size)) 16px 16px;
+   scroll-padding-top: calc(var(--source-kind-height) + 8px);
+}
+.source-scroll::-webkit-scrollbar-track {
+   margin-top: var(--source-kind-height);
 }
 
 .source-list {
@@ -411,8 +441,7 @@
 .capture-source-content {
    display: flex;
    flex-direction: column;
-   flex: 1;
-   min-height: 0;
+   flex: 1 0 auto;
 }
 
 .source-row.source-skeleton {
@@ -487,10 +516,6 @@
    border-radius: 16px;
    corner-shape: squircle;
    background: var(--raised);
-}
-.detected-game .context-header-label {
-   margin-bottom: 8px;
-   color: var(--muted);
 }
 .detected-game .context-header-title {
    min-height: 32px;
@@ -1085,6 +1110,38 @@
 }
 .dock-divider:is(:not([data-settled]), [data-active]) > :is(.dock-band, .dock-handle) {
    transition: opacity 150ms var(--ease);
+}
+.dock-dot-ghost {
+   position: absolute;
+   width: 7px;
+   height: 7px;
+   border-radius: 50%;
+   translate: -50% -50%;
+   background: #ffffff26;
+   opacity: 0;
+   pointer-events: none;
+   transition: opacity 150ms var(--ease);
+}
+.dock-divider.vertical > .dock-dot-ghost {
+   left: 50%;
+}
+.dock-divider.horizontal > .dock-dot-ghost {
+   top: 50%;
+}
+.dock-divider:hover > .dock-dot-ghost {
+   opacity: 1;
+}
+.dock-divider > .dock-handle[data-merging] {
+   width: 7px;
+   height: 7px;
+   border-radius: 50%;
+   transition:
+      opacity 220ms var(--ease) 60ms,
+      left 180ms var(--ease),
+      top 180ms var(--ease),
+      width 180ms var(--ease),
+      height 180ms var(--ease),
+      border-radius 180ms var(--ease);
 }
 .dock-divider:is(:hover, [data-active], [data-lit]) > .dock-band,
 .dock-divider:is(:hover, [data-active]) > .dock-handle,

@@ -39,7 +39,7 @@ export function onAudioLevels(listener: (levels: AudioLevels) => void): () => vo
       if (--meters === 0) api.showMeters(false);
    };
 }
-export type Run = (action: () => Promise<unknown>, options?: { feedback: "external" }) => Promise<boolean>;
+export type Run = (action: () => Promise<unknown>, options?: { feedback?: "external"; key?: string }) => Promise<boolean>;
 export function describeError(error: unknown): string {
    const message =
       typeof error === "string"

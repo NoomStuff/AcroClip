@@ -28,19 +28,19 @@ export const settingCopy = {
    clip: {
       label: "Save a clip",
       names: ["Clip length", "Clip shortcut"],
-      detail: "Press the shortcut in any app to save the last part of what you captured.",
+      detail: "Works in any app. Saves the footage from right before you press it.",
       keywords: "duration seconds minutes replay buffer hotkey keybind",
    },
    overlap: {
       label: "Overlapping clips",
       options: ["Save normally", "Save what's new", "Extend previous clip"],
-      detail: "What happens when you save again soon after a clip.",
+      detail: "When a new clip covers part of the last one.",
       keywords: "overlap merge trim duplicate back to back",
    },
    quality: {
       label: "Quality",
       names: ["Preset", "Resolution limit", "Frame rate", "Compression", "Replay memory", "Allow software encoding"],
-      options: ["Low", "Standard", "High", "Custom", "720p", "1080p", "1440p", "4K", "Source", "30", "60", "120"],
+      options: ["Low", "Standard", "High", "Custom", "720p", "1080p", "1440p", "4K", "Source", "24", "30", "60"],
       detail: "Screens scale to the resolution limit. Lower compression keeps more detail and uses more space.",
       keywords: "fps bitrate ram encoder cpu gpu",
    },
@@ -52,7 +52,7 @@ export const settingCopy = {
    },
    systemPicker: {
       label: "Use the desktop's screen picker",
-      detail: "Pick what to share in your desktop's dialog instead of AcroClip's list. Handy if captures come out black or glitchy.",
+      detail: "Pick what to share in your desktop's dialog instead of AcroClip's list. Try this if captures come out black or glitchy.",
       keywords: "wayland portal pipewire share region workspace linux black screen nvidia",
    },
    autoRecord: {
@@ -73,7 +73,7 @@ export const settingCopy = {
    },
    grouping: {
       label: "Group clips by application",
-      detail: "Save new clips in application folders. Existing files stay where they are.",
+      detail: "New clips go in a folder per app. Existing clips don't move.",
       keywords: "subfolder organize per game",
    },
    filename: {
@@ -82,20 +82,20 @@ export const settingCopy = {
       keywords: "filename pattern template naming",
    },
    shareSize: {
-      label: "Shareable size",
+      label: "Default shareable size",
       options: ["10 MB", "20 MB", "50 MB", "100 MB", "Custom"],
-      detail: "Shareables compress to fit under this size. You can pick another size for each clip.",
+      detail: "Shareables are compressed to fit under this size. Each clip can still use its own.",
       keywords: "share limit megabytes discord upload",
    },
    autoShare: {
       label: "Automatically create shareables",
-      detail: "Compress a copy after each save. Uses extra resources while capturing.",
+      detail: "Makes a shareable after every save. This uses CPU or GPU while you play.",
       keywords: "share discord upload",
    },
    discord: {
       label: "Discord status",
       options: ["Off", "Minimal", "Full"],
-      detail: "Adds AcroClip rich presence to the game you're capturing.",
+      detail: "Shows AcroClip in your Discord activity while you capture.",
       keywords: "activity",
    },
    notifications: {
@@ -120,10 +120,10 @@ export const settingCopy = {
       options: ["Check for updates"],
       keywords: "upgrade version download release",
    },
-   reportBug: { label: "Report a bug", detail: "Saves your logs to Downloads and opens a bug report on GitHub.", keywords: "issue problem feedback crash" },
+   reportBug: { label: "Report a bug", detail: "Saves your logs to Downloads, then opens a GitHub issue.", keywords: "issue problem feedback crash" },
    exportLogs: { label: "Export logs", detail: "Save logs and system details as a zip.", keywords: "diagnostics support" },
    resetSettings: { label: "Reset settings & setup", detail: "Reset settings, capture setup or both.", keywords: "defaults onboarding restore" },
-   clearCache: { label: "Clear cache", detail: "Thumbnails and playback copies rebuild in the background.", keywords: "previews space" },
+   clearCache: { label: "Clear cache", detail: "Deletes thumbnails and playback copies. They rebuild in the background.", keywords: "previews space" },
    clearHistory: { label: "Clear usage history", detail: "Remove logs, usage stats or both.", keywords: "statistics privacy" },
    factoryReset: { label: "Factory reset", detail: "Choose what to remove, then AcroClip restarts.", keywords: "wipe everything" },
    shortcutSheet: { label: "Shortcut sheet", detail: "Every shortcut on one screen.", keywords: "hotkey keyboard cheat" },
@@ -171,7 +171,7 @@ export const settingGroups: readonly SettingGroup[] = [
    { id: "essentials-saving", section: "essentials", title: "Saving", items: ["folder", "shareSize"], home: false, more: "clips" },
    { id: "essentials-startup", section: "essentials", title: "Startup", items: ["startWithOS", "startInTray", "autoRecord"], home: false, more: "app" },
    { id: "clips-clip", section: "clips", title: "Clip", items: ["clip", "overlap"], home: true },
-   { id: "clips-saving", section: "clips", title: "Saving", items: ["folder", "grouping", "filename"], home: true },
+   { id: "clips-saving", section: "clips", title: "Organisation", items: ["folder", "grouping", "filename"], home: true },
    { id: "clips-shareables", section: "clips", title: "Shareables", items: ["shareSize", "autoShare"], home: true },
    { id: "recording-sources", section: "recording", items: ["sources", "systemPicker"], home: true },
    { id: "recording-quality", section: "recording", title: "Quality", items: ["quality"], home: true },

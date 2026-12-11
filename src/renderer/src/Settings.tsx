@@ -1,15 +1,17 @@
 import {
    AlertCircle,
    AudioLines,
+   CircleDot,
+   Layers,
+   Share2,
+   Zap,
    Bug,
    Check,
    ChevronRight,
-   Copy,
    Download,
    Eraser,
    FileArchive,
    FileText,
-   FileVideo,
    FolderOpen,
    FolderTree,
    History,
@@ -21,8 +23,6 @@ import {
    Radio,
    RefreshCw,
    RotateCcw,
-   RotateCw,
-   Scissors,
    ScreenShare,
    SearchX,
    Trash2,
@@ -36,7 +36,7 @@ import { filenameFields, filenamePatterns, filenameTemplateError, filenameTempla
 import { preferenceResetCopy, resetPartCopy, resetParts } from "../../shared/maintenance";
 import type { ShortcutAction } from "../../shared/shortcuts";
 import { bindingFor, extraClipClashes, formatBinding, shortcutClashes, shortcutConflict, shortcutRegistry } from "../../shared/shortcuts";
-import type { AppState, DiscordPresenceLevel, OverlapClips, Preferences, RecorderState } from "../../shared/types";
+import type { AppState, DiscordPresenceLevel, OverlapClips, Preferences } from "../../shared/types";
 import type { Run } from "./desktop";
 import { api, reportFeedback } from "./desktop";
 import type { Ask, DialogRequest } from "./Dialog";
@@ -50,7 +50,7 @@ import { initialLocation, reportLocation } from "./navigation-history";
 import { NotificationSettings } from "./NotificationSettings";
 import { overlapDetail } from "./overlap-copy";
 import { PresetNumberInput } from "./PresetNumberInput";
-import { customQualityError, QualityPresets, RecordingPresets } from "./RecordingPresets";
+import { QualityPresets, RecordingPresets } from "./RecordingPresets";
 import { clipLengthWarning, useInstalledMemory } from "./replay-estimate";
 import { SelectionIndicator } from "./SelectionIndicator";
 import type { SettingGroup, SettingId, SettingSection } from "./settings-catalog";
@@ -160,42 +160,11 @@ function FilenameEditor({
       </div>
    );
 }
-function SaveFeedback({ message, tone, action }: { message: string; tone: "error" | "info"; action: ReactNode }) {
-   const [last, setLast] = useState({ message, tone, action });
-   useLayoutEffect(() => {
-      if (message) setLast({ message, tone, action });
-   }, [message, tone, action]);
-   const shown = message ? { message, tone, action } : last;
-   return (
-      <div className="settings-save-feedback" role="status" aria-hidden={!message || undefined} data-shown={!!message || undefined} data-tone={shown.tone}>
-         <span>{shown.message}</span>
-         {message && shown.action}
-      </div>
-   );
-}
-function useCaptureRestart(recorderState: RecorderState["state"]): boolean {
-   const [restarting, setRestarting] = useState(false);
-   const liveAt = useRef(0);
-   useEffect(() => {
-      if (recorderState === "recording" || recorderState === "waiting") {
-         liveAt.current = Date.now();
-         setRestarting(false);
-         return;
-      }
-      const recent = Date.now() - liveAt.current < (recorderState === "starting" ? 15_000 : 1_000);
-      setRestarting(recent && recorderState !== "error");
-      if (!recent || recorderState === "starting") return;
-      const timer = setTimeout(() => setRestarting(false), 3000);
-      return () => clearTimeout(timer);
-   }, [recorderState]);
-   return restarting;
-}
 export interface SettingsTarget {
    section: "clips" | "games" | "shortcuts";
    request: number;
 }
 const sectionOrder = settingSections.map((item) => item.id);
-const captureRestartSettings: ReadonlySet<SettingId> = new Set(["clip", "overlap", "quality", "qualityPreset", "systemPicker", "folder"]);
 export function Settings({
    state,
    run,
@@ -266,7 +235,7 @@ export function Settings({
       return () => window.removeEventListener("acroclip-shortcut", command);
    }, []);
    useDirectionalContent(content, section, sectionOrder.indexOf(section), true, "", "y");
-   const { draft, write: autosave, status, error: saveError, retrying, retry, flush } = useSettingsAutosave(state.preferences, state.pendingPreferences);
+   const { draft, write: autosave, status, error: saveError, retrying, flush } = useSettingsAutosave(state.preferences, state.pendingPreferences);
    const write = (next: Preferences) => {
       const restarts = captureRunning(state.recorder.state) && (requiresCaptureRestart(draft, next) || next.collection !== draft.collection);
       if (!restarts) return autosave(next);
@@ -274,9 +243,6 @@ export function Settings({
          if (agreed) autosave(next);
       });
    };
-   const waiting = Object.keys(state.pendingPreferences) as Array<keyof Preferences>;
-   const recording = ["recording", "waiting", "starting"].includes(state.recorder.state);
-   const restarting = useCaptureRestart(state.recorder.state);
    const matched = searching ? new Set(results.flatMap(({ items }) => items)) : null;
    const hitSections = matched
       ? new Set<SettingSection>([
@@ -287,7 +253,6 @@ export function Settings({
    const shown: { id: string; group: SettingGroup; items: readonly SettingId[] }[] = (
       searching ? results.map(({ group }) => group) : settingGroups.filter((group) => group.section === section)
    ).map((group) => ({ id: group.id, group, items: group.items.filter((id) => settingAvailable(id, { directCapture })) }));
-   const restartShown = (recording || restarting) && shown.some(({ items }) => items.some((id) => captureRestartSettings.has(id)));
    const collectionFolder = useRef<HTMLDivElement>(null);
    const gameSearch = useRef<HTMLInputElement>(null);
    const handledNavigationRequest = useRef(0);
@@ -311,11 +276,14 @@ export function Settings({
    useEffect(() => () => clearTimeout(highlightTimer.current), []);
    const mac = state.platform === "darwin";
    const inlineClash = shown.some(({ items }) => items.some((id) => id.startsWith("shortcut:") || id === "clip")) && shortcutConflict(draft, mac) !== null;
-   const qualityError = customQualityError(draft);
    const memoryBytes = useInstalledMemory();
    const lengthWarning = clipLengthWarning(draft, memoryBytes);
    const filenamePattern = draft.filenamePreset === "custom" ? draft.filenameTemplate : filenamePatterns[draft.filenamePreset];
    const filenameError = filenameTemplateError(filenamePattern);
+   useEffect(() => {
+      if (saveError && !retrying && !filenameError && !inlineClash)
+         reportFeedback({ kind: "notice", error: true, message: `Settings not saved. ${saveError}` });
+   }, [saveError, retrying, filenameError, inlineClash]);
    const change = <K extends keyof Preferences>(key: K, value: Preferences[K]) => write({ ...draft, [key]: value });
    const chooseFolder = async () => {
       await run(async () => {
@@ -460,7 +428,7 @@ export function Settings({
             );
          case "overlap":
             return (
-               <Field icon={Scissors} label={settingCopy.overlap.label} detail={overlapDetail(draft.overlapClips, draft.clipSeconds)}>
+               <Field icon={Layers} label={settingCopy.overlap.label} detail={overlapDetail(draft.overlapClips, draft.clipSeconds)}>
                   <Select label={settingCopy.overlap.label} value={draft.overlapClips} onChange={(value) => change("overlapClips", value as OverlapClips)}>
                      <option value="keep">Save normally</option>
                      <option value="trim">Save what's new</option>
@@ -502,7 +470,7 @@ export function Settings({
          case "autoRecord":
             return (
                <Toggle
-                  icon={FileVideo}
+                  icon={CircleDot}
                   label={settingCopy.autoRecord.label}
                   detail={settingCopy.autoRecord.detail}
                   checked={draft.autoRecord}
@@ -563,7 +531,7 @@ export function Settings({
             );
          case "shareSize":
             return (
-               <Field icon={FileVideo} label={settingCopy.shareSize.label} detail={settingCopy.shareSize.detail}>
+               <Field icon={Share2} label={settingCopy.shareSize.label} detail={settingCopy.shareSize.detail}>
                   <PresetNumberInput
                      label={settingCopy.shareSize.label}
                      inputLabel="Shareable size in MB"
@@ -580,7 +548,7 @@ export function Settings({
          case "autoShare":
             return (
                <Toggle
-                  icon={Copy}
+                  icon={Zap}
                   label={settingCopy.autoShare.label}
                   detail={settingCopy.autoShare.detail}
                   checked={draft.autoShare}
@@ -682,7 +650,7 @@ export function Settings({
          case "resetSettings":
             return (
                <Field icon={RotateCcw} label={settingCopy.resetSettings.label} detail={settingCopy.resetSettings.detail}>
-                  <Button className="destructive" busy={maintaining === "settings"} disabled={!!maintaining} onClick={resetSettings}>
+                  <Button className="danger" busy={maintaining === "settings"} disabled={!!maintaining} onClick={resetSettings}>
                      Reset settings
                   </Button>
                </Field>
@@ -690,7 +658,7 @@ export function Settings({
          case "clearCache":
             return (
                <Field icon={Eraser} label={settingCopy.clearCache.label} detail={settingCopy.clearCache.detail}>
-                  <Button className="destructive" busy={maintaining === "cache"} disabled={!!maintaining} onClick={clearCache}>
+                  <Button className="danger" busy={maintaining === "cache"} disabled={!!maintaining} onClick={clearCache}>
                      Clear cache
                   </Button>
                </Field>
@@ -698,7 +666,7 @@ export function Settings({
          case "clearHistory":
             return (
                <Field icon={History} label={settingCopy.clearHistory.label} detail={settingCopy.clearHistory.detail}>
-                  <Button className="destructive" busy={maintaining === "history"} disabled={!!maintaining} onClick={clearHistory}>
+                  <Button className="danger" busy={maintaining === "history"} disabled={!!maintaining} onClick={clearHistory}>
                      Clear history
                   </Button>
                </Field>
@@ -706,7 +674,7 @@ export function Settings({
          case "factoryReset":
             return (
                <Field icon={Trash2} label={settingCopy.factoryReset.label} detail={settingCopy.factoryReset.detail}>
-                  <Button className="destructive" busy={maintaining === "factory"} disabled={!!maintaining} onClick={factoryReset}>
+                  <Button className="danger" busy={maintaining === "factory"} disabled={!!maintaining} onClick={factoryReset}>
                      Reset…
                   </Button>
                </Field>
@@ -846,10 +814,6 @@ export function Settings({
             <div className="settings-scroll">
                <header className="settings-heading">
                   <h1>{title}</h1>
-                  <p className="settings-capture-note" data-shown={restartShown || undefined} aria-hidden={!restartShown || undefined}>
-                     <RotateCw size={13} aria-hidden="true" />
-                     <span>Changes here restart capture</span>
-                  </p>
                </header>
                <div className="settings-body">
                   {searching && !results.length && (
@@ -865,15 +829,6 @@ export function Settings({
                   </MotionList>
                </div>
             </div>
-            <SaveFeedback
-               message={
-                  qualityError ||
-                  (!filenameError && !inlineClash && saveError ? `${saveError}${retrying ? " Retrying…" : ""}` : "") ||
-                  (waiting.length ? "The new folder kicks in once clips and shareables finish saving." : "")
-               }
-               tone={qualityError || (saveError && !filenameError && !inlineClash) ? "error" : "info"}
-               action={saveError && !filenameError && !retrying ? <Button onClick={retry}>Retry save</Button> : null}
-            />
          </div>
       </div>
    );

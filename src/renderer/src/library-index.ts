@@ -1,4 +1,4 @@
-import { normalizeApplicationLabel } from "../../shared/application-label";
+import { capturedApplicationName } from "../../shared/application-label";
 import type { Clip } from "../../shared/types";
 export type LibrarySectionId = "tags" | "applications" | "folders";
 export function orderLibrarySections(populated: Record<LibrarySectionId, boolean>, order: readonly string[]) {
@@ -17,15 +17,15 @@ export function applicationKeys(clips: readonly Clip[]): Map<string, string> {
    for (const clip of clips) {
       let label = labels.get(clip.source);
       if (label === undefined) {
-         label = normalizeApplicationLabel(clip.source).toLowerCase();
+         label = capturedApplicationName(clip.source)?.toLowerCase() ?? "";
          labels.set(clip.source, label);
       }
-      if (clip.applicationId) known.set(label, clip.applicationId);
+      if (clip.applicationId && label) known.set(label, clip.applicationId);
    }
    const keys = new Map<string, string>();
    for (const clip of clips) {
       const label = labels.get(clip.source)!;
-      if (label !== "desktop") keys.set(clip.id, clip.applicationId ?? known.get(label) ?? `label:${label}`);
+      if (label) keys.set(clip.id, clip.applicationId ?? known.get(label) ?? `label:${label}`);
    }
    return keys;
 }

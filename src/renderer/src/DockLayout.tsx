@@ -359,6 +359,10 @@ function DockLineHandle({ dock, line }: { dock: Dock; line: DockLine }) {
    const to = Math.max(...shown.map((arm) => spanOf(line.axis, arm.rect)[1])) - start;
    const along = (offset: number, length: number): CSSProperties => (upright ? { top: offset, height: length } : { left: offset, width: length });
    const at = (offset: number): CSSProperties => (upright ? { top: offset } : { left: offset });
+   const dots = dock.crossings
+      .filter((crossing) => crossing.upright === line || crossing.flat === line)
+      .map((crossing) => (upright ? crossing.rect.y + crossing.rect.height / 2 : crossing.rect.x + crossing.rect.width / 2) - start);
+   const merging = lit && !moving.length && dots.length > 0;
    return (
       <div
          role="separator"
@@ -413,7 +417,10 @@ function DockLineHandle({ dock, line }: { dock: Dock; line: DockLine }) {
                ))}
             </>
          )}
-         <span className="dock-handle" style={at((from + to) / 2)} />
+         {dots.map((dot) => (
+            <span key={dot} className="dock-dot-ghost" style={at(dot)} />
+         ))}
+         <span className="dock-handle" data-merging={merging || undefined} style={at(merging ? dots[0]! : (from + to) / 2)} />
       </div>
    );
 }

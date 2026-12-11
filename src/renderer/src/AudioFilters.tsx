@@ -86,7 +86,7 @@ export function AudioFilters({
       <DialogPanel title={`${name} filters`} titleHidden close={close} className="dialog-panel audio-filters-panel">
          <div className="audio-filters" ref={body}>
             <div className="audio-filters-list">
-               <ContextHeader className="audio-filters-heading" label="Filters" title={name} icon={<WandSparkles size={17} />} />
+               <ContextHeader className="audio-filters-heading" title={name} icon={<WandSparkles size={17} />} />
                <MotionList
                   items={chain}
                   onReorder={(id, beforeId) => {

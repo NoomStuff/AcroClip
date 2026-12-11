@@ -3,7 +3,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Gamepad2, Plus, Trash2 } from "lucide-react";
 import type { RefObject } from "react";
 import type { CustomGame, GameCandidate, GameCatalogSnapshot, Preferences } from "../../shared/types";
-import { normalizeApplicationLabel } from "../../shared/application-label";
 import { api, describeError } from "./desktop";
 import { Button, IconButton, SearchInput } from "./ui";
 import { DropdownSelect } from "./DropdownSelect";
@@ -12,6 +11,12 @@ import { DialogPanel } from "./Dialog";
 import { ApplicationIcon } from "./ApplicationIcon";
 import { gameSuggestions, storeGame } from "../../shared/game-suggestions";
 let cachedCatalog: GameCatalogSnapshot | null = null;
+let cachedRunning: GameCandidate[] = [];
+const loadRunning = () =>
+   api.games().then((value) => {
+      cachedRunning = value;
+      return value;
+   });
 const sameCatalog = (a: GameCatalogSnapshot, b: GameCatalogSnapshot) =>
    a.source === b.source && a.entries.length === b.entries.length && a.entries.every((entry, index) => entry.id === b.entries[index]?.id);
 const loadCatalog = () =>
@@ -34,22 +39,25 @@ const withAddedGame = (games: CustomGame[], game: CustomGame): CustomGame[] => [
    game,
 ];
 const suggestedName = (game: GameCandidate | undefined) =>
-   (game?.gameName || (game && storeGame(game.executable)?.name) || game?.applicationName || (game ? normalizeApplicationLabel(game.name) : "")).slice(0, 200);
+   (game ? game.gameName || storeGame(game.executable)?.name || applicationChoiceName(game) : "").slice(0, 200);
+const addableGames = (running: readonly GameCandidate[], additions: CustomGame[]) => {
+   const found = applicationChoices(running);
+   const suggested = new Set(gameSuggestions(found, additions).map((item) => item.id));
+   return [...found].sort((a, b) => Number(suggested.has(b.id)) - Number(suggested.has(a.id)));
+};
 function AddGameDialog({ additions, add, close }: { additions: CustomGame[]; add: (game: CustomGame) => void | Promise<void>; close: () => void }) {
-   const [candidates, setCandidates] = useState<GameCandidate[]>([]);
-   const [selected, setSelected] = useState(""),
-      [name, setName] = useState(""),
-      [loading, setLoading] = useState(true),
+   const [candidates, setCandidates] = useState(() => addableGames(cachedRunning, additions));
+   const [selected, setSelected] = useState(() => candidates[0]?.id ?? ""),
+      [name, setName] = useState(() => suggestedName(candidates[0])),
+      [loading, setLoading] = useState(!cachedRunning.length),
       [saving, setSaving] = useState(false),
       [error, setError] = useState("");
    const edited = useRef(false);
-   const chosen = useRef("");
+   const chosen = useRef(selected);
    const load = useCallback(async () => {
       setError("");
       try {
-         const found = applicationChoices(await api.games());
-         const suggested = new Set(gameSuggestions(found, additions).map((item) => item.id));
-         const games = [...found].sort((a, b) => Number(suggested.has(b.id)) - Number(suggested.has(a.id)));
+         const games = addableGames(await loadRunning(), additions);
          setCandidates(games);
          const kept = games.find((item) => item.id === chosen.current) ?? games[0];
          if (!edited.current || kept?.id !== chosen.current) {
@@ -98,7 +106,7 @@ function AddGameDialog({ additions, add, close }: { additions: CustomGame[]; add
             <DropdownSelect
                label="Running application"
                value={selected}
-               disabled={loading || saving}
+               disabled={saving}
                options={
                   candidates.length
                      ? candidates.map((item) => ({
@@ -164,11 +172,11 @@ export function GameManagement({
       [query, setQuery] = useState(""),
       [limit, setLimit] = useState(80),
       [adding, setAdding] = useState(false),
-      [running, setRunning] = useState<GameCandidate[]>([]);
+      [running, setRunning] = useState<GameCandidate[]>(cachedRunning),
+      [icons, setIcons] = useState<Record<string, string>>({});
    useEffect(() => {
       let disposed = false;
-      void api
-         .games()
+      void loadRunning()
          .then((value) => {
             if (!disposed) setRunning(value);
          })
@@ -177,6 +185,20 @@ export function GameManagement({
          disposed = true;
       };
    }, []);
+   const addedExecutables = preferences.customGames.map((game) => game.executable).join("\0");
+   useEffect(() => {
+      let disposed = false;
+      if (addedExecutables)
+         void api
+            .gameIcons(addedExecutables.split("\0"))
+            .then((value) => {
+               if (!disposed) setIcons(value);
+            })
+            .catch(() => undefined);
+      return () => {
+         disposed = true;
+      };
+   }, [addedExecutables]);
    const suggestions = useMemo(() => gameSuggestions(running, preferences.customGames), [running, preferences.customGames]);
    useEffect(() => {
       let disposed = false;
@@ -235,7 +257,7 @@ export function GameManagement({
    }, [limit, filtered.length]);
    const renderGame = (game: (typeof entries)[number]) => (
       <div className="game-entry settings-surface" role="listitem">
-         <Gamepad2 size={21} />
+         {game.added && icons[game.executables[0]!] ? <ApplicationIcon size={21} src={icons[game.executables[0]!]} /> : <Gamepad2 size={21} />}
          <div>
             <span className="game-entry-name" data-tooltip={game.name} data-tooltip-overflow="">
                {game.name}
@@ -246,7 +268,7 @@ export function GameManagement({
          </div>
          {game.added && (
             <IconButton
-               label={`Remove game ${game.name}`}
+               label={`Remove ${game.name}`}
                onClick={() => change(preferences.customGames.filter((item) => executableKey(item.executable) !== executableKey(game.executables[0]!)))}
             >
                <Trash2 size={15} />
@@ -278,7 +300,7 @@ export function GameManagement({
                <div className="game-list" role="list" aria-label="Running games AcroClip doesn't recognize">
                   {suggestions.map((game) => (
                      <div className="game-entry settings-surface" role="listitem" key={game.executable}>
-                        <Gamepad2 size={21} />
+                        <ApplicationIcon size={21} src={running.find((item) => item.executable === game.executable)?.appIcon} />
                         <div>
                            <span className="game-entry-name" data-tooltip={game.suggestedName} data-tooltip-overflow="">
                               {game.suggestedName}
@@ -288,7 +310,7 @@ export function GameManagement({
                            </span>
                         </div>
                         <IconButton
-                           label={`Add game ${game.suggestedName}`}
+                           label={`Add ${game.suggestedName}`}
                            disabled={preferences.customGames.length >= 500}
                            onClick={() => change(withAddedGame(preferences.customGames, { name: game.suggestedName, executable: game.executable }))}
                         >
@@ -299,14 +321,14 @@ export function GameManagement({
                </div>
             </section>
          )}
-         {visibleEntries.some((game) => game.added) && (
+         <div className="game-fold" data-open={visibleEntries.some((game) => game.added) || undefined}>
             <section className="game-group" aria-label="Added games">
                <h3 className="game-category">Added games</h3>
                <div className="game-list" role="list" aria-label="Added games">
                   <MotionList items={visibleEntries.filter((game) => game.added)}>{renderGame}</MotionList>
                </div>
             </section>
-         )}
+         </div>
          {catalog && (
             <div className="game-list-summary">
                <span>{filtered.filter((game) => !game.added).length.toLocaleString()} games</span>

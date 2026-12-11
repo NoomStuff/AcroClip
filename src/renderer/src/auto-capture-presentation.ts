@@ -10,14 +10,12 @@ export function autoCapturePresentation(games: readonly GameCandidate[], recorde
          : undefined;
    const active = recorder.state === "recording" || recorder.state === "waiting";
    const game = (active ? matching : undefined) ?? eligible.find((item) => item.foreground) ?? eligible[0];
-   const recording = recorder.state === "recording" && !!matching;
-   const name = recording ? recorder.sourceName || game?.gameName : game?.gameName;
+   const name = recorder.state === "recording" && matching ? recorder.sourceName || game?.gameName : game?.gameName;
    return {
       game,
       finding,
       name,
       title: name || (finding ? "Finding games" : "No game detected"),
-      label: recording ? "Capturing game" : game ? (recorder.state === "waiting" ? "Waiting for game" : "Detected game") : "Auto capture",
       previewApplication: !finding && active && !!matching,
    };
 }

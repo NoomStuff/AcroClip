@@ -27,7 +27,7 @@ export function ContextHeader({
    className = "",
    status = false,
 }: {
-   label: string;
+   label?: string;
    title: string;
    icon: ReactNode;
    actions?: ReactNode;
@@ -48,7 +48,7 @@ export function ContextHeader({
          data-has-actions={!!actions || undefined}
          role={status ? "status" : undefined}
       >
-         <span className="context-header-label">{label}</span>
+         {label && <span className="context-header-label">{label}</span>}
          {onTitleClick ? (
             <button className="context-header-title" data-tooltip={hint ?? title} data-tooltip-overflow={hint ? undefined : ""} onClick={onTitleClick}>
                {content}

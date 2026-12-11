@@ -179,8 +179,12 @@ export function MotionList<T extends { id: string }>({
             { duration: start === undefined ? 220 : 300, easing: "cubic-bezier(.22,.8,.3,1)" }
          );
          animations.current.set(key, animation);
+         if (start !== undefined) row.dataset["moving"] = "";
+         const settle = () => delete row.dataset["moving"];
+         animation.oncancel = settle;
          animation.onfinish = () => {
             animations.current.delete(key);
+            settle();
          };
          moving = true;
       }

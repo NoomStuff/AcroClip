@@ -1,4 +1,7 @@
+import { capturedApplicationName } from "../../shared/application-label";
 import { shareableTargetAllowed } from "../../shared/shareable-target";
+import { useExitValue } from "./useExitValue";
+import { markShortcut } from "./keyboard-mode";
 import { useDirectionalContent } from "./useDirectionalContent";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
@@ -6,7 +9,6 @@ import {
    ChevronDown,
    Copy,
    CopyPlus,
-   FastForward,
    FileWarning,
    Film,
    FolderOpen,
@@ -14,7 +16,6 @@ import {
    MoreHorizontal,
    Pause,
    Play,
-   Rewind,
    Save,
    Scissors,
    Share2,
@@ -64,6 +65,7 @@ export interface StartRequest {
 
 const holdMs = 350;
 const skipStreakMs = 800;
+const cueMs = 650;
 const wheelStep = 100;
 
 const autoAdvanceKey = "acroclip.player.autoAdvance";
@@ -261,7 +263,7 @@ export function Viewer({
          setSettledMix(undefined);
          return;
       }
-      const timer = setTimeout(() => setSettledMix(mixTracks), 350);
+      const timer = setTimeout(() => setSettledMix(mixTracks), 150);
       return () => clearTimeout(timer);
    }, [mixTracks]);
    const requestedTrack = mixTracks ? settledMix : undefined;
@@ -596,14 +598,19 @@ export function Viewer({
       [clip, version, shareable, run]
    );
    const [flash, setFlash] = useState<{ id: number; playing: boolean } | null>(null);
-   const [skip, setSkip] = useState<{ id: number; seconds: number } | null>(null);
-   const skipStreak = useRef({ seconds: 0, at: 0 });
+   const [skip, setSkip] = useState<{ streak: number; pulse: number; seconds: number } | null>(null);
+   const skipPresence = useExitValue(skip, 320);
+   const skipStreak = useRef({ id: 0, seconds: 0, at: 0 });
+   const skipTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+   useEffect(() => () => clearTimeout(skipTimer.current), []);
    const showSkip = useCallback((seconds: number) => {
       const now = performance.now();
       const streak = skipStreak.current;
-      const total = now - streak.at < skipStreakMs && Math.sign(streak.seconds) === Math.sign(seconds) ? streak.seconds + seconds : seconds;
-      skipStreak.current = { seconds: total, at: now };
-      setSkip({ id: now, seconds: total });
+      const continues = now - streak.at < skipStreakMs && Math.sign(streak.seconds) === Math.sign(seconds);
+      skipStreak.current = continues ? { id: streak.id, seconds: streak.seconds + seconds, at: now } : { id: now, seconds, at: now };
+      setSkip({ streak: skipStreak.current.id, pulse: now, seconds: skipStreak.current.seconds });
+      clearTimeout(skipTimer.current);
+      skipTimer.current = setTimeout(() => setSkip(null), cueMs);
    }, []);
    const toggleWithFlash = () => {
       const media = video.current;
@@ -611,7 +618,10 @@ export function Viewer({
       setFlash({ id: performance.now(), playing: media.paused });
       toggle();
    };
-   const [level, setLevel] = useState<{ id: number; percent: number } | null>(null);
+   const [level, setLevel] = useState<{ streak: number; percent: number } | null>(null);
+   const levelPresence = useExitValue(level, 200);
+   const levelTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+   useEffect(() => () => clearTimeout(levelTimer.current), []);
    // Read from a ref so fast key repeats each build on the last step.
    const audio = useRef({ volume, muted });
    useLayoutEffect(() => {
@@ -624,7 +634,10 @@ export function Viewer({
       if (audio.current.volume === current.volume && audio.current.muted === current.muted) return;
       setVolume(audio.current.volume);
       setMuted(audio.current.muted);
-      setLevel({ id: performance.now(), percent: Math.round(next * 100) });
+      const now = performance.now();
+      setLevel((shown) => ({ streak: shown?.streak ?? now, percent: Math.round(next * 100) }));
+      clearTimeout(levelTimer.current);
+      levelTimer.current = setTimeout(() => setLevel(null), cueMs);
    }, []);
    const wheel = useRef(0);
    const wheelVolume = (event: WheelEvent<HTMLDivElement>) => {
@@ -637,6 +650,7 @@ export function Viewer({
       }
    };
    const [boosted, setBoosted] = useState(false);
+   const boostPresence = useExitValue(boosted ? Math.max(2, speed) : null, 200);
    const hold = useRef<{ timer: number | undefined; boosted: boolean; swallowClick: boolean }>({ timer: undefined, boosted: false, swallowClick: false });
    const endHold = useCallback(() => {
       window.clearTimeout(hold.current.timer);
@@ -648,6 +662,46 @@ export function Viewer({
       return true;
    }, [speed]);
    useEffect(() => () => void endHold(), [endHold, url]);
+   const lastKey = useRef<{ code: string; at: number } | null>(null);
+   const heldKey = useRef("");
+   useEffect(() => {
+      if (!visible) return;
+      const down = (event: KeyboardEvent) => {
+         if (!event.repeat) lastKey.current = { code: event.code, at: performance.now() };
+         else if (event.code === heldKey.current) {
+            event.preventDefault();
+            markShortcut(event);
+         }
+      };
+      window.addEventListener("keydown", down, true);
+      return () => window.removeEventListener("keydown", down, true);
+   }, [visible]);
+   const holdKey = useCallback(
+      (code: string, node: HTMLVideoElement) => {
+         heldKey.current = code;
+         window.clearTimeout(hold.current.timer);
+         hold.current.timer = window.setTimeout(() => {
+            hold.current.timer = undefined;
+            if (node.paused) return;
+            hold.current.boosted = true;
+            node.playbackRate = Math.max(2, speed);
+            setBoosted(true);
+         }, holdMs);
+         const release = (event: KeyboardEvent) => {
+            if (event.type === "keyup" && event.code !== code) return;
+            heldKey.current = "";
+            window.removeEventListener("keyup", release);
+            window.removeEventListener("blur", release as unknown as EventListener);
+            if (endHold() || event.type === "blur") return;
+            setFlash({ id: performance.now(), playing: node.paused });
+            if (node.paused) void run(() => play(node));
+            else node.pause();
+         };
+         window.addEventListener("keyup", release);
+         window.addEventListener("blur", release as unknown as EventListener);
+      },
+      [speed, endHold, run, play]
+   );
    // The second click of a double-click that opened this clip from the library lands on the video. It isn't meant for it.
    const press = useRef({ at: 0, paired: false });
    useEffect(() => {
@@ -667,9 +721,19 @@ export function Viewer({
             node = video.current;
          if (!clip || !node) return;
          if (id === "playPause") {
+            const key = lastKey.current;
+            if (key && !node.paused && performance.now() - key.at < 50) {
+               holdKey(key.code, node);
+               return;
+            }
             setFlash({ id: performance.now(), playing: node.paused });
             if (node.paused) void run(() => play(node));
             else node.pause();
+         } else if (id === "frameBack" || id === "frameForward") {
+            node.pause();
+            const from = seeker.pendingTime() ?? node.currentTime;
+            const step = 1 / (clip.frameRate && clip.frameRate > 0 ? clip.frameRate : 60);
+            seekTo(Math.min(Number.isFinite(node.duration) ? node.duration : from, Math.max(0, from + (id === "frameBack" ? -step : step))));
          } else if (id === "seekBack" || (id === "seekForward" && Number.isFinite(node.duration))) {
             const from = seeker.pendingTime() ?? node.currentTime;
             const moved = seekTo(id === "seekBack" ? Math.max(0, from - 5) : Math.min(node.duration, from + 5)) - from;
@@ -706,6 +770,7 @@ export function Viewer({
       seeker,
       showSkip,
       changeVolume,
+      holdKey,
    ]);
    // A clip counts as viewed once it is on screen, which keeps a later save from merging it away.
    const clipId = clip?.id;
@@ -719,7 +784,26 @@ export function Viewer({
       return () => document.removeEventListener("visibilitychange", viewed);
    }, [visible, clipId]);
    useEffect(() => {
-      const changed = () => setFullscreen(document.fullscreenElement === player.current);
+      const zoom = (from: number, opacity: number, duration: number) => {
+         if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+         player.current?.animate(
+            [
+               { opacity, transform: `scale(${from})` },
+               { opacity: 1, transform: "none" },
+            ],
+            {
+               duration,
+               easing: "cubic-bezier(0.2, 0.9, 0.3, 1)",
+            }
+         );
+      };
+      let wasFullscreen = false;
+      const changed = () => {
+         const now = document.fullscreenElement === player.current;
+         if (now !== wasFullscreen) zoom(now ? 0.97 : 1.02, now ? 0 : 0.72, now ? 200 : 160);
+         wasFullscreen = now;
+         setFullscreen(now);
+      };
       document.addEventListener("fullscreenchange", changed);
       return () => document.removeEventListener("fullscreenchange", changed);
    }, []);
@@ -863,6 +947,7 @@ export function Viewer({
             <Empty icon={<Film size={40} />} title={dailyLine(emptyTitles.player, "player")} detail="Open a clip from the library to play it here." />
          </div>
       );
+   const sourceName = capturedApplicationName(clip.source);
    return (
       <div className="viewer-page" ref={layout}>
          <aside className="viewer-sidebar" style={{ width: sidebar.size }}>
@@ -892,12 +977,12 @@ export function Viewer({
                      </Menu>
                   </HeaderActions>
                   <div className="viewer-metadata">
-                     {clip.applicationId && state.applicationIcons[clip.applicationId] && (
+                     {sourceName && clip.applicationId && state.applicationIcons[clip.applicationId] && (
                         <ApplicationIcon src={state.applicationIcons[clip.applicationId]} size={14} />
                      )}
-                     {clip.source.trim() && clip.source.trim().toLowerCase() !== "unknown" && (
+                     {sourceName && (
                         <span className="source-label" data-tooltip={clip.source} data-tooltip-overflow="">
-                           {clip.source}
+                           {sourceName}
                         </span>
                      )}
                      <time dateTime={new Date(clip.createdAt).toISOString()}>
@@ -1228,37 +1313,53 @@ export function Viewer({
                      {flash.playing ? <Play size={30} fill="currentColor" /> : <Pause size={30} fill="currentColor" />}
                   </span>
                )}
-               {skip && (
+               {skipPresence.value && (
                   <span
-                     key={skip.id}
-                     className="player-skip"
-                     data-side={skip.seconds < 0 ? "back" : "forward"}
+                     key={skipPresence.value.streak}
+                     className={`player-skip${skipPresence.closing ? " closing" : ""}`}
+                     data-side={skipPresence.value.seconds < 0 ? "back" : "forward"}
                      aria-hidden="true"
-                     onAnimationEnd={(event) => event.target === event.currentTarget && setSkip(null)}
                   >
-                     {skip.seconds < 0 ? <Rewind size={18} fill="currentColor" /> : <FastForward size={18} fill="currentColor" />}
-                     <span className="tabular">
-                        {skip.seconds < 0 ? "−" : "+"}
-                        {Math.max(1, Math.round(Math.abs(skip.seconds)))}s
+                     <span key={`arrows-${skipPresence.value.pulse}`} className="player-skip-arrows">
+                        <Play size={11} fill="currentColor" />
+                        <Play size={11} fill="currentColor" />
+                        <Play size={11} fill="currentColor" />
+                     </span>
+                     <span key={`amount-${skipPresence.value.pulse}`} className="player-skip-amount tabular">
+                        {skipPresence.value.seconds < 0 ? "−" : "+"}
+                        {Math.max(1, Math.round(Math.abs(skipPresence.value.seconds)))}s
                      </span>
                   </span>
                )}
-               {level && !boosted && (
-                  <span key={level.id} className="player-badge player-level" aria-hidden="true" onAnimationEnd={() => setLevel(null)}>
-                     {level.percent === 0 ? (
-                        <VolumeX size={15} aria-hidden="true" />
-                     ) : level.percent < 50 ? (
-                        <Volume1 size={15} aria-hidden="true" />
+               {levelPresence.value && !boostPresence.value && (
+                  <span key={levelPresence.value.streak} className={`player-badge player-level${levelPresence.closing ? " closing" : ""}`} aria-hidden="true">
+                     {levelPresence.value.percent === 0 ? (
+                        <VolumeX size={15} />
+                     ) : levelPresence.value.percent < 50 ? (
+                        <Volume1 size={15} />
                      ) : (
-                        <Volume2 size={15} aria-hidden="true" />
+                        <Volume2 size={15} />
                      )}
-                     <span className="tabular">{level.percent}%</span>
+                     <span className="player-level-track">
+                        <i style={{ width: `${levelPresence.value.percent}%` }} />
+                     </span>
+                     <span className="player-level-value tabular">
+                        <span>{levelPresence.value.percent}%</span>
+                        <span aria-hidden="true">100%</span>
+                     </span>
                   </span>
                )}
-               {boosted && (
-                  <span className="player-badge" role="status">
-                     <FastForward size={14} fill="currentColor" aria-hidden="true" />
-                     {Math.max(2, speed)}× speed
+               {boostPresence.value && (
+                  <span
+                     className={`player-badge player-boost${boostPresence.closing ? " closing" : ""}`}
+                     role="status"
+                     aria-label={`Playing at ${boostPresence.value}× speed`}
+                  >
+                     <span className="player-boost-arrows" aria-hidden="true">
+                        <Play size={10} fill="currentColor" />
+                        <Play size={10} fill="currentColor" />
+                     </span>
+                     {boostPresence.value}×
                   </span>
                )}
                {mediaError && url && (

@@ -1,3 +1,4 @@
+import { capturedApplicationName } from "../../shared/application-label";
 import { Popover } from "./Popover";
 import { AlertCircle, ChevronDown, CirclePause, LoaderCircle, Monitor, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -57,23 +58,27 @@ export function RecordingStatus({ state, audioMessage = "" }: { state: AppState 
    const audioWarning = useAudioWarning(recorder?.audioWarning || audioMessage);
    const paused = recorder?.state === "waiting" && recorder.startingDetail === undefined;
    const picking = paused && recorder.portalPicking === true;
+   const restarting = recorder?.restarting;
    const status =
       recorder && !recorder.supported
          ? "Capture unavailable"
-         : active
-           ? recorder?.message || "Capturing"
-           : recorder?.state === "starting" || recorder?.startingDetail !== undefined
-             ? "Starting capture"
-             : picking
-               ? `Choosing a ${recorder.sourceKind === "app" ? "window" : "screen"}`
-               : paused
-                 ? "Capture paused"
-                 : recorder?.state === "error"
-                   ? "Capture stopped"
-                   : "Not capturing";
-   const pauseReason = picking ? "In the system picker" : paused ? recorder?.message || "Waiting for application" : "";
-   const captureName =
-      recorder?.sourceName || (state?.preferences.sourceKind === "screen" ? "Desktop" : state?.preferences.sourceKind === "auto" ? "Auto" : "Application");
+         : restarting
+           ? restarting === "source"
+              ? "Switching source"
+              : "Restarting capture"
+           : active
+             ? recorder?.message || "Capturing"
+             : recorder?.state === "starting" || recorder?.startingDetail !== undefined
+               ? "Starting capture"
+               : picking
+                 ? `Choosing a ${recorder.sourceKind === "app" ? "window" : "screen"}`
+                 : paused
+                   ? "Capture paused"
+                   : recorder?.state === "error"
+                     ? "Capture stopped"
+                     : "Not capturing";
+   const pauseReason = restarting ? "" : picking ? "In the system picker" : paused ? recorder?.message || "Waiting for the app" : "";
+   const captureName = isApplication ? capturedApplicationName(recorder.sourceName) : recorder?.sourceName || "Desktop";
    useCondition(
       "recorder",
       recorder && !recorder.supported
@@ -89,10 +94,10 @@ export function RecordingStatus({ state, audioMessage = "" }: { state: AppState 
    const hasShareableJob = !!state?.jobs.some((job) => job.kind === "shareable" && ["running", "queued"].includes(job.state));
    return (
       <footer className={`status-strip ${recorder?.state === "error" ? "has-error" : ""}`}>
-         <div className="status-primary">
-            {paused ? (
+         <div key={`${status}|${pauseReason}`} className="status-primary">
+            {paused && !restarting ? (
                <CirclePause size={13} />
-            ) : recorder?.startingDetail !== undefined || recorder?.state === "starting" || !recorder ? (
+            ) : restarting || recorder?.startingDetail !== undefined || recorder?.state === "starting" || !recorder ? (
                <LoaderCircle size={12} className="spin" />
             ) : recorder?.state === "error" ? (
                <AlertCircle size={13} />
@@ -110,7 +115,7 @@ export function RecordingStatus({ state, audioMessage = "" }: { state: AppState 
                   </span>
                </>
             )}
-            {recorder?.startingDetail && recorder.startingDetail !== status && (
+            {recorder?.startingDetail && !restarting && recorder.startingDetail !== status && (
                <>
                   <span className="status-divider" />
                   <span className="status-secondary" data-tooltip={recorder.startingDetail} data-tooltip-overflow="">
@@ -118,7 +123,7 @@ export function RecordingStatus({ state, audioMessage = "" }: { state: AppState 
                   </span>
                </>
             )}
-            {active && (
+            {active && !restarting && (
                <>
                   <span className="status-divider" />
                   <span className="status-secondary">

@@ -33,6 +33,8 @@ interface NotificationState {
 }
 
 const MAX_ENTRIES = 20;
+// A resolved problem still stays this long, so a notice that flickers in and out can be read.
+const RESOLVED_SHOWN_MS = 5_000;
 const CHIP_LIFETIME: Record<NotificationTone, number | null> = { error: null, warning: 5 * 60_000, success: 30_000 };
 
 let state: NotificationState = { entries: [], open: null };
@@ -120,8 +122,11 @@ export function notify(input: NotificationInput): void {
 }
 
 export function clearNotification(key: string): void {
-   const entries = state.entries.filter((item) => item.key !== key);
-   if (entries.length !== state.entries.length) update(entries);
+   const now = Date.now();
+   const cleared = state.entries.filter((item) => item.key === key && !item.condition);
+   const waiting = cleared.filter((item) => now - item.createdAt < RESOLVED_SHOWN_MS);
+   for (const item of waiting) setTimeout(() => remove(item.id), item.createdAt + RESOLVED_SHOWN_MS - now);
+   if (cleared.length > waiting.length) update(state.entries.filter((item) => !cleared.includes(item) || waiting.includes(item)));
 }
 
 export function setCondition(key: string, input: NotificationInput | null): void {

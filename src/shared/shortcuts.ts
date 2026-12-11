@@ -18,6 +18,8 @@ export const shortcutRegistry = [
    { id: "playPause", label: "Play / pause", scope: "local", page: "viewer", binding: "Space" },
    { id: "seekBack", label: "Seek back 5 seconds", scope: "local", page: "viewer", binding: "Left" },
    { id: "seekForward", label: "Seek forward 5 seconds", scope: "local", page: "viewer", binding: "Right" },
+   { id: "frameBack", label: "Previous frame", scope: "local", page: "viewer", binding: "," },
+   { id: "frameForward", label: "Next frame", scope: "local", page: "viewer", binding: "." },
    { id: "previousClip", label: "Previous clip", scope: "local", page: "viewer", binding: "PageUp" },
    { id: "nextClip", label: "Next clip", scope: "local", page: "viewer", binding: "PageDown" },
    { id: "volumeUp", label: "Volume up", scope: "local", page: "viewer", binding: "Up" },

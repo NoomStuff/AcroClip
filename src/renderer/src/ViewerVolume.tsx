@@ -72,7 +72,7 @@ export function ViewerVolume({
             timer.current = setTimeout(() => setHovered(false), 350);
          }}
       >
-         <IconButton label={silent ? "Unmute playback" : "Mute playback"} onClick={onMute} disabled={disabled}>
+         <IconButton label={silent ? "Unmute playback" : "Mute playback"} title="" onClick={onMute} disabled={disabled}>
             <VolumeIcon size={16} />
          </IconButton>
          <div className="player-volume-popover">

@@ -1,4 +1,4 @@
-import { normalizeApplicationLabel } from "../../shared/application-label";
+import { capturedApplicationName } from "../../shared/application-label";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, DragEvent } from "react";
 import {
@@ -312,11 +312,11 @@ export function Library({
    }, [appKeys]);
    const sources = useMemo(() => {
       const apps = new Map<string, { id: string; name: string; icon?: string | undefined }>();
-      for (const clip of state.clips)
-         if (appKeys.has(clip.id) && clip.source.trim() && clip.source.trim().toLowerCase() !== "unknown") {
-            const id = appKeys.get(clip.id)!;
-            if (!apps.has(id)) apps.set(id, { id, name: normalizeApplicationLabel(clip.source), icon: state.applicationIcons[id] });
-         }
+      for (const clip of state.clips) {
+         const id = appKeys.get(clip.id);
+         const name = capturedApplicationName(clip.source);
+         if (id && name && !apps.has(id)) apps.set(id, { id, name, icon: state.applicationIcons[id] });
+      }
       for (const game of addedApplications) apps.set(game.id, { ...game, icon: state.applicationIcons[game.id] });
       return [...apps.values()].sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
    }, [state.clips, state.applicationIcons, appKeys, addedApplications]);
@@ -379,11 +379,12 @@ export function Library({
       ],
       [sections, state.categories, sources, folders]
    );
-   const content = useRef<HTMLDivElement>(null);
-   useDirectionalContent(content, filter, pageOrder.indexOf(filter), visible, collectionRoot, "y");
+   const headingText = useRef<HTMLDivElement>(null);
+   useDirectionalContent(headingText, filter, pageOrder.indexOf(filter), visible, collectionRoot, "y");
+   useDirectionalContent(scrollArea, filter, pageOrder.indexOf(filter), visible, collectionRoot, "y");
    const [collapsedSections, setCollapsedSections] = useState<string[]>(() => {
       try {
-         const saved = localStorage.getItem("acroclip.library.collapsed");
+         const saved = localStorage.getItem("acroclip.library.collapsed-sections");
          if (saved === null) return ["folders"];
          const stored: unknown = JSON.parse(saved);
          return Array.isArray(stored) && stored.every((id): id is string => typeof id === "string") ? stored : ["folders"];
@@ -393,18 +394,11 @@ export function Library({
    });
    useEffect(() => {
       try {
-         localStorage.setItem("acroclip.library.collapsed", JSON.stringify(collapsedSections));
+         localStorage.setItem("acroclip.library.collapsed-sections", JSON.stringify(collapsedSections));
       } catch {
          /* Folding still works for this session. */
       }
    }, [collapsedSections]);
-   useEffect(() => {
-      if (state.collectionStatus.phase !== "ready") return;
-      setCollapsedSections((current) => {
-         const next = current.filter((id) => sections.some((section) => section.id === id && !section.empty));
-         return next.length === current.length ? current : next;
-      });
-   }, [sections, state.collectionStatus.phase]);
    const sectionOpen = (id: LibrarySectionId) => !populatedSections[id] || !collapsedSections.includes(id);
    const reorderSection = (id: string, beforeId: string | null) => {
       const section = sections.find((item) => item.id === id);
@@ -462,9 +456,8 @@ export function Library({
          groupClips(clips, activeGrouping, sort, {
             now: new Date(groupingDay),
             application: (clip) => {
-               const label = normalizeApplicationLabel(clip.source);
-               const known = label.trim() && label.trim().toLowerCase() !== "unknown";
-               return { key: appKeys.get(clip.id) ?? `label:${label.toLowerCase()}`, label: known ? label : "Other videos" };
+               const label = capturedApplicationName(clip.source);
+               return { key: appKeys.get(clip.id) ?? "other", label: label ?? "Other videos" };
             },
             tags: state.categories,
          }),
@@ -632,12 +625,13 @@ export function Library({
    }, []);
    const removeCategory = async (id: string, name: string) => {
       if (
-         await ask({
+         !summary.categories.get(id) ||
+         (await ask({
             title: `Delete ${name}?`,
             detail: "Deletes the tag. Clips and shareables are kept.",
             confirm: "Delete tag",
             danger: true,
-         })
+         }))
       ) {
          if (await run(() => api.category("delete", { id }))) setFilter("all");
       }
@@ -937,9 +931,9 @@ export function Library({
             </div>
          </aside>
          <PaneDivider label="Library sidebar width" pane={sidebar} />
-         <div className="library-content" ref={content} style={{ "--grid-thumbnail-size": `${thumbnailSizes.grid}px` } as CSSProperties}>
+         <div className="library-content" style={{ "--grid-thumbnail-size": `${thumbnailSizes.grid}px` } as CSSProperties}>
             <header className="library-heading" ref={headingElement}>
-               <div>
+               <div ref={headingText}>
                   <div className="library-title-line">
                      <h1>{heading}</h1>
                      {folderPath !== null && folderMenu(folderPath, "heading")}
