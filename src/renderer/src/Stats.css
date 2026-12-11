@@ -1,13 +1,6 @@
 /* Runs to the workspace edges like settings, so content scrolls out at the window's edge. */
 .stats-page {
    --stats-ease: cubic-bezier(0.16, 1, 0.3, 1);
-   --tone-lavender: #b197fc;
-   --tone-blue: #77b9ef;
-   --tone-mint: #73c6a1;
-   --tone-gold: #e3bd68;
-   --tone-coral: #ed9579;
-   --tone-pink: #db8eb9;
-   --tone-red: #f07c7c;
    container-type: inline-size;
    height: calc(100% + 2 * var(--workspace-padding));
    margin: calc(-1 * var(--workspace-padding)) calc(-1 * var(--workspace-padding)) 0 0;
@@ -1767,6 +1760,7 @@
 .stats-icon-stack > * {
    position: relative;
    border-radius: 6px;
+   background: var(--base);
    box-shadow: 0 0 0 2px var(--base);
 }
 

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { defaultTagColor, tagTones, toneLabel, tones } from "../../shared/palette";
 import {
    Bomb,
    Bookmark,
@@ -120,15 +121,8 @@ const retiredIcons = {
    sun: Sun,
 };
 const markIcons = new Map<string, LucideIcon>(Object.entries({ ...retiredIcons, ...icons }));
-const colorNames: Record<string, string> = {
-   "#b197fc": "Lavender",
-   "#77b9ef": "Blue",
-   "#73c6a1": "Mint",
-   "#e3bd68": "Gold",
-   "#ed9579": "Coral",
-   "#db8eb9": "Pink",
-};
-const colors = ["#b197fc", "#77b9ef", "#73c6a1", "#e3bd68", "#ed9579", "#db8eb9"];
+const colorNames: Record<string, string> = Object.fromEntries(tagTones.map((tone) => [tones[tone], toneLabel(tone)]));
+const colors: string[] = tagTones.map((tone) => tones[tone]);
 export function CategoryMark({ category, size = 16 }: { category: Pick<Category, "color" | "icon">; size?: number }) {
    const Icon = markIcons.get(category.icon ?? "") ?? Tag;
    return <Icon size={size} style={{ color: `var(--category-ink, ${categoryColors(category.color).ink})` }} aria-hidden="true" />;
@@ -145,7 +139,7 @@ export function CategoryEditor({
    run: Run;
 }) {
    const [name, setName] = useState(category?.name ?? ""),
-      [color, setColor] = useState(category?.color ?? "#b197fc"),
+      [color, setColor] = useState(category?.color ?? defaultTagColor),
       [icon, setIcon] = useState(category?.icon ?? "tag"),
       [busy, setBusy] = useState(false);
    const save = async () => {

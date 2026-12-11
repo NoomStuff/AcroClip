@@ -820,18 +820,17 @@ export function Viewer({
          video.current.preservesPitch = true;
       }
    }, [speed, url]);
+   const hideControls = useCallback(() => {
+      const root = player.current;
+      const keyboardFocus = document.documentElement.hasAttribute("data-keyboard") && root?.querySelector(".player-controls")?.contains(document.activeElement);
+      const popup = root?.querySelector(".select-menu,.floating-menu,[role=dialog],.player-volume-control[data-open]");
+      if (!keyboardFocus && !popup) setControlsShown(false);
+   }, []);
    const wakeControls = useCallback(() => {
       clearTimeout(controlsTimer.current);
       setControlsShown(true);
-      if (fullscreen && playing)
-         controlsTimer.current = setTimeout(() => {
-            const root = player.current;
-            const keyboardFocus =
-               document.documentElement.hasAttribute("data-keyboard") && root?.querySelector(".player-controls")?.contains(document.activeElement);
-            const popup = root?.querySelector(".select-menu,.floating-menu,[role=dialog],.player-volume-control[data-open]");
-            if (!keyboardFocus && !popup) setControlsShown(false);
-         }, 2200);
-   }, [fullscreen, playing]);
+      if (fullscreen && playing) controlsTimer.current = setTimeout(hideControls, 2200);
+   }, [fullscreen, playing, hideControls]);
    useEffect(() => {
       wakeControls();
       return () => clearTimeout(controlsTimer.current);
@@ -1161,6 +1160,11 @@ export function Viewer({
             ref={player}
             data-controls-hidden={(fullscreen && !controlsShown) || undefined}
             onPointerMove={wakeControls}
+            onPointerLeave={() => {
+               if (!fullscreen || !playing) return;
+               clearTimeout(controlsTimer.current);
+               hideControls();
+            }}
             onFocus={wakeControls}
          >
             <div

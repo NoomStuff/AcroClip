@@ -104,6 +104,7 @@ import { libraryWorkers, shareableThreads } from "./library-work";
 import { desktopGame, DesktopGameWatch, presenceDesktopGame } from "./desktop-game";
 import { copyFileToClipboard } from "./clipboard-file";
 import { guardRealCopy } from "./real-copy-guard";
+import { defaultTagColor } from "../shared/palette";
 
 protocol.registerSchemesAsPrivileged([
    { scheme: "acroclip-media", privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } },
@@ -2069,13 +2070,13 @@ function registerIPC() {
          case "create": {
             const clipId = request.clipId === undefined ? undefined : idSchema.parse(request.clipId);
             const before = clipId === undefined ? undefined : tagsOf(clipId);
-            await collections.createCategory(request.name ?? "New tag", request.color ?? "#b197fc", request.icon ?? "tag", clipId);
+            await collections.createCategory(request.name ?? "New tag", request.color ?? defaultTagColor, request.icon ?? "tag", clipId);
             action("tag-create");
             if (clipId !== undefined && before) recordTags(clipId, before);
             return;
          }
          case "update":
-            return collections.updateCategory(idSchema.parse(request.id), request.name ?? "", request.color ?? "#b197fc", request.icon ?? "tag");
+            return collections.updateCategory(idSchema.parse(request.id), request.name ?? "", request.color ?? defaultTagColor, request.icon ?? "tag");
          case "delete":
             await collections.deleteCategory(idSchema.parse(request.id));
             action("tag-delete");

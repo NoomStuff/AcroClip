@@ -1,4 +1,5 @@
 import { constants, existsSync } from "node:fs";
+import { defaultTagColor } from "../shared/palette";
 import { spawn } from "node:child_process";
 import type { BigIntStats } from "node:fs";
 import { copyFile, link, lstat, mkdir, open, readFile, readdir, realpath, rename, rm, stat, statfs, writeFile } from "node:fs/promises";
@@ -1542,7 +1543,7 @@ export class CollectionService {
       await this.thumbnailNow(clip.id);
       return this.visible(clip.id);
    }
-   async createCategory(name: string, color = "#b197fc", icon = "tag", clipId?: string): Promise<string> {
+   async createCategory(name: string, color = defaultTagColor, icon = "tag", clipId?: string): Promise<string> {
       if (!this.metadataWritable) throw new Error("Changing tags is locked while collection info is damaged.");
       const cleaned = name.trim();
       if (!cleaned || cleaned.length > 80) throw new Error("Choose a tag name between 1 and 80 characters.");

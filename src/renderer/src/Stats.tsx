@@ -40,6 +40,7 @@ import { categoryColors } from "./category-color";
 import { Button, Empty, Segmented } from "./ui";
 import { formatDuration, formatSize, formatTime } from "./format";
 import { clipperTraits, statsInsights, type Trait } from "./stats-insights";
+import { hexHue, toneNames, tones, type Tone } from "../../shared/palette";
 import "./Stats.css";
 
 type Page = "overview" | "highlights" | "library";
@@ -82,13 +83,12 @@ const monthName = new Intl.DateTimeFormat(undefined, { month: "short" });
 const shortMonth = (date: Date) => monthName.format(date).replace(/^Sept$/, "Sep");
 const monthYear = new Intl.DateTimeFormat(undefined, { month: "short", year: "numeric" });
 /** Validated for the dark surface: neighbours stay apart for color-blind readers. Games past it fold into Other. */
-const gamePalette = ["#9887ef", "#00a888", "#e76624", "#338ced", "#e24d8b"];
+const gamePalette = (["blue", "mint", "gold", "coral", "pink", "red"] as const).map((tone) => tones[tone]);
 const otherColor = "#57545e";
-const desktopColor = "#e8e6ee";
+const desktopColor = tones.lavender;
 const isDesktop = (name: string) => gameName(name) === "desktop";
 /** The tag colors, so the page isn't one accent throughout. */
-type Tone = "lavender" | "blue" | "mint" | "gold" | "coral" | "pink" | "red";
-const toneOrder: Tone[] = ["lavender", "blue", "mint", "gold", "coral", "pink", "red"];
+const toneOrder = toneNames;
 const traitLooks: Record<string, { icon: LucideIcon; tone: Tone }> = {
    night: { icon: Moon, tone: "lavender" },
    morning: { icon: Sunrise, tone: "gold" },
@@ -285,23 +285,39 @@ const gameName = (name: string) => name.trim().toLowerCase();
 
 const hueOf = (color: string) => Number(/^hsl\((\d+)/.exec(color)?.[1] ?? NaN);
 
+/** Hues closer than this read as the same color in a legend. */
+const HUE_GAP = 24;
+/** How far an icon's hue may move to clear another game's before it counts as a different color. */
+const nudges = [0, ...[4, 8, 12, 16, 20, 24, 28, 32].flatMap((step) => [step, -step])];
+const hueDistance = (a: number, b: number) => {
+   const difference = Math.abs(a - b) % 360;
+   return Math.min(difference, 360 - difference);
+};
+
 /**
- * Colors follow the game, ranked by the whole library, so a range change never repaints one. A game
- * takes its icon's color unless an earlier game already has a close hue; then it takes the next palette color.
+ * Colors follow the game, ranked by the whole library, so a range change never repaints one. A game takes its icon's
+ * color, nudged a little when an earlier game holds a close hue. An icon without a clear color, or one that would have
+ * to move too far, takes a free tone instead. Desktop's lavender is held back from games.
  */
 function gameLooks(summary: StatsSummary | undefined, sampled: Record<string, string>): GameLooks {
    const colors = new Map<string, string>();
    const keys = new Map<string, string>();
-   const hues: number[] = [];
-   let fallback = 0;
+   const hues: number[] = [hexHue(desktopColor)];
+   const free = (hue: number) => !hues.some((other) => hueDistance(other, hue) < HUE_GAP);
    const paint = (name: string, key: string) => {
       if (colors.has(gameName(name)) || colors.size >= gamePalette.length) return;
       const icon = sampled[key];
       const hue = icon ? hueOf(icon) : NaN;
-      if (icon && !hues.some((other) => Math.min(Math.abs(other - hue), 360 - Math.abs(other - hue)) < 24)) {
-         hues.push(hue);
-         colors.set(gameName(name), icon);
-      } else colors.set(gameName(name), gamePalette[fallback++]!);
+      const nudged = Number.isNaN(hue) ? undefined : nudges.map((step) => (hue + step + 360) % 360).find(free);
+      if (icon && nudged !== undefined) {
+         hues.push(nudged);
+         colors.set(gameName(name), icon.replace(/^hsl\(\d+/, `hsl(${nudged}`));
+         return;
+      }
+      const taken = new Set(colors.values());
+      const tone = gamePalette.find((color) => !taken.has(color) && free(hexHue(color))) ?? gamePalette.find((color) => !taken.has(color)) ?? otherColor;
+      hues.push(hexHue(tone));
+      colors.set(gameName(name), tone);
    };
    for (const entry of summary?.library.applications ?? []) {
       keys.set(gameName(entry.name), entry.key);
