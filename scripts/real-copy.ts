@@ -11,7 +11,7 @@ export const realCopyHelp = `--real-copy[=GB|all]  Run on a copy of your real Ac
                       that list, tag and count like the real clip but don't play. Each run refreshes
                       the copy. Capture and global shortcuts are off, and writes outside the copy are refused.`;
 const DEFAULT_BUDGET_GB = 10;
-const profileFiles = ["preferences.json", "preferences.json.bak", "game-catalog.json"];
+const profileFiles = ["preferences.json", "preferences.json.bak", "game-catalog.json", "install.json"];
 const profileFolders = ["Local Storage"];
 
 interface Paths {

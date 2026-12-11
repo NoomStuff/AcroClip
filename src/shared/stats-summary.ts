@@ -53,7 +53,7 @@ export interface StatsSummary {
    since: number | null;
    /** The first recorded event at all, so a range can tell how much of it was tracked. */
    historyStart: number | null;
-   /** When AcroClip was installed: the profile's creation, or the first event if that is earlier. */
+   /** When AcroClip was installed, or the first event if that is earlier. */
    installedAt: number | null;
    app: {
       launches: number;
@@ -152,7 +152,7 @@ export interface SummaryOptions {
    topClips?: number;
    /** What the capture setup is now, which stands in for what older events didn't record. */
    assume?: CaptureAssumption;
-   /** When the profile was created, which is the closest record of the install. */
+   /** When AcroClip was installed, as the profile records it. */
    installedAt?: number;
 }
 
