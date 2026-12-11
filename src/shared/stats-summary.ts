@@ -205,6 +205,36 @@ const round = (value: number, digits = 1) => Math.round(value * 10 ** digits) / 
 const zeros = (length: number) => Array<number>(length).fill(0);
 const countBy = <K extends string>(keys: readonly K[]) => Object.fromEntries(keys.map((key) => [key, 0])) as Record<K, number>;
 
+/**
+ * AcroClip has keyed games by full executable path, then by folder and executable, then by catalog game. The library moves
+ * clips to the newest id, but the history keeps the id each event had, so older ids map to the one the library uses now:
+ * through a saved clip that still exists, or else through the game's name.
+ */
+function currentApplications(events: StatsEvent[], clips: Clip[], clipById: Map<string, Clip>) {
+   const byId = new Map<string, { id: string; name: string }>();
+   const byName = new Map<string, { id: string; name: string }>();
+   for (const clip of clips) {
+      const name = capturedApplicationName(clip.source);
+      if (!clip.applicationId || !name) continue;
+      const entry = { id: clip.applicationId, name };
+      byId.set(clip.applicationId, entry);
+      byName.set(name.toLowerCase(), entry);
+   }
+   for (const event of events) {
+      if (event.type !== "save" || !event.application || byId.has(event.application)) continue;
+      const clip = clipById.get(event.clipId);
+      const entry = clip?.applicationId ? byId.get(clip.applicationId) : undefined;
+      if (entry) byId.set(event.application, entry);
+   }
+   return {
+      resolve: (id: string | undefined, source: string | undefined) => {
+         if (id && byId.has(id)) return byId.get(id);
+         const name = capturedApplicationName(source);
+         return id && name ? byName.get(name.toLowerCase()) : undefined;
+      },
+   };
+}
+
 export function summarizeStats(events: StatsEvent[], clips: Clip[], options: SummaryOptions = {}): StatsSummary {
    const now = options.now ?? Date.now();
    const from = options.from;
@@ -236,9 +266,12 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
       return entry;
    };
    const applications = new Map<string, ApplicationStats>();
-   const application = (id: string | undefined, source: string | undefined, screen?: string) => {
-      const desktop = !id && normalizeApplicationLabel(source ?? "") === "Desktop";
-      const name = capturedApplicationName(source);
+   const current = currentApplications(events, clips, clipById);
+   const application = (eventId: string | undefined, source: string | undefined, screen?: string) => {
+      const desktop = !eventId && normalizeApplicationLabel(source ?? "") === "Desktop";
+      const known = current.resolve(eventId, source);
+      const id = known?.id ?? eventId;
+      const name = known?.name ?? capturedApplicationName(source);
       const key = desktop ? `screen:${screen ?? ""}` : id || (name ? `source:${source}` : "other");
       let entry = applications.get(key);
       if (!entry) {

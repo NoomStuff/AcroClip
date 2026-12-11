@@ -15,6 +15,16 @@ const save = (time: number, clipId: string): StatsEvent => ({
    application: "game",
    source: "Deadlock",
 });
+const saveFrom = (time: number, clipId: string, application: string, source: string): StatsEvent => ({
+   v: 1,
+   at: time,
+   type: "save",
+   clipId,
+   seconds: 30,
+   outcome: "saved",
+   application,
+   source,
+});
 const clip = (id: string, overrides: Partial<Clip> = {}): Clip => ({
    id,
    path: `/c/${id}.mp4`,
@@ -88,6 +98,19 @@ describe("stats insights", () => {
          ["Screen 1", 2],
          ["Screen 2", 2],
       ]);
+   });
+
+   it("counts a game's older ids and names as the one the library uses now", () => {
+      const events: StatsEvent[] = [
+         saveFrom(at(1, 12), "a", "old-path", "REPO"),
+         saveFrom(at(1, 13), "gone", "older-path", "R.E.P.O."),
+         { v: 1, at: at(1, 14), type: "capture", startedAt: at(1, 11), seconds: 3600, application: "old-path", source: "REPO" },
+         saveFrom(at(2, 12), "b", "catalog", "R.E.P.O."),
+      ];
+      const clips = [clip("a", { applicationId: "catalog", source: "R.E.P.O." }), clip("b", { applicationId: "catalog", source: "R.E.P.O." })];
+      const summary = summarizeStats(events, clips, { now: at(3, 12) });
+      expect(summary.applications.map((entry) => [entry.key, entry.name, entry.moments, entry.captureSeconds])).toEqual([["catalog", "R.E.P.O.", 3, 3600]]);
+      expect(summary.days.flatMap((entry) => Object.keys(entry.games))).toEqual(["R.E.P.O.", "R.E.P.O."]);
    });
 
    it("says nothing about style before a handful of saves", () => {

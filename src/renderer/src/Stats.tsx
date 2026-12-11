@@ -82,8 +82,12 @@ const shortDate = new Intl.DateTimeFormat(undefined, { month: "short", day: "num
 const monthName = new Intl.DateTimeFormat(undefined, { month: "short" });
 const monthYear = new Intl.DateTimeFormat(undefined, { month: "short", year: "numeric" });
 /** Validated for the dark surface: neighbours stay apart for color-blind readers. Games past it fold into Other. */
-const gamePalette = ["#9887ef", "#00a888", "#e76624", "#338ced", "#e24d8b"];
+const gamePalette = ["#00a888", "#e76624", "#338ced", "#e24d8b", "#c9a227"];
 const otherColor = "#57545e";
+// Desktop captures keep this purple, so games stay off its hue.
+const desktopColor = "#9887ef";
+const desktopHue = 250;
+const isDesktop = (name: string) => gameName(name) === "desktop";
 /** The tag colors, so the page isn't one accent throughout. */
 type Tone = "lavender" | "blue" | "mint" | "gold" | "coral" | "pink" | "red";
 const toneOrder: Tone[] = ["lavender", "blue", "mint", "gold", "coral", "pink", "red"];
@@ -286,7 +290,7 @@ const hueOf = (color: string) => Number(/^hsl\((\d+)/.exec(color)?.[1] ?? NaN);
 function gameLooks(summary: StatsSummary | undefined, sampled: Record<string, string>): GameLooks {
    const colors = new Map<string, string>();
    const keys = new Map<string, string>();
-   const hues: number[] = [];
+   const hues: number[] = [desktopHue];
    let fallback = 0;
    const paint = (name: string, key: string) => {
       if (colors.has(gameName(name)) || colors.size >= gamePalette.length) return;
@@ -302,7 +306,7 @@ function gameLooks(summary: StatsSummary | undefined, sampled: Record<string, st
       paint(entry.name, entry.key);
    }
    for (const entry of summary?.applications ?? []) paint(entry.name, keys.get(gameName(entry.name)) ?? entry.key);
-   return { color: (name) => colors.get(gameName(name)), iconKey: (name, key) => keys.get(gameName(name)) ?? key };
+   return { color: (name) => (isDesktop(name) ? desktopColor : colors.get(gameName(name))), iconKey: (name, key) => keys.get(gameName(name)) ?? key };
 }
 
 const scopeText = (range: Range, since: number | null) =>
@@ -522,10 +526,15 @@ function Overview({
 /** Clips per bucket split by game: the range's top four in their colors, the rest as one. */
 function gameStacks(buckets: Bucket[], days: StatsSummary["days"], looks: GameLooks) {
    const totals = new Map<string, number>();
-   for (const entry of days) for (const [name, count] of Object.entries(entry.games)) if (isGameLabel(name)) totals.set(name, (totals.get(name) ?? 0) + count);
+   let desktop = false;
+   for (const entry of days)
+      for (const [name, count] of Object.entries(entry.games)) {
+         if (isDesktop(name)) desktop = true;
+         else if (isGameLabel(name)) totals.set(name, (totals.get(name) ?? 0) + count);
+      }
    const ranked = [...totals].sort((a, b) => b[1] - a[1]).map(([name]) => name);
    // Only games with a color of their own get named; the rest share the gray.
-   const named = ranked.filter((name) => looks.color(name)).slice(0, 4);
+   const named = [...ranked.filter((name) => looks.color(name)).slice(0, 4), ...(desktop ? ["Desktop"] : [])];
    const stacks = buckets.map(() => new Map<string, number>());
    for (const entry of days) {
       const [year, month, date] = entry.date.split("-").map(Number) as [number, number, number];
@@ -538,7 +547,7 @@ function gameStacks(buckets: Bucket[], days: StatsSummary["days"], looks: GameLo
       }
    }
    return {
-      games: { named, others: ranked.length - named.length, rest: stacks.some((stack) => stack.has("")) },
+      games: { named, others: ranked.length - named.length + (desktop ? 1 : 0), rest: stacks.some((stack) => stack.has("")) },
       stacks: stacks.map((stack) =>
          [...named, ""].flatMap((name) =>
             stack.get(name) ? [{ key: name || "other", value: stack.get(name)!, color: (name && looks.color(name)) || otherColor }] : []
@@ -726,16 +735,18 @@ function DotColumns({ buckets, days, looks }: { buckets: Bucket[]; days: StatsSu
    const weekGames = [...weekTotals]
       .filter(([name]) => isGameLabel(name) && looks.color(name))
       .sort((a, b) => b[1] - a[1])
-      .map(([name]) => name);
+      .map(([name]) => name)
+      .slice(0, 4);
+   if (weekTotals.has("Desktop")) weekGames.push("Desktop");
    return (
       <figure className="stats-bars">
          <figcaption>
             <span>Clips per day</span>
             <GameLegend
                games={{
-                  named: weekGames.slice(0, 4),
-                  others: [...weekTotals.keys()].filter((name) => isGameLabel(name)).length - Math.min(4, weekGames.length),
-                  rest: weekTotals.size > Math.min(4, weekGames.length),
+                  named: weekGames,
+                  others: [...weekTotals.keys()].filter((name) => isGameLabel(name) || isDesktop(name)).length - weekGames.length,
+                  rest: weekTotals.size > weekGames.length,
                }}
                looks={looks}
             >
@@ -840,7 +851,7 @@ function Playing({ summary, icons, looks, openGame }: { summary: StatsSummary; i
                      label={`Show ${name} in the library`}
                      style={
                         {
-                           "--color": (!row.screen && looks.color(row.name)) || otherColor,
+                           "--color": row.screen ? desktopColor : (looks.color(row.name) ?? otherColor),
                            "--fill": row.captureSeconds / longest,
                            "--index": index,
                         } as CSSProperties
@@ -1775,9 +1786,9 @@ function BarChart({
                ))}
                {showMean && <span className="stats-bars-mean" style={{ bottom: `${(mean / top) * 100}%` }} aria-hidden="true" />}
                {values.map((value, index) => (
-                  // Keyed by position, so a range with as many bars glides to its new heights.
+                  // Keyed by date, so a day keeps its bar across ranges instead of sliding to a neighbour's height.
                   <span
-                     key={index}
+                     key={names[index]}
                      className="stats-bar"
                      data-tip={value ? `${names[index]} · ${format(value)}` : undefined}
                      data-peak={(!stacks && value > 0 && index === peak) || undefined}

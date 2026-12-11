@@ -1427,6 +1427,7 @@
    height: 6px;
    border-radius: 3px;
    background: var(--raised);
+   transition: background 150ms var(--stats-ease);
 }
 
 .stats-playing-bar::after {
@@ -1570,6 +1571,7 @@
    width: calc(var(--fill) * 100%);
    border-radius: inherit;
    background: var(--color, var(--accent));
+   transform-origin: left;
    animation: stats-reach 800ms var(--stats-ease) both;
    animation-delay: calc(200ms + var(--index) * 60ms);
 }
@@ -1895,16 +1897,23 @@
    background: var(--raised);
 }
 
+.stats-playing > li.stats-game-link:hover .stats-playing-bar {
+   background: var(--surface);
+}
+
 .stats-playing .stats-game-arrow {
    top: calc(50% - 8px);
 }
 
 .stats-shelf.stats-game-link > img {
-   transition: opacity 200ms var(--stats-ease);
+   transition:
+      opacity 200ms var(--stats-ease),
+      scale 400ms var(--stats-ease);
 }
 
 .stats-shelf.stats-game-link:hover > img {
    opacity: 0.75;
+   scale: 1.06;
 }
 
 /* Overview: what you've been playing */
