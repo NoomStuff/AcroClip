@@ -241,7 +241,11 @@ export function Stats({
             <header className="stats-heading">
                <h1>Stats</h1>
                <Segmented label="Page" value={page} values={pages} onChange={choosePage} />
-               <div className="stats-range" data-hidden={page !== "overview" || undefined} inert={page !== "overview"}>
+               <div
+                  className="stats-range"
+                  data-hidden={page !== "overview" || offered.length < 2 || undefined}
+                  inert={page !== "overview" || offered.length < 2}
+               >
                   <Segmented compact label="Time range" value={active} values={offered} onChange={chooseRange} />
                </div>
             </header>
@@ -347,14 +351,8 @@ interface Bucket {
    tick?: string;
 }
 
-/** How all time draws: a history of a week or a month looks like that range, anything longer is a line. */
-function allTimeView(since: number | null): Range {
-   const first = since === null ? today() : new Date(since);
-   const historyDays = Math.round((today().getTime() - new Date(first.getFullYear(), first.getMonth(), first.getDate()).getTime()) / day) + 1;
-   return historyDays <= 7 ? "week" : historyDays <= 30 ? "month" : "all";
-}
-
-/** Half a year of weeks still reads as a line; beyond that, months do. */
+/** All time is always a line: days for a young history, weeks up to half a year, months beyond. */
+const DAILY_UP_TO = 60;
 const WEEKLY_UP_TO = 26;
 
 function timeBuckets(view: Range, since: number | null): Bucket[] {
@@ -375,6 +373,20 @@ function timeBuckets(view: Range, since: number | null): Bucket[] {
       });
    }
    const first = since === null ? end : new Date(since);
+   const firstDay = new Date(first.getFullYear(), first.getMonth(), first.getDate());
+   const historyDays = Math.round((end.getTime() - firstDay.getTime()) / day) + 1;
+   if (historyDays <= DAILY_UP_TO) {
+      const length = Math.max(7, historyDays);
+      return Array.from({ length }, (_, index) => {
+         const date = addDays(end, index - length + 1);
+         return {
+            start: date.getTime(),
+            end: addDays(date, 1).getTime(),
+            name: dayDate.format(date),
+            ...(index % 7 === 0 ? { tick: shortDate.format(date) } : {}),
+         };
+      });
+   }
    const firstWeek = addDays(new Date(first.getFullYear(), first.getMonth(), first.getDate()), -((first.getDay() + 6) % 7));
    const weeks = Math.floor((end.getTime() - firstWeek.getTime()) / (7 * day)) + 1;
    if (weeks <= WEEKLY_UP_TO)
@@ -464,8 +476,7 @@ function Overview({
    openGame: OpenGame;
 }) {
    const { summary, range } = data;
-   const view = range === "all" ? allTimeView(summary.since) : range;
-   const buckets = useMemo(() => timeBuckets(view, summary.since), [view, summary.since]);
+   const buckets = useMemo(() => timeBuckets(range, summary.since), [range, summary.since]);
    const names = buckets.map((bucket) => bucket.name);
    const series = useMemo(
       () => ({
@@ -482,8 +493,9 @@ function Overview({
    const clips = summary.saves.newClips;
    const ticks = buckets.flatMap((bucket, index) => (bucket.tick ? [{ index, label: bucket.tick }] : []));
    const byGame = useMemo(() => gameStacks(buckets, summary.days, looks), [buckets, summary.days, looks]);
-   const chart = !clips ? "blank" : view === "week" ? "dots" : view === "year" ? "heatmap" : view === "all" ? "area" : "bars";
-   const lineUnit = buckets[0] && buckets[0].end - buckets[0].start > 8 * day ? "month" : "week";
+   const chart = !clips ? "blank" : range === "week" ? "dots" : range === "year" ? "heatmap" : range === "all" ? "area" : "bars";
+   const bucketDays = buckets[0] ? (buckets[0].end - buckets[0].start) / day : 1;
+   const lineUnit = bucketDays > 8 ? "month" : bucketDays > 1.5 ? "week" : "day";
    return (
       <>
          <section className="stats-hero">
@@ -515,7 +527,7 @@ function Overview({
                {chart === "dots" && <DotColumns buckets={buckets} days={summary.days} looks={looks} />}
                {chart === "heatmap" && <Heatmap days={summary.days} />}
                {chart === "area" && (
-                  <AreaChart label={`Clips per ${lineUnit}`} values={series.clips} names={names} ticks={ticks} format={clipCount} partial rest="peak" />
+                  <AreaChart label={`Clips per ${lineUnit}`} values={series.clips} names={names} ticks={ticks} format={clipCount} partial rest="peak" soften />
                )}
                {chart === "bars" && (
                   <BarChart
@@ -1814,6 +1826,21 @@ function BarChart({
    );
 }
 
+const softening = [1, 4, 1];
+
+function softened(values: number[]) {
+   return values.map((_, index) => {
+      let [sum, weight] = [0, 0];
+      softening.forEach((share, offset) => {
+         const value = values[index + offset - 1];
+         if (value === undefined) return;
+         sum += value * share;
+         weight += share;
+      });
+      return sum / weight;
+   });
+}
+
 /** A monotone curve through the points, so it never swings past a neighbouring value or below zero. */
 function smoothPath(points: Array<[number, number]>) {
    const slopes = points.slice(1).map(([x, y], index) => (y - points[index]![1]) / (x - points[index]![0]));
@@ -1853,6 +1880,7 @@ function AreaChart({
    note,
    partial = false,
    rest = "latest",
+   soften = false,
 }: {
    label: string;
    values: number[];
@@ -1865,6 +1893,8 @@ function AreaChart({
    partial?: boolean;
    /** Where the cursor sits unhovered: the highest point, the latest on a tie, or the latest point. */
    rest?: "peak" | "latest";
+   /** Draws the line through lightly averaged values, so a drop to nothing eases out over a few points. The tooltips keep the real values. */
+   soften?: boolean;
 }) {
    const top = niceCeiling(Math.max(...values));
    const lines = top >= 2 && top % 2 === 0 ? [top, top / 2] : [top];
@@ -1888,7 +1918,8 @@ function AreaChart({
       setHovered(index);
    };
    const shown = hovered ?? resting;
-   const points = values.map((value, index): [number, number] => [((index + 0.5) / values.length) * 100, 100 - (value / top) * 100]);
+   const drawn = soften ? softened(values) : values;
+   const points = drawn.map((value, index): [number, number] => [((index + 0.5) / values.length) * 100, 100 - (value / top) * 100]);
    const line = smoothPath(points);
    const area = `${line} L${points.at(-1)![0]} 100 L${points[0]![0]} 100Z`;
    const open = partial && points.length > 2;
@@ -1936,7 +1967,7 @@ function AreaChart({
                   style={{ left: `${points[shown]![0]}%`, bottom: `${100 - points[shown]![1]}%` }}
                   aria-hidden="true"
                />
-               {values.map((value, index) => (
+               {drawn.map((value, index) => (
                   <span key={index} className="stats-area-point" data-tip={tip(index)} onPointerEnter={() => enter(index)}>
                      <span data-tip-anchor="" style={{ bottom: `${(value / top) * 100}%` }} />
                   </span>

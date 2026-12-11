@@ -43,8 +43,9 @@ const LibraryPage = library.Page;
 const ViewerPage = viewer.Page;
 const SettingsPage = settings.Page;
 const StatsPage = stats.Page;
-// Below this many clips, Stats has too little to say, so it stays out of the rail.
-const statsMinimum = 5;
+// Stats joins the rail once the library or the history has enough to show, and stays after that.
+const statsUnlock = { clips: 10, saves: 10, days: 3 };
+const statsUnlockedKey = "acroclip.statsUnlocked";
 const Onboarding = onboarding.Page;
 const RecordingPage = memo(Recording);
 function noticeInput({ message, error, tone, ...options }: { message: string; error: boolean } & NoticeOptions): NotificationInput {
@@ -347,7 +348,26 @@ export function App() {
             : null,
       [preferences, pendingPreferences, recorder, jobs, update, version, state?.platform]
    );
-   const hasStats = (clips?.length ?? 0) >= statsMinimum;
+   const [hasStats, setHasStats] = useState(() => localStorage.getItem(statsUnlockedKey) === "1");
+   const clipCount = clips?.length;
+   useEffect(() => {
+      if (hasStats || clipCount === undefined) return;
+      let current = true;
+      const unlock = () => {
+         if (!current) return;
+         localStorage.setItem(statsUnlockedKey, "1");
+         setHasStats(true);
+      };
+      if (clipCount >= statsUnlock.clips) queueMicrotask(unlock);
+      else
+         void api
+            .statsSummary()
+            .then((summary) => summary.saves.newClips >= statsUnlock.saves && summary.activeDays >= statsUnlock.days && unlock())
+            .catch(() => undefined);
+      return () => {
+         current = false;
+      };
+   }, [hasStats, clipCount]);
    useLayoutEffect(() => {
       statsReady.current = hasStats;
       if (!hasStats && page === "stats") setPage("library");
