@@ -1,6 +1,7 @@
 import { Clapperboard, Eye, LoaderCircle, MoreHorizontal, Play, Share2, X } from "lucide-react";
 import type { CSSProperties } from "react";
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { capturedApplicationName } from "../../shared/application-label";
 import { shareableTargetAllowed } from "../../shared/shareable-target";
 import type { Category, Clip, Job, SavingClip } from "../../shared/types";
 import { ApplicationIcon } from "./ApplicationIcon";
@@ -99,6 +100,7 @@ export const ClipCard = memo(function ClipCard({
    const newTags = useNewTags(tags.map((category) => category.id));
    const dragPath = defaultClipFile(clip)?.path;
    const rest = watchedAt ?? null;
+   const sourceName = capturedApplicationName(clip.source);
    const scrub = useKeyframeScrub(clip, clip.duration > 0 && !clip.originalMissing && !job, { eager: rest !== null });
    const thumbnail = useThumbnailImage(clip.thumbnail);
    const [landing] = useState(() => !!arriving && !arriving.landed);
@@ -173,7 +175,12 @@ export const ClipCard = memo(function ClipCard({
             }}
             aria-label={`Open ${clip.name}`}
          >
-            <div className="clip-thumbnail" data-scrubbing={scrub.shown || undefined} data-same-frame={scrub.same || undefined}>
+            <div
+               className="clip-thumbnail"
+               data-scrubbing={scrub.shown || undefined}
+               data-resting={rest !== null || undefined}
+               data-same-frame={scrub.same || undefined}
+            >
                <canvas ref={scrub.canvas} className="clip-scrub" aria-hidden="true" />
                {stand && <img src={stand} alt="" data-ready="" className="arriving-thumbnail" />}
                {thumbnail.fallback && !stand && (
@@ -228,18 +235,14 @@ export const ClipCard = memo(function ClipCard({
                      </>
                   ) : (
                      <>
-                        {showSource && !["", "unknown", "desktop"].includes(clip.source.trim().toLowerCase()) && (
-                           <>
-                              <span className="clip-source-label">
-                                 {clip.applicationId && appIcon && <ApplicationIcon src={appIcon} size={14} />}
-                                 <span>{clip.source}</span>
-                              </span>
-                           </>
+                        {showSource && sourceName && (
+                           <span className="clip-source-label">
+                              {clip.applicationId && appIcon && <ApplicationIcon src={appIcon} size={14} />}
+                              <span>{sourceName}</span>
+                           </span>
                         )}
                         <span className="clip-age">{ageText}</span>
-                        <span className="clip-grid-size">
-                           <span aria-hidden="true">&middot;</span> {formatSize(clip.originalMissing ? (shareable?.size ?? clip.size) : clip.size)}
-                        </span>
+                        <span className="clip-grid-size">{formatSize(clip.originalMissing ? (shareable?.size ?? clip.size) : clip.size)}</span>
                         {tags.length > 0 && (
                            <span className="clip-tags" data-tooltip={tagNames} aria-label={`Tags: ${tagNames}`}>
                               {tags.map((category) => (
@@ -337,7 +340,7 @@ export function ClipPlaceholder({ index }: { index: number }) {
 }
 
 export function SavingCard({ saving, open }: { saving: SavingClip; open: (saving: SavingClip) => void }) {
-   const name = saving.name || "New clip";
+   const name = capturedApplicationName(saving.name) ?? "New clip";
    return (
       <article className="clip-card saving-card" data-layout-key={`saving:${saving.id}`}>
          <button className="clip-open" onClick={() => open(saving)} aria-label={`Open ${name}, still saving`}>

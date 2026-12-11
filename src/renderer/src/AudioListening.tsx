@@ -111,7 +111,7 @@ export function AudioListening({
          value={{
             listening,
             busy,
-            disabled: busy || !visible || platform !== "win32",
+            disabled: !visible || platform !== "win32",
             reason: platform !== "win32" ? "Listening is available on Windows only" : !visible ? "Open Capture to listen" : "",
             toggle: (id) => void toggle(id),
          }}

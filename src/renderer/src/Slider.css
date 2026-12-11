@@ -128,7 +128,7 @@
    background: #9b82d0;
 }
 .slider[data-bipolar] .slider-fill {
-   border-radius: 0;
+   border-radius: 6px;
 }
 .slider-thumb {
    position: absolute;

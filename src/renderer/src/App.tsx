@@ -32,7 +32,7 @@ import { markShortcut } from "./keyboard-mode";
 
 type Page = "recording" | "library" | "viewer" | "settings";
 // Other pages load after Capture paints and preload while idle, so switching never waits.
-const repeatable: ReadonlySet<string> = new Set(["seekBack", "seekForward", "volumeUp", "volumeDown"]);
+const repeatable: ReadonlySet<string> = new Set(["seekBack", "seekForward", "frameBack", "frameForward", "volumeUp", "volumeDown"]);
 const library = preloadedPage(() => import("./Library").then((module) => module.Library));
 const viewer = preloadedPage(() => import("./Viewer").then((module) => module.Viewer));
 const settings = preloadedPage(() => import("./Settings").then((module) => module.Settings));
@@ -120,9 +120,11 @@ export function App() {
    const run: Run = useCallback(async (action, options) => {
       try {
          await action();
+         if (options?.key) clearNotification(options.key);
          return true;
       } catch (error) {
-         if (options?.feedback !== "external") notify({ message: describeError(error), tone: "error", chip: true });
+         if (options?.feedback !== "external")
+            notify({ message: describeError(error), tone: "error", chip: true, ...(options?.key ? { key: options.key } : {}) });
          return false;
       }
    }, []);

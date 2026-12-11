@@ -1,3 +1,4 @@
+import { capturedApplicationName } from "./application-label";
 import { saveTriggers, statsActions, watchedBuckets } from "./stats";
 import type { SaveTrigger, StatsAction } from "./stats";
 import type { StatsEvent } from "./stats-log";
@@ -171,13 +172,14 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
    };
    const applications = new Map<string, ApplicationStats>();
    const application = (id: string | undefined, source: string | undefined) => {
-      const key = id || `source:${source || "Unknown"}`;
+      const name = capturedApplicationName(source);
+      const key = id || (name ? `source:${source}` : "other");
       let entry = applications.get(key);
       if (!entry) {
-         entry = { key, name: source || id || "Unknown", moments: 0, savedSeconds: 0, captureSeconds: 0, views: 0, watchSeconds: 0 };
+         entry = { key, name: name || id || "Other", moments: 0, savedSeconds: 0, captureSeconds: 0, views: 0, watchSeconds: 0 };
          applications.set(key, entry);
       }
-      if (source) entry.name = source;
+      if (name) entry.name = name;
       return entry;
    };
    const clipApplication = new Map<string, ApplicationStats>();
@@ -462,8 +464,9 @@ function librarySummary(clips: Clip[]): StatsSummary["library"] {
       seconds += clip.duration;
       if (!longest || clip.duration > longest.duration) longest = clip;
       if (!largest || clip.size > largest.size) largest = clip;
-      const key = clip.applicationId || `source:${clip.source || "Unknown"}`;
-      const entry = applications.get(key) ?? { key, name: clip.source || clip.applicationId || "Unknown", clips: 0, seconds: 0 };
+      const name = capturedApplicationName(clip.source);
+      const key = clip.applicationId || (name ? `source:${clip.source}` : "other");
+      const entry = applications.get(key) ?? { key, name: name || clip.applicationId || "Other", clips: 0, seconds: 0 };
       entry.clips++;
       entry.seconds += clip.duration;
       applications.set(key, entry);

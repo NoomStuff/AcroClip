@@ -5,7 +5,7 @@
    --radius-control: 13px;
    --radius-panel: 22px;
    --border-control: #ffffff18;
-   --slot-hover: #25232b;
+   --slot-hover: #131216;
    --row-hover: #1e1d22;
    --focus: #b197fce6;
    --row-press: #222126;
@@ -284,7 +284,7 @@ progress::-webkit-progress-value {
    background: var(--accent);
 }
 
-:is(.settings-scroll, .settings-nav, .sidebar-scroll, .library-scroll, .viewer-sidebar-scroll, .mixer-scroll, .source-panel, .dialog-panel) {
+:is(.settings-scroll, .settings-nav, .sidebar-scroll, .library-scroll, .viewer-sidebar-scroll, .mixer-scroll, .source-scroll, .dialog-panel) {
    scrollbar-gutter: stable;
    min-height: 0;
    scroll-padding-block: 8px;

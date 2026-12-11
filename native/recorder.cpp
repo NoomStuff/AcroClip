@@ -1186,12 +1186,7 @@ private:
     if (previous)
       obs_sceneitem_remove(previous);
     obs_source_dec_showing(next);
-    {
-      std::lock_guard<std::mutex> sourceLock(captureSourceMutex);
-      if (capture)
-        obs_source_release(capture);
-      capture = next;
-    }
+    releaseOutsideSourceLock(next);
     gameCapture = true;
     gameReady = true;
     captureImageSince = os_gettime_ns();
@@ -1303,6 +1298,17 @@ private:
     if (screenCapture && samples->black() && (desktopCovered || falselyBlack(source.get()))) return;
     captureImageSince = now;
     captureImageReady = true;
+  }
+  // Releasing a capture source can enter the graphics context, while graphics-owned threads take captureSourceMutex.
+  void releaseOutsideSourceLock(obs_source_t *next) {
+    obs_source_t *previous = nullptr;
+    {
+      std::lock_guard<std::mutex> sourceLock(captureSourceMutex);
+      previous = capture;
+      capture = next;
+    }
+    if (previous)
+      obs_source_release(previous);
   }
   void forgetPicture() {
     std::lock_guard<std::mutex> sourceLock(captureSourceMutex);
@@ -1646,8 +1652,12 @@ private:
 #endif
     return {};
   }
-  std::string additionalAudioError(std::map<std::string, std::string> *issues = nullptr) {
-    std::lock_guard<std::mutex> audioLock(audioSourcesMutex);
+  // The audio thread holds libobs's audio lock here, while the command thread can hold audioSourcesMutex as it creates a source that joins the mix.
+  std::string additionalAudioError(std::map<std::string, std::string> *issues = nullptr, bool fromAudioThread = false) {
+    std::unique_lock<std::mutex> audioLock(audioSourcesMutex, std::defer_lock);
+    if (fromAudioThread) {
+      if (!audioLock.try_lock()) return {};
+    } else audioLock.lock();
     std::string warning;
     std::map<std::string, std::string> found;
     auto route = [&](obs_source_t *source, const std::string &error, uint32_t mask) {
@@ -2192,7 +2202,7 @@ public:
       encoderBehind = true;
     if (encoderBehind)
       return;
-    if (p->type == OBS_ENCODER_AUDIO) additionalAudioError();
+    if (p->type == OBS_ENCODER_AUDIO) additionalAudioError(nullptr, true);
     if (!targetAvailable()) {
       std::lock_guard<std::mutex> lock(mutex);
       if (!active)
@@ -2483,12 +2493,7 @@ public:
       if (item)
         obs_sceneitem_remove(item);
       item = nullptr;
-      {
-        std::lock_guard<std::mutex> sourceLock(captureSourceMutex);
-        if (capture)
-          obs_source_release(capture);
-        capture = nullptr;
-      }
+      releaseOutsideSourceLock(nullptr);
 #ifdef __linux__
       std::atomic_store(&directCapture,
                         std::shared_ptr<acroclip::wayland::DirectCapture>{});
@@ -2886,12 +2891,7 @@ public:
 #endif
     if (item)
       obs_sceneitem_remove(item);
-    {
-      std::lock_guard<std::mutex> sourceLock(captureSourceMutex);
-      if (capture)
-        obs_source_release(capture);
-      capture = next;
-    }
+    releaseOutsideSourceLock(next);
 #ifdef __linux__
     if (!nextPortal)
       if (auto previous = std::atomic_load(&portalCapture))
@@ -3312,10 +3312,10 @@ public:
       captureError = "Waiting for recording to resume";
 #ifdef _WIN32
     if (captureError.empty() && active && captureEnabled && !captureImageReady)
-      captureError = desktopCovered ? "Waiting for the Windows security screen to close" : "Waiting for an image from the selected source";
+      captureError = desktopCovered ? "Paused while the Windows security screen is open" : "Waiting for video from the source";
 #endif
     if (captureError.empty() && active && captureEnabled && waitingForPresetSize)
-      captureError = "Waiting for an image from the selected source";
+      captureError = "Waiting for video from the source";
     if (captureError.empty() && active && screenCapture &&
         !targetAvailable())
       captureError = portalWindow ? "The selected window is unavailable" : "The selected screen is unavailable";

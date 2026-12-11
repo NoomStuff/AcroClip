@@ -206,6 +206,7 @@ export interface RecorderState {
    startedAt: number | null;
    availableSeconds: number;
    startingDetail?: string;
+   restarting?: "capture" | "source";
    message: string;
    backend: string;
    supported: boolean;
@@ -319,6 +320,7 @@ export interface DesktopAPI {
    sources(options?: { thumbnails?: boolean }): Promise<CaptureSource[]>;
    games(): Promise<GameCandidate[]>;
    gameCatalog(): Promise<GameCatalogSnapshot>;
+   gameIcons(executables: string[]): Promise<Record<string, string>>;
    recordingCapabilities(): Promise<RecordingCapabilities>;
    previewSource(sourceId: string | null, owner?: string): Promise<void>;
    monitorAudio(enabled: boolean): Promise<string[]>;

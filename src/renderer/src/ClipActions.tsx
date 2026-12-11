@@ -65,21 +65,6 @@ export function ClipActions({
             </MenuItem>
          )}
          <div className="menu-separator" role="separator" />
-         <FileChoice
-            clip={clip}
-            label="Copy file"
-            icon={<Copy size={15} />}
-            choose={(file) =>
-               void run(async () => {
-                  await api.copyFile(file.path);
-                  reportFeedback({ kind: "notice", message: copiedMessage(file), error: false });
-               })
-            }
-         />
-         <FileChoice clip={clip} label="Show in folder" icon={<FolderOpen size={15} />} choose={(file) => void run(() => api.reveal(file.path))} />
-         <OpenWithChoice path={openPath ?? openableFile(clip)?.path} run={run} />
-         {children}
-         <div className="menu-separator" role="separator" />
          <MenuItem disabled={busy || !!clip.originalMissing} onClick={() => void rename()}>
             <Pencil size={15} />
             Rename clip
@@ -108,6 +93,21 @@ export function ClipActions({
                Move to folder
             </MenuItem>
          )}
+         <div className="menu-separator" role="separator" />
+         <FileChoice
+            clip={clip}
+            label="Copy file"
+            icon={<Copy size={15} />}
+            choose={(file) =>
+               void run(async () => {
+                  await api.copyFile(file.path);
+                  reportFeedback({ kind: "notice", message: copiedMessage(file), error: false });
+               })
+            }
+         />
+         <FileChoice clip={clip} label="Show in folder" icon={<FolderOpen size={15} />} choose={(file) => void run(() => api.reveal(file.path))} />
+         <OpenWithChoice path={openPath ?? openableFile(clip)?.path} run={run} />
+         {children}
          <div className="menu-separator" role="separator" />
          <ShareableDeletion clip={clip} busy={busy} remove={removeFiles} />
          <MenuItem danger separated={false} disabled={busy} onClick={() => removeFiles()}>

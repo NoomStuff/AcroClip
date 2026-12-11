@@ -54,10 +54,6 @@ function QualityPicker({
       </div>
    );
 }
-export function customQualityError(value: Preferences): string {
-   if (!Number.isInteger(value.customFPS) || value.customFPS < 1 || value.customFPS > 120) return "Frame rate must be between 1 and 120 fps.";
-   return "";
-}
 function compressionLevel(cq: number): string {
    if (cq <= 16) return "Near lossless";
    if (cq <= 21) return "High detail";
@@ -119,7 +115,7 @@ function AdvancedQualityControls({
       </div>
    );
 }
-const frameRates = [30, 60, 120];
+const frameRates = [24, 30, 60];
 function CustomQualityControls({
    value,
    onChange,

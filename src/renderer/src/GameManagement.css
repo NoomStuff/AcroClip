@@ -30,7 +30,7 @@
    min-height: 58px;
    padding: 10px 0;
 }
-.game-list .game-entry > svg {
+.game-list .game-entry > :is(svg, .application-icon) {
    flex-shrink: 0;
    color: var(--subtle);
 }
@@ -125,6 +125,23 @@
    color: var(--subtle);
 }
 
+.game-fold {
+   display: grid;
+   grid-template-rows: 0fr;
+   transition: grid-template-rows 240ms var(--ease);
+}
+.game-fold[data-open] {
+   grid-template-rows: 1fr;
+}
+.game-fold > .game-group {
+   min-height: 0;
+   overflow: hidden;
+   opacity: 0;
+   transition: opacity 180ms var(--ease);
+}
+.game-fold[data-open] > .game-group {
+   opacity: 1;
+}
 .game-group {
-   margin-top: 20px;
+   padding-top: 20px;
 }

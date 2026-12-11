@@ -1,4 +1,4 @@
-import { Gauge, Headphones, ListVideo, LoaderCircle, Maximize, Minimize, Pause, Play, SkipBack, SkipForward } from "lucide-react";
+import { Gauge, Headphones, ListVideo, Maximize, Minimize, Pause, Play, SkipBack, SkipForward } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { loudnessCurve } from "./loudness-curve";
 import { restartThreshold } from "./play-queue";
@@ -89,7 +89,10 @@ export function ViewerTransport({
       const media = video.current;
       if (!media || !visible || disabled) return;
       let frame = 0;
-      const update = () => setTime(seeker.pendingTime() ?? media.currentTime);
+      const update = () => {
+         // A swapped source reads 0 until its metadata loads, which would drag the playhead back and forth.
+         if (media.readyState >= HTMLMediaElement.HAVE_METADATA) setTime(seeker.pendingTime() ?? media.currentTime);
+      };
       const tick = () => {
          update();
          frame = requestAnimationFrame(tick);
@@ -335,7 +338,7 @@ export function ViewerTransport({
                   onChange={(values) => onTrack(values.map(Number))}
                   triggerContent={
                      <>
-                        {tracksPending ? <LoaderCircle size={14} className="spin" aria-label="Mixing tracks" /> : <Headphones size={14} />}
+                        <Headphones size={14} aria-busy={tracksPending || undefined} />
                         <b>{audioLabel}</b>
                      </>
                   }

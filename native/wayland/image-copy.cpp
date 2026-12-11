@@ -983,7 +983,7 @@ public:
       return session->window() ? "The window closed" : "The selected screen is unavailable";
     if (session->failed)
       return "The desktop refused the capture";
-    return session->valid ? "" : "Waiting for an image from the selected source";
+    return session->valid ? "" : "Waiting for video from the source";
   }
 
 private:

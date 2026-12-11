@@ -28,6 +28,7 @@ export function PresetNumberInput({
    const description = useFieldDescription();
    const [chosen, setChosen] = useState(false);
    const [focusField, setFocusField] = useState(false);
+   const [draft, setDraft] = useState<string | null>(null);
    const input = useRef<HTMLInputElement>(null);
    const custom = chosen || !presets.includes(value);
    useEffect(() => {
@@ -67,8 +68,13 @@ export function PresetNumberInput({
                      step={step}
                      aria-label={inputLabel}
                      aria-describedby={description}
-                     value={Number.isNaN(value) ? "" : value}
-                     onChange={(event) => onValueChange(event.currentTarget.valueAsNumber)}
+                     value={draft ?? value}
+                     onChange={(event) => {
+                        const next = event.currentTarget.valueAsNumber;
+                        setDraft(event.currentTarget.value);
+                        if (Number.isFinite(next) && next >= min && next <= max) onValueChange(next);
+                     }}
+                     onBlur={() => setDraft(null)}
                   />
                   <span aria-hidden="true">{unit}</span>
                </label>

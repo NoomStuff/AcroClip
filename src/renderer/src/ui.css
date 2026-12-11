@@ -96,6 +96,14 @@
    background: var(--danger-hover);
 }
 
+.button.danger {
+   color: var(--danger);
+}
+
+.button.danger:disabled {
+   color: var(--muted);
+}
+
 .button.wide {
    width: 100%;
 }

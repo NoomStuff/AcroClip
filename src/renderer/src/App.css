@@ -616,6 +616,18 @@
 .status-primary {
    min-width: 0;
    flex: 1;
+   animation: status-rise 240ms var(--ease) both;
+}
+@keyframes status-rise {
+   from {
+      opacity: 0;
+      transform: translateY(8px);
+   }
+}
+@keyframes status-fade {
+   from {
+      opacity: 0;
+   }
 }
 .status-summary {
    min-width: 0;
@@ -654,6 +666,9 @@
    }
 }
 @media (prefers-reduced-motion: reduce) {
+   .status-primary {
+      animation-name: status-fade;
+   }
    .buffer-ring-fill {
       transition: none;
    }
