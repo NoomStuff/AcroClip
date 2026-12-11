@@ -1,8 +1,6 @@
-/** How a grid child takes up space: a header spans its row, cards and placeholders share rows. */
 export type GridItemKind = "header" | "card" | "placeholder";
 
 export interface GridRow {
-   /** The row holds items `start` up to, not including, `end`. */
    start: number;
    end: number;
    header: boolean;
@@ -10,7 +8,6 @@ export interface GridRow {
    placeholders: boolean;
 }
 
-/** Row heights in pixels, margins included. The grid's first child has no space above it, so a header there is shorter. */
 export interface GridSizes {
    columns: number;
    gap: number;
@@ -20,7 +17,6 @@ export interface GridSizes {
    firstHeader: number;
 }
 
-/** Packs items into the rows CSS grid puts them in: a header alone, everything else `columns` to a row. */
 export function gridRows(kinds: readonly GridItemKind[], columns: number): GridRow[] {
    const rows: GridRow[] = [];
    const width = Math.max(1, Math.floor(columns));
@@ -47,18 +43,12 @@ function rowHeight(row: GridRow, index: number, sizes: GridSizes): number {
    return Math.max(row.cards ? sizes.card : 0, row.placeholders ? sizes.placeholder : 0);
 }
 
-/**
- * What the grid knows about row heights. Mounted rows report their real height, kept by what
- * they hold, so a row scrolled away keeps its place. Rows never mounted use the estimates.
- */
 export interface GridMeasure {
    sizes: GridSizes;
-   /** Estimates taken from a real row. Each is learned once per layout, so a window that moves can't move them again. */
    learned: ReadonlySet<keyof GridSizes>;
    heights: ReadonlyMap<string, number>;
 }
 
-/** Identifies a row by the items it holds. The grid's first row has no space above it, so it is told apart. */
 export function rowKey(row: GridRow, index: number, keyAt: (index: number) => string): string {
    const keys: string[] = index === 0 ? ["^"] : [];
    for (let item = row.start; item < row.end; item++) keys.push(keyAt(item));
@@ -67,15 +57,10 @@ export function rowKey(row: GridRow, index: number, keyAt: (index: number) => st
 
 function estimateFor(row: GridRow, index: number): keyof GridSizes | undefined {
    if (row.header) return index === 0 ? "firstHeader" : "header";
-   // Rows that mix cards and placeholders say nothing about either.
    if (row.cards !== row.placeholders) return row.cards ? "card" : "placeholder";
    return undefined;
 }
 
-/**
- * The measure with the heights the browser gave the mounted rows, `first` onwards. Returns the
- * same measure when nothing moved by more than half a pixel, which is when the layout has settled.
- */
 export function measuredRows(measure: GridMeasure, rows: readonly GridRow[], keys: readonly string[], first: number, heights: readonly number[]): GridMeasure {
    let sizes: GridSizes | undefined, learned: Set<keyof GridSizes> | undefined, known: Map<string, number> | undefined;
    heights.forEach((height, offset) => {
@@ -95,11 +80,7 @@ export function measuredRows(measure: GridMeasure, rows: readonly GridRow[], key
    return { sizes: sizes ?? measure.sizes, learned: learned ?? measure.learned, heights: known ?? measure.heights };
 }
 
-/**
- * Whether a row measured before now has another height. Scrolling never changes a row's own height,
- * so this means the layout changed under the same columns, as when the list's thumbnails zoom, and
- * every learned estimate is stale.
- */
+// Scrolling never changes a row's height, so a change here means the layout moved and learned estimates are stale.
 export function rowsResized(measure: GridMeasure, keys: readonly string[], first: number, heights: readonly number[]): boolean {
    return heights.some((height, offset) => {
       const key = keys[first + offset];
@@ -108,7 +89,6 @@ export function rowsResized(measure: GridMeasure, keys: readonly string[], first
    });
 }
 
-/** Where each row starts, with one more entry for where a row after the last would start. A row's known height wins over the estimate. */
 export function rowOffsets(rows: readonly GridRow[], sizes: GridSizes, known?: (index: number) => number | undefined): number[] {
    const offsets = new Array<number>(rows.length + 1);
    let top = 0;
@@ -120,11 +100,9 @@ export function rowOffsets(rows: readonly GridRow[], sizes: GridSizes, known?: (
    return offsets;
 }
 
-/** The rows that overlap `top` to `bottom`, as a start and an exclusive end. */
 export function rowsInView(offsets: readonly number[], top: number, bottom: number): { first: number; end: number } {
    const count = offsets.length - 1;
    if (count <= 0) return { first: 0, end: 0 };
-   // The last row starting at or before `position`.
    const rowAt = (position: number) => {
       let low = 0,
          high = count - 1;
@@ -139,16 +117,11 @@ export function rowsInView(offsets: readonly number[], top: number, bottom: numb
    return { first, end: Math.max(first + 1, rowAt(Math.max(0, bottom)) + 1) };
 }
 
-/** Where an item's slot starts, relative to the grid's top left corner. */
 export interface GridPlace {
    left: number;
    top: number;
 }
 
-/**
- * Looks up where each item's slot sits in one layout, mounted or not. `columns` holds where each
- * column starts. The lookup is built on first use, so a layout nobody asks about costs nothing.
- */
 export function gridPlaces(keyAt: (index: number) => string, rows: readonly GridRow[], offsets: readonly number[], columns: readonly number[]) {
    let places: Map<string, GridPlace> | undefined;
    return (key: string): GridPlace | undefined => {

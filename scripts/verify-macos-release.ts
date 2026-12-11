@@ -67,7 +67,6 @@ async function verifyMacPayload(project: string, app: string, expected: MacTreeE
       throw new Error("Actual Electron LGPL module differs from its official source proof.");
 }
 
-/** Rebuild from the archived commit, independently repackage, then compare every byte and link. */
 export async function verifyMacRelease(project: string, directory: string, sourceArchive: string, archive: string): Promise<string> {
    if (process.platform !== "darwin" || (process.arch !== "x64" && process.arch !== "arm64"))
       throw new Error("Verify the actual Apple Silicon application on macOS.");
@@ -101,7 +100,6 @@ export async function verifyMacRelease(project: string, directory: string, sourc
    const freshArchive = path.join(scratch, "git-source.tar");
    execFileSync("git", ["archive", "--format=tar", "--prefix=acroclip/", "-o", freshArchive, kit.appCommit], { cwd: project });
    if ((await hashFile(freshArchive)) !== kit.applicationSource.sha256) throw new Error("Archived application differs from the immutable Git commit.");
-   // The tar is now byte-identical to Git's own archive, before extracting it.
    const rebuilt = path.join(scratch, "rebuild");
    await mkdir(rebuilt);
    execFileSync("tar", ["-xf", freshArchive, "-C", rebuilt]);
@@ -131,8 +129,7 @@ export async function verifyMacRelease(project: string, directory: string, sourc
    await mkdir(diagnostics, { recursive: true });
    await writeFile(path.join(diagnostics, "independent-application-tree.json"), `${JSON.stringify(expected, null, 2)}\n`);
    await writeFile(path.join(diagnostics, "actual-application-tree.json"), `${JSON.stringify(actual, null, 2)}\n`);
-   // No signature fields, load commands, executable bytes or unknown files
-   // are exempted. A signing difference needs a separate captured proof.
+   // No exemptions: signing differences need a separately captured proof.
    compareMacTrees(expected, actual, "Complete independently packaged application");
    const version = (JSON.parse(await readFile(path.join(project, "package.json"), "utf8")) as { version: string }).version;
    const updater = await verifyMacUpdater(archive, version, scratch);

@@ -1,9 +1,6 @@
 import type { Preferences } from "./types";
 
-/**
- * Each action has a Banner choice and, when it makes a sound, a Sound choice.
- * Finding or losing a game or source can happen mid-game, so those never play one.
- */
+// Game and source find or lose events never play a sound, since they can happen mid-game.
 export const notificationActions = {
    startRecording: { banner: "notificationStartBanner", sound: "notificationStartSound", defaultBanner: true },
    stopRecording: { banner: "notificationStopBanner", sound: "notificationStopSound", defaultBanner: true },
@@ -26,7 +23,6 @@ export function notificationDelivery(preferences: NotificationPreferences, actio
    return { banner: action === "error" || preferences[keys.banner], sound: keys.sound ? preferences[keys.sound] : false };
 }
 
-/** Retire the global switches without resetting any unrelated preferences. */
 export function migrateNotificationPreferences(value: unknown): Record<string, unknown> {
    const stored: Record<string, unknown> = typeof value === "object" && value !== null && !Array.isArray(value) ? { ...value } : {};
    const legacyBanner = stored["notifications"] !== "off";

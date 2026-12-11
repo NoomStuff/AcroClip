@@ -3,19 +3,13 @@ import type { ReactNode, RefObject } from "react";
 import { gridPlaces, gridRows, measuredRows, rowKey, rowOffsets, rowsInView, rowsResized } from "./grid-window";
 import type { GridItemKind, GridMeasure, GridPlace, GridSizes } from "./grid-window";
 
-// Rows this far outside the viewport stay mounted, so scrolling and Tab always land on a real card.
+// Keep rows just outside the viewport mounted so Tab always lands on a real card.
 const overscan = 600;
-// Until the first rows are measured. One render later the real sizes replace these. Placeholders are laid
-// out like cards, so they share a height.
 const estimates: Record<"grid" | "list", GridSizes> = {
    grid: { columns: 3, gap: 18, card: 225, placeholder: 225, header: 23, firstHeader: 9 },
    list: { columns: 1, gap: 2, card: 93, placeholder: 93, header: 35, firstHeader: 21 },
 };
 
-/**
- * The library's grid, with only the rows near the viewport mounted. Spacers stand in for the
- * rest, so the scrollbar and every card's position match a grid that held them all.
- */
 export function LibraryGrid<Item>({
    grid,
    scroller,
@@ -36,9 +30,7 @@ export function LibraryGrid<Item>({
    kind: (item: Item) => GridItemKind;
    itemKey: (item: Item) => string;
    render: (item: Item) => ReactNode;
-   /** Runs a read against the layout as it is once any card animation has finished. */
    natural: <Result>(read: () => Result) => Result;
-   /** The mounted rows are laid out at their real sizes. Runs before paint, with where every item's slot sits. */
    onSettled: (place: (key: string) => GridPlace | undefined) => void;
 }) {
    // `layout` names the column tracks the heights were measured at. Other widths give other heights.
@@ -54,20 +46,16 @@ export function LibraryGrid<Item>({
    const end = Math.min(Math.max(range.end, first), rows.length);
    const before = offsets[first]! - sizes.gap;
    const after = offsets[rows.length]! - offsets[end]! - sizes.gap;
-   // Set when the ResizeObserver reports a change, and read by the next pass.
    const observedResize = useRef(false);
    const current = useRef({ items, itemKey, rows, keys, offsets, measure, sizes, view, first, end, before, natural, onSettled });
    current.current = { items, itemKey, rows, keys, offsets, measure, sizes, view, first, end, before, natural, onSettled };
-   /** Reads the grid's real layout and corrects the sizes or the window. Reports once neither needed correcting. */
    const update = useCallback(() => {
       const element = grid.current,
          viewport = scroller.current;
-      // A hidden page has no layout to read. Its last window stays as it was.
       if (!element || !viewport || !viewport.clientHeight) return;
       const { items, itemKey, rows, keys, offsets, measure, sizes, view, first, end, before, natural, onSettled } = current.current;
       const { layout, columns, gap, mounted } = natural(() => {
          const style = getComputedStyle(element);
-         // The browser's own row tracks: one per mounted row, after the spacer.
          const tracks = style.gridTemplateRows.split(" ").map(Number.parseFloat);
          const mounted = tracks.slice(before > 0 ? 1 : 0, (before > 0 ? 1 : 0) + end - first);
          const widths = style.gridTemplateColumns.split(" ").map(Number.parseFloat);
@@ -76,14 +64,10 @@ export function LibraryGrid<Item>({
             layout: widths.map((width) => Math.round(width * 2) / 2).join(" "),
             gap: Number.parseFloat(style.rowGap) || 0,
             mounted: mounted.every(Number.isFinite) ? mounted : [],
-            // Where each column starts.
             columns: widths.every(Number.isFinite) ? widths.map((_, index) => widths.slice(0, index).reduce((left, width) => left + width + columnGap, 0)) : [],
          };
       });
-      // New column widths, or rows the browser resized in place like a zoomed list, make every known
-      // height stale, so they start over from the estimates. Only a resize the observer reported counts:
-      // within one chain of passes, a row mounted mid-animation can differ from its neighbours, and
-      // starting over there would chase it without end.
+      // Only an observer-reported resize resets known heights. A row mounted mid-animation would otherwise chase its neighbours forever.
       const resized = observedResize.current;
       observedResize.current = false;
       const base: GridMeasure =
@@ -93,11 +77,9 @@ export function LibraryGrid<Item>({
       // Rows are packed by the measured column count, so a different count is placed again before its rows are read.
       const next = base.sizes.columns === sizes.columns ? measuredRows(base, rows, keys, first, mounted) : base;
       if (next !== measure) {
-         // The rows are placed again with these heights, and the pass after that render picks the window.
          setMeasured({ ...next, view, layout });
          return;
       }
-      // Where the viewport sits over the grid, which starts below the heading and breadcrumb.
       const top = viewport.getBoundingClientRect().top - element.getBoundingClientRect().top;
       const window = rowsInView(offsets, top - overscan, top + viewport.clientHeight + overscan);
       if (window.first === first && window.end === end) {
@@ -105,12 +87,10 @@ export function LibraryGrid<Item>({
          onSettled(gridPlaces((index) => itemKey(items[index]!), rows, offsets, columns));
          return;
       }
-      // The spacers keep every card in place while rows come and go. Scroll anchoring can't know that:
-      // it answers rows leaving above the viewport by scrolling, which asks for them back, without end.
+      // Spacers keep cards in place. Scroll anchoring would scroll to compensate for unmounted rows, which mounts them again.
       viewport.style.overflowAnchor = "none";
       setRange(window);
    }, [grid, scroller]);
-   // After every render, before paint: sizes can change with the view, the zoom or the window's width.
    useLayoutEffect(() => {
       if (visible) update();
    });

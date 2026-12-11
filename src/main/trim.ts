@@ -4,15 +4,7 @@ import { z } from "zod";
 import { ffmpegBase, runMedia } from "./media";
 import type { MediaOptions } from "./media";
 
-/**
- * Keeps one range of a clip, like AttaCut does for each of its clips. The frames between the
- * first keyframes inside the range are copied untouched. Only the moments before the first
- * keyframe and after the last usable one are encoded again, so the cut lands on the chosen
- * frame without re-encoding the whole clip. The result is checked frame by frame at every
- * join before anything is published.
- */
 const epsilon = 0.0001;
-/** How far past the probed length a trim's end can be and still mean the end. */
 const lengthSlack = 1;
 // Encoding a long stretch would turn a quick trim into a slow export during gameplay.
 export const maximumEncodedSeconds = 20;
@@ -46,7 +38,6 @@ export interface TrimSource {
    path: string;
    extension: string;
    duration: number;
-   // The container's first timestamp. Packet times are measured from it, like the player's clock.
    startOffset: number;
    streams: TrimStream[];
 }
@@ -60,7 +51,6 @@ interface TrimSpan {
    start: number;
    end: number;
    encode: boolean;
-   // Where reading starts so the decoder sees the keyframe the span depends on.
    readStart: number;
 }
 export type TrimPlan =
@@ -70,7 +60,6 @@ export type TrimPlan =
         end: number;
         spans: TrimSpan[];
         encodedSeconds: number;
-        // Frames compared against the source after export, copied and encoded separately.
         copiedChecks: number[];
         encodedChecks: number[];
         frameDuration: number;
@@ -163,7 +152,6 @@ const packetSchema = z.object({
       z.object({ pts_time: z.string().optional(), dts_time: z.string().optional(), duration_time: z.string().optional(), flags: z.string().optional() })
    ),
 });
-/** Video packet timestamps within 20 seconds of a time: enough to see the keyframes on either side of a cut. */
 export async function packetsAround(source: TrimSource, time: number, signal?: AbortSignal): Promise<PacketPoint[]> {
    const video = trimVideo(source);
    if (!video) return [];
@@ -201,7 +189,6 @@ export async function packetsAround(source: TrimSource, time: number, signal?: A
       .sort((a, b) => a.time - b.time);
 }
 
-/** The frame start nearest a time. A cut at the clip's end stays at the end. */
 export function nearestFrame(points: readonly PacketPoint[], time: number, duration: number): number {
    if (Math.abs(time - duration) < epsilon) return duration;
    let nearest: number | undefined;
@@ -214,7 +201,6 @@ const outputContainers = new Set([".mp4", ".mov", ".m4v", ".mkv", ".webm"]);
 const isMp4Container = (extension: string) => [".mp4", ".mov", ".m4v"].includes(extension);
 const losslessAudio = (codec: string) => ["flac", "alac", "wavpack", "truehd", "mlp"].includes(codec) || codec.startsWith("pcm_");
 
-/** Which parts of a range to copy and which to encode. Pure, so every rule is testable without media. */
 export function planTrim(
    source: TrimSource,
    requestedStart: number,
@@ -223,8 +209,7 @@ export function planTrim(
    endPackets: readonly PacketPoint[]
 ): TrimPlan {
    const unsupported = (reason: string): TrimPlan => ({ kind: "unsupported", reason });
-   // The player measures a clip's length its own way, so a handle left at its end can sit a little past
-   // where ffprobe ends it. That is still the end, not a range outside the clip.
+   // The player measures a clip's length its own way, so a handle a little past the end is still the end.
    const start = requestedStart < 0 && requestedStart > -lengthSlack ? 0 : requestedStart;
    const end = requestedEnd > source.duration && requestedEnd - source.duration <= lengthSlack ? source.duration : requestedEnd;
    if (start < 0 || end > source.duration + epsilon) return unsupported("The clip's length changed since it opened. Open it again, then trim.");
@@ -242,11 +227,9 @@ export function planTrim(
    const snappedStart = nearestFrame(startPackets, start, source.duration);
    const snappedEnd = nearestFrame(endPackets, end, source.duration);
    if (snappedEnd - snappedStart < 0.001) return unsupported("The part to keep is shorter than one frame. Move the handles further apart.");
-   // Copying starts at the first keyframe inside the range. Everything before it is encoded.
    const nextKey = startPackets.find((packet) => packet.key && packet.time >= snappedStart - epsilon)?.time;
    const copyStart = Math.max(snappedStart, nextKey ?? snappedEnd);
-   // Copying ends before the last keyframe the range reaches, minus any frames shown before it
-   // but decoded after it, which would lose their reference once the keyframe's group is cut.
+   // Stop copying before frames decoded after the last keyframe, since cutting that group would drop their reference.
    const previousKey = endPackets.filter((packet) => packet.key && packet.time <= snappedEnd + epsilon).at(-1);
    const dependent = previousKey
       ? endPackets.filter((packet) => packet.time < previousKey.time && packet.dts >= previousKey.dts).map((packet) => packet.time)
@@ -285,7 +268,6 @@ export function planTrim(
          readStart: Math.max(0, (points.filter((point) => point.key && point.time <= span.start + epsilon).at(-1)?.time ?? 0) - 1),
       })),
       encodedSeconds,
-      // The first and last two frames of every copied span, and both ends of every encoded one.
       copiedChecks: [
          ...new Set(
             spans
@@ -322,7 +304,6 @@ function colorArguments(video: TrimStream): string[] {
       if (value) args.push(flag, flag === "-colorspace" && value === "gbr" ? "rgb" : value);
    return args;
 }
-/** Boundary frames at visually lossless quality, with headers repeated so the copied stream can follow. */
 function encoderArguments(video: TrimStream): string[] {
    return [
       "-c:v",
@@ -333,7 +314,7 @@ function encoderArguments(video: TrimStream): string[] {
       "17",
       "-x264-params",
       "open-gop=0:repeat-headers=1",
-      // A trim is background work. Two threads leave the game and the recorder their share.
+      // Two threads leave the game and recorder their CPU share.
       "-threads",
       "2",
       "-pix_fmt",
@@ -352,7 +333,6 @@ const concatList = (paths: string[], durations: number[]) =>
 export interface TrimOptions extends Pick<MediaOptions, "signal"> {
    onProgress?: (fraction: number) => void;
 }
-/** Writes the kept range to `output` and verifies it there. `work` holds temporary segments. */
 export async function writeTrim(
    source: TrimSource,
    plan: Extract<TrimPlan, { kind: "cut" }>,
@@ -388,7 +368,6 @@ export async function writeTrim(
          `0:${video.index}`,
          "-an",
       ];
-      // Both kinds share the same epsilon at their bounds, so a frame on a boundary lands in exactly one span.
       if (span.encode)
          args.push(
             "-vf",
@@ -429,7 +408,6 @@ export async function writeTrim(
          plan.spans.map((span) => span.end - span.start)
       )
    );
-   // Audio is copied from the source, shifted so the kept range starts at zero.
    const audioPreroll = plan.spans[0]?.readStart ?? 0;
    const mp4 = isMp4Container(source.extension);
    const args = [
@@ -478,7 +456,6 @@ export async function writeTrim(
    await verifyFrames(source, result, plan, options.signal);
    options.onProgress?.(0.98);
 }
-/** Transport segments lose the pixel proportions. Restore them in the headers without encoding. */
 function aspectArguments(video: TrimStream): string[] {
    const match = /^(\d+):(\d+)$/.exec(video.sampleAspectRatio);
    if (!match || !["h264", "hevc"].includes(video.codec) || match[1] === "0" || (match[1] === "1" && match[2] === "1")) return [];
@@ -489,7 +466,6 @@ const audioPacketDuration = (stream: TrimStream) =>
    (stream.codec === "aac" ? 1024 : stream.codec === "mp3" ? 1152 : ["ac3", "eac3"].includes(stream.codec) ? 1536 : stream.codec === "opus" ? 960 : 2048) /
    (stream.sampleRate || 48000);
 
-/** The trimmed file has every track of the original, unchanged in format, and the chosen length. */
 async function verifyStructure(source: TrimSource, output: string, plan: Extract<TrimPlan, { kind: "cut" }>, signal?: AbortSignal): Promise<TrimSource> {
    const fail = (what: string): never => {
       throw new Error(`The trimmed clip ${what}. The original is safe.`);
@@ -532,10 +508,6 @@ async function verifyStructure(source: TrimSource, output: string, plan: Extract
    return result;
 }
 
-/**
- * Copied frames must decode exactly as they do in the original, and encoded frames must look
- * like the frames they replace. Nearby checks share one decode, so a cut never scans the clip.
- */
 async function verifyFrames(source: TrimSource, output: TrimSource, plan: Extract<TrimPlan, { kind: "cut" }>, signal?: AbortSignal): Promise<void> {
    const checks = [
       ...plan.copiedChecks.map((time) => ({ time, encoded: false })),
@@ -554,7 +526,9 @@ async function verifyFrames(source: TrimSource, output: TrimSource, plan: Extrac
 async function verifyFrameGroup(source: TrimSource, output: TrimSource, start: number, checks: { time: number; encoded: boolean }[], signal?: AbortSignal) {
    const failure = (encoded: boolean) =>
       new Error(
-         encoded ? "The trimmed clip didn't match the original at a cut. The original is safe." : "A frame changed while trimming. The original is safe."
+         encoded
+            ? "The trimmed clip didn't match the original at a cut. The original is safe."
+            : "A cut came out wrong, so the trim was dropped. The original is safe."
       );
    const args = ["-v", "error", "-copyts", "-filter_complex_threads", "1"];
    const input = (path: string, time: number) => {
@@ -563,7 +537,6 @@ async function verifyFrameGroup(source: TrimSource, output: TrimSource, start: n
    };
    input(source.path, checks[0]!.time + source.startOffset);
    input(output.path, checks[0]!.time - start + output.startOffset);
-   // Each branch decodes in its native format, then keeps one frame at the checked time.
    const graph = [
       `[0:V:0]format=pix_fmts=${trimVideo(source)!.pixelFormat},split=${checks.length}${checks.map((_, index) => `[s${index}]`).join("")}`,
       `[1:V:0]format=pix_fmts=${trimVideo(output)!.pixelFormat},split=${checks.length}${checks.map((_, index) => `[o${index}]`).join("")}`,
@@ -582,7 +555,6 @@ async function verifyFrameGroup(source: TrimSource, output: TrimSource, start: n
       frame(`s${index}`, check.time + source.startOffset, `a${index}`);
       frame(`o${index}`, check.time - start + output.startOffset, `b${index}`);
       if (check.encoded) {
-         // Only a frame at least this similar to the original passes, so a bad encode leaves its stream empty.
          graph.push(`[a${index}][b${index}]ssim,metadata=mode=select:key=lavfi.ssim.All:value=0.9:function=expr:expr='gte(VALUE1,VALUE2)'[q${index}]`);
          encoded.push(map(`q${index}`));
       } else pairs.push({ source: map(`a${index}`), output: map(`b${index}`) });

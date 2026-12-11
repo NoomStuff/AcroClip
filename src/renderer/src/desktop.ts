@@ -3,9 +3,7 @@ import type { DragEvent } from "react";
 import { clipDragType } from "./clip-drag";
 import type { ClipDrag } from "./clip-drag";
 
-// The context bridge copies every event once per preload listener, so a state
-// event carrying the whole library was cloned for each meter and page. One
-// bridge subscription fans out here instead.
+// The context bridge clones each event once per listener, so one bridge subscription fans out here.
 const listeners = new Set<(event: AppEvent) => void>();
 let bridged = false;
 function onEvent(listener: (event: AppEvent) => void): () => void {
@@ -30,7 +28,6 @@ function onEvent(listener: (event: AppEvent) => void): () => void {
 }
 export const api: DesktopAPI = { ...window.acroClip, onEvent };
 
-// Main sends levels about 30 times a second, and only while a meter is there to show them.
 let meters = 0;
 export function onAudioLevels(listener: (levels: AudioLevels) => void): () => void {
    const unsubscribe = onEvent((event) => {
@@ -42,7 +39,7 @@ export function onAudioLevels(listener: (levels: AudioLevels) => void): () => vo
       if (--meters === 0) api.showMeters(false);
    };
 }
-export type Run = (action: () => Promise<unknown>, options?: { feedback: "external" }) => Promise<boolean>;
+export type Run = (action: () => Promise<unknown>, options?: { feedback?: "external"; key?: string }) => Promise<boolean>;
 export function describeError(error: unknown): string {
    const message =
       typeof error === "string"

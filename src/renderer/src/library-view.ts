@@ -18,20 +18,17 @@ export const groupingOptions: readonly { value: LibraryGrouping; label: string; 
    { value: "folder", label: "Folder", icon: Folder },
    { value: "tag", label: "Tag", icon: Tag },
    { value: "watched", label: "Watched", icon: Eye },
-   // The same icon as Create shareable.
    { value: "shareable", label: "Has shareable", icon: Share2 },
 ];
 
 const directionLabel = (sort: LibrarySort): string => sortFields.find((field) => field.value === sort.field)!.directions[sort.reversed ? 1 : 0];
 
-/** The trigger only shows an icon, so its tooltip names both choices. */
 export function viewSummary(sort: LibrarySort, grouping: LibraryGrouping): string {
    const group = groupingOptions.find((option) => option.value === grouping)!;
    return grouping === "none" ? `Sort: ${directionLabel(sort)}` : `Sort: ${directionLabel(sort)}. Group: ${group.label}`;
 }
 
 const storage = { sort: "acroclip.library.sort", grouping: "acroclip.library.grouping", folded: "acroclip.library.folded" } as const;
-/** Folded groups, remembered per grouping like the sidebar's folded sections. */
 export function readFoldedGroups(): Partial<Record<LibraryGrouping, string[]>> {
    try {
       const value: unknown = JSON.parse(localStorage.getItem(storage.folded) ?? "{}");
@@ -48,9 +45,7 @@ export function readFoldedGroups(): Partial<Record<LibraryGrouping, string[]>> {
 export function storeFoldedGroups(folded: Partial<Record<LibraryGrouping, string[]>>): void {
    try {
       localStorage.setItem(storage.folded, JSON.stringify(folded));
-   } catch {
-      /* Folding still works without storage. */
-   }
+   } catch {}
 }
 export function readLibraryView(): { sort: LibrarySort; grouping: LibraryGrouping } {
    const read = (key: string): unknown => {
@@ -79,7 +74,5 @@ export function storeLibraryView(sort: LibrarySort, grouping: LibraryGrouping): 
    try {
       localStorage.setItem(storage.sort, JSON.stringify(sort));
       localStorage.setItem(storage.grouping, JSON.stringify(grouping));
-   } catch {
-      /* Sorting and grouping still work without storage. */
-   }
+   } catch {}
 }

@@ -4,9 +4,7 @@ if ($env:GITHUB_ACTIONS -ne 'true' -or $env:ACROCLIP_HOSTED_WINDOWS_FIXTURE -ne 
     throw 'This audio fixture may run only in a disposable GitHub-hosted Windows job'
 }
 if ($SecondOutput) {
-    # A second output, after the first fixture is in place, so a check can move the default
-    # between two real devices. VB-CABLE already adds a second render endpoint, its 16 channel
-    # input, so nothing else is installed. Windows lists it as disabled until the check enables it.
+    # The second output comes from VB-CABLE's second render endpoint, so nothing else is installed.
     if (-not $env:ACROCLIP_TEST_RENDER_ENDPOINT_ID) { throw 'Set up the first private output before the second' }
     $deadline = [DateTime]::UtcNow.AddSeconds(30)
     do {
@@ -36,7 +34,6 @@ if ($PlayTone) {
     exit
 }
 
-# Test infrastructure only. VB-CABLE is donationware from https://vb-audio.com/Cable/.
 # Download the unchanged package into the disposable runner, never the app payload.
 $fixture = Join-Path $env:RUNNER_TEMP ('acroclip-audio-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $fixture | Out-Null
@@ -70,8 +67,7 @@ do {
     $endpoints = @()
     try {
         $identity = [AudioFixtureEndpoint]::DefaultRenderIdentity()
-        # PnP calls this endpoint "Speakers"; its Core Audio friendly name is
-        # "CABLE Input". Match its actual identity instead of either label.
+        # Match the endpoint by identity: PnP calls it 'Speakers' while Core Audio calls it 'CABLE Input'.
         $endpoints = @(Get-CimInstance Win32_PnPEntity | Where-Object {
             $_.PNPDeviceID -eq "SWD\MMDEVAPI\$identity" -and $_.Name -like '*VB-Audio Virtual Cable*' -and $_.ConfigManagerErrorCode -eq 0
         })
@@ -84,8 +80,6 @@ $endpoints | Format-Table Status, Name, PNPDeviceID
 "ACROCLIP_TEST_RENDER_ENDPOINT_ID=$identity" | Out-File -LiteralPath $env:GITHUB_ENV -Append -Encoding utf8
 if ($EndpointOnly) { exit 0 }
 
-# One second of independent 997 Hz PCM. Keep it playing through the actual
-# Windows render endpoint throughout unpacked, portable and installed tests.
 $tone = Join-Path $fixture 'tone.wav'
 $writer = [IO.BinaryWriter]::new([IO.File]::Create($tone))
 try {

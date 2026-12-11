@@ -1,8 +1,6 @@
 import { useLayoutEffect, useRef } from "react";
 import type { RefObject } from "react";
 
-// Animate the existing content. Media elements keep their playback state. Tabs side by side slide
-// along "x", pages from a vertical list along "y".
 export function useDirectionalContent(
    root: RefObject<HTMLElement | null>,
    value: string,

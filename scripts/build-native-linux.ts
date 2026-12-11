@@ -61,7 +61,6 @@ for (const name of modules) {
       await cp(data, path.join(runtime, "data/obs-plugins", name), { recursive: true, filter: (file) => path.basename(file) !== ".gitkeep" });
 }
 await cp("/usr/share/obs/libobs", path.join(runtime, "data/libobs"), { recursive: true });
-/** The sonames ldd resolves for a file, transitively, with the files they resolve to. */
 const resolved = (file: string) => {
    const result = run("ldd", [file]);
    if (result.includes("not found")) throw new Error(`Missing ELF dependency for ${file}\n${result}`);
@@ -91,7 +90,6 @@ for (const [soname, file] of closure) {
    });
 }
 staged.set("libobs-opengl.so", { class: "bundled", directory: "lib" });
-// Every shipped ELF object, so the manifest knows each version tag any of them needs.
 const elfFiles = [
    "acroclip-recorder",
    ...helpers.map(({ name }) => name),

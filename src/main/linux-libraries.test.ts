@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseElfVersions } from "./linux-libraries";
 
-/** A minimal ELF64 shared object with only the sections the version reader looks at. */
 function elfObject(options: { soname?: string; defines?: string[]; needs?: Record<string, string[]>; elfClass?: number }): Buffer {
    const strings = ["", options.soname ?? "libexample.so.1", ...(options.defines ?? []), ...Object.entries(options.needs ?? {}).flat(2)];
    const offsets = new Map<string, number>();

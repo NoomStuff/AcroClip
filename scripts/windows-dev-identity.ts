@@ -4,12 +4,10 @@ import { cp, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-/** Brand a private runtime copy so development never relabels the shared Electron binary. */
 export async function windowsDevExecutable(root: string): Promise<string | undefined> {
    if (process.platform !== "win32") return undefined;
    const require = createRequire(import.meta.url);
-   // Load builder's resource editor without pulling its unrelated packaging declarations
-   // into the app's strict typecheck. Keep this adapter in sync with the pinned builder.
+   // Typed locally so builder's packaging types stay out of the strict typecheck.
    const { editWindowsResources } = require("app-builder-lib/out/util/resEdit.js") as {
       editWindowsResources(options: {
          file: string;
@@ -23,7 +21,6 @@ export async function windowsDevExecutable(root: string): Promise<string | undef
    const iconPath = join(root, "build", "icon.ico");
    const pkg = JSON.parse(await readFile(join(root, "package.json"), "utf8")) as { version: string; author: string };
    const signature = createHash("sha256")
-      // The branding steps themselves. A change here builds a fresh copy at a new path.
       .update("brand-before-rename")
       .update(original)
       .update(await readFile(original))
@@ -36,8 +33,7 @@ export async function windowsDevExecutable(root: string): Promise<string | undef
    if (!existsSync(receipt)) {
       await mkdir(folder, { recursive: true });
       await cp(dirname(original), folder, { recursive: true });
-      // Brand before the rename: Explorer caches an executable's icon by path, so AcroClip.exe
-      // must never exist without its icon, or the taskbar keeps a blank one.
+      // Brand before renaming: Explorer caches icons by path, so the exe must never exist unbranded.
       await editWindowsResources({
          file: join(folder, "electron.exe"),
          iconPath,

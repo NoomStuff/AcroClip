@@ -3,7 +3,7 @@ import { shareableTargetAllowed } from "../shared/shareable-target";
 import { applicationId, applicationLabel, normalizeApplicationLabel } from "./application-identity";
 import { isPackagedApp, registerWindowsIdentity, windowsAppId } from "./identity";
 import { app, BrowserWindow, dialog, globalShortcut, ipcMain, nativeImage, protocol, shell, Tray, session, systemPreferences, screen } from "electron";
-import { mkdirSync, realpathSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { portalTokenStore } from "./portal-token";
 import { HyprlandShortcuts } from "./hyprland-shortcuts";
 import { PortalShortcuts } from "./portal-shortcuts";
@@ -46,7 +46,7 @@ import type { PreferenceCapture } from "./preferences";
 import { CollectionService, withinRoot } from "./collection";
 import { isValidShortcut, recordingDestination, recordingSourceLabel, samePath } from "./safety";
 import { functionKeyNames, x11Reachable } from "./x11-shortcuts";
-import { bindingFor, globalShortcutProblem, shortcutRegistry, shortcutConflict } from "../shared/shortcuts";
+import { bindingFor, clipLengthLabel, globalShortcutProblem, shortcutRegistry, shortcutConflict } from "../shared/shortcuts";
 import type { ShortcutAction } from "../shared/shortcuts";
 import { CaptureClosed, CaptureTimeout, Recorder } from "./recorder";
 import { CaptureSources } from "./capture-sources";
@@ -97,38 +97,30 @@ import { SaveChain } from "./save-chain";
 import type { ChainSettled } from "./save-chain";
 import type { MergeOutcome } from "./collection";
 import { saveOutcomeNotice, savingNotice } from "../shared/save-outcome";
+import { clipArgument } from "../shared/clip-lengths";
 import type { SaveOutcome } from "../shared/save-outcome";
 import { ActivityTracker } from "./activity";
 import { libraryWorkers, shareableThreads } from "./library-work";
 import { desktopGame, DesktopGameWatch, presenceDesktopGame } from "./desktop-game";
 import { copyFileToClipboard } from "./clipboard-file";
 
-// CORS lets the renderer read back images it asks for with crossOrigin, such as hover strips it
-// compares with their thumbnail. Requests without it, like playback, are unchanged.
 protocol.registerSchemesAsPrivileged([
    { scheme: "acroclip-media", privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } },
 ]);
-// The player switches and mixes a clip's audio tracks in place, instead of preparing a copy per selection.
 app.commandLine.appendSwitch("enable-blink-features", "AudioVideoTracks");
-// Wayland has no global key grabs. Desktops offer shortcuts through the portal instead. Hyprland's
-// portal needs a hand-written bind per shortcut, so AcroClip adds Hyprland binds itself (see below).
+// Wayland has no global key grabs, so Hyprland binds are written per shortcut.
 const portalDesktop = process.platform === "linux" && !!process.env["WAYLAND_DISPLAY"] && !process.env["HYPRLAND_INSTANCE_SIGNATURE"];
 const here = dirname(fileURLToPath(import.meta.url));
 const testProfile = process.env["ACROCLIP_PROFILE"];
 if (testProfile) app.setPath("userData", resolve(testProfile));
-/**
- * A test run that shares the person's screen and speakers, like the agent app on Windows. Capture,
- * its preview and source thumbnails would show that screen, and feedback sounds would play aloud.
- */
 const sharedDesktop = process.env["ACROCLIP_TEST"] === "1" && process.env["ACROCLIP_SHARED_DESKTOP"] === "1";
 app.setName("AcroClip");
 const appStartedAt = Date.now();
 const diagnostics = new Diagnostics({ directory: join(app.getPath("userData"), "logs"), version: app.getVersion() });
-// Observes without replacing Electron's own handling, which shows the error and may exit.
+// Observe errors without replacing Electron's handler, which shows the dialog and may exit.
 process.on("uncaughtExceptionMonitor", (error, origin) =>
    diagnostics.crashed(`${origin}: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`)
 );
-// Electron only warns about these in the main process; keep them in the log instead.
 process.on("unhandledRejection", (reason) =>
    log(`unhandled rejection: ${reason instanceof Error ? (reason.stack ?? reason.message) : String(reason)}`, "error")
 );
@@ -147,11 +139,8 @@ let collectionReady: Promise<void> = Promise.resolve();
 let startingCapture: Promise<void> | null = null;
 let previewSourceId: string | null = null;
 let previewOwner: string | null = null;
-/** The preview comes from the recorder's own frames, not a second screen share. */
 let previewFromRecorder = false;
-/** The window hasn't handled the last preview frame. Newer ones are dropped, so a stalled window can't pile them up. */
 let previewFramePending = false;
-/** The recorder renders preview frames only while the Capture page shows them. */
 function syncRecorderPreview(): void {
    const source = captureSources.cached.find((item) => item.id === previewSourceId);
    recorder.setPreview(
@@ -167,14 +156,10 @@ function currentPreferenceCapture(): PreferenceCapture {
       busy: recorder.status.pendingSaves > 0 || collections.pendingJobs.length > 0,
    };
 }
-/** Edited settings that wait until capture allows them, by key. */
 let pendingPreferences: Partial<Preferences> = {};
 let applyingPendingPreferences = false;
-/** Set once IPC is registered. Applies waiting settings when capture allows them. */
 let applyPendingPreferences = () => {};
-// Level meters only exist on the Capture page, which says when it shows them.
 let metersShown = false;
-/** Chromium reports a fully covered window as hidden even though Electron still calls it visible. */
 let pageHidden = false;
 let meterLevels: { capture: number; microphone: number; additional: Record<string, number> } = { capture: 0, microphone: 0, additional: {} };
 let meterFlush: ReturnType<typeof setTimeout> | null = null;
@@ -206,7 +191,6 @@ const applicationArtwork = (sources: CaptureSource[]): ApplicationArtwork[] =>
 function assertFolderChangesAllowed(): void {
    if (recorder.status.pendingSaves) throw new Error("Wait for clips to finish saving before changing folders.");
 }
-// When each export started running, so stats can report how long encoding took.
 const jobStarts = new Map<string, number>();
 const collections = new CollectionService({
    applications: () => applicationArtwork(captureSources.cached),
@@ -222,7 +206,6 @@ const collections = new CollectionService({
    },
    onChange: () => emitState(),
    onJob: (job) => {
-      // A shareable asked for in the library answers there; one made after a hotkey save needs the banner.
       if (job.state === "failed") notice(job.message, true, "info", collections.automaticJob(job.id) ? "background" : "action");
       if (job.state === "running" && !jobStarts.has(job.id)) jobStarts.set(job.id, Date.now());
       if (["complete", "failed", "cancelled"].includes(job.state)) {
@@ -248,11 +231,9 @@ const collections = new CollectionService({
 const stats = new StatsLog({
    root: () => collections.root,
    directory: (root) => collections.statsDirectory(root),
-   // Preferences load after the services exist; nothing records before then.
    enabled: () => (preferences as Preferences | undefined) !== undefined,
    onError: (message) => log(message),
 });
-/** The clip a collection file belongs to, and whether it is the clip itself or a shareable. */
 function fileOwner(path: string): { clipId: string; file: "clip" | "shareable" } | undefined {
    for (const clip of collections.clips) {
       if (samePath(clip.path, path)) return { clipId: clip.id, file: "clip" };
@@ -263,7 +244,6 @@ function fileOwner(path: string): { clipId: string; file: "clip" | "shareable" }
 function action(name: StatsAction, clipId?: string) {
    stats.record({ type: "action", action: name, ...(clipId ? { clipId } : {}) });
 }
-// Capabilities need the recorder running, so a report uses the last answer instead of starting it.
 let knownCapabilities: RecordingCapabilities | null = null;
 async function recordingCapabilities(): Promise<RecordingCapabilities> {
    knownCapabilities = await recorder.capabilities();
@@ -279,7 +259,6 @@ function systemDescription(): string {
       ...(process.env["XDG_CURRENT_DESKTOP"] ? { desktop: process.env["XDG_CURRENT_DESKTOP"] } : {}),
    });
 }
-/** Where exports land without asking. Tests keep them inside their profile. */
 function exportDirectory(): string {
    if (process.env["ACROCLIP_TEST"] === "1") return join(app.getPath("userData"), "exports");
    try {
@@ -375,7 +354,6 @@ async function writeLogArchive(destination: string) {
    ];
    await writeFile(destination, createZip(entries));
 }
-// The capture session in progress, recorded as one event when it ends.
 let captureSession: {
    startedAt: number;
    sourceKind?: "screen" | "app";
@@ -384,12 +362,10 @@ let captureSession: {
    source?: string;
    screen?: string;
 } | null = null;
-/** Saves requested in the capture session so far, which numbers each clip within it. */
 let sessionSaves = 0;
 // The screen a captured window sat on when last asked. Windows move rarely, so this is asked once a minute.
 let windowScreen: { sourceId: string; screen: string | undefined; at: number } | null = null;
 let locatingWindow = false;
-/** The monitor a screen source shows, or the one a window's center is on. With a single monitor, it's that one. */
 function screenAt(monitor: GameCandidate["monitor"]): string | undefined {
    const screens = captureSources.cached.filter((source) => source.kind === "screen");
    if (screens.length === 1) return screens[0]!.name;
@@ -416,7 +392,6 @@ function footageScreen(footage: ReturnType<typeof bufferedCaptureSource>): strin
    }
    return known?.screen;
 }
-/** The monitor selected for capture, or the primary one: the guess for captures that didn't record theirs. */
 function currentScreen(): string | undefined {
    const screens = captureSources.cached.filter((source) => source.kind === "screen");
    const selected = preferences.sourceKind === "screen" ? screens.find((source) => source.id === preferences.sourceId) : undefined;
@@ -443,17 +418,15 @@ function endCaptureSession(ended: "stopped" | "error" | "exit" | "collection") {
    captureSession = null;
    stats.record({ type: "capture", startedAt, seconds: Math.max(0, (Date.now() - startedAt) / 1000), ...rest, ended });
 }
-// Capture transitions explain most "it stopped recording" reports, so each one reaches the log.
 let loggedCapture = "";
 function logCaptureState(current: RecorderState) {
    const source = current.sourceKind ? ` ${current.sourceKind}${current.sourceName ? ` "${current.sourceName}"` : ""}` : "";
-   const audio = [current.audioWarning, ...Object.entries(current.audioIssues ?? {}).map(([id, issue]) => `${id}: ${issue}`)].filter(Boolean).join("; ");
+   const audio = [current.audioWarning, ...Object.values(current.audioIssues ?? {})].filter(Boolean).join("; ");
    const line = `${current.state}${source}${current.message ? `: ${current.message}` : ""}${audio ? ` (audio: ${audio})` : ""}`;
    if (line === loggedCapture) return;
    loggedCapture = line;
    log(`capture: ${line}`, current.state === "error" ? "error" : "info");
 }
-// When the window last came on screen, recorded as one stretch when it leaves.
 let windowShownSince: number | null = null;
 function trackWindow(visible: boolean) {
    if (visible) windowShownSince ??= Date.now();
@@ -475,11 +448,9 @@ const activity = new ActivityTracker((background) => {
 function libraryWork(): number {
    return libraryWorkers({ capturing: captureActive(), background: activity.background, processors: availableParallelism() });
 }
-/** Outside changes reach the library while it can be seen. In the background they wait until focus returns. */
 function libraryInView(): boolean {
    return windowShown() && !activity.background;
 }
-/** UI tests drive an unfocused window, so they keep it active unless a test covers the background itself. */
 function updateActivity(): void {
    if (process.env["ACROCLIP_TEST"] === "1" && process.env["ACROCLIP_TEST_ACTIVITY"] !== "1") return;
    activity.update({ visible: windowShown(), focused: !!mainWindow?.isFocused(), fullscreen: recorder.status.foregroundFullscreen === true });
@@ -489,9 +460,7 @@ const updates = new Updates(
    (message) => log(message)
 );
 const feedback = new Feedback(helperPath("acroclip-notifier"), (message) => log(message), iconPath());
-/** The last place capture showed, so a banner just after it stops lands where the capture's banners were. */
 let lastBannerTarget: { target: BannerTarget; at: number } | null = null;
-/** A clip that merged into the one before it keeps its path but not its ID. */
 function bannerClip(open: Extract<BannerOpen, { clip: string }>): Clip | undefined {
    return (
       collections.clips.find((item) => item.id === open.clip) ?? (open.path ? collections.clips.find((item) => samePath(item.path, open.path!)) : undefined)
@@ -529,7 +498,6 @@ function captureBannerTarget(): BannerTarget | undefined {
    const [kind, handle = ""] = id.split(":");
    if (kind === "window" && /^\d+$/.test(handle)) return { window: handle };
    if (kind !== "screen" || !handle) return undefined;
-   // Wayland screens are named by their connector, such as "DP-1", rather than a number.
    if (process.platform === "linux" && !/^\d+$/.test(handle)) return { output: handle };
    const source = captureSources.cached.find((item) => item.id === id);
    if (process.platform === "darwin") return source?.displayId ? { display: source.displayId } : undefined;
@@ -546,16 +514,13 @@ const recordingStatus: Record<RecordingNoticeKind, NonNullable<FeedbackDetails["
    "recording-stopped": "stopped",
    "critical-error": "error",
 };
-/** A clip or source thumbnail fills the banner tile. Without one, the application icon sits inside it. */
 function bannerArtwork(thumbnail: string | undefined, icon: string | undefined): FeedbackDetails {
    return thumbnail ? { artwork: thumbnail } : { artwork: icon ?? "", artworkIcon: true };
 }
-/** Finding a game or application shows its own icon. Without one, it falls back to the capture graphic. */
 function capturedArtwork(kind: RecordingNoticeKind): FeedbackDetails {
    const icon = kind === "game-found" || kind === "recording-resumed" ? lastRecordingArtwork?.application.icon : undefined;
    return icon ? { artwork: icon, artworkIcon: true } : { recordingStatus: recordingStatus[kind] };
 }
-/** Linux capture follows the chosen window's process. Only an application AcroClip can name is found again after that exits. */
 function chosenApplicationClosed(): boolean {
    if (process.platform !== "linux" || preferences.sourceKind !== "app" || preferences.sourceApplicationId) return false;
    const pid = captureSources.processOf(preferences.sourceId);
@@ -569,8 +534,7 @@ function chosenApplicationClosed(): boolean {
 }
 const recordingNotices = new RecordingNotices(
    (entry) => {
-      // A new attempt retires the previous capture error waiting in the status bar.
-      if (entry.kind === "recording-starting") send({ type: "notice-clear", key: "capture" });
+      if (["recording-starting", "recording-started", "recording-resumed", "game-found"].includes(entry.kind)) send({ type: "notice-clear", key: "capture" });
       notice(
          entry.message,
          entry.error,
@@ -584,7 +548,6 @@ const recordingNotices = new RecordingNotices(
    chosenApplicationClosed
 );
 
-// The status bar shows low storage as a condition, so the app side stays quiet here.
 const storage = new StorageMonitor({
    onChange: () => emitState(),
    onWarning: (message, detail) => notice(message, false, "info", "native", { tone: "warning", detail }),
@@ -608,7 +571,6 @@ const recorder = new Recorder({
    },
    onAudioLevels: (levels) => {
       if (!metersShown || !windowShown()) return;
-      // Every source reports about 30 times a second. They share one event per frame.
       meterLevels.capture = levels.capture * 100;
       meterLevels.microphone = levels.microphone * 100;
       for (const [id, level] of Object.entries(levels.additional ?? {})) meterLevels.additional[id] = level * 100;
@@ -655,7 +617,6 @@ const recorder = new Recorder({
       trackCaptureSession(current);
       recordingNotices.state(current, closingRequested);
       updateStorageActivity();
-      // A save the recorder rejected or dropped never lands.
       const saving = savingClips.filter((item) => !item.path || recorder.pendingSavePaths.some((pending) => samePath(pending, item.path!)));
       if (saving.length !== savingClips.length) {
          savingClips = saving;
@@ -663,7 +624,6 @@ const recorder = new Recorder({
       }
       applyPendingPreferences();
       updatePresence();
-      // The helper reports every second. Only a change reaches the window.
       const event = windowShown() ? stateChanges.recorder(recorderState()) : undefined;
       if (event) send(event);
       updateTray();
@@ -696,7 +656,6 @@ const recorder = new Recorder({
          `save: ready after ${request ? Date.now() - request[1].requestedAt : "?"} ms, ${clip.duration.toFixed(1)} s ending ${capture.secondsSinceCapture.toFixed(2)} s before the request, ${clip.width}x${clip.height}, ${clip.tracks.length} audio tracks, ${Math.round(clip.size / 1024)} KiB${capture.previousFootage ? ", from previous footage" : ""}`
       );
       const previous = saveChain.previous;
-      // An extension is recorded once its merge settles, but as of when the clip landed.
       const landedAt = Date.now();
       const record = (outcome: "saved" | "extended", into?: string) =>
          stats.record(
@@ -716,10 +675,9 @@ const recorder = new Recorder({
          );
       const candidate = mergeCandidate(previous, footage, {
          mode: preferences.overlapClips,
-         clipSeconds: preferences.clipSeconds,
+         clipSeconds: request?.[1].seconds ?? preferences.clipSeconds,
          previousUntouched: !!previous && collections.untouched(previous.clipId),
       });
-      // The merge keeps the newer clip's path, so its name and thumbnail describe either outcome.
       const banner: FeedbackDetails = {
          detail: basename(path),
          open: { clip: clip.id, path },
@@ -783,9 +741,10 @@ function recorderState(): RecorderState {
    const current = recorder.status;
    const exposed: RecorderState = startingCapture && current.state === "stopped" ? { ...current, state: "starting", message: "Starting capture" } : current;
    const startingDetail = recordingNotices.startingDetail;
-   return startingDetail === undefined ? exposed : { ...exposed, startingDetail };
+   const restarting = recordingNotices.restartKind ?? (resumingCapture && exposed.state === "stopped" ? "capture" : undefined);
+   return { ...exposed, ...(startingDetail === undefined ? {} : { startingDetail }), ...(restarting ? { restarting } : {}) };
 }
-/** Requested clips that haven't landed. Each goes when its clip registers or its save fails. */
+let resumingCapture = false;
 let savingClips: SavingClip[] = [];
 function setSaving(id: string, patch: Partial<SavingClip> | null) {
    savingClips = patch ? savingClips.map((item) => (item.id === id ? { ...item, ...patch } : item)) : savingClips.filter((item) => item.id !== id);
@@ -826,7 +785,6 @@ function emitState() {
    updateStorageActivity();
    applyPendingPreferences();
    libraryRefresh.update(collections.root, libraryInView());
-   // Do not advance the baseline while the renderer cannot receive updates.
    if (!windowShown()) return;
    const event = stateChanges.event(state());
    if (event) send(event);
@@ -854,16 +812,13 @@ function feedbackThumbnail(url: string): string {
       return "";
    }
 }
-/** Diagnostics never throw into the caller: a full disk must not break capture. */
 function log(message: string, level: LogLevel = "info") {
    diagnostics.log(message, level);
 }
 let visibleNotificationAction: NotificationAction | null = null;
-/** Capture and save errors each keep one chip, replaced by the next error and cleared once that part works again. */
 function criticalFailure(title: string, detail: string, key: "capture" | "save" = "capture"): void {
    notice(title, true, "critical-error", "background", { key, ...(detail ? { detail } : {}) }, { errorTitle: title, recordingStatus: "error" });
 }
-/** `surface` only applies to refusals like "already running". Capture and save failures always reach the banner. */
 function captureActionError(error: unknown, surface: NoticeSurface = "background"): void {
    const message = errorMessage(error);
    const save = error instanceof SaveFailure;
@@ -915,22 +870,15 @@ function refreshNotificationVisibility(): void {
    }
 }
 let lastRecordingArtwork: RecordingArtwork | undefined;
-/** Test runs never touch the Discord status of whoever runs them. */
 const presence = new DiscordPresence({
    clientId: process.env["ACROCLIP_TEST"] === "1" ? "" : DISCORD_CLIENT_ID,
    pid: process.pid,
    paths: () => discordIpcPaths(process.platform, process.env),
    log: (message, level) => log(`discord: ${message}`, level),
 });
-/** The game a desktop capture's Discord status names, which outlasts a moment behind another window. */
 let desktopGamePlayed: ApplicationArtwork | undefined;
 const presenceSession = new PresenceSession();
-/** The last name the status gave each captured window, for while it's missing from the window list. */
 let presenceLabel = { sourceId: "", name: "" };
-/**
- * What the status calls a captured app: the game's name, or the short name its window shows, as in
- * the source list. The executable's name reads "electron" or "Steam Client WebHelper" instead.
- */
 function presenceAppName(footageId: string | undefined): string | undefined {
    const sourceId = footageId?.split(":")[1];
    if (!sourceId) return undefined;
@@ -942,7 +890,6 @@ function presenceAppName(footageId: string | undefined): string | undefined {
 function countRecordingClip() {
    if (presenceSession.countClip()) updatePresence();
 }
-/** The game is the captured app, or the recognized game filling a captured screen. */
 function updatePresence() {
    if (!preferences) return;
    const recording = recorder.status.state === "recording";
@@ -959,10 +906,9 @@ function updatePresence() {
    const named: PresenceGame | undefined = name ? { name, ...(art ? { icon: discordGameIcon(art.id, art.icon) } : {}) } : undefined;
    presence.set(presenceActivity({ level: preferences.discordPresence, ...presenceSession.update(recorder.status.state, named, Date.now()) }));
 }
-// Saves waiting for the recorder, by destination, and the last clip a new save may merge into.
 const savesRequested = new Map<
    string,
-   { requestedAt: number; session: string; trigger: SaveTrigger; capture: { mode?: SourceKind; screen?: string; sessionClip?: number } }
+   { requestedAt: number; session: string; trigger: SaveTrigger; seconds: number; capture: { mode?: SourceKind; screen?: string; sessionClip?: number } }
 >();
 const saveChain = new SaveChain(async (olderId, newerId) => {
    const sharesCancelled = await collections.cancelAutomaticShareables(olderId);
@@ -970,12 +916,10 @@ const saveChain = new SaveChain(async (olderId, newerId) => {
    emitState();
    return { ...outcome, sharesCancelled };
 });
-/** A merge reports after its save was announced. Its correction shows on the save banner without a second chime. */
 function reportSave(outcome: SaveOutcome, details: FeedbackDetails = {}) {
    const correction = outcome.kind === "kept-both" || outcome.kind === "extended-previous-kept";
    if (!correction) send({ type: "notice-clear", key: "save" });
    const { message, detail } = saveOutcomeNotice(outcome);
-   // Keeping both corrects a banner that said "extended". It also waits in the app, in case the banner went by unseen.
    const keptBoth = outcome.kind === "kept-both";
    notice(
       message,
@@ -989,7 +933,6 @@ function reportSave(outcome: SaveOutcome, details: FeedbackDetails = {}) {
       details
    );
 }
-/** Every merge outcome reaches the log, so a log tells a finished merge from one that never ran. */
 function reportMerge(result: ChainSettled<MergeOutcome & { sharesCancelled: boolean }>, older: string, newer: string) {
    const took = `${(result.milliseconds / 1000).toFixed(1)} s`;
    const { outcome } = result;
@@ -1011,7 +954,6 @@ function autoShare(clipId: string) {
    if (!clip || !preferences.autoShare || !shareableTargetAllowed(clip.size, preferences.shareSizeMB)) return;
    void collections.createShareable(clip.id, preferences.shareSizeMB, true).catch((e) => notice(errorMessage(e), true));
 }
-/** Only the launch itself may stay in the tray. A window made later was asked for. */
 let firstWindow = true;
 let visibilityChanged = (): void => undefined;
 function createWindow() {
@@ -1045,7 +987,6 @@ function createWindow() {
       });
    }
    if (process.platform === "win32") {
-      // Taskbar relaunches go through the launcher, so they show the splash too.
       mainWindow.setAppDetails({
          appId: windowsAppId(),
          // In development the executable is Electron's own, so the taskbar would show its icon instead of ours.
@@ -1059,7 +1000,6 @@ function createWindow() {
       const stayInTray = firstWindow && preferences.startInTray && preferences.setupComplete && launchedAtLogin();
       firstWindow = false;
       if (!stayInTray) mainWindow?.show();
-      // The launcher's native splash gives way to the app's own startup screen.
       releaseSplash();
    });
    // In-app navigation uses pushState, and did-start-loading fires for those too.
@@ -1086,7 +1026,6 @@ function createWindow() {
          void recorder.monitorAudio(null).catch(() => undefined);
          void recorder.listenAudio(null).catch(() => undefined);
       }
-      // The background flag lands before the window counts as visible, so an unfocused return stays paused.
       if (visible) emitState();
       send({ type: "visibility", visible });
    };
@@ -1114,7 +1053,6 @@ function createWindow() {
    });
    mainWindow.webContents.on("did-start-navigation", (navigation) => {
       if (navigation.isMainFrame) {
-         // In-app history updates keep the current renderer and its playback request.
          if (!navigation.isSameDocument) playbackRequest?.controller.abort();
          suspendShortcuts(false);
          void recorder.listenAudio(null).catch(() => undefined);
@@ -1151,9 +1089,12 @@ function showWindowCapturing(window: BrowserWindow) {
    else if (process.platform !== "darwin") window.setIcon(appIcon(iconsCapturing ? "icon-recording.png" : "icon.png"));
 }
 function updateTray() {
-   // The recorder reports here about once a second while capturing, which keeps the last target fresh for the stop banner.
    noteBannerTarget();
-   showTrayStatus?.(recorder.status, !!startingCapture);
+   showTrayStatus?.(
+      recorder.status,
+      !!startingCapture,
+      preferences.extraClips.map((clip) => clip.seconds)
+   );
 }
 async function ensureMicrophoneAccess(value: Preferences): Promise<void> {
    if (process.platform === "darwin" && needsMicrophonePermission(value) && systemPreferences.getMediaAccessStatus("microphone") !== "granted") {
@@ -1161,20 +1102,13 @@ async function ensureMicrophoneAccess(value: Preferences): Promise<void> {
          throw new Error("Allow microphone access in System Settings, or mute microphone sources.");
    }
 }
-/** Keeps an app source's application with it, so the same app's next window still matches. */
 function withSourceApplication(next: Preferences): Preferences {
    if (next.sourceKind !== "app" || !next.sourceId) return next;
    if (next.sourceId === preferences.sourceId && next.sourceApplicationId) return next;
    const source = captureSources.cached.find((item) => item.id === next.sourceId);
-   // A window AcroClip can't name gets no application, rather than the previous choice's.
    if (!source?.applicationId) return { ...next, sourceApplicationId: "", sourceApplicationName: "" };
    return { ...next, sourceApplicationId: source.applicationId, sourceApplicationName: source.applicationName ?? source.name };
 }
-/**
- * After capture found an app source's window, saves that window and its application. A choice
- * saved before AcroClip kept the application learns it here, and the Capture page keeps showing
- * the choice as selected after the app restarted.
- */
 function rememberSourceApplication(available: CaptureSource[]): void {
    if (preferences.sourceKind !== "app") return;
    const source = captureSourceFor(available, preferences);
@@ -1190,8 +1124,7 @@ function rememberSourceApplication(available: CaptureSource[]): void {
    recorder.updatePreferences(written);
    emitState();
 }
-/** `quiet` is for starts AcroClip makes itself, like capturing on launch. Only failures speak up. */
-async function startRecording(options: { quiet?: boolean } = {}) {
+async function startRecording(options: { quiet?: boolean; restart?: boolean } = {}) {
    if (sharedDesktop) throw new Error("Capture is off in this test run, because it would record the screen of the person at the computer.");
    if (!preferences.setupComplete) throw new Error("Finish setup before capturing.");
    if (closingRequested) throw new Error("AcroClip is preparing to exit. Keep the app open to capture.");
@@ -1202,6 +1135,7 @@ async function startRecording(options: { quiet?: boolean } = {}) {
       appKnown: preferences.sourceKind !== "app" || !!preferences.sourceApplicationId,
       mode: preferences.sourceKind,
       quiet: options.quiet === true,
+      restart: options.restart === true,
    });
    startingCapture = (async () => {
       await preferenceWrites.catch(() => undefined);
@@ -1224,16 +1158,16 @@ async function startRecording(options: { quiet?: boolean } = {}) {
       updateTray();
    }
 }
-/** A source the user picks mid-capture is a move, not a find or a loss, so notices start over from it. */
 async function switchCaptureSource(value: Preferences, sources: CaptureSource[]) {
    recordingNotices.switching(value.sourceKind);
+   emitState();
    try {
       await recorder.switchSource(value, sources);
    } finally {
       recordingNotices.switched();
+      emitState();
    }
 }
-/** A restart for a settings change stops without telling the user, and starts again quietly. */
 async function stopRecording(options: { restart?: boolean } = {}) {
    if (!startingCapture && !["starting", "recording", "waiting"].includes(recorder.status.state)) return;
    recordingNotices.stoppingRequested(options.restart === true);
@@ -1245,10 +1179,6 @@ async function stopRecording(options: { restart?: boolean } = {}) {
       throw error;
    }
 }
-/**
- * The recognized game filling the captured screen, if any, and every recognized game open at all.
- * A slow or failed lookup finds none, and a clip just saves as Desktop.
- */
 async function desktopCaptureGames(screenId: string | undefined): Promise<{ inFront: ApplicationArtwork | undefined; open: ApplicationArtwork[] }> {
    try {
       const candidates = await Promise.race([
@@ -1274,11 +1204,9 @@ async function desktopCaptureGames(screenId: string | undefined): Promise<{ inFr
    }
 }
 const desktopCaptureGame = async (screenId: string | undefined) => (await desktopCaptureGames(screenId)).inFront;
-/** Long enough to cover the longest merged clip. */
 const desktopWatch = new DesktopGameWatch<ApplicationArtwork>(11 * 60_000);
 let desktopWatchSource = "";
 let desktopWatching = false;
-/** Starts a fresh watch whenever the capture or the screen changes, so another session's games never leak in. */
 function desktopWatchFor(footage: ReturnType<typeof bufferedCaptureSource>): boolean {
    const source = capturing() && footage.kind === "screen" ? `${recorder.status.startedAt}:${footage.id ?? ""}` : "";
    if (source !== desktopWatchSource) {
@@ -1297,7 +1225,6 @@ async function watchDesktopGame(): Promise<void> {
          const watched = desktopWatchSource;
          const games = await desktopCaptureGames(footage.id);
          desktopWatch.record(Date.now(), games.inFront);
-         // A capture that changed during the lookup starts over without this sample.
          if (watched !== desktopWatchSource) return;
          desktopGamePlayed = presenceDesktopGame(games.inFront, desktopGamePlayed, games.open);
          updatePresence();
@@ -1306,10 +1233,10 @@ async function watchDesktopGame(): Promise<void> {
       desktopWatching = false;
    }
 }
-async function saveClip(trigger: SaveTrigger) {
+async function saveClip(trigger: SaveTrigger, requested?: number) {
+   const seconds = Math.min(requested ?? preferences.clipSeconds, preferences.clipSeconds);
    const requestedAt = Date.now();
    if (closingRequested) throw new Error("AcroClip is preparing to exit. Keep the app open to save another clip.");
-   // Saving while nothing is recording does nothing, by design. That is not an error.
    if (!capturing()) {
       log(`save: ignored from ${trigger} because capture is off`);
       return;
@@ -1325,17 +1252,11 @@ async function saveClip(trigger: SaveTrigger) {
       const shownGame = footage.kind === "screen" ? desktopCaptureGame(footage.id) : Promise.resolve(undefined);
       await collections.finishFileChanges();
       lastRecordingArtwork = recordingArtwork(footage, captureSources.cached, lastRecordingArtwork);
-      // A desktop clip is credited to the recognized game that filled most of it, or sat in front when it
-      // was saved. It files under that game, but the clip and its name stay Desktop: that is how it was captured.
       const watched = desktopWatchFor(footage);
       const application =
          lastRecordingArtwork?.application ??
          (watched
-            ? desktopWatch.pick(
-                 footageWindow(requestedAt, 0, Math.min(preferences.clipSeconds, recorder.status.availableSeconds)).start,
-                 requestedAt,
-                 await shownGame
-              )
+            ? desktopWatch.pick(footageWindow(requestedAt, 0, Math.min(seconds, recorder.status.availableSeconds)).start, requestedAt, await shownGame)
             : await shownGame);
       const captureLabel = normalizeApplicationLabel(
          footage.name || (preferences.sourceKind === "auto" ? "Game" : recordingSourceLabel(preferences, captureSources.cached))
@@ -1355,42 +1276,39 @@ async function saveClip(trigger: SaveTrigger) {
       void storage.check(collections.root);
       const status = recorder.status;
       const session = status.startedAt ? `${status.startedAt}:${status.bufferedSourceId || status.sourceId || ""}` : "";
-      // A save the recorder rejects never reports back here. One it no longer waits for is over.
       for (const path of savesRequested.keys()) if (!recorder.pendingSavePaths.some((pending) => samePath(pending, path))) savesRequested.delete(path);
       // Numbered as requested, so a save that fails still uses up its number and the next stays honest about order.
       const sessionClip = captureSession ? ++sessionSaves : undefined;
       const screen = footageScreen(footage);
       const capture = { mode: preferences.sourceKind, ...(screen ? { screen } : {}), ...(sessionClip ? { sessionClip } : {}) };
-      savesRequested.set(destination, { requestedAt, session, trigger, capture });
-      // Saves wait for file changes such as a merge's last step, and each second of waiting is one the clip's start loses.
+      savesRequested.set(destination, { requestedAt, session, trigger, seconds, capture });
+      // Saves wait for file changes, since each second of waiting is lost from the clip's start.
       const waited = Date.now() - requestedAt;
       log(
-         `save: requested by ${trigger}, ${preferences.clipSeconds} s, ${status.availableSeconds.toFixed(1)} s available from ${footage.kind ?? "unknown"}${waited > 500 ? `, ${waited} ms after the shortcut` : ""}`
+         `save: requested by ${trigger}, ${seconds} s, ${status.availableSeconds.toFixed(1)} s available from ${footage.kind ?? "unknown"}${waited > 500 ? `, ${waited} ms after the shortcut` : ""}`
       );
       try {
-         await recorder.save(destination, requestedAt, application, { mode: capture.mode, ...(screen ? { screen } : {}), trigger });
+         await recorder.save(destination, requestedAt, application, seconds, { mode: capture.mode, ...(screen ? { screen } : {}), trigger });
       } catch (error) {
          savesRequested.delete(destination);
          throw error;
       }
       // Only now does the recorder list it, which is what keeps it from being pruned.
       setSaving(saving, { path: destination });
-      // The status bar shows saves in progress, so this only reaches the desktop banner. A save that
-      // will extend the last clip says so up front. Behind another pending save, the outcome isn't known yet.
       const extending =
          savesRequested.size === 1
             ? mergeCandidate(
                  saveChain.previous,
-                 { clipId: "", session, ...footageWindow(requestedAt, 0, Math.min(preferences.clipSeconds, status.availableSeconds)) },
+                 { clipId: "", session, ...footageWindow(requestedAt, 0, Math.min(seconds, status.availableSeconds)) },
                  {
                     mode: preferences.overlapClips,
-                    clipSeconds: preferences.clipSeconds,
+                    clipSeconds: seconds,
                     previousUntouched: !!saveChain.previous && collections.untouched(saveChain.previous.clipId),
                  }
               )
             : { merge: false as const };
       notice(
-         savingNotice(extending.merge ? extending.seconds : undefined),
+         savingNotice(extending.merge ? extending.seconds : undefined, seconds === preferences.clipSeconds ? undefined : seconds),
          false,
          "saving",
          "native",
@@ -1403,7 +1321,6 @@ async function saveClip(trigger: SaveTrigger) {
       throw new SaveFailure(errorMessage(error), { cause: error });
    }
 }
-/** Login items pass this, so starting with the computer can stay in the tray without hiding launches people make themselves. */
 const startupArgument = "--startup";
 const launchedAtLogin = () => process.argv.includes(startupArgument) || (process.platform === "darwin" && app.getLoginItemSettings().wasOpenedAtLogin);
 async function applyStartup(enabled: boolean) {
@@ -1415,23 +1332,19 @@ async function applyStartup(enabled: boolean) {
       const autostart = linuxAutostart(process.env, (unit) => systemctl("is-active", "--quiet", unit));
       if (enabled && autostart === "none") log("startup: this session starts no login items, so AcroClip can't start with it", "warn");
       await linuxStartup(enabled, xdgDirectory(process.env["XDG_CONFIG_HOME"], join(app.getPath("home"), ".config")), executable, args, autostart);
-      // The user manager reads units again at the next login anyway. This makes a change count now.
       spawn("systemctl", ["--user", "daemon-reload"], { stdio: "ignore" }).on("error", () => undefined);
    } else app.setLoginItemSettings({ openAtLogin: enabled, path: executable, args });
 }
 interface ExitOptions {
-   /** The user asked to restart into an update: only destructive choices may still prompt. */
    update?: boolean;
    progress?: (message: string) => void;
 }
-/** Closing feels instant: a window with nothing left to finish hides at once, otherwise it fades to a spinner. */
 let restoreExitFade = () => {};
 function exitFeedback(work: boolean) {
    if (!mainWindow || mainWindow.isDestroyed()) return;
    if (work) void fadeForExit(mainWindow).then((restore) => (restoreExitFade = restore));
    else mainWindow.hide();
 }
-/** Names what exiting would interrupt, such as "1 clip is still saving and 2 shareables are still being made". */
 function unfinishedWork(saves: number, shareables: number): string {
    const parts = [
       saves ? `${saves} clip${saves === 1 ? " is" : "s are"} still saving` : "",
@@ -1456,12 +1369,10 @@ async function prepareExit(options: ExitOptions = {}): Promise<boolean> {
       phase("settled files");
       const saves = recorder.status.pendingSaves;
       if (update && !collections.pendingJobs.length) {
-         // Restarting into an update is already the user's answer to "exit?". Clip
-         // saves finish first, so no requested moment is lost to the installer.
+         // Clip saves finish before the installer restarts, so no requested moment is lost.
          if (saves) options.progress?.(`Finishing ${saves === 1 ? "clip save" : `${saves} clip saves`}`);
          exitFeedback(saves > 0);
          await recorder.close();
-         // A save that landed meanwhile may extend the previous clip.
          await saveChain.idle();
          phase("closed the recorder");
       } else if (saves || collections.pendingJobs.length) {
@@ -1532,15 +1443,12 @@ async function prepareExit(options: ExitOptions = {}): Promise<boolean> {
    }
 }
 async function prepareUpdateExit(progress: (message: string) => void): Promise<boolean> {
-   // The window goes away at once so the click feels immediate. Shareables still
-   // ask first, because finishing or cancelling them is the user's decision.
    if (!collections.pendingJobs.length) mainWindow?.hide();
    if (!(await prepareExit({ update: true, progress }))) {
       restoreExitFade();
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.show();
       return false;
    }
-   // The update splash takes the window's place while the installer runs.
    mainWindow?.hide();
    // before-quit must not run the exit flow again while the installer waits for this process.
    quitting = true;
@@ -1558,7 +1466,6 @@ function recoverUpdateExit() {
 function clearBrowserCache() {
    return Promise.all([session.defaultSession.clearCache(), session.defaultSession.clearCodeCaches({})]);
 }
-/** Runs once the app is ready to quit: capture is closed and nothing else writes these files. */
 async function factoryReset(parts: readonly ResetPart[]) {
    const root = collections.root;
    const steps: Record<ResetPart, () => Promise<unknown>> = {
@@ -1570,12 +1477,10 @@ async function factoryReset(parts: readonly ResetPart[]) {
       layout: () => session.defaultSession.clearStorageData({ storages: ["localstorage"] }),
       settings: async () => {
          if (preferences.startWithOS) await applyStartup(false);
-         // Without a file, the next launch starts from the defaults and runs setup.
          for (const path of [preferencePath, `${preferencePath}.bak`]) await rm(path, { force: true });
       },
       logs: () => diagnostics.clear(),
    };
-   // Logs go last, so a failure in another step is cleared with them rather than left behind.
    for (const part of [...parts.filter((part) => part !== "logs"), ...parts.filter((part) => part === "logs")]) {
       try {
          await steps[part]();
@@ -1617,7 +1522,6 @@ function trustedPath(path: unknown): string {
    if (!withinRoot(collections.root, actual)) throw new Error("This file moved outside the collection.");
    return actual;
 }
-/** Channels that work before the collection finishes opening. */
 const collectionIndependent = new Set([
    "state",
    "sources",
@@ -1645,14 +1549,13 @@ const collectionIndependent = new Set([
    "audio-devices",
    "games",
    "game-catalog",
-   // A bug report must work when the collection is what's broken.
+   "game-icons",
    "diagnostics-error",
    "logs-export",
    "bug-report",
    "history-clear",
    "factory-reset",
 ]);
-/** Changes refused once exiting has begun. */
 const changesWhileExiting = new Set([
    "preferences",
    "preferences-autosave",
@@ -1668,9 +1571,6 @@ const changesWhileExiting = new Set([
    "folder-delete",
    "clip-move",
 ]);
-// Playback and preview report errors locally and discard obsolete requests.
-// A global notice would outlive a source or file switch. Hover strips and view
-// history run in the background, so their failures only reach the log.
 const locallyReported = new Set([
    "playback",
    "cancel-playback",
@@ -1693,10 +1593,8 @@ function handle(channel: string, fn: (...args: unknown[]) => unknown) {
          if (closingRequested && changesWhileExiting.has(channel)) throw new Error("AcroClip is preparing to exit. Keep the app open to make changes.");
          return await fn(...args);
       } catch (e) {
-         // Capture errors reach the banner even from a click, and the renderer leaves them to main.
          if (channel === "record-start" || channel === "record-stop" || channel === "record-save") captureActionError(e, "action");
          else if (locallyReported.has(channel)) {
-            // A request cut short by AcroClip closing capture itself, to exit or update, is not a problem.
             if (!(e instanceof CaptureClosed)) log(`${channel}: ${errorMessage(e)}`, "warn");
          } else notice(errorMessage(e), true, "info", "action");
          throw e;
@@ -1711,7 +1609,6 @@ const portalShortcuts =
            asking: () => notice("Your desktop is asking about AcroClip's shortcuts. Allow them to save clips from any window.", false, "info", "action"),
            refused: (labels) => {
               log(`shortcuts: the desktop set no key for ${labels.join(", ")}`, "warn");
-              // Desktops remember a cleared key, so a missing start and stop key is a choice. Without this one, saving needs the window.
               if (labels.includes(shortcutLabel("saveClip"))) notice("Save clip has no key. Set one in your desktop's shortcut settings.", true);
            },
            missing: (labels) => {
@@ -1746,8 +1643,15 @@ app.on("will-quit", () => {
    hyprlandShortcuts?.close();
    portalShortcuts?.close();
 });
-const installedShortcuts = new Map<ShortcutAction, string>();
-function globalAction(id: ShortcutAction): void {
+// Extra clip lengths share one desktop label, so changing a length doesn't ask the desktop about the key again.
+type GlobalBinding = ShortcutAction | `clipLength:${number}`;
+const installedShortcuts = new Map<GlobalBinding, string>();
+function globalAction(id: GlobalBinding): void {
+   if (id.startsWith("clipLength:")) {
+      const length = preferences.extraClips[Number(id.slice("clipLength:".length))];
+      if (length) void saveClip("shortcut", length.seconds).catch(captureActionError);
+      return;
+   }
    const active = capturing();
    const operation =
       id === "saveClip"
@@ -1759,7 +1663,16 @@ function globalAction(id: ShortcutAction): void {
              : startRecording();
    void operation.catch(captureActionError);
 }
-const shortcutLabel = (id: ShortcutAction) => shortcutRegistry.find((item) => item.id === id)!.label;
+const shortcutLabel = (id: GlobalBinding) =>
+   id.startsWith("clipLength:") ? "Save clip (other length)" : shortcutRegistry.find((item) => item.id === id)!.label;
+function globalBindings(value: Preferences): Map<GlobalBinding, string> {
+   return new Map<GlobalBinding, string>(
+      [
+         ...shortcutRegistry.filter((item) => item.scope === "global").map((item) => [item.id, bindingFor(value, item.id)] as const),
+         ...value.extraClips.map((length, index) => [`clipLength:${index}`, length.shortcut] as const),
+      ].filter(([, key]) => key)
+   );
+}
 function suspendShortcuts(enabled: boolean): void {
    if (hotkeysSuspended === enabled) return;
    hotkeysSuspended = enabled;
@@ -1769,21 +1682,10 @@ function suspendShortcuts(enabled: boolean): void {
          notice(`${shortcutLabel(id)} shortcut is unavailable. Choose another in Settings.`, true, "info", "action");
    }
 }
-/**
- * Registers the global shortcuts for `next`. At startup (`current` null) one that can't register is reported.
- * Later, only a changed binding that can't register is refused. One that was already taken keeps failing quietly
- * instead of blocking unrelated settings, and is tried again on each save.
- */
 function installShortcuts(next: Preferences, current: Preferences | null): () => void {
-   // The desktop asks the user to allow the shortcuts. Before setup its window would open behind
-   // AcroClip's, asking about shortcuts the user hasn't picked yet.
+   // Desktop shortcut prompts would open behind AcroClip's window before setup.
    if (portalShortcuts && !next.setupComplete) return () => {};
-   const desired = new Map(
-      shortcutRegistry
-         .filter((item) => item.scope === "global")
-         .map((item) => [item.id, bindingFor(next, item.id)] as const)
-         .filter(([, key]) => key)
-   );
+   const desired = globalBindings(next);
    if (JSON.stringify([...desired]) === JSON.stringify([...installedShortcuts])) return () => {};
    const previous = new Map(installedShortcuts);
    const clear = () => {
@@ -1798,7 +1700,7 @@ function installShortcuts(next: Preferences, current: Preferences | null): () =>
    for (const [id, key] of desired) {
       if (globalKeys.register(key, () => globalAction(id), shortcutLabel(id))) installedShortcuts.set(id, key);
       else if (!current) notice(`${shortcutLabel(id)} shortcut is unavailable. Choose another in Settings.`, true);
-      else if (bindingFor(current, id) !== key) {
+      else if (globalBindings(current).get(id) !== key) {
          restore();
          throw new Error(`${shortcutLabel(id)} shortcut isn't available. Choose another key combination.`);
       }
@@ -1827,6 +1729,11 @@ function registerIPC() {
       );
    });
    handle("game-catalog", () => recorder.gameCatalog());
+   handle("game-icons", async (value) => {
+      const executables = z.array(z.string().max(1000)).max(500).parse(value);
+      const icons = await Promise.all(executables.map((executable) => captureSources.applicationIcon({ executable, pid: 0 }).catch(() => undefined)));
+      return Object.fromEntries(executables.flatMap((executable, index) => (icons[index] ? [[executable, icons[index]]] : [])));
+   });
    handle("preview-source", async (id, token) => {
       const owner = z.string().max(100).optional().parse(token);
       const requested = z.string().max(200).nullable().parse(id);
@@ -1837,7 +1744,7 @@ function registerIPC() {
          syncRecorderPreview();
          return;
       }
-      // Wayland sessions show the recorder's own frames. A second screen share would open another picker.
+      // On Wayland a second screen share would open another portal picker.
       const capabilities = process.platform === "linux" ? await recorder.capabilities() : null;
       const fromRecorder = !!capabilities?.captureBackend;
       if (fromRecorder && !capabilities?.nativePreview) throw new Error("Live preview is unavailable in this Wayland session.");
@@ -1868,11 +1775,6 @@ function registerIPC() {
       const picked = await dialog.showOpenDialog({ properties: ["openDirectory", "createDirectory"], defaultPath: preferences.collection });
       return picked.canceled ? null : (picked.filePaths[0] ?? null);
    });
-   /**
-    * Settings save as they change. What capture keeps from applying now waits in main, and the rest
-    * saves, so one held change never blocks every other one. Held changes apply by themselves once
-    * capture allows them, even after Settings closes.
-    */
    async function autosavePreferences(value: unknown, keys: Array<keyof Preferences>): Promise<AutosaveResult> {
       let deferred: Array<keyof Preferences> = [];
       const result = await applyPreferences(
@@ -1881,7 +1783,6 @@ function registerIPC() {
             const merge = (applied: Array<keyof Preferences>) => synchronizeLegacyAudio(preferences, mergePreferenceChanges(preferences, value, applied));
             const split = splitHeldPreferences(preferences, merge, keys, capture);
             deferred = split.deferred;
-            // A newer save of a held key replaces the waiting value. One that applies clears it.
             const pending: Partial<Preferences> = { ...pendingPreferences };
             for (const key of keys) {
                if (deferred.includes(key)) Object.assign(pending, { [key]: incoming[key] });
@@ -1900,7 +1801,6 @@ function registerIPC() {
       if (!keys.length || applyingPendingPreferences || startingCapture) return;
       const value = { ...preferences, ...pendingPreferences };
       const merge = (applied: Array<keyof Preferences>) => synchronizeLegacyAudio(preferences, mergePreferenceChanges(preferences, value, applied));
-      // Most recorder reports change nothing for these keys. Only a change that can apply starts a save.
       if (!splitHeldPreferences(preferences, merge, keys, currentPreferenceCapture()).applied.length) return;
       applyingPendingPreferences = true;
       void autosavePreferences(value, keys)
@@ -1908,7 +1808,6 @@ function registerIPC() {
             if (!deferred.length) log(`preferences: applied ${keys.join(", ")} once capture allowed them`);
          })
          .catch((error: unknown) => {
-            // A held value that no longer fits is dropped, so it can't fail again every second.
             pendingPreferences = {};
             emitState();
             notice(`Couldn't apply settings changed during capture. ${errorMessage(error)}`, true, "info", "action");
@@ -1917,20 +1816,15 @@ function registerIPC() {
             applyingPendingPreferences = false;
          });
    };
-   /**
-    * Every settings change goes through here, one at a time, and rolls back as a whole. A change
-    * that needs capture restarted is refused unless the caller says the user agreed to the restart.
-    */
    function applyPreferences(build: (capture: PreferenceCapture) => Preferences, options: { restartCapture?: boolean } = {}): Promise<AppState> {
-      // Set once capture stopped for this change, so it starts again whether the change applied or rolled back.
       let resume = false;
       const operation = preferenceWrites
          .catch(() => undefined)
          .then(async () => {
+            // A change made while capture starts applies to the started capture, by switching or restarting it.
+            await startingCapture?.catch(() => undefined);
             const capture = currentPreferenceCapture();
             const next = withSourceApplication(build(capture));
-            if (capture.starting && JSON.stringify(next) !== JSON.stringify(preferences))
-               throw new Error("Capture is starting. Wait before applying settings.");
             if (!next.collection.trim()) throw new Error("Choose a collection folder.");
             if (next.shortcut && !isValidShortcut(next.shortcut))
                throw new Error("That key combination isn't supported. Try a letter, number or function key.");
@@ -1943,8 +1837,13 @@ function registerIPC() {
             for (const item of shortcutRegistry) {
                const key = bindingFor(next, item.id);
                if (key && !isValidShortcut(key)) throw new Error(`Choose a valid shortcut for ${item.label}.`);
-               // Only a changed binding is refused, so one saved before this rule never blocks other settings.
                const problem = item.scope === "global" && key !== bindingFor(preferences, item.id) ? globalShortcutProblem(key) : null;
+               if (problem) throw new Error(problem);
+            }
+            for (const length of next.extraClips) {
+               if (length.seconds > next.clipSeconds) throw new Error("Other clip lengths can't be longer than the main one.");
+               if (length.shortcut && !isValidShortcut(length.shortcut)) throw new Error(`Choose a valid shortcut for ${clipLengthLabel(length.seconds)}.`);
+               const problem = preferences.extraClips.some((saved) => saved.shortcut === length.shortcut) ? null : globalShortcutProblem(length.shortcut);
                if (problem) throw new Error(problem);
             }
             const rollbackShortcuts = installShortcuts(next, preferences);
@@ -1961,11 +1860,11 @@ function registerIPC() {
                   log(
                      `preferences: restarting capture to apply ${(Object.keys(next) as Array<keyof Preferences>).filter((key) => JSON.stringify(next[key]) !== JSON.stringify(preferences[key])).join(", ")}`
                   );
+                  resumingCapture = true;
                   await stopRecording({ restart: true });
                   resume = true;
                }
                if (openCollection) {
-                  // Events belong to the collection they happened in.
                   endCaptureSession("collection");
                   trackWindow(false);
                   await stats.flush();
@@ -1996,7 +1895,6 @@ function registerIPC() {
             const changed = (Object.keys(next) as Array<keyof Preferences>).filter((key) => JSON.stringify(next[key]) !== JSON.stringify(preferences[key]));
             preferences = next;
             if (changed.includes("systemPicker")) {
-               // The recorder decides how to capture when it starts. Capture is off, or this change would still be waiting.
                await recorder.close();
                captureSources.invalidate();
             }
@@ -2004,6 +1902,7 @@ function registerIPC() {
             if (changed.length) stats.record({ type: "settings", keys: changed.slice(0, 80) });
             recorder.updatePreferences(next);
             updatePresence();
+            if (changed.includes("extraClips")) updateTray();
             emitState();
             return state();
          });
@@ -2011,7 +1910,8 @@ function registerIPC() {
       void operation
          .catch(() => undefined)
          .then(() => {
-            if (resume) void startRecording({ quiet: true }).catch(() => undefined);
+            resumingCapture = false;
+            if (resume) void startRecording({ quiet: true, restart: true }).catch(() => undefined);
          });
       return operation;
    }
@@ -2021,7 +1921,6 @@ function registerIPC() {
       })
    );
    handle("preferences-autosave", (value, changedKeys) => autosavePreferences(value, preferenceKeysSchema.parse(changedKeys)));
-   // Applies live like any other change, so nothing needs a restart.
    handle("preferences-reset", (value) => {
       const parts = preferenceResetSchema.parse(value);
       return applyPreferences(() => {
@@ -2039,7 +1938,7 @@ function registerIPC() {
       return chosen;
    });
    handle("record-stop", () => stopRecording());
-   handle("record-save", () => saveClip("app"));
+   handle("record-save", (seconds) => saveClip("app", z.number().int().min(5).max(1800).optional().parse(seconds)));
    handle("share", (id, target) => {
       const clipId = idSchema.parse(id);
       const targetMB = target === undefined ? preferences.shareSizeMB : z.number().min(1).max(2000).parse(target);
@@ -2065,20 +1964,22 @@ function registerIPC() {
       action("folder-rename");
       return renamed;
    });
-   // Refuse before asking, so a pending save never leads to a confirmation that cannot apply.
    handle("folder-move", async (path, destination) => {
       assertFolderChangesAllowed();
       const selected = folderPathSchema.parse(path);
       const target = folderPathSchema.parse(destination);
       const contents = await collections.inspectFolder(selected);
-      const result = await dialog.showMessageBox({
-         type: "question",
-         message: `Move "${selected.split(/[\\/]/).at(-1)}" to "${target || "Collection"}"?`,
-         detail: `${contents.clips} ${contents.clips === 1 ? "clip" : "clips"}, ${contents.otherFiles} other ${contents.otherFiles === 1 ? "file" : "files"}, ${contents.folders} ${contents.folders === 1 ? "subfolder" : "subfolders"}. All contents will move.`,
-         buttons: ["Cancel", "Move folder"],
-         defaultId: 1,
-         cancelId: 0,
-      });
+      const empty = !contents.clips && !contents.otherFiles && !contents.folders;
+      const result = empty
+         ? { response: 1 }
+         : await dialog.showMessageBox({
+              type: "question",
+              message: `Move "${selected.split(/[\\/]/).at(-1)}" to "${target || "Collection"}"?`,
+              detail: `${contents.clips} ${contents.clips === 1 ? "clip" : "clips"}, ${contents.otherFiles} other ${contents.otherFiles === 1 ? "file" : "files"}, ${contents.folders} ${contents.folders === 1 ? "subfolder" : "subfolders"}. All contents will move.`,
+              buttons: ["Cancel", "Move folder"],
+              defaultId: 1,
+              cancelId: 0,
+           });
       if (result.response !== 1) return null;
       const moved = await collections.moveFolder(selected, target, contents.fingerprint);
       action("folder-move");
@@ -2094,14 +1995,17 @@ function registerIPC() {
       assertFolderChangesAllowed();
       const selected = folderPathSchema.parse(path);
       const contents = await collections.inspectFolder(selected);
-      const result = await dialog.showMessageBox({
-         type: "warning",
-         message: `Move "${selected.split(/[\\/]/).at(-1)}" and all its contents to the trash?`,
-         detail: `${contents.clips} ${contents.clips === 1 ? "clip" : "clips"}, ${contents.otherFiles} other ${contents.otherFiles === 1 ? "file" : "files"}, ${contents.folders} ${contents.folders === 1 ? "subfolder" : "subfolders"}.`,
-         buttons: ["Cancel", "Move to trash"],
-         defaultId: 0,
-         cancelId: 0,
-      });
+      const empty = !contents.clips && !contents.otherFiles && !contents.folders;
+      const result = empty
+         ? { response: 1 }
+         : await dialog.showMessageBox({
+              type: "warning",
+              message: `Move "${selected.split(/[\\/]/).at(-1)}" and all its contents to the trash?`,
+              detail: `${contents.clips} ${contents.clips === 1 ? "clip" : "clips"}, ${contents.otherFiles} other ${contents.otherFiles === 1 ? "file" : "files"}, ${contents.folders} ${contents.folders === 1 ? "subfolder" : "subfolders"}.`,
+              buttons: ["Cancel", "Move to trash"],
+              defaultId: 0,
+              cancelId: 0,
+           });
       if (result.response !== 1) return false;
       await collections.trashFolder(selected, contents.fingerprint, (directory) => shell.trashItem(directory));
       action("folder-delete");
@@ -2149,7 +2053,6 @@ function registerIPC() {
    handle("category-reorder", (id, beforeId) => collections.reorderCategory(idSchema.parse(id), idSchema.nullable().parse(beforeId)));
    handle("category", async (operation, value) => {
       const request = categoryRequest.parse(value);
-      // Tag counts compare before and after, so a no-op assignment records nothing.
       const tagsOf = (clipId: string) => new Set(collections.clips.find((clip) => clip.id === clipId)?.categories ?? []);
       const recordTags = (clipId: string, before: Set<string>) => {
          const after = tagsOf(clipId);
@@ -2194,7 +2097,6 @@ function registerIPC() {
       if (collections.clips.some((clip) => clip.id === event.clipId)) stats.record(event);
    });
    handle("cache-clear", async () => {
-      // Rebuilding every thumbnail runs the media tools hard, which must not compete with a game.
       if (captureActive()) throw new Error("Stop capturing before clearing the cache.");
       await clearBrowserCache();
       await collections.clearCache();
@@ -2227,7 +2129,6 @@ function registerIPC() {
       log(`maintenance: factory reset of ${parts.join(", ")}`, "warn");
       await factoryReset(parts);
       releaseServices();
-      // Tests check what the reset left behind. A relaunch would start a second app under them.
       if (process.env["ACROCLIP_TEST"] !== "1") app.relaunch();
       app.quit();
       return true;
@@ -2269,7 +2170,6 @@ function registerIPC() {
    handle("copy-file", async (path) => {
       const selected = trustedPath(path);
       await copyFileToClipboard(selected, process.platform === "win32" ? helperPath("acroclip-notifier") : undefined);
-      // The file is on the clipboard now. Noting that it was shared doesn't hold up the answer.
       void collections.markShared(selected).catch(() => undefined);
       const owner = fileOwner(selected);
       if (owner) stats.record({ type: "copy", ...owner, method: "clipboard" });
@@ -2281,7 +2181,6 @@ function registerIPC() {
       const owner = fileOwner(selected);
       if (owner) action("reveal", owner.clipId);
    });
-   // Opens a clip or shareable in whatever the system opens videos with: an editor, a player, AttaCut.
    handle("open-file", async (path) => {
       const selected = trustedPath(path);
       const failure = await openPath(selected);
@@ -2313,13 +2212,8 @@ function registerIPC() {
       if (result) action("trim", clipId);
       return result;
    });
-   // Envelopes are small. They stay in memory for the session by path, size and modification time.
-   // A clip's envelope is also kept in its collection, which measures the rest in the background.
    const loudness = new Map<string, Promise<number[]>>();
    app.once("will-quit", () => void collections.flushLoudness());
-   // Each envelope decodes the clip's whole audio track. The player asks for one clip at a time,
-   // so a newer request cancels an older decode instead of stacking reads of large files on top
-   // of the one playing.
    let loudnessJob: { key: string; envelope: Promise<number[]>; controller: AbortController } | undefined;
    handle("loudness", async (path) => {
       const source = trustedPath(path);
@@ -2338,7 +2232,6 @@ function registerIPC() {
       }
       const controller = new AbortController();
       const { signal } = controller;
-      // The library already read most clips, which spares a probe of the file.
       const known = collections.clips.find((clip) => samePath(clip.path, source));
       const measured =
          known && known.duration > 0 && known.tracks.length
@@ -2354,7 +2247,6 @@ function registerIPC() {
          return levels;
       } catch (error) {
          if (loudness.get(key) === envelope) loudness.delete(key);
-         // The player moved on to another clip, which has nothing to show for this one.
          if (signal.aborted) return [];
          throw error;
       } finally {
@@ -2374,7 +2266,7 @@ function registerIPC() {
       try {
          return await collections.playback(source, selection, request.controller.signal, preparation);
       } catch (error) {
-         // The viewer moved on, so there is nothing to report. Rejecting would log a stack trace for every quick clip switch.
+         // Resolve, not reject, when the viewer moved on, or every quick switch logs a stack trace.
          if (request.controller.signal.aborted) return null;
          throw error;
       } finally {
@@ -2444,9 +2336,40 @@ function registerIPC() {
       }
    });
 }
-if (!app.requestSingleInstanceLock()) app.quit();
-else {
-   // Before Chromium reaches the portal, which only knows apps that have a desktop entry.
+const instanceHandoff = { acroclip: "handoff" };
+const instanceWait = { acroclip: "wait" };
+const instanceOwner = () => join(app.getPath("userData"), "instance-owner");
+// Development builds share the installed app's profile and lock. An installed app exits for them; any other running instance comes forward.
+function waitsForInstalledApp(): boolean {
+   if (isPackagedApp() || clipArgument(process.argv) || process.argv.includes(startupArgument)) return false;
+   try {
+      return readFileSync(instanceOwner(), "utf8") === "installed";
+   } catch {
+      return false;
+   }
+}
+async function takeOverInstance(): Promise<boolean> {
+   for (let attempt = 0; attempt < 40; attempt++) {
+      await new Promise((done) => setTimeout(done, 500));
+      if (app.requestSingleInstanceLock(instanceWait)) return true;
+   }
+   return false;
+}
+if (app.requestSingleInstanceLock(isPackagedApp() ? undefined : instanceHandoff)) startApp();
+else if (!waitsForInstalledApp()) app.quit();
+else
+   void takeOverInstance().then((taken) => {
+      if (taken) startApp();
+      else app.quit();
+   });
+function startApp() {
+   try {
+      mkdirSync(app.getPath("userData"), { recursive: true });
+      writeFileSync(instanceOwner(), isPackagedApp() ? "installed" : "development");
+   } catch (error) {
+      log(`instance: owner not recorded: ${errorMessage(error)}`);
+   }
+   // The portal only recognizes apps with a desktop entry, so it must exist before Chromium asks.
    let desktopIdentityError = "";
    if (process.platform === "linux" && process.env["ACROCLIP_TEST"] !== "1") {
       try {
@@ -2454,20 +2377,26 @@ else {
          const appImage = process.env["APPIMAGE"];
          const systemData = (process.env["XDG_DATA_DIRS"] || "/usr/local/share:/usr/share").split(":").filter(isAbsolute);
          if (!isPackagedApp()) linuxDevelopmentDesktopIdentity([data, ...systemData], process.execPath, [app.getAppPath()], iconPath());
-         // Outside an AppImage, a package such as acroclip-bin installs the desktop entry.
          else if (appImage) linuxDesktopIdentity(data, appImage, iconPath());
          else removeLinuxDesktopIdentity(data);
       } catch (error) {
          desktopIdentityError = errorMessage(error);
       }
    }
-   app.on("second-instance", (_event, arguments_) => {
+   app.on("second-instance", (_event, arguments_, _directory, data) => {
       if (closingRequested || quitting) return;
-      if (arguments_.includes("--clip")) {
-         void saveClip("command").catch(captureActionError);
+      const request = data && typeof data === "object" && "acroclip" in data ? data.acroclip : undefined;
+      if (request === instanceWait.acroclip) return;
+      if (request === instanceHandoff.acroclip && isPackagedApp()) {
+         log("instance: exiting for a development build");
+         void requestExit();
          return;
       }
-      // A second login item, like the autostart entry and the systemd unit both, finds AcroClip running.
+      const command = clipArgument(arguments_);
+      if (command) {
+         void saveClip("command", command.seconds).catch(captureActionError);
+         return;
+      }
       if (arguments_.includes(startupArgument)) return;
       if (!mainWindow || mainWindow.isDestroyed()) {
          if (app.isReady()) createWindow();
@@ -2487,7 +2416,7 @@ else {
          log(`${details.type} process gone (${details.reason}, exit code ${details.exitCode}${details.name ? `, ${details.name}` : ""})`, "error");
    });
    app.on("window-all-closed", () => {
-      /* The recorder and tray own the app lifecycle. */
+      // The recorder and tray keep the app alive, so closing the last window is not a quit.
    });
    app.on("activate", () => {
       if (!mainWindow || mainWindow.isDestroyed()) createWindow();
@@ -2507,7 +2436,6 @@ else {
          if (process.platform === "darwin") app.dock?.setIcon(iconPath());
          preferencePath = join(app.getPath("userData"), "preferences.json");
          preferences = await readPreferences(preferencePath, process.env["ACROCLIP_COLLECTION"] ?? join(app.getPath("videos"), "AcroClip"));
-         // Opening creates the folder, so a first run leaves the disk alone until setup confirms where clips go.
          collectionReady = preferences.setupComplete ? collections.open(preferences.collection) : Promise.resolve();
          feedback.start();
          const previewAllowed = () => !!previewSourceId && windowShown() && !closingRequested && !isWaylandSession() && !sharedDesktop;
@@ -2581,7 +2509,7 @@ else {
          });
          registerIPC();
          createWindow();
-         // The status updater holds the tray from here on, which also keeps its icon from being collected.
+         // The status updater holds the tray, so Electron does not garbage-collect its icon.
          const tray = new Tray(trayIcon());
          tray.on("double-click", () => mainWindow?.show());
          showTrayStatus = trayStatus(tray, {
@@ -2590,7 +2518,7 @@ else {
                mainWindow?.focus();
             },
             toggleRecording: () => void (capturing() ? stopRecording() : startRecording()).catch(captureActionError),
-            saveClip: () => void saveClip("tray").catch(captureActionError),
+            saveClip: (seconds) => void saveClip("tray", seconds).catch(captureActionError),
             exit: () => void requestExit(),
             showCapturing: (capturing) => showCapturing(tray, capturing),
          });
@@ -2604,12 +2532,14 @@ else {
             const problem = globalShortcutProblem(bindingFor(preferences, item.id));
             if (problem) notice(`${item.label}: ${problem} Change it in Settings.`, true);
          }
-         if (process.argv.includes("--clip")) void saveClip("command").catch(captureActionError);
-         // With the window open, starting capture shows on screen. Starting into the tray, the banner is the only sign.
+         for (const length of preferences.extraClips) {
+            const problem = globalShortcutProblem(length.shortcut);
+            if (problem) notice(`${clipLengthLabel(length.seconds)}: ${problem} Change it in Settings.`, true);
+         }
+         const command = clipArgument(process.argv);
+         if (command) void saveClip("command", command.seconds).catch(captureActionError);
          if (preferences.autoRecord && preferences.setupComplete && process.env["ACROCLIP_TEST"] !== "1")
             void startRecording({ quiet: !(preferences.startInTray && launchedAtLogin()) }).catch(captureActionError);
-         // Detection only refreshed the catalogue while it ran, so a machine that never detected a
-         // game kept the built-in stand-in. Fetch it once at launch; it then refreshes weekly.
          if (process.env["ACROCLIP_TEST"] !== "1") setTimeout(() => void recorder.gameCatalog().catch(() => undefined), 5000).unref();
          await collectionReady;
          stats.record({
@@ -2617,7 +2547,7 @@ else {
             version: app.getVersion(),
             ...(previousSession && previousSession.version !== app.getVersion() ? { previousVersion: previousSession.version } : {}),
             unclean: !!previousSession && !previousSession.clean,
-            command: process.argv.includes("--clip"),
+            command: !!clipArgument(process.argv),
          });
          const previousInstall = await updates.reviewPreviousInstall();
          if (previousInstall) notice(previousInstall, true);
@@ -2626,7 +2556,6 @@ else {
                if (preferences.updateCheck) void updates.check(false);
             };
             setTimeout(check, 10000).unref();
-            // A tray recorder can run for days; keep offering releases published meanwhile.
             setInterval(check, BACKGROUND_CHECK_INTERVAL).unref();
          }
       })

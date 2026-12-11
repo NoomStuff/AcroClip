@@ -1,11 +1,3 @@
-/**
- * Installs the recorder from a published release into resources/recorder, so UI and capture tests
- * can run without the OBS build toolchain. Linux unpacks the AppImage. Windows unpacks the portable
- * build with 7-Zip, which opens both its NSIS wrapper and the app archive inside. The recorder
- * matches that release, not this checkout: changes under native/ still need a local build.
- *
- * bun scripts/fetch-recorder.ts [tag] [--force]
- */
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { chmod, mkdir, rename, rm, writeFile } from "node:fs/promises";
@@ -16,7 +8,6 @@ const target = resolve("resources/recorder");
 const recorder = windows ? "acroclip-recorder.exe" : "acroclip-recorder";
 // Outside resources/recorder, so a package built from it carries nothing extra.
 const stamp = resolve(".cache/recorder-release/installed.txt");
-/** Ties the stamp to the binary it describes, so a later local build doesn't pass for the release. */
 const fingerprint = (): string => {
    const binary = statSync(join(target, recorder), { throwIfNoEntry: false });
    return binary ? `${binary.size}:${binary.mtimeMs}` : "";
@@ -30,7 +21,6 @@ const releasedArchitectures: Record<string, string> = { x64: "x64" };
 const arch = releasedArchitectures[process.arch];
 if (!arch) throw new Error(`No ${windows ? "Windows" : "Linux"} release exists for ${process.arch}.`);
 const asset = windows ? `AcroClip-windows-${arch}-portable.exe` : `AcroClip-linux-${arch}.AppImage`;
-/** 7-Zip, or a 7-Zip compatible like NanaZip that installs the same command. */
 const sevenZip = windows
    ? ["7z", "C:\\Program Files\\7-Zip\\7z.exe"].find((command) => spawnSync(command, ["i"], { stdio: "ignore" }).status === 0)
    : undefined;

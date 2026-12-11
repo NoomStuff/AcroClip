@@ -2,8 +2,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'test-isolation.ps1')
 Set-StrictMode -Version Latest
 
-# A different app ID, executable name, shortcuts and uninstall key are required.
-# Never run the production installer against the developer's registry entries.
+# Use a different app ID, exe name, shortcuts and uninstall key so production registry entries are never touched.
 $testId = [guid]::NewGuid().ToString('N')
 $root = Join-Path ([IO.Path]::GetTempPath()) "acroclip-upgrade-$testId"
 "ACROCLIP_INSTALLER_EVIDENCE=$root" | Out-File -LiteralPath $env:GITHUB_ENV -Append -Encoding utf8
@@ -57,8 +56,7 @@ New-Item -ItemType Directory -Path $project, $stage | Out-Null
 Copy-Item -LiteralPath 'release/win-unpacked' -Destination $stage -Recurse
 $payload = Join-Path $stage 'win-unpacked'
 Rename-Item -LiteralPath (Join-Path $payload 'AcroClip.exe') -NewName "$product.exe"
-# Both the NSIS installer store and electron-updater's copied runtime metadata
-# must have this test's cache identity. A different app ID alone is insufficient.
+# NSIS and electron-updater metadata both need this test's cache identity; a different app ID alone is not enough.
 $updateConfig = Join-Path $payload 'resources/app-update.yml'
 if (Test-Path -LiteralPath $updateConfig) {
     (Get-Content -LiteralPath $updateConfig -Raw) -replace '(?m)^updaterCacheDirName:.*$', "updaterCacheDirName: $packageName-updater" |
@@ -184,12 +182,11 @@ try {
     $settings = (Get-FileHash -LiteralPath (Join-Path $profile 'preferences.json')).Hash
     $second = Build-TestInstaller '0.0.2'
     Write-UpgradeHealth 'before-upgrade'
-    # No scope or directory switches. Registry detection must reuse the first install.
+    # Registry detection must reuse the first install, so pass no scope or directory switches.
     Upgrade-Interactive $second
     if (-not (Test-Path -LiteralPath $uninstaller)) { throw 'Upgrade moved the installation' }
     Assert-InstalledPayload 'interactive-upgrade'
-    # Exercise the silent update path without asking Explorer to relaunch a
-    # fixture outside its private test profile. Unit/UI tests pin forceRunAfter.
+    # Silent update must not let Explorer relaunch a fixture outside its test profile; unit and UI tests pin forceRunAfter.
     Install-Test $second '/S --updated'
     Assert-InstalledPayload 'silent-upgrade'
     if ((Get-FileHash -LiteralPath $executable).Hash -ne $before) { throw 'Upgrade changed the fixture executable unexpectedly' }
@@ -216,6 +213,6 @@ try {
             Remove-Item -LiteralPath $cache
         } else { Write-Warning "Retained unrecognized test cache content at $cache" }
     }
-    # Keep the isolated directory for diagnostics. Never delete a computed install tree.
+    # Never delete a computed install tree; the isolated directory stays for diagnostics.
     Write-Output "Isolated installer test files: $root"
 }

@@ -15,8 +15,7 @@ name: Release
             default: false
 permissions:
    contents: read
-# A newer main commit supersedes the older run, which could never publish anyway.
-# Publication is safe to interrupt: it keeps the release a private draft until done.
+# Cancelling mid-publish is safe: the release stays a private draft until done.
 concurrency:
    group: release-${{ github.event_name == 'workflow_dispatch' && (inputs.verify_candidate || inputs.candidate_sha != '') && github.run_id || 'main' }}
    cancel-in-progress: ${{ github.event_name == 'push' }}
@@ -108,8 +107,7 @@ jobs:
          smoke: ${{ needs.prepare.outputs.fast == 'true' }}
          targets: '[{"target":"win-x64","os":"windows-2025"}]'
       if: needs.prepare.outputs.build == 'true'
-   # Each target verifies as soon as its own package exists, instead of waiting
-   # for the slower Mac architecture.
+   # Each target verifies as soon as its own package exists, not after the slower Mac architecture.
    verify-linux-x64:
       needs:
          - prepare
@@ -283,7 +281,6 @@ jobs:
            if: steps.key.outputs.present == 'true'
            with:
               bun-version: 1.4.2
-         # scripts/aur.ts uses only Bun's built-in modules, so it needs no install.
          - name: Build PKGBUILD and .SRCINFO from the public AppImage
            if: steps.key.outputs.present == 'true'
            env:
@@ -291,7 +288,6 @@ jobs:
               AUR_MAINTAINER: ${{ vars.AUR_MAINTAINER }}
            run: |
               gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern AcroClip-linux-x64.AppImage --dir work/aur-source
-              # The bytes AUR users will download, checked against the digest publication verified.
               expected=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '.assets[] | select(.name == "AcroClip-linux-x64.AppImage") | .digest')
               actual="sha256:$(sha256sum work/aur-source/AcroClip-linux-x64.AppImage | cut -d' ' -f1)"
               [ "$expected" = "$actual" ] || { echo "::error::The downloaded AppImage differs from the release asset"; exit 1; }

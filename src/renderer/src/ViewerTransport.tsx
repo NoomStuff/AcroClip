@@ -1,4 +1,4 @@
-import { Gauge, Headphones, ListVideo, LoaderCircle, Maximize, Minimize, Pause, Play, SkipBack, SkipForward } from "lucide-react";
+import { Gauge, Headphones, ListVideo, Maximize, Minimize, Pause, Play, SkipBack, SkipForward } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { loudnessCurve } from "./loudness-curve";
 import { restartThreshold } from "./play-queue";
@@ -58,7 +58,6 @@ export function ViewerTransport({
    muted: boolean;
    tracks: Pick<AudioTrack, "index" | "title">[];
    track: number[];
-   // A mix of the chosen tracks is on its way. The current audio plays meanwhile.
    tracksPending: boolean;
    speed: number;
    onSpeed: (value: number) => void;
@@ -66,14 +65,12 @@ export function ViewerTransport({
    fullscreen: boolean;
    previousTitle: string | undefined;
    nextTitle: string | undefined;
-   // Where this clip sits, such as "Ranked · 3 of 12". Empty for a queue of one.
    queueLabel: string;
    autoAdvance: boolean;
    onAutoAdvance: (value: boolean) => void;
    onPrevious: () => void;
    onNext: () => void;
    loudness: number[] | undefined;
-   // The clip whose keyframes preview a position while the seek bar is hovered.
    preview: Pick<Clip, "id" | "thumbnail" | "width" | "height" | "frameRate">;
    onSeek: (value: number) => void;
    onToggle: () => void;
@@ -81,23 +78,21 @@ export function ViewerTransport({
    onMute: () => void;
    onTrack: (value: number[]) => void;
    onFullscreen: () => void;
-   // While trimming, a handle on each end of the part to keep sits on the seek bar.
    trim: TrimControls | undefined;
-   // Where a seek on its way is heading, so the playhead doesn't fall back while the video catches up.
    seeker: SeekQueue;
-   // Which file is showing. A different one is a different moment, not a seek within this one.
    mediaKey: string;
 }) {
-   // The playback clock only redraws transport controls. Sidebar, menus and
-   // export controls do not need to reconcile on every video frame.
+   // The playback clock updates only transport controls, so other UI does not redraw every frame.
    const [liveTime, setTime] = useState(initialTime);
-   // While a file loads, the moment it will start at. The old file's position belongs to another clip.
    const time = disabled ? initialTime : liveTime;
    useEffect(() => {
       const media = video.current;
       if (!media || !visible || disabled) return;
       let frame = 0;
-      const update = () => setTime(seeker.pendingTime() ?? media.currentTime);
+      const update = () => {
+         // A swapped source reads 0 until its metadata loads, which would drag the playhead back and forth.
+         if (media.readyState >= HTMLMediaElement.HAVE_METADATA) setTime(seeker.pendingTime() ?? media.currentTime);
+      };
       const tick = () => {
          update();
          frame = requestAnimationFrame(tick);
@@ -113,16 +108,12 @@ export function ViewerTransport({
       };
    }, [video, visible, playing, initialTime, disabled, seeker]);
    const seekTo = (value: number) => {
-      // While trimming, the playhead stays between the handles.
       const next = trim ? Math.min(trim.range.end, Math.max(trim.range.start, value)) : value;
-      // Keep the controlled range at the requested position during the input
-      // event, before the media element emits its asynchronous seek events.
+      // Set the range during the input event, before the media element's async seek events.
       setTime(next);
       onSeek(next);
    };
    const curve = useMemo(() => (loudness ? loudnessCurve(loudness) : null), [loudness]);
-   // The playhead moves like AttaCut's: exactly with playback, closely behind a dragging pointer,
-   // and gliding into a click or keyboard seek. Steps of a frame or so land at once.
    const [scrubbing, setScrubbing] = useState(false);
    useEffect(() => {
       if (!scrubbing) return;
@@ -134,12 +125,8 @@ export function ViewerTransport({
          window.removeEventListener("pointercancel", release);
       };
    }, [scrubbing]);
-   // While trimming, dragging the playhead follows like scrubbing, and dragging a handle moves it exactly.
    const [trimDrag, setTrimDrag] = useState<TrimEdge | "playhead" | null>(null);
    const frameStep = 1 / (preview.frameRate && preview.frameRate > 0 ? preview.frameRate : 30);
-   // A newly opened file lands the playhead where it starts. Gliding there from the last clip's
-   // position would suggest the two are one piece of footage. The file takes a moment to load and
-   // report its position, so the playhead snaps until a little after it is ready.
    const arrival = useRef({ key: mediaKey, disabled, until: 0 });
    useLayoutEffect(() => {
       const previous = arrival.current;
@@ -155,14 +142,11 @@ export function ViewerTransport({
    const scrub = useKeyframeScrub(preview, visible && !disabled && duration > 0, { eager: true });
    const [bar, setBar] = useState(0);
    const gradient = useId();
-   // Landscape previews share a width and portrait ones a height, like the clip itself.
    const previewSize =
       preview.height > preview.width
          ? { width: Math.round((150 * preview.width) / preview.height), height: 150 }
          : { width: 176, height: Math.round((176 * preview.height) / Math.max(1, preview.width)) };
-   // Kept inside the bar so the preview never hangs off the player's edge.
    const previewLeft = Math.min(Math.max((scrub.position ?? 0) * bar, previewSize.width / 2), Math.max(previewSize.width / 2, bar - previewSize.width / 2));
-   // While trimming, the preview's time fades where it would sit on the playhead's dot.
    const previewCovered =
       !!trim &&
       scrub.position !== null &&
@@ -199,7 +183,6 @@ export function ViewerTransport({
             onPointerLeave={() => scrub.setPosition(null)}
          >
             {curve && (
-               // Shown while the seek bar is hovered or dragged, like a "most replayed" graph.
                <span className="player-loudness" aria-hidden="true">
                   <svg viewBox="0 0 1000 100" preserveAspectRatio="none">
                      <defs>
@@ -251,7 +234,6 @@ export function ViewerTransport({
             <input
                type="range"
                aria-label="Playback position"
-               // While trimming, the trim playhead is the position control. The bar only takes clicks.
                {...(trim ? { tabIndex: -1, "aria-hidden": true } : {})}
                min={0}
                max={duration || 1}
@@ -262,9 +244,7 @@ export function ViewerTransport({
                onChange={(event) => seekTo(Number(event.target.value))}
                onKeyDown={(event) => {
                   if (event.altKey || event.ctrlKey || event.metaKey) return;
-                  // A click leaves focus on the seek bar. Arrows pressed after it are the player's shortcuts,
-                  // the same 5 second seeks and volume steps as anywhere else in the player. Someone tabbing
-                  // to the seek bar moves it in seconds instead.
+                  // Arrows after a click run the player's 5 second shortcuts; only tabbed focus steps the bar in seconds.
                   const arrows = { ArrowLeft: "seekBack", ArrowRight: "seekForward", ArrowUp: "volumeUp", ArrowDown: "volumeDown" } as const;
                   const shortcut = arrows[event.key as keyof typeof arrows];
                   if (shortcut && !document.documentElement.hasAttribute("data-keyboard")) {
@@ -295,7 +275,6 @@ export function ViewerTransport({
             </span>
             <div className="player-playback">
                <IconButton
-                  // Names what a click does now: past the first seconds, previous restarts the clip.
                   label={time > restartThreshold || !previousTitle ? "Restart" : "Previous"}
                   className="player-skip-button"
                   disabled={disabled}
@@ -359,7 +338,7 @@ export function ViewerTransport({
                   onChange={(values) => onTrack(values.map(Number))}
                   triggerContent={
                      <>
-                        {tracksPending ? <LoaderCircle size={14} className="spin" aria-label="Mixing tracks" /> : <Headphones size={14} />}
+                        <Headphones size={14} aria-busy={tracksPending || undefined} />
                         <b>{audioLabel}</b>
                      </>
                   }

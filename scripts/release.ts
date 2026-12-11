@@ -1,7 +1,4 @@
-// Starts a release: bump only the version on top of a main commit whose full candidate
-// passed. The Release workflow then builds, verifies package bytes and publishes,
-// without rerunning the suites the parent already passed.
-// Usage: bun run release <major|minor|patch>
+// Bumps only the version on a main commit whose candidate already passed; the Release workflow reruns no suites.
 import { execFileSync } from "node:child_process";
 import { readFile, writeFile } from "node:fs/promises";
 
@@ -18,7 +15,7 @@ const repository = git("remote", "get-url", "origin")
    .replace(/^.*github\.com[:/]/, "")
    .replace(/\.git$/, "");
 
-// Statuses list newest first. Only the latest candidate result counts.
+// Statuses are newest first, so find returns the latest candidate run.
 const statuses = JSON.parse(gh("api", `repos/${repository}/commits/${head}/statuses?per_page=100`)) as { context: string; state: string; target_url: string }[];
 const candidate = statuses.find((status) => status.context === "Release candidate");
 if (candidate?.state !== "success") {

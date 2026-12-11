@@ -134,7 +134,6 @@ export async function verifyMacObsSourceInputs(
          .join("\n");
    }
    checkMacFfmpegSources(proof.ffmpegConfigurations, headers);
-   // Only stage notices on the actual Mac host whose files were compared.
    if (process.platform === "darwin" && options.stageNotices !== false) {
       const runtime = path.join(project, "resources/recorder");
       if ((await hashFile(path.join(runtime, "provenance.json"))) !== proof.provenanceSha256) throw new Error("Recorder changed after source comparison.");

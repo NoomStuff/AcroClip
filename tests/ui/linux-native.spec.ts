@@ -106,7 +106,6 @@ test("Linux native decorations, exact application capture and source loss", asyn
       fixture.kill();
       await expect.poll(async () => (await page.evaluate(() => window.acroClip.state())).recorder.state, { timeout: 15000 }).toBe("waiting");
       await page.evaluate(() => window.acroClip.stopRecording());
-      // The capture session and OBS's own log are both kept for statistics and bug reports.
       await expect.poll(async () => (await page.evaluate(() => window.acroClip.statsSummary())).capture.sessions, { timeout: 10000 }).toBe(1);
       await expect
          .poll(async () => (await readFile(join(profile, "logs", "recorder.log"), "utf8").catch(() => "")).split("\n").filter((line) => line.trim()).length, {
@@ -148,7 +147,6 @@ test("Linux recording saves the requested footage during a first library scan", 
    // Large enough that the scan, at one file at a time during capture, outlasts both saves on a fast runner.
    const imported = 2000;
    for (let index = 0; index < imported; index++) await copyFile(seed, join(collection, `Imported ${index}.mp4`));
-   // Recordings are MP4 too, so tell them apart from the imported fixtures.
    const recorded = (file: string) => file.endsWith(".mp4") && !file.endsWith(".saving.mp4") && !basename(file).startsWith("Imported ");
    await writeFile(
       join(profile, "preferences.json"),

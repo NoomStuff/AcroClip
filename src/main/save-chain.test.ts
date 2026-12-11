@@ -25,7 +25,6 @@ describe("saves that extend the previous clip", () => {
       expect(chain.busy).toBe(true);
       outcomes.get("b")!.resolve(false);
       await new Promise((resolve) => setTimeout(resolve));
-      // b kept its own footage, so c can only reach back to b's start.
       expect(chain.previous).toEqual(footage("c", 30, 130));
       outcomes.get("c")!.resolve(true);
       await chain.idle();

@@ -110,7 +110,6 @@ test("real media plays, creates a verified shareable, and supports overlapping t
       expect(await page.getByRole("menuitem").allTextContents()).toEqual(contextActions);
       await page.keyboard.press("Escape");
       await expect(clipButton).toBeFocused();
-      // Asking for the menu again while it closes opens it. The end of the close must not take it away.
       for (let delay = 100; delay <= 200; delay += 4) {
          await page.evaluate(async (wait) => {
             const button = document.activeElement!;
@@ -146,7 +145,6 @@ test("real media plays, creates a verified shareable, and supports overlapping t
       await expect(categories).toBeVisible();
       await expect(categories.getByRole("separator")).toHaveCount(1);
       await expect(categories.getByRole("menuitem", { name: "Create tag", exact: true })).toBeVisible();
-      // Created from this clip's menu, so it's already on the clip.
       await expect(categories.getByRole("menuitemcheckbox", { name: "Best moments", exact: true })).toBeChecked();
       await expect(categories.getByRole("menuitemcheckbox", { name: "Funny", exact: true })).not.toBeChecked();
       await categories.getByRole("menuitemcheckbox", { name: "Funny", exact: true }).click();
@@ -193,8 +191,7 @@ test("real media plays, creates a verified shareable, and supports overlapping t
             HTMLVideoElement.prototype.requestVideoFrameCallback = request;
             HTMLVideoElement.prototype.cancelVideoFrameCallback = cancel;
          };
-         // A paused seek may not deliver another presentation callback. The
-         // actual decoded video must still become visible via media events.
+         // A paused seek may send no presentation callback, so check the media events instead.
          HTMLVideoElement.prototype.requestVideoFrameCallback = () => 0;
          HTMLVideoElement.prototype.cancelVideoFrameCallback = () => {};
       });
@@ -274,7 +271,6 @@ test("real media plays, creates a verified shareable, and supports overlapping t
             node.style.width = `${size.width}px`;
             node.style.height = `${size.height}px`;
          }, size);
-         // The whole stage answers, letterboxing included, and the picture itself too.
          await playbackVideo.click({ position: { x: 5, y: 5 } });
          await expect.poll(() => playbackVideo.evaluate((node: HTMLVideoElement) => node.paused)).toBe(false);
          await playbackVideo.click({ position: { x: size.width / 2, y: size.height / 2 } });
@@ -305,14 +301,12 @@ test("real media plays, creates a verified shareable, and supports overlapping t
       await page.getByRole("button", { name: "Unmute playback", exact: true }).click();
       expect(await page.locator(".viewer-main video").evaluate((node: HTMLVideoElement) => node.volume)).toBeCloseTo(0.37);
 
-      // The wheel steps 5% per notch over the button, and the level shows above the slider.
       await page.getByRole("button", { name: "Mute playback", exact: true }).hover();
       await page.mouse.wheel(0, 100);
       await expect.poll(() => page.locator(".viewer-main video").evaluate((node: HTMLVideoElement) => node.volume)).toBeCloseTo(0.32);
       await expect(page.locator(".player-volume-value")).toHaveText("32");
       await page.mouse.wheel(0, -100);
       await expect.poll(() => page.locator(".viewer-main video").evaluate((node: HTMLVideoElement) => node.volume)).toBeCloseTo(0.37);
-      // Dragging the vertical slider to the bottom mutes, and unmuting restores the level the drag began at.
       const volumeSlider = page.getByRole("slider", { name: "Playback volume", exact: true });
       await expect(volumeSlider).toHaveAttribute("aria-orientation", "vertical");
       const volumeBox = (await volumeSlider.boundingBox())!;
@@ -339,8 +333,6 @@ test("real media plays, creates a verified shareable, and supports overlapping t
       await expect.poll(() => page.locator(".viewer-main video").evaluate((node: HTMLVideoElement) => node.currentTime)).toBeGreaterThanOrEqual(1.9);
       const position = page.getByRole("slider", { name: "Playback position", exact: true });
       await expect(position).toHaveValue("2");
-      // Someone moving through the player by keyboard steps the seek bar in seconds. After a click,
-      // its arrows are the player's 5 second seeks instead.
       await page.keyboard.press("Tab");
       await expect(page.locator("html")).toHaveAttribute("data-keyboard", "true");
       await position.focus();
@@ -348,7 +340,6 @@ test("real media plays, creates a verified shareable, and supports overlapping t
       await expect.poll(() => page.locator(".viewer-main video").evaluate((node: HTMLVideoElement) => node.currentTime)).toBeGreaterThanOrEqual(2.9);
       await position.press("ArrowLeft");
       await expect(position).toHaveValue("2");
-      // A plain click plays only that track and closes the menu. Shift-click mixes.
       await page.getByRole("combobox", { name: "Audio tracks", exact: true }).click();
       await expect(page.getByRole("listbox", { name: "Audio tracks", exact: true })).toHaveAttribute("aria-multiselectable", "true");
       await page.keyboard.press("Escape");
@@ -360,7 +351,6 @@ test("real media plays, creates a verified shareable, and supports overlapping t
       await expect.poll(() => page.locator(".viewer-main video").evaluate((node: HTMLVideoElement) => node.currentTime)).toBeGreaterThanOrEqual(1.9);
       await page.getByRole("button", { name: "Play", exact: true }).click();
       await expect.poll(() => page.locator(".viewer-main video").evaluate((node: HTMLVideoElement) => node.paused)).toBe(false);
-      // Track changes switch the playing element's own tracks instead of loading a copy.
       const enabledTracks = () =>
          page.locator(".viewer-main video").evaluate((node: HTMLVideoElement) => {
             const tracks = (node as HTMLVideoElement & { audioTracks?: { length: number; [index: number]: { enabled: boolean } } }).audioTracks;
@@ -432,7 +422,6 @@ test("real media plays, creates a verified shareable, and supports overlapping t
       await selectOption(page, "Choose shareable", firstShare.id);
       await expect(page.getByRole("combobox", { name: "Choose shareable", exact: true })).not.toContainText("target");
       await page.getByRole("button", { name: "File actions", exact: true }).click();
-      // With shareables, each file action asks which file: the clip, then every shareable.
       for (const action of ["Copy file", "Show in folder"]) {
          const trigger = fileMenu.getByRole("menuitem", { name: action, exact: true });
          await expect(trigger).toHaveAttribute("aria-haspopup", "menu");
@@ -449,7 +438,6 @@ test("real media plays, creates a verified shareable, and supports overlapping t
          probe.remove();
          return color;
       });
-      // Deleting is one group at the end: shareables first, then the clip.
       const deletes = fileMenu.getByRole("menuitem").filter({ hasText: /^Delete/ });
       await expect(deletes).toHaveText(["Delete shareable", "Delete clip"]);
       for (const item of await deletes.all()) await expect(item).toHaveCSS("color", dangerColor);
@@ -465,7 +453,6 @@ test("real media plays, creates a verified shareable, and supports overlapping t
       await expect(shareableDeletes.getByRole("separator")).toHaveCount(1);
       for (const item of await shareableDeletes.getByRole("menuitem").all()) await expect(item).toHaveCSS("color", dangerColor);
       await page.keyboard.press("Escape");
-      // A hovered submenu may take the first Escape.
       if (await fileMenu.isVisible()) await page.keyboard.press("Escape");
       await expect(fileMenu).toBeHidden();
 

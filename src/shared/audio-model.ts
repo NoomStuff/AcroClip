@@ -49,7 +49,6 @@ export function nativeAudioPreferences(value: Preferences) {
          .map((source) => {
             const normalized = normalizeMicrophone(source);
             if (isDefaultMicrophone(normalized)) return { ...normalized, name: "Microphone" };
-            // Sources saved from a window title keep a short track name, like "Discord".
             return normalized.kind === "application" ? { ...normalized, name: normalizeApplicationLabel(normalized.name) } : normalized;
          }),
       automaticMaster: true,
@@ -102,7 +101,6 @@ export function monitoringPreferences(preferences: Preferences, captureAvailable
    };
 }
 
-// Volume, mute and filters apply live, so they never require a capture restart.
 export function audioTopology(preferences: Preferences): string {
    return JSON.stringify(preferences.audioSources.map((source) => ({ ...source, volume: 1, muted: false, filters: [] })));
 }

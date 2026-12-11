@@ -21,8 +21,6 @@ const electron = vi.hoisted(() => {
       { id: "screen:0:0", name: "Screen 1", display_id: "7", thumbnail: { toDataURL: () => "" } },
       { id: "window:42:0", name: "Application", display_id: "", thumbnail: { toDataURL: () => "" } },
    ];
-   // Frames queued for the next query of each source type. Screens and windows can be queried
-   // together or apart, so each type takes its share of a queued list once.
    const queued = new Map<string, Frame[]>();
    const kind = (frame: Frame) => frame.id.split(":")[0]!;
    return {

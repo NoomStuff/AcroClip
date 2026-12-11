@@ -27,8 +27,7 @@ export async function copyNativeLicenses(project: string, directory: string, lic
       const source = path.resolve(directory, license.path);
       if (!source.startsWith(`${path.resolve(directory)}${path.sep}`)) throw new Error("Native license path escapes its source folder.");
       if ((await stat(source)).size !== license.size || (await hashFile(source)) !== license.sha256) throw new Error(`Native license changed: ${license.path}`);
-      // Shell-based NSIS copies still impose MAX_PATH. Archive source paths can
-      // exceed it in a custom install folder. Keep the original path in the index.
+      // NSIS copies still hit MAX_PATH on long archive source paths, so the index keeps the original path.
       const relative = `${license.sha256}.txt`;
       const target = path.join(next, relative);
       await copyFile(source, target);
@@ -53,7 +52,6 @@ export async function copyNativeLicenses(project: string, directory: string, lic
       if (existing) await rename(previous, nativeNotices);
       throw error;
    }
-   // Prior generated notices stay outside the runtime package for diagnostics.
 }
 
 interface ObsRuntimeProbe {
@@ -226,9 +224,6 @@ export async function assembleSourceEvidence(project: string): Promise<SourceKit
       if (obsLibraryRecipes[name]) compiled.push(dependency(obsLibraryRecipes[name]));
       else if (!["w32threads", "version3", "gpl", "shared"].includes(name)) throw new Error(`Unmapped OBS library: ${name}`);
    }
-   // These are the dependency edges of the selected recipes, not the full
-   // Windows SDK or unrelated dependency bundle. Librist vendors its own crypto
-   // and cJSON sources. SRT links MbedTLS built from the separate pinned source.
    for (const name of [
       "30-libogg.ps1",
       "60-mbedtls.ps1",
@@ -279,8 +274,7 @@ export async function assembleSourceEvidence(project: string): Promise<SourceKit
    }
    const ristArchive = path.join(directory, dependency("70-librist.ps1").path);
    const ristMembers = execFileSync("tar", ["-tf", ristArchive], { encoding: "utf8", windowsHide: true }).trim().split(/\r?\n/);
-   // Librist vendors these sources without standalone license files. Preserve
-   // each complete header so its original copyright and license stay intact.
+   // Librist ships no standalone license files, so each full header is kept with its copyright.
    for (const member of ristMembers.filter((member) => /\/contrib\/(?:contrib_cJSON\/cjson\/cJSON\.h|lz4\/[^/]+\.h)$/.test(member))) {
       const text = execFileSync("tar", ["-xOf", ristArchive, member], { windowsHide: true });
       const target = path.join(folder, `LICENSE-librist-vendored-${path.posix.basename(member)}.txt`);
@@ -362,8 +356,7 @@ export async function assembleSourceEvidence(project: string): Promise<SourceKit
    const current = await releaseInventory(project);
    const evidence: Evidence = { stagedDigest: createHash("sha256").update(JSON.stringify(current)).digest("hex"), components };
    await writeFile(path.join(directory, "dependency-evidence.json"), `${JSON.stringify(evidence, null, 2)}\n`);
-   // Collect again so the manifest uses the evidence just generated and checks
-   // every current binary, source archive and build file rather than old blockers.
+   // Collect again so the manifest checks the evidence just generated, not stale blockers.
    const refreshed = await collectKit(project, directory, true);
    console.log(`Assembled ${components.length} component records. ${refreshed.blockers.length} remaining blockers.`);
    return refreshed;

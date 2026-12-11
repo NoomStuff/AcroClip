@@ -134,7 +134,6 @@ try:
         time.sleep(0.1)
     launch(["/usr/libexec/xdg-desktop-portal", "--verbose"], "portal")
     time.sleep(2)
-    # The app reads preview frames from its own descriptor. This one stands in for it.
     preview_socket, recorder_preview = socket.socketpair()
     helper = launch([str(runtime / "acroclip-recorder"), str(runtime)], "native", pipe=True, extra_env=dict(ACROCLIP_PREVIEW_FD=str(recorder_preview.fileno())), pass_fds=(recorder_preview.fileno(),))
     recorder_preview.close()
@@ -189,14 +188,12 @@ try:
     actual = decode(first)
     assert saved["source"] == "Desktop", saved
     assert saved["sourceId"] == "portal:screen", saved
-    # The preview is the recorder's own copy of the portal stream: no second picker, no frames unless asked.
     assert not preview_frames, "The recorder sent preview frames nobody asked for"
     command(dict(action="preview", shown=True))
     time.sleep(1)
     shown_from = len(preview_frames)
     time.sleep(3)
     shown = preview_frames[shown_from:]
-    # Capture runs at 24 fps here, and the preview keeps every second frame: about 36.
     assert 15 <= len(shown) <= 50, f"{len(shown)} preview frames in 3 s"
     assert {(width, height) for width, height, _ in shown} == {(640, 360)}, shown[:3]
     assert len({digest for _, _, digest in shown}) > 10, "Preview frames did not follow the fixture's motion"
@@ -220,7 +217,6 @@ try:
     wait(lambda event: event["event"] == "saved" and event.get("requestId") == "queued-switch")
     queued_media = decode(queued)
     state(lambda value: not value["waiting"] and value["availableSeconds"] >= 1.8)
-    # The preview keeps running across the source switch onto the newly picked screen.
     resumed_from = len(preview_frames)
     time.sleep(1.5)
     assert len(preview_frames) > resumed_from, "The preview stopped across the source switch"

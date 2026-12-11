@@ -1,4 +1,3 @@
-/** Bound filesystem work without changing result order or leaving reads running after failure. */
 export async function mapConcurrent<T, R>(values: readonly T[], limit: number, read: (value: T, index: number) => Promise<R>): Promise<R[]> {
    const results = new Array<R>(values.length);
    let cursor = 0;

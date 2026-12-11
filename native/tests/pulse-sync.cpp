@@ -1,7 +1,6 @@
 #include "isolation.h"
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Private Pulse playback and X11 marker. The marker follows the actual
-// playback position, not the time samples entered the playback queue.
+// The marker follows the playback position, not when samples entered the queue.
 #include <X11/Xlib.h>
 #include <pulse/simple.h>
 #include <cmath>

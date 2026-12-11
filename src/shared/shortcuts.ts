@@ -19,6 +19,8 @@ export const shortcutRegistry = [
    { id: "playPause", label: "Play / pause", scope: "local", page: "viewer", binding: "Space" },
    { id: "seekBack", label: "Seek back 5 seconds", scope: "local", page: "viewer", binding: "Left" },
    { id: "seekForward", label: "Seek forward 5 seconds", scope: "local", page: "viewer", binding: "Right" },
+   { id: "frameBack", label: "Previous frame", scope: "local", page: "viewer", binding: "," },
+   { id: "frameForward", label: "Next frame", scope: "local", page: "viewer", binding: "." },
    { id: "previousClip", label: "Previous clip", scope: "local", page: "viewer", binding: "PageUp" },
    { id: "nextClip", label: "Next clip", scope: "local", page: "viewer", binding: "PageDown" },
    { id: "volumeUp", label: "Volume up", scope: "local", page: "viewer", binding: "Up" },
@@ -51,39 +53,52 @@ export function normalizeBinding(value: string, mac: boolean): string {
       .join("+");
 }
 type ShortcutDefinition = (typeof shortcutRegistry)[number];
-function clashes(preferences: Pick<Preferences, "shortcut" | "shortcuts">, a: ShortcutDefinition, b: ShortcutDefinition, mac: boolean): boolean {
-   const key = bindingFor(preferences, a.id);
-   return (
-      !!key &&
-      normalizeBinding(key, mac) === normalizeBinding(bindingFor(preferences, b.id), mac) &&
-      (a.page === "all" || b.page === "all" || a.page === b.page)
-   );
+type Bindings = Pick<Preferences, "shortcut" | "shortcuts"> & Partial<Pick<Preferences, "extraClips">>;
+interface Bound {
+   label: string;
+   key: string;
+   page: ShortcutDefinition["page"];
 }
-export function shortcutConflict(preferences: Pick<Preferences, "shortcut" | "shortcuts">, mac: boolean): string | null {
-   for (let i = 0; i < shortcutRegistry.length; i++)
-      for (let j = i + 1; j < shortcutRegistry.length; j++) {
-         const a = shortcutRegistry[i]!,
-            b = shortcutRegistry[j]!;
-         if (clashes(preferences, a, b, mac)) return `${a.label} and ${b.label} use the same shortcut.`;
+export function clipLengthLabel(seconds: number): string {
+   return `Save the last ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+}
+function boundKeys(preferences: Bindings): { actions: Bound[]; extras: Bound[] } {
+   return {
+      actions: shortcutRegistry.map((item) => ({ label: item.label, key: bindingFor(preferences, item.id), page: item.page })),
+      extras: (preferences.extraClips ?? []).map((length) => ({ label: clipLengthLabel(length.seconds), key: length.shortcut, page: "all" })),
+   };
+}
+function clashes(a: Bound, b: Bound, mac: boolean): boolean {
+   return !!a.key && normalizeBinding(a.key, mac) === normalizeBinding(b.key, mac) && (a.page === "all" || b.page === "all" || a.page === b.page);
+}
+export function shortcutConflict(preferences: Bindings, mac: boolean): string | null {
+   const { actions, extras } = boundKeys(preferences);
+   const all = [...actions, ...extras];
+   for (let i = 0; i < all.length; i++)
+      for (let j = i + 1; j < all.length; j++) {
+         const a = all[i]!,
+            b = all[j]!;
+         if (clashes(a, b, mac)) return `${a.label} and ${b.label} use the same shortcut.`;
       }
    return null;
 }
-/** The labels of other shortcuts that share this action's binding where both are active. */
-export function shortcutClashes(preferences: Pick<Preferences, "shortcut" | "shortcuts">, id: ShortcutAction, mac: boolean): string[] {
-   const item = shortcutRegistry.find((entry) => entry.id === id)!;
-   return shortcutRegistry.filter((other) => other.id !== id && clashes(preferences, item, other, mac)).map((other) => other.label);
+export function shortcutClashes(preferences: Bindings, id: ShortcutAction, mac: boolean): string[] {
+   const { actions, extras } = boundKeys(preferences);
+   const index = shortcutRegistry.findIndex((entry) => entry.id === id);
+   const item = actions[index]!;
+   return [...actions.filter((_, other) => other !== index), ...extras].filter((other) => clashes(item, other, mac)).map((other) => other.label);
+}
+export function extraClipClashes(preferences: Bindings, index: number, mac: boolean): string[] {
+   const { actions, extras } = boundKeys(preferences);
+   const item = extras[index]!;
+   return [...actions, ...extras.filter((_, other) => other !== index)].filter((other) => clashes(item, other, mac)).map((other) => other.label);
 }
 export type ShortcutModifier = "Control" | "Command" | "Alt" | "Shift";
 type BindingEvent = Pick<KeyboardEvent, "code" | "key" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey"> & { getModifierState?: (key: string) => boolean };
-/**
- * The binding for a key press. On Windows, Ctrl+Alt is AltGr: when that types a character on the
- * current layout, the browser drops the Ctrl and Alt flags and reports AltGraph instead, so AltGraph
- * counts as both. `held` adds modifiers tracked from their own key presses, for flags the browser dropped.
- */
+// On Windows, AltGr arrives as AltGraph without the Ctrl and Alt flags, so AltGraph counts as both.
 export function eventBinding(event: BindingEvent, held: ReadonlySet<ShortcutModifier> = new Set()): string {
    const altGraph = event.getModifierState?.("AltGraph") ?? false;
    const key = bindingKey(event);
-   // Keys the browser can't name, such as unassigned macro keys, can't be registered.
    if (!key) return "";
    return [
       (event.ctrlKey || altGraph || held.has("Control")) && "Control",
@@ -95,8 +110,7 @@ export function eventBinding(event: BindingEvent, held: ReadonlySet<ShortcutModi
       .filter(Boolean)
       .join("+");
 }
-// Numpad keys while Num Lock is on, named the way Electron registers them. With Num Lock off they
-// act as arrows and Home or End, and bind by that key instead.
+// With Num Lock off, numpad keys act as arrows or Home and End and bind by that key instead.
 const numpadKeys: Record<string, string> = {
    Numpad0: "num0",
    Numpad1: "num1",
@@ -114,7 +128,6 @@ const numpadKeys: Record<string, string> = {
    NumpadMultiply: "nummult",
    NumpadDivide: "numdiv",
 };
-// Browser key names that Electron spells differently.
 const acceleratorKeys: Record<string, string> = {
    " ": "Space",
    "+": "Plus",
@@ -157,20 +170,14 @@ const keyLabels: Record<string, string> = {
    pageup: "Page Up",
    pagedown: "Page Down",
 };
-/** How one key of a binding reads to people, such as Num 4 for num4. */
 export function keyLabel(key: string): string {
    const lower = key.toLowerCase();
    const digit = /^num(\d)$/.exec(lower);
    return digit ? `Num ${digit[1]}` : (keyLabels[lower] ?? key);
 }
-// Keys that neither type nor move the caret. Alone they make fine global shortcuts.
 const standaloneKeys =
    /^(?:F(?:[1-9]|1\d|2[0-4])|num(?:\d|dec|add|sub|mult|div)|Insert|PrintScreen|Scrolllock|Volume(?:Up|Down|Mute)|Media(?:NextTrack|PreviousTrack|Stop|PlayPause))$/i;
-/**
- * Why a global shortcut would get in the way, or null. A global shortcut takes its key from every
- * app, so a key that types or moves the caret needs Ctrl, Alt or the Windows key with it. Shift alone
- * still types, so it doesn't count.
- */
+// A global shortcut takes its key from every app, so a key that types or moves the caret needs Ctrl, Alt or Win. Shift alone does not count.
 export function globalShortcutProblem(value: string): string | null {
    if (!value) return null;
    const parts = value.split("+");
@@ -178,7 +185,6 @@ export function globalShortcutProblem(value: string): string | null {
    if (parts.some((part) => !/^shift$/i.test(part)) || standaloneKeys.test(key)) return null;
    return `${formatBinding(value, false)} alone would block that key in every app. Hold Ctrl or Alt with it, or use F13 to F24.`;
 }
-// US-layout symbols for punctuation keys, by physical position.
 const physicalSymbols: Record<string, string> = {
    Slash: "/",
    Backslash: "\\",
@@ -192,10 +198,7 @@ const physicalSymbols: Record<string, string> = {
    Equal: "=",
    Backquote: "`",
 };
-/**
- * The binding for a punctuation key by its position on a US layout, or null for other keys.
- * On layouts where / needs Shift, the key in the US / position still opens Ctrl+/ shortcuts.
- */
+// On layouts where / needs Shift, the US / key position still opens Ctrl+/ shortcuts.
 export function physicalBinding(event: Pick<KeyboardEvent, "code" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey">): string | null {
    const symbol = physicalSymbols[event.code];
    if (!symbol) return null;
@@ -211,10 +214,7 @@ export function formatBinding(value: string, mac: boolean): string {
       .replace(/Command/g, "Cmd")
       .replaceAll("+", " + ");
 }
-/**
- * Start / stop capture on the clip key with Ctrl, Alt and Shift held, so both shortcuts share one key.
- * A binding the person already set, or one that would clash, stays as it is.
- */
+// Ctrl+Alt+Shift start and stop capture on the clip key; a binding the person set, or one that clashes, stays unchanged.
 export function withToggleShortcut(preferences: Pick<Preferences, "shortcut" | "shortcuts">, mac: boolean): ShortcutBindings {
    const key = preferences.shortcut.split("+").at(-1);
    if (!key || preferences.shortcuts.toggleRecording !== undefined) return preferences.shortcuts;

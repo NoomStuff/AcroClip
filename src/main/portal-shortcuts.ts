@@ -4,11 +4,6 @@ import { createInterface } from "node:readline";
 import { hyprlandBinding } from "./hyprland-shortcuts";
 import { linuxRecorderEnvironment } from "./linux-runtime";
 
-/**
- * Global shortcuts on Wayland desktops other than Hyprland. The desktop asks the user to allow them
- * and owns the keys from then on, so registering only requests a shortcut. The answer comes later.
- */
-
 interface Binding {
    id: string;
    description: string;
@@ -17,18 +12,13 @@ interface Binding {
 }
 export type ShortcutChild = Pick<ChildProcessWithoutNullStreams, "stdin" | "stdout" | "stderr" | "on" | "kill">;
 export interface PortalShortcutEvents {
-   /** The desktop is showing its request, and shortcuts wait for the user's answer. */
    asking: () => void;
-   /** Shortcuts the desktop left without a key, by label. */
    refused: (labels: string[]) => void;
-   /** Shortcuts on keys the keyboard layout leaves out, by label. Nothing can press those. */
    missing: (labels: string[]) => void;
-   /** The desktop has no shortcut portal, or it failed. */
    unavailable: (reason: string) => void;
    warning: (message: string) => void;
 }
 
-/** An Electron accelerator in the portal's notation, or null when it can't name the key. */
 export function portalTrigger(accelerator: string): string | null {
    const binding = hyprlandBinding(accelerator);
    // The portal has no AltGr.
@@ -43,16 +33,13 @@ export function portalTrigger(accelerator: string): string | null {
    return [...names.filter(([mask]) => binding.modmask & mask).map(([, name]) => name), key].join("+");
 }
 
-/** A register or unregister rarely comes alone, and each request to the desktop can show its window. */
 export const PORTAL_SETTLE_MS = 100;
-/** A desktop that already knows the shortcuts answers at once. One that hasn't by now is asking the user. */
 export const PORTAL_ASKING_MS = 1500;
 const RESTART_MS = 2000;
 const MAX_RESTARTS = 5;
 
 export class PortalShortcuts {
    private readonly bindings = new Map<string, Binding>();
-   /** What the helper last requested. Only a shortcut missing from it needs a new request. */
    private requested = new Set<string>();
    private missing = new Set<unknown>();
    private child: ShortcutChild | null = null;
@@ -83,7 +70,7 @@ export class PortalShortcuts {
       return true;
    }
 
-   /** The desktop keeps the key until the next request, since giving it back would ask the user again. */
+   // Keeping the key avoids a new prompt: giving it back makes the desktop ask again.
    unregister(accelerator: string): void {
       this.bindings.delete(accelerator);
    }

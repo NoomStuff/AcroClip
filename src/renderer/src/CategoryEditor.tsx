@@ -62,7 +62,6 @@ import { DialogPanel } from "./Dialog";
 import { api } from "./desktop";
 import type { Run } from "./desktop";
 import { categoryColors } from "./category-color";
-// The picker's icons in order. The first row is always shown; the popup holds all of them.
 const icons = {
    tag: Tag,
    game: Gamepad2,
@@ -107,7 +106,7 @@ const icons = {
    joystick: Joystick,
    mountain: Mountain,
 };
-// Icon ids are stored in collection metadata. Ones the picker no longer offers keep rendering.
+// Stored icon ids the picker no longer offers still render.
 const retiredIcons = {
    coffee: Coffee,
    cat: Cat,
@@ -141,7 +140,6 @@ export function CategoryEditor({
    run,
 }: {
    category?: Category | undefined;
-   /** The clip a new tag was started from. It gets the tag as part of creating it. */
    clipId?: string | undefined;
    close: () => void;
    run: Run;

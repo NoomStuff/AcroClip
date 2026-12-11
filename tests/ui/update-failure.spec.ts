@@ -35,8 +35,7 @@ test("a failed update install leaves the app usable and the clip shortcut regist
       const page = await desktop.firstWindow();
       await expect(page.getByRole("button", { name: "Start capturing", exact: true })).toBeVisible();
       await expect.poll(() => desktop.evaluate(({ globalShortcut }, value) => globalShortcut.isRegistered(value), shortcut)).toBe(true);
-      // Exercise the production Updates object and shutdown callback. Replace only
-      // its external installer boundary, which can fail without quitting Electron.
+      // Mock only the installer boundary, since it can fail without quitting Electron.
       await desktop.evaluate(async ({ app, net }) => {
          const module = process.getBuiltinModule("module").createRequire(`${app.getAppPath()}/package.json`)("electron-updater") as typeof ElectronUpdater;
          const fs = process.getBuiltinModule("fs"),
@@ -54,7 +53,6 @@ test("a failed update install leaves the app usable and the clip shortcut regist
          const updater = module.autoUpdater;
          updater.checkForUpdates = async () =>
             ({ downloadPromise: new Promise<never>(() => {}) }) as unknown as Awaited<ReturnType<typeof updater.checkForUpdates>>;
-         // The package exists, so this exercises the installer failing to start, not a missing download.
          Object.defineProperty(updater, "installerPath", { configurable: true, get: () => process.execPath });
          updater.quitAndInstall = () => {
             updater.emit("error", new Error("The update installer could not start"));

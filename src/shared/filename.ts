@@ -2,10 +2,7 @@ import type { Preferences } from "./types";
 
 const reservedName = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
 
-/**
- * A source name as one piece of a longer file name. A trailing period only matters at the end of the
- * whole name, so "R.E.P.O." keeps its last dot when a date follows it.
- */
+// A trailing period matters only at the end of the whole name, so "R.E.P.O." keeps its dot before a date.
 function sourceSegment(value: string): string {
    const clean = [
       ...value
@@ -36,7 +33,6 @@ export const filenamePatterns = {
    compact: "{source}_{year}{month}{day}_{hour}{minute}{second}",
 } as const;
 
-/** Every field a name pattern can use, in the order the editor offers them. */
 export const filenameFields = [
    { token: "{source}", name: "Application" },
    { token: "{date}", name: "Date" },

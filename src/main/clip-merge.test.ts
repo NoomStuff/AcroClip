@@ -3,8 +3,6 @@ import { describe, expect, it } from "vitest";
 import { parsePacketListing, planMerge, verifyMerged } from "./clip-merge";
 
 const md5 = (value: string) => createHash("md5").update(value).digest("hex");
-// One capture session: 30 fps video with a keyframe every second and 48 kHz
-// audio whose silent packets are byte-identical, like real recordings.
 interface SessionPacket {
    stream: number;
    time: number;

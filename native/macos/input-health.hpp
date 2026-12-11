@@ -9,9 +9,7 @@
 #include <vector>
 
 namespace acroclip::macos {
-// Device presence and permission are not proof that an AudioUnit is producing
-// samples. They do let us report revocation and unplugging without treating a
-// quiet microphone as a failed input or polling the hardware for every packet.
+// Device presence does not prove samples flow, so a quiet mic is not a failed input.
 class InputHealth {
 public:
   using Clock = std::chrono::steady_clock;

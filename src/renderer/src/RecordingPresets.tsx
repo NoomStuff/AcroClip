@@ -34,7 +34,6 @@ function QualityPicker({
                { value: "low", title: "Low", detail: "720p · 30 fps" },
                { value: "standard", title: "Standard", detail: "1080p · 60 fps" },
                { value: "high", title: "High", detail: "Source · 60 fps" },
-               // Custom is whatever the settings below hold, so it has no summary of its own.
                { value: "custom", title: "Custom", detail: "" },
             ] as const
          ).map((item) => (
@@ -54,10 +53,6 @@ function QualityPicker({
          ))}
       </div>
    );
-}
-export function customQualityError(value: Preferences): string {
-   if (!Number.isInteger(value.customFPS) || value.customFPS < 1 || value.customFPS > 120) return "Frame rate must be between 1 and 120 fps.";
-   return "";
 }
 function compressionLevel(cq: number): string {
    if (cq <= 16) return "Near lossless";
@@ -88,7 +83,6 @@ function AdvancedQualityControls({
    const ControlField = compact ? SettingsField : Field;
    const ControlToggle = compact ? SettingsToggle : Toggle;
    const choices = memoryBytes ? replayMemoryChoicesFor(memoryBytes) : [];
-   // A saved size this PC no longer offers stays selectable.
    if (value.replayMemoryMB !== 0 && !choices.includes(value.replayMemoryMB)) choices.push(value.replayMemoryMB);
    choices.sort((a, b) => a - b);
    return (
@@ -121,7 +115,7 @@ function AdvancedQualityControls({
       </div>
    );
 }
-const frameRates = [30, 60, 120];
+const frameRates = [24, 30, 60];
 function CustomQualityControls({
    value,
    onChange,
@@ -202,7 +196,6 @@ function useRecordingCapabilities(): RecordingCapabilities | null {
    }, []);
    return capabilities;
 }
-/** Presets fill in other settings, so in Settings they sit on their own card as a picker rather than look like one more setting. */
 function PresetCard({ children }: { children: ReactNode }) {
    return (
       <div className="settings-surface quality-preset-card">
@@ -216,7 +209,6 @@ function PresetCard({ children }: { children: ReactNode }) {
       </div>
    );
 }
-/** Only the presets, for places that leave the details to the full quality settings. */
 export function QualityPresets({ value, onChange }: { value: Preferences; onChange: (value: Preferences) => void }) {
    const capabilities = useRecordingCapabilities();
    return (
@@ -252,7 +244,6 @@ export function RecordingPresets({ value, onChange, compact = false }: { value: 
             value={value}
             memoryBytes={capabilities?.memoryBytes}
             onChange={(patch) =>
-               // Advanced settings apply to every preset rather than making it custom.
                onChange({ ...value, ...patch, quality: "replayMemoryMB" in patch || "allowSoftwareEncoder" in patch ? value.quality : "custom" })
             }
          />

@@ -4,9 +4,7 @@ import path from "node:path";
 export type ReleaseArchitecture = "x64" | "arm64";
 export type SourcePlatform = "windows-x64" | "linux-x64" | "darwin-x64" | "darwin-arm64";
 export interface PublishedFile {
-   /** The electron-builder output name, which carries the version. */
    source: string;
-   /** The versionless public name, stable for releases/latest/download links. */
    name: string;
 }
 
@@ -14,7 +12,6 @@ function assertVersion(version: string): void {
    if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error("Pass a stable release version.");
 }
 
-/** Build outputs that verification covers, including the Mac ZIPs each DMG is made from. */
 export function appDownloadNames(version: string, mac: readonly ReleaseArchitecture[]): string[] {
    assertVersion(version);
    return [
@@ -25,7 +22,6 @@ export function appDownloadNames(version: string, mac: readonly ReleaseArchitect
    ];
 }
 
-/** App downloads on the release page. The installer blockmap enables differential Windows updates. */
 export function publishedDownloads(version: string): PublishedFile[] {
    assertVersion(version);
    return [

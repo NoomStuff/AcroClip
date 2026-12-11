@@ -38,7 +38,7 @@ void invoke(std::function<void()> callback) {
   g_source_unref(idle);
   result.get();
 }
-} // namespace
+}
 bool requested() {
   const char *socket = std::getenv("WAYLAND_DISPLAY");
   const char *session = std::getenv("XDG_SESSION_TYPE");
@@ -55,8 +55,7 @@ Platform::Platform() {
   obs_set_nix_platform_display(display);
   loop = g_main_loop_new(nullptr, false);
   dispatcher = std::thread([] { g_main_loop_run(loop); });
-  // Wait until dispatch is running, so invoke cannot acquire the context on
-  // the command thread before the dispatcher enters its loop.
+  // Start dispatch before invoke, or invoke can take the context before the loop runs.
   while (!g_main_loop_is_running(loop))
     std::this_thread::yield();
 }
@@ -154,7 +153,6 @@ void Capture::closeSession() {
   });
 }
 std::string Capture::restoreToken() const {
-  // The module saves each new token into its settings when the portal answers.
   auto *settings = obs_source_get_settings(value);
   std::string token = settings ? obs_data_get_string(settings, "RestoreToken") : "";
   obs_data_release(settings);
@@ -181,8 +179,7 @@ std::shared_ptr<Capture> createPortal(bool window,
   if (!source)
     throw std::runtime_error("The system screen picker could not be opened");
   auto capture = std::make_shared<Capture>(source, window);
-  // The module's health bridge is required. Stale dimensions cannot establish
-  // that permission was granted or that its stream remains usable.
+  // Stale dimensions must not prove permission or stream health, so the health bridge is required.
   calldata_t data{};
   calldata_init(&data);
   bool called = proc_handler_call(obs_source_get_proc_handler(source),
@@ -193,4 +190,4 @@ std::shared_ptr<Capture> createPortal(bool window,
         "The screen capture module has no verified health bridge");
   return capture;
 }
-} // namespace acroclip::wayland
+}

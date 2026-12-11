@@ -3,29 +3,19 @@ import type { RefObject } from "react";
 import type { FrameScheduler } from "./slider-motion";
 
 export interface ValueKickOptions {
-   /** How far one kick moves the value, in units where 1 is a full step bump. */
    strength: number;
-   /** The furthest stacked kicks can push it, in the same units. */
    limit: number;
-   /** Vertical travel at one unit, in pixels. */
    lift: number;
-   /** Extra scale at one unit. */
    grow: number;
 }
 
-/** For a slider's value readout. Lighter than a stepper's bump, since a drag changes the value every frame. */
+// Lighter than a stepper bump, since a drag changes the value every frame.
 export const readoutKick: ValueKickOptions = { strength: 0.45, limit: 1.17, lift: 2, grow: 0.08 };
 
-// An underdamped spring: a kick overshoots once, slightly, on its way back.
 const stiffness = 500;
 const damping = 26;
-// The impulse that peaks this spring at about one unit.
 const unitImpulse = 44;
 
-/**
- * A number nudged in the direction it changed, then sprung back. Kicks add to each
- * other, so quick repeated changes build up, but never past the limit.
- */
 export function createValueKick(paint: (offset: number) => void, scheduler: FrameScheduler, options: ValueKickOptions) {
    let position = 0,
       velocity = 0,
@@ -56,7 +46,6 @@ export function createValueKick(paint: (offset: number) => void, scheduler: Fram
       else lastTime = null;
    };
    return {
-      /** `size` scales the kick, so one large jump moves as far as the many small ones it replaces. */
       kick(direction: 1 | -1, size = 1) {
          if (disposed) return;
          velocity += direction * Math.min(options.strength * size, options.limit) * unitImpulse;
@@ -80,7 +69,6 @@ export function kickTransform(offset: number, options: Pick<ValueKickOptions, "l
 
 const browserFrames: FrameScheduler = { request: (callback) => requestAnimationFrame(callback), cancel: (frame) => cancelAnimationFrame(frame) };
 
-/** Binds a value kick to an element, doing nothing while reduced motion is on. */
 export function bindValueKick(element: HTMLElement, options: ValueKickOptions) {
    const motion = createValueKick(
       (offset) => {
@@ -100,7 +88,6 @@ export function bindValueKick(element: HTMLElement, options: ValueKickOptions) {
    };
 }
 
-/** A quick pop that confirms a choice landed, on the element's own scale so it composes with its transform. */
 export function selectionBounce(element: Element | null | undefined, amount = 0.04) {
    if (!element || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
    element.animate([{ scale: "1" }, { scale: String(1 + amount), offset: 0.35 }, { scale: String(1 - amount / 4), offset: 0.7 }, { scale: "1" }], {
@@ -109,14 +96,8 @@ export function selectionBounce(element: Element | null | undefined, amount = 0.
    });
 }
 
-// The share of a slider's range one drag event typically covers. A jump of this much is one kick.
 const dragShare = 0.04;
 
-/**
- * Kicks the element whenever the value changes, up for an increase and down for a decrease.
- * Changes the reader is already watching happen, such as typing, pass `quiet`. With `range`,
- * a click that jumps along a slider kicks as hard as dragging there would, up to the limit.
- */
 export function useValueKick(
    value: number,
    element: RefObject<HTMLElement | null>,

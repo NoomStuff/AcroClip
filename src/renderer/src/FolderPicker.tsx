@@ -18,7 +18,6 @@ export function FolderPicker({
    onReveal?: () => void;
    revealDisabled?: boolean;
    navigationHighlighted?: boolean;
-   /** Only choosing is held back. Opening the folder changes nothing. */
    disabled?: boolean;
    className?: string;
    ref?: Ref<HTMLDivElement>;

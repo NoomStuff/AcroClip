@@ -6,9 +6,7 @@ import { createInterface } from "node:readline";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 
-// Screen capture keeps an app's audio in Desktop after the default output changes, while that
-// app stays on the output it started on. A process that first plays on a non-default output
-// still stays out, so a mixer replaying every app onto the real headset can't double them.
+// An app stays on the output it started on, even after the default output changes.
 if (process.platform !== "win32") throw new Error("The default output proof requires Windows");
 const first = process.env["ACROCLIP_TEST_RENDER_ENDPOINT_ID"],
    second = process.env["ACROCLIP_TEST_SECOND_RENDER_ENDPOINT_ID"];
@@ -133,7 +131,6 @@ const save = async (name: string) => {
    assert.equal(result.event, "saved", result.message ?? "");
    return file;
 };
-// Waits out a full two-second clip window, and Desktop must stay healthy for all of it.
 const healthyWindow = async () => {
    for (let attempt = 0; attempt < 25; attempt++) {
       const current = await status();
@@ -199,7 +196,6 @@ try {
    const freshTone = toneAt(1, 1499, fresh);
    assert.ok(freshTone > -60, `Desktop must carry an app on the new default: ${freshTone}`);
    // Windows refuses other apps a handle to services and elevated apps. Their audio must still reach
-   // Desktop, and Desktop must never go silent over one process it can't watch.
    await tone(second, 1307, "play-guarded");
    await delay(1000);
    await healthyWindow();
@@ -244,7 +240,6 @@ try {
    const shownLevels = await levelsDuring(true);
    assert.equal(hiddenLevels, 0, `No level messages may be sent while meters are hidden: ${hiddenLevels} in 1 s`);
    assert.ok(shownLevels > 5, `Level messages must flow again once meters are shown: ${shownLevels} in 1 s`);
-   // libOBS paces frames on a timer wait instead of spinning, without making frames late.
    const pacingId = randomUUID();
    const pacingMark = events.length;
    helper.stdin.write(`${JSON.stringify({ action: "test-lifecycle", id: pacingId })}\n`);

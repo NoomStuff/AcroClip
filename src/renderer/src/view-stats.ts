@@ -1,13 +1,11 @@
 import { watchedBuckets } from "../../shared/stats";
 import type { ViewEvent } from "../../shared/stats-log";
 
-/** One stretch of watching a clip, from opening it until leaving it. */
 export interface WatchSession {
    clipId: string;
    duration: number;
    seconds: number;
    watched: number[];
-   // Playback position at the previous tick, or null right after a seek.
    last: number | null;
    bucket: number;
    completed: boolean;
@@ -19,11 +17,7 @@ export function startWatch(clipId: string, duration: number): WatchSession {
 
 const bucketAt = (session: WatchSession, time: number) => Math.min(watchedBuckets - 1, Math.max(0, Math.floor((time / session.duration) * watchedBuckets)));
 
-/**
- * Counts playback since the previous tick. Only steady forward progress counts as watching,
- * so time skipped by a seek is not credited. Each pass through a slice of the clip adds one
- * to it, which is what makes a rewatched moment stand out.
- */
+// Only steady forward progress counts as watching, so time skipped by a seek is not credited.
 export function watchTick(session: WatchSession, time: number): void {
    if (!(session.duration > 0) || !Number.isFinite(time)) return;
    const bucket = bucketAt(session, time);
@@ -36,20 +30,17 @@ export function watchTick(session: WatchSession, time: number): void {
       if (time >= session.duration * 0.95) session.completed = true;
       session.bucket = Math.max(session.bucket, bucket);
    } else if (delta !== 0) {
-      // Opening, seeking and looping all start a new pass here.
       mark(bucket);
       session.bucket = bucket;
    }
    session.last = time;
 }
 
-/** A seek or a switch to another file: the next tick starts a new pass. */
 export function watchSeek(session: WatchSession): void {
    session.last = null;
    session.bucket = -1;
 }
 
-/** The event to record, or null when nothing was really watched. */
 export function watchEvent(session: WatchSession): ViewEvent | null {
    if (session.seconds < 1) return null;
    return {

@@ -12,7 +12,6 @@ function fixture() {
       () => false
    );
    const state = (changes: Partial<RecorderState>) => feedback.state({ ...stoppedRecorder, ...changes });
-   /** Status arrives about once a second, so time passes between polls. */
    const after = (ms: number, changes: Partial<RecorderState>) => {
       clock += ms;
       state(changes);
@@ -21,7 +20,7 @@ function fixture() {
    return { notices, feedback, state, after, start };
 }
 const capturing = { state: "recording", availableSeconds: 1, sourceKind: "app", sourceName: "HASTE" } as const;
-const lostApp = { state: "waiting", sourceKind: "app", sourceName: "HASTE", message: "Waiting for application" } as const;
+const lostApp = { state: "waiting", sourceKind: "app", sourceName: "HASTE", message: "Waiting for the app" } as const;
 
 it("still reports a failed quiet start", () => {
    const { feedback, notices, start } = fixture();
@@ -73,4 +72,19 @@ it("keeps watching capture after a rejected stop", () => {
    feedback.stopFailed();
    state({ state: "error", message: "Encoder failed" });
    expect(notices.at(-1)?.kind).toBe("critical-error");
+});
+
+it("reports a source switch until the new source has footage", () => {
+   const { feedback, notices, state, start } = fixture();
+   start("HASTE");
+   state(capturing);
+   const before = notices.length;
+   feedback.switching("screen");
+   expect(feedback.restartKind).toBe("source");
+   feedback.switched();
+   state({ state: "waiting", sourceKind: "screen", sourceName: "Desktop", message: "Waiting for video from the source" });
+   expect(feedback.restartKind).toBe("source");
+   state({ ...capturing, sourceKind: "screen", sourceName: "Desktop" });
+   expect(feedback.restartKind).toBeUndefined();
+   expect(notices.slice(before).some((notice) => notice.kind === "recording-paused")).toBe(false);
 });

@@ -38,8 +38,7 @@ def api(path):
         return json.load(response)
 
 
-# Since 0.23.0 sources ship on the app release itself. Earlier versions kept them
-# in a "<tag>-sources" or "<tag>-sources-<key>" prerelease of the same commit.
+# Releases before 0.23.0 kept sources in a "<tag>-sources" prerelease of the same commit.
 public_name = "AcroClip-sources-" + args.platform.replace("darwin-", "macos-") + ".zip"
 releases = []
 for page in range(1, 11):

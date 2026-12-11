@@ -1,9 +1,6 @@
-// Saves overlapping clips from one encoder session through the real OBS muxer, the way
-// native/clip-writer.cpp does, and extends each pair with the app's merge. It checks the
-// recorder's timing and the merge together without capturing anything.
+// Saves overlapping clips through the real OBS muxer and checks each pair merges. Captures nothing.
 //
 //   bun scripts/simulate-extends.ts [--fps 60] [--pairs 40] [--format mp4|mkv]
-//
 // The muxer comes from resources/recorder (or ACROCLIP_MUX), FFmpeg from resources/media (or
 // FFMPEG_PATH and FFPROBE_PATH). Exits 1 if any pair fails to merge.
 import { spawn } from "node:child_process";
@@ -32,7 +29,6 @@ const seconds = 40;
 
 const folder = await mkdtemp(path.join(os.tmpdir(), "acroclip-extends-"));
 try {
-   // Keyframes land on frame numbers that drift against the frame rate, as hardware encoders' do.
    const video = path.join(folder, "session.h264");
    await runMedia("ffmpeg", [
       ...["-v", "error", "-y", "-f", "lavfi", "-i", `testsrc2=size=320x180:rate=${fps}`, "-t", String(seconds)],
@@ -120,7 +116,6 @@ try {
    };
    const results = new Map<string, number>();
    for (let pair = 0; pair < pairs; pair++) {
-      // Each pair comes from a session that started at another moment, so every rounding case comes up.
       const videoStart = fps * 100 + random(fps * 50);
       const audioStart = Math.floor((videoStart * 48000) / fps) - 1024 - random(1024);
       const session: Packet[] = frames.map((data, index) => {

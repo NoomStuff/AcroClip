@@ -1,6 +1,5 @@
 import type { CSSProperties } from "react";
-// Keep stored colors intact. Lift only dark display colors until text and its
-// matching icon clear 4.5:1 against the tinted dark category row.
+// Stored colors stay intact; only dark display colors are lifted to clear 4.5:1 contrast.
 export function categoryColors(color: string): { ink: string; tint: string } {
    const hex = /^#[0-9a-f]{6}$/i.test(color) ? color : "#b197fc";
    const rgb = [1, 3, 5].map((offset) => parseInt(hex.slice(offset, offset + 2), 16));

@@ -1,8 +1,6 @@
 import type { ElectronApplication } from "@playwright/test";
 
-// Playwright calls app.quit over the main-process inspector before detaching.
-// An immediate quit can destroy that evaluation before its response is sent.
-// Defer only the test driver's invocation, then run the real quit handlers.
+// Quit only after Playwright's inspector call returns, or its response is lost.
 export async function closeTestApplication(application: ElectronApplication): Promise<void> {
    const child = application.process();
    if (child.exitCode !== null || child.signalCode !== null) return;
@@ -50,8 +48,6 @@ export async function closeTestApplication(application: ElectronApplication): Pr
       console.log("Test application closed normally");
    } catch (error) {
       console.log("Test shutdown events:", JSON.stringify(shutdownEvents));
-      // This is the isolated application launched by this fixture. Forced
-      // cleanup after the deadline is a test failure, never a successful quit.
       child.kill("SIGKILL");
       throw error;
    } finally {

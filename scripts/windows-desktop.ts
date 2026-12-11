@@ -1,8 +1,3 @@
-/**
- * A Win32 desktop of our own, separate from the one the person at the computer sees. Windows on it
- * never appear on their screen, take focus, or reach their taskbar and tray, and processes started
- * on it pass it on to their children. Used by agent-app.ts on Windows.
- */
 import { dlopen, ptr, type Pointer } from "bun:ffi";
 
 const user32 = dlopen("user32.dll", {
@@ -29,7 +24,6 @@ const CREATE_UNICODE_ENVIRONMENT = 0x00000400;
 
 const wide = (text: string): Buffer => Buffer.from(`${text}\0`, "utf16le");
 
-/** A handle that keeps the desktop alive while it is held. The desktop goes away with its last handle and process. */
 export function openDesktop(name: string): Pointer {
    const existing = user32.symbols.OpenDesktopW(ptr(wide(name)), 0, 0, GENERIC_ALL);
    if (existing) return existing;
@@ -38,7 +32,6 @@ export function openDesktop(name: string): Pointer {
    return created;
 }
 
-/** The name of the desktop this thread runs on, "Default" for the person's own. */
 export function currentDesktop(): string {
    const desktop = user32.symbols.GetThreadDesktop(kernel32.symbols.GetCurrentThreadId());
    if (!desktop) return "";
@@ -50,7 +43,6 @@ export function currentDesktop(): string {
 
 const quote = (argument: string): string => (/^[^\s"]+$/.test(argument) ? argument : `"${argument.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, "$1$1")}"`);
 
-/** Starts a process without a console on `desktop` and returns its pid. Output goes nowhere, so it should log to a file. */
 export function spawnOnDesktop(desktop: string, command: string, args: readonly string[], cwd: string, environment: NodeJS.ProcessEnv): number {
    const startup = Buffer.alloc(104);
    const desktopName = wide(`WinSta0\\${desktop}`);

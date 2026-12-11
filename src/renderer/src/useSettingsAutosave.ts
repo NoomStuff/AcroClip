@@ -2,14 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import type { Preferences } from "../../shared/types";
 import { api, describeError } from "./desktop";
 type Status = "idle" | "saving" | "saved" | "error";
-/** Waits before each automatic retry of a failed save. After the last one, Retry is up to the user. */
 const retryDelays = [1000, 3000, 8000];
 
-/**
- * Saves settings as they change. Main applies what it can and keeps changes capture holds back,
- * which arrive in `pending` and apply on their own once capture allows them. A failed save
- * retries by itself a few times before it waits for the user.
- */
 export function useSettingsAutosave(preferences: Preferences, pending: Partial<Preferences>) {
    const shown = (saved: Preferences, waiting: Partial<Preferences>) => ({ ...saved, ...waiting });
    const [draft, setDraft] = useState(() => shown(preferences, pending));
@@ -29,7 +23,6 @@ export function useSettingsAutosave(preferences: Preferences, pending: Partial<P
       current.current = value;
       if (alive.current) setDraft(value);
    };
-   // Local edits stay on top of what main reports until they are saved.
    const withEdits = (base: Preferences) => {
       const merged = { ...base };
       for (const key of edits.current.keys()) Object.assign(merged, { [key]: current.current[key] });
@@ -51,7 +44,6 @@ export function useSettingsAutosave(preferences: Preferences, pending: Partial<P
       try {
          while (edits.current.size) {
             const snapshot = new Map(edits.current);
-            // Main validates and normalizes every save, and keeps what capture holds back.
             const result = await api.autosavePreferences(current.current, [...snapshot.keys()]);
             for (const [key, version] of snapshot) if (edits.current.get(key) === version) edits.current.delete(key);
             publish(withEdits(shown(result.state.preferences, result.state.pendingPreferences)));

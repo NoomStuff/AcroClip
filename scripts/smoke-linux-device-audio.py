@@ -1,4 +1,3 @@
-"""Real capture test on a private X11 display and private PulseAudio sink."""
 import json
 import os
 import pathlib
@@ -90,7 +89,6 @@ def awaitState(waiting, message=None, timeout=15):
     raise AssertionError(result)
 
 def audioProblems(result):
-    # Track problems arrive per source in audioIssues; only the microphone still uses audioWarning.
     return ' '.join([result.get('audioWarning',''),*result.get('audioIssues',{}).values()]).strip()
 def awaitAudio(warning, message=None, timeout=15):
     deadline=time.monotonic()+timeout
@@ -151,8 +149,6 @@ try:
     playing=launch(['paplay','--device=acroclip-test',str(tone)],'tone')
     time.sleep(4)
     request,file=save('before-client-loss');decodeFile=file
-    # Kill exactly the private helper-owned source-output. Pulse reports its
-    # actual stream terminated while the server and same device stay alive.
     outputs=json.loads(pactl('-f','json','list','source-outputs'))
     chosen=next(value for value in outputs if value['properties'].get('application.name')=='AcroClip application audio')
     subprocess.run([str(root/'.cache/native-tests-linux/acroclip-pulse-client-control'),str(chosen['index'])],env=env,check=True)
@@ -164,7 +160,6 @@ try:
     else:raise AssertionError('The terminated private audio client did not reconnect')
     assert not status()['waiting']
     first=saved(request);decode(file);assert volume(file,1)>-40
-    # Automatic recovery recreates the terminated real capture client.
     time.sleep(2);awaitState(False);time.sleep(3)
     request,file=save('after-client-recovery');saved(request);decode(file);assert volume(file,1)>-40
     proof['actualTerminatedClientRecovery']=True
@@ -172,7 +167,6 @@ try:
     (folder/'input-catalog-pulse.json').write_text(pactl('-f','json','list','sources'))
     marker=len(events); command(dict(action='audio-devices',kind='input'))
     (folder/'input-catalog-native.json').write_text(json.dumps(events[marker:],indent=2))
-    # A muted microphone retains its encoded track without opening its device.
     command(dict(base,action='start',captureAudio=False,microphone=True,microphoneDevice='private-input',microphoneMuted=True))
     awaitState(False);time.sleep(4);assert not status()['waiting']
     request,file=save('muted-input');saved(request);decode(file);assert volume(file,2)<-70
@@ -181,7 +175,6 @@ try:
     assert not any(value['properties'].get('application.name')=='AcroClip application audio' for value in clients),clients
     command(dict(action='audio',source='microphone',volume=1,muted=False))
     awaitAudio(False);time.sleep(4)
-    # Freeze only this private server. The endpoint and stream still exist,
     # but real sample delivery stops. Restore it even if the assertion fails.
     os.kill(pulse.pid,signal.SIGSTOP)
     try:
@@ -192,20 +185,15 @@ try:
         os.kill(pulse.pid,signal.SIGCONT)
     awaitAudio(False);time.sleep(3)
     proof['actualInputDeliveryStallAndRecovery']={'audioWarning':audioProblems(failed),'freshVideoDecoded':True}
-    # Suspend only this private virtual input. An explicit input suspension
-    # must be unavailable even if a server keeps sending silent holes.
     pactl('suspend-source','private-input','1');awaitAudio(True,'input is suspended');time.sleep(3)
     request,file=save('input-suspended-video-continues');result=saved(request);assert not result['previousFootage'];decode(file);assert volume(file,2)<-70
     pactl('suspend-source','private-input','0');awaitAudio(False);time.sleep(3)
     proof['actualInputSuspensionAndRecovery']=True
-    # Removal must not substitute another default physical input.
     pactl('load-module','module-null-source','source_name=unrelated-input','rate=48000','channels=2')
     pactl('unload-module',inputModule);awaitAudio(True,'selected audio device');time.sleep(3)
     pactl('load-module','module-null-source','source_name=private-input','rate=48000','channels=2');awaitAudio(False)
     proof['explicitInputRemovalAndReturn']=True
     command(dict(action='stop'))
-    # Explicit extra output must remain tied to its selected monitor, even
-    # when an unrelated output and default source continue to exist.
     extra=dict(id='private-extra',name='Private physical output',kind='output',deviceId='acroclip-test.monitor',enabled=True,includeInMaster=True,volume=1,muted=False)
     command(dict(base,action='start',captureAudio=False,audioSources=[extra]));awaitState(False);fill();time.sleep(3)
     request,file=save('extra-full-volume');saved(request);decode(file)
@@ -229,8 +217,7 @@ try:
     failed=awaitAudio(True,'selected audio output');time.sleep(4)
     request,file=save('fresh-video-after-device-loss');result=saved(request);assert not result['previousFootage'];decode(file);assert volume(file,2)<-70
     assert not status()['waiting'];assert 'acroclip-test.monitor' not in pactl('list','short','sources')
-    # PulseAudio can move the old playback client to another sink on removal.
-    # Stop it before replacing the tone so two copies cannot cancel each other.
+    # Stop the old playback first, since PulseAudio may move it to another sink and two copies would cancel.
     if playing.poll() is None:playing.terminate();playing.wait(timeout=5)
     pactl('load-module','module-null-sink','sink_name=acroclip-test','rate=48000','channels=2')
     recoveryMarker=len(events)
@@ -238,8 +225,7 @@ try:
     recoveredClients=json.loads(pactl('-f','json','list','sink-inputs'))
     proof['recoveredPlaybackClientCount']=len(recoveredClients)
     awaitAudio(False)
-    # A healthy output can deliver silence while paplay primes its new stream.
-    # Observe the fixture tone before filling the recovered two-second clip.
+    # paplay primes its stream with silence, so wait for the fixture tone before filling the clip.
     wait(lambda event:event.get('event')=='audio-levels' and event.get('additional',{}).get('private-extra',0)>.01,after=recoveryMarker)
     time.sleep(2);fill()
     request,file=save('extra-after-device-recovery');saved(request);decode(file)
@@ -249,8 +235,6 @@ try:
     proof['extraTrackGainMuteAndMasterPolicy']={'fullDB':full,'halfDB':half,'excludedFromMaster':True}
     proof['explicitDeviceLossAndReturn']={'audioWarning':audioProblems(failed),'noDefaultSubstitution':True,'freshVideoDecoded':True,'knownToneRecovered':True}
     command(dict(action='stop'))
-    # Primary default output uses our own independent context and recovers
-    # after the entire isolated server actually exits and restarts.
     pactl('set-default-sink','acroclip-test')
     command(dict(base,action='start'));awaitState(False);time.sleep(4)
     request,file=save('queued-before-server-loss');pulse.terminate();pulse.wait(timeout=5)

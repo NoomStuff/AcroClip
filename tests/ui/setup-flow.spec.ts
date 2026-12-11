@@ -47,14 +47,12 @@ test("onboarding UI persists choices without starting recording or OS startup", 
       await page.waitForTimeout(300);
       await page.getByRole("button", { name: "Continue", exact: true }).click();
       await expect(page.getByRole("heading", { name: "How should it start?", exact: true })).toBeVisible();
-      // Startup options default on. This run turns them off, so finishing must not start capture or touch OS startup.
       const startup = page.getByRole("checkbox", { name: "Start with your computer", exact: true });
       const tray = page.getByRole("checkbox", { name: "Start in the tray", exact: true });
       await expect(startup).toBeChecked();
       await expect(tray).toBeChecked();
       await startup.uncheck();
       await expect(tray).toBeDisabled();
-      // Capture on open stays as it is: finishing setup must not start it either way.
       const autoRecord = await page.getByRole("checkbox", { name: "Start capturing when AcroClip opens", exact: true }).isChecked();
       expect(existsSync(collection), "Setup must not create the collection folder before it finishes").toBe(false);
       await page.getByRole("button", { name: "Finish", exact: true }).click();
@@ -66,7 +64,6 @@ test("onboarding UI persists choices without starting recording or OS startup", 
          });
       expect(existsSync(collection)).toBe(true);
       const state = await page.evaluate(() => window.acroClip.state());
-      // Setup offers software encoding, checked, only when no hardware encoder exists.
       const capabilities = await page.evaluate(() => window.acroClip.recordingCapabilities());
       const softwareOffered = capabilities.supported && capabilities.hardwareEncoders.length === 0;
       expect(state.preferences).toMatchObject({
@@ -123,7 +120,7 @@ test("onboarding UI persists choices without starting recording or OS startup", 
          .poll(async () => (await page.evaluate(() => window.acroClip.state())).preferences)
          .toMatchObject({ resolutionLimit: 1440, customFPS: 48, customCQ: 25, allowSoftwareEncoder: true, replayMemoryMB: 1024 });
       await page.locator(".settings-sidebar").getByRole("button", { name: "Clips", exact: true }).click();
-      const sizes = page.getByRole("group", { name: "Shareable size choices", exact: true });
+      const sizes = page.getByRole("group", { name: "Default shareable size choices", exact: true });
       await expect(sizes.getByRole("button", { name: "20 MB", exact: true })).toHaveAttribute("aria-pressed", "true");
       await sizes.getByRole("button", { name: "Custom", exact: true }).click();
       await expect(page.getByRole("spinbutton", { name: "Shareable size in MB" })).toHaveValue("20");

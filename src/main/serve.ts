@@ -3,7 +3,7 @@ import { stat } from "node:fs/promises";
 import { extname } from "node:path";
 import { Readable } from "node:stream";
 
-/** Video seeking needs explicit byte ranges; a plain file fetch can expose an empty seekable range. */
+// Video seeking needs explicit byte ranges, or the player can see an empty seekable range.
 export async function serveMedia(path: string, request: Request): Promise<Response> {
    const info = await stat(path).catch((error: NodeJS.ErrnoException) => {
       if (error.code === "ENOENT") return null;
@@ -26,8 +26,7 @@ export async function serveMedia(path: string, request: Request): Promise<Respon
    const headers = new Headers({
       "Content-Type": type,
       "Accept-Ranges": "bytes",
-      // Images are content-addressed thumbnails, so the renderer may keep them while
-      // cards scroll in and out of view. Videos can change in place and are never cached.
+      // Videos can change in place, so only thumbnails are cached.
       "Cache-Control": type.startsWith("image/") ? "private, max-age=31536000, immutable" : "no-store",
    });
    const range = request.headers.get("range");

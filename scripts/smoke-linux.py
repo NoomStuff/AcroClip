@@ -1,4 +1,3 @@
-"""Real capture test on a private X11 display and private PulseAudio sink."""
 import json
 import os
 import pathlib
@@ -81,7 +80,10 @@ try:
         except OSError:
             assert time.monotonic() < deadline, "Private Xvfb did not start"
             time.sleep(0.1)
-    launch(["pulseaudio", "-n", "--daemonize=no", "--exit-idle-time=-1", "--use-pid-file=no", "--disable-shm=true", "--load=module-native-protocol-unix socket=" + str(private / "audio.sock") + " auth-anonymous=1", "--load=module-null-sink sink_name=acroclip-test rate=48000 channels=2"], "pulse")
+    if "--pipewire" in sys.argv[2:]:
+        launch([sys.executable, str(root / "scripts/private-pipewire.py")], "pipewire")
+    else:
+        launch(["pulseaudio", "-n", "--daemonize=no", "--exit-idle-time=-1", "--use-pid-file=no", "--disable-shm=true", "--load=module-native-protocol-unix socket=" + str(private / "audio.sock") + " auth-anonymous=1", "--load=module-null-sink sink_name=acroclip-test rate=48000 channels=2"], "pulse")
     deadline = time.monotonic() + 10
     while not (private / "audio.sock").exists():
         assert time.monotonic() < deadline, "Private PulseAudio did not start"
@@ -126,7 +128,6 @@ try:
         assert 1.5 < float(probe["format"]["duration"]) < 3.2, probe
         assert [stream["tags"]["title"] for stream in probe["streams"][1:]] == ["Master","Desktop"]
         subprocess.run(["ffmpeg","-v","error","-i",str(file),"-f","null","-"],check=True)
-        # The private X11 fixture must appear in actual encoded pixels.
         frame = subprocess.check_output(["ffmpeg","-v","error","-ss","0.4","-i",str(file),"-frames:v","1","-pix_fmt","gray","-f","rawvideo","-"])
         assert len(frame) == 640*360 and sum(frame)/len(frame)>10, "The encoded private X11 screen is black"
         measured[name] = [volume(file,0),volume(file,1)]
@@ -145,12 +146,20 @@ try:
     command(dict(action="save",path=str(folder/"missing-parent"/"failed.mkv"),requestId="failed-destination",requestedAt=int(time.time()*1000)))
     wait(lambda event: event["event"]=="error" and event.get("requestId")=="failed-destination")
     assert helper.poll() is None, "A failed save destination must not kill capture"
-    # Accepted save requests must survive immediate Stop on the software path.
     command(dict(action="save",path=str(folder/"queued.mkv"),requestId="queued",requestedAt=int(time.time()*1000)))
     command(dict(action="stop"))
     wait(lambda event: event["event"]=="saved" and event.get("requestId")=="queued")
     subprocess.run(["ffmpeg","-v","error","-i",str(folder/"queued.mkv"),"-f","null","-"],check=True)
-    # A name collision must preserve the existing file rather than overwrite it.
+    command(dict(action="start",sourceKind="screen",screenIndex=0,quality="custom",customWidth=640,customHeight=360,customFPS=24,customCQ=28,clipSeconds=6,captureAudio=False,microphone=False,allowSoftwareEncoder=True))
+    wait(lambda event: event["event"]=="recording" and event is not recording)
+    time.sleep(7)
+    lengths = {}
+    for name, seconds in [("shorter", 2), ("buffer", None)]:
+        command(dict(action="save",path=str(folder/(name+".mkv")),requestId=name,requestedAt=int(time.time()*1000),**({"seconds": seconds} if seconds else {})))
+        wait(lambda event: event["event"]=="saved" and event.get("requestId")==name)
+        lengths[name] = float(json.loads(subprocess.check_output(["ffprobe","-v","error","-show_format","-of","json",str(folder/(name+".mkv"))], text=True))["format"]["duration"])
+    assert 1.5 < lengths["shorter"] < 3.3 and lengths["buffer"] > 5, lengths
+    command(dict(action="stop"))
     sentinel = folder / "existing.mkv"
     sentinel.write_bytes(b"existing user file")
     command(dict(action="start",sourceKind="screen",screenIndex=0,quality="custom",customWidth=640,customHeight=360,customFPS=24,customCQ=28,clipSeconds=2,captureAudio=False,microphone=False,allowSoftwareEncoder=True))

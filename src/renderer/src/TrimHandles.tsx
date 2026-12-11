@@ -6,15 +6,10 @@ import type { TrimEdge, TrimRange } from "./trim-range";
 export interface TrimControls {
    range: TrimRange;
    frameRate: number | undefined;
-   // While a trim is saving, the handles stay where they are.
    disabled: boolean;
    onRange: (range: TrimRange, edge: TrimEdge) => void;
 }
 
-/**
- * The trim handles and the playhead, on top of the seek bar. The handles sit just outside the kept
- * part, so the playhead between them never ends up underneath one. All three grab before the bar.
- */
 export function TrimHandles({
    range,
    frameRate,
@@ -28,7 +23,6 @@ export function TrimHandles({
 }: TrimControls & {
    duration: number;
    time: number;
-   // Where the playhead is drawn. The transport smooths it the same way as the seek bar's.
    shownTime: number;
    onSeek: (time: number) => void;
    onDrag: (target: TrimEdge | "playhead" | null) => void;
@@ -41,7 +35,6 @@ export function TrimHandles({
    const shown = Math.min(range.end, Math.max(range.start, shownTime));
    const minimum = minimumTrimLength(frameRate);
    const percent = (value: number) => `${duration > 0 ? Math.min(1, Math.max(0, value / duration)) * 100 : 0}%`;
-   // The seek bar is the parent, so positions follow it.
    const timeAt = (element: HTMLElement, clientX: number) => {
       const bounds = element.parentElement!.getBoundingClientRect();
       return Math.min(1, Math.max(0, (clientX - bounds.left) / Math.max(1, bounds.width))) * duration;
@@ -53,10 +46,8 @@ export function TrimHandles({
    const grab = (target: TrimEdge | "playhead") => ({
       onPointerDown: (event: PointerEvent<HTMLElement>) => {
          if (disabled || event.button !== 0) return;
-         // The seek bar underneath doesn't seek.
          event.preventDefault();
          event.stopPropagation();
-         // Without taking focus, so Space still plays and pauses after a drag.
          event.currentTarget.setPointerCapture(event.pointerId);
          setDragging(target);
       },

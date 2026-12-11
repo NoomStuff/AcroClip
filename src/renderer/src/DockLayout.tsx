@@ -39,10 +39,8 @@ import type {
 const storageKey = "acroclip.layout.recording.dock";
 const dragThreshold = 4;
 const snapDistance = 8;
-/** How close to a panel's top edge the pointer has to be before its grip shows. */
 const gripReach = 40;
 
-/** Sizes the side column and the audio row had before panels could dock anywhere. */
 const paneKeys = ["acroclip.layout.recording.controls", "acroclip.layout.recording.lower"];
 
 function readLayout(): DockNode {
@@ -88,10 +86,8 @@ export function useDock(container: RefObject<HTMLElement | null>, minimums: Pane
    const [drag, setDrag] = useState<Drag | null>(null);
    const [resizing, setResizing] = useState<DockDivider[]>([]);
    const [settling, setSettling] = useState(false);
-   /** Divider keys a hovered or focused crossing would move, so their lines show it. */
    const [lit, setLit] = useState<readonly string[]>([]);
    const [announcement, setAnnouncement] = useState("");
-   /** The divider a key press moved, so focus can follow it when its line is rebuilt. */
    const focusAfter = useRef<string | null>(null);
    const stopResize = useRef<() => void>(() => undefined);
    useEffect(() => {
@@ -121,7 +117,6 @@ export function useDock(container: RefObject<HTMLElement | null>, minimums: Pane
       const box = container.current?.getBoundingClientRect();
       return { x: clientX - (box?.left ?? 0), y: clientY - (box?.top ?? 0) };
    };
-   /** An arm is pulled out of its crossings first; whole lines and crossings move the dividers as they are. */
    const plan = (target: ResizeTarget, area: Rect): { root: DockNode; moves: Move[] } => {
       if ("arm" in target) {
          const { root, divider } = separateSegment(layout, area, target.arm, minimums);
@@ -130,7 +125,6 @@ export function useDock(container: RefObject<HTMLElement | null>, minimums: Pane
       const lines = "line" in target ? [target.line] : [target.crossing.upright, target.crossing.flat];
       return { root: layout, moves: lines.map((line) => ({ axis: line.axis, dividers: lineDividers(line) })) };
    };
-   /** Every divider in a move takes the same delta, cut down to what all of them can take. */
    const applyMoves = (root: DockNode, moves: Move[], delta: (axis: DockAxis, index: number) => number) =>
       moves.reduce((node, { axis, dividers }, index) => {
          const limits = dividers.map((divider) => dividerLimits(root, divider, minimums));
@@ -165,7 +159,6 @@ export function useDock(container: RefObject<HTMLElement | null>, minimums: Pane
       cancel: () => setDrag(null),
       pointerIn,
       announcement,
-      /** How far a set of dividers can move together, and the panel names on each side of them. */
       describe(dividers: readonly DockDivider[]) {
          const limits = dividers.map((divider) => dividerLimits(layout, divider, minimums));
          const sides = dividers.map((divider) => dividerSides(layout, divider));
@@ -178,7 +171,6 @@ export function useDock(container: RefObject<HTMLElement | null>, minimums: Pane
          };
       },
       focusAfter,
-      /** Moves a panel from the keyboard: swaps it with its neighbour, or docks it along the whole edge. */
       shift(panel: DockPanel, edge: DockEdge, whole: boolean) {
          if (!placed || !bounds) return;
          const neighbour = whole ? null : neighbourPanel(placed.panels, panel, edge);
@@ -191,7 +183,6 @@ export function useDock(container: RefObject<HTMLElement | null>, minimums: Pane
          commit(next, true);
          setAnnouncement(`${panelLabel[panel]}: ${dropLabel(neighbour ?? "root", neighbour ? "center" : edge).toLowerCase()}`);
       },
-      /** Moves a line, arm or crossing by a fixed step, as the arrow keys do. */
       nudge(target: ResizeTarget, x: number, y: number) {
          if (!bounds) return;
          const { root, moves } = plan(target, bounds);
@@ -201,10 +192,7 @@ export function useDock(container: RefObject<HTMLElement | null>, minimums: Pane
             false
          );
       },
-      /**
-       * Drags a whole line, one arm of it, or a crossing. Listeners sit on the window, because pulling
-       * an arm out of a crossing replaces the element that was pressed.
-       */
+      // Listeners sit on the window, since pulling an arm out of a crossing replaces the pressed element.
       startResize(target: ResizeTarget, clientX: number, clientY: number) {
          if (!bounds) return;
          stopResize.current();
@@ -258,10 +246,6 @@ export function useDock(container: RefObject<HTMLElement | null>, minimums: Pane
 }
 type Dock = ReturnType<typeof useDock>;
 
-/**
- * The handle that moves a panel. It sits on the panel itself, so there is no separate arrange mode,
- * and only shows while the pointer is near the panel's top edge.
- */
 export function DockGrip({ dock, panel, label }: { dock: Dock; panel: DockPanel; label: string }) {
    const grip = useRef<HTMLDivElement>(null);
    const start = useRef<{ x: number; y: number; moved: boolean; cancelled: boolean } | null>(null);
@@ -344,14 +328,8 @@ const arrows: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRigh
 const armKey = (arm: DockSegment) => `${arm.divider.path.join(".")}:${arm.divider.index}:${arm.piece}`;
 const spanOf = (axis: DockAxis, rect: Rect): [number, number] => (axis === "row" ? [rect.y, rect.y + rect.height] : [rect.x, rect.x + rect.width]);
 
-/**
- * A straight line of dividers. It moves as one, so a grid shows one handle per line. The handle slides
- * to whichever is nearest the pointer, the line's middle or one arm's, and that arm then moves on its own.
- */
 function DockLineHandle({ dock, line }: { dock: Dock; line: DockLine }) {
-   // Kept after the pointer leaves, so the handle fades out where it was instead of sliding home.
    const [picked, setPicked] = useState<number | null>(null);
-   // Set a frame after the pointer arrives. Until then the handle only fades, so it never slides in from where it last was.
    const [settled, setSettled] = useState(false);
    const settle = useRef(0);
    useEffect(() => () => cancelAnimationFrame(settle.current), []);
@@ -361,7 +339,6 @@ function DockLineHandle({ dock, line }: { dock: Dock; line: DockLine }) {
       const [from, to] = spanOf(line.axis, arm.rect);
       return (from + to) / 2;
    });
-   /** The arm under the pointer, when its middle is nearer than the line's. Otherwise the whole line. */
    const pick = (clientX: number, clientY: number): number | null => {
       if (line.arms.length < 2) return null;
       const pointer = dock.pointerIn(clientX, clientY);
@@ -382,6 +359,10 @@ function DockLineHandle({ dock, line }: { dock: Dock; line: DockLine }) {
    const to = Math.max(...shown.map((arm) => spanOf(line.axis, arm.rect)[1])) - start;
    const along = (offset: number, length: number): CSSProperties => (upright ? { top: offset, height: length } : { left: offset, width: length });
    const at = (offset: number): CSSProperties => (upright ? { top: offset } : { left: offset });
+   const dots = dock.crossings
+      .filter((crossing) => crossing.upright === line || crossing.flat === line)
+      .map((crossing) => (upright ? crossing.rect.y + crossing.rect.height / 2 : crossing.rect.x + crossing.rect.width / 2) - start);
+   const merging = lit && !moving.length && dots.length > 0;
    return (
       <div
          role="separator"
@@ -436,12 +417,14 @@ function DockLineHandle({ dock, line }: { dock: Dock; line: DockLine }) {
                ))}
             </>
          )}
-         <span className="dock-handle" style={at((from + to) / 2)} />
+         {dots.map((dot) => (
+            <span key={dot} className="dock-dot-ghost" style={at(dot)} />
+         ))}
+         <span className="dock-handle" data-merging={merging || undefined} style={at(merging ? dots[0]! : (from + to) / 2)} />
       </div>
    );
 }
 
-/** Where two lines meet. Dragging it moves both. */
 function DockCrossingHandle({ dock, crossing }: { dock: Dock; crossing: DockCrossing }) {
    const { rect } = crossing;
    const upright = dock.describe(lineDividers(crossing.upright));
@@ -499,7 +482,6 @@ function dropLabel(target: DockPanel | "root", side: DockSide): string {
    return labels[side] ?? "";
 }
 
-/** Dividers between every pair of docked panels, and where a dragged panel would land. */
 export function DockOverlay({ dock }: { dock: Dock }) {
    const drop = dock.drag?.drop;
    const status = useRef<HTMLSpanElement>(null);

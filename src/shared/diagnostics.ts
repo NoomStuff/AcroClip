@@ -1,24 +1,17 @@
 const repositoryUrl = "https://github.com/NoomStuff/AcroClip";
 
-/** An error the renderer caught or failed to catch, forwarded to the app log. */
 export interface RendererError {
    kind: "error" | "rejection" | "react";
    message: string;
    stack?: string | undefined;
-   // React's component stack, or the script location for window errors.
    source?: string | undefined;
 }
 
 export interface BugReportContext {
    version: string;
-   /** The exported archive's file name, so the form can tell the user what to attach. */
    archive?: string;
 }
 
-/**
- * The new-issue page with the bug form chosen and the fields the app knows filled in.
- * Field ids match .github/ISSUE_TEMPLATE/bug-report.yml.
- */
 export function bugReportUrl(context: BugReportContext): string {
    const url = new URL(`${repositoryUrl}/issues/new`);
    url.searchParams.set("template", "bug-report.yml");
@@ -32,7 +25,6 @@ const windowsNames: Array<[number, string]> = [
    [10240, "Windows 10"],
 ];
 
-/** "Windows 11 (10.0.26100) x64", "macOS 15.1 arm64", "Linux 6.12.1 x64 Wayland (KDE)". */
 export function describeSystem(input: { platform: string; release: string; arch: string; macVersion?: string; wayland?: boolean; desktop?: string }): string {
    if (input.platform === "win32") {
       const build = Number(input.release.split(".")[2] ?? 0);
@@ -47,7 +39,6 @@ export function describeSystem(input: { platform: string; release: string; arch:
    return `${input.platform} ${input.release} ${input.arch}`;
 }
 
-/** A dated, sortable archive name. */
 export function logArchiveName(at: Date): string {
    const pad = (value: number) => String(value).padStart(2, "0");
    return `AcroClip-logs-${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}-${pad(at.getHours())}${pad(at.getMinutes())}${pad(at.getSeconds())}.zip`;

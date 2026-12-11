@@ -25,7 +25,6 @@ export interface SystemReportInput {
    sessions: SessionRecord[];
 }
 
-/** Counts, never names: enough to spot a huge library or a broken scan. */
 export function collectionSummary(clips: Clip[]) {
    const extensions: Record<string, number> = {};
    let bytes = 0;
@@ -58,10 +57,6 @@ export function collectionSummary(clips: Clip[]) {
    };
 }
 
-/**
- * Settings as a bug report needs them. Shortcuts, quality and audio routing explain most
- * "it doesn't record" reports; the collection path stays so a network drive is visible.
- */
 function reportedPreferences(preferences: Preferences) {
    return {
       ...preferences,

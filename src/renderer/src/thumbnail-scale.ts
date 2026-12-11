@@ -3,10 +3,7 @@ export function gridZoomRange(width: number, gap: number, size: number, min = 22
    const most = columnsAt(min),
       fewest = columnsAt(max);
    const columns = Math.max(fewest, Math.min(most, columnsAt(size)));
-   const sizes = Array.from({ length: most - fewest + 1 }, (_, index) =>
-      // Round down so the requested number of columns still fits at fractional widths.
-      Math.max(min, Math.min(max, Math.floor((width + gap) / (most - index) - gap + 1e-9)))
-   );
+   const sizes = Array.from({ length: most - fewest + 1 }, (_, index) => Math.max(min, Math.min(max, Math.floor((width + gap) / (most - index) - gap + 1e-9))));
    return { min: 0, max: most - fewest, value: most - columns, columns, pixels: Math.max(0, (width + gap) / columns - gap), sizes };
 }
 

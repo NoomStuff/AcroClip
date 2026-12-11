@@ -28,7 +28,6 @@ afterEach(() => {
 function fakeTimers() {
    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setImmediate", "clearImmediate"] });
 }
-/** The display deadline checks for a late acknowledgement on the following turn of the event loop. */
 function elapse(ms: number) {
    vi.advanceTimersByTime(ms);
    vi.runOnlyPendingTimers();

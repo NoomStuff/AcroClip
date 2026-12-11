@@ -1,7 +1,6 @@
 import { audioTopology } from "./audio-model";
 import type { Preferences } from "./types";
 
-/** Whether capture has to stop and start again to take this change. */
 export function requiresCaptureRestart(a: Preferences, b: Preferences): boolean {
    return (
       a.clipSeconds !== b.clipSeconds ||

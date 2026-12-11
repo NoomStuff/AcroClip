@@ -1,7 +1,4 @@
 name: App checks
-# The one definition of the Windows app checks, called by PR checks and releases
-# alike so the two can never cover different things. The suites run on two
-# runners side by side; each stages the same verified media and native helper.
 "on":
    workflow_call:
       inputs:

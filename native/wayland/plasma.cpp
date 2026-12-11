@@ -22,22 +22,16 @@
 #include <unistd.h>
 #include <wayland-client.h>
 
-/**
- * KWin lists its screens and windows over Wayland and streams one of them over
- * PipeWire. It offers both protocols only to programs whose desktop entry asks
- * for them, which src/main/plasma-capture.ts writes before the recorder starts.
- */
+// KWin offers Wayland and PipeWire to programs only when their desktop entry asks, which src/main/plasma-capture.ts writes first.
 namespace acroclip::wayland {
 namespace {
 using Clock = std::chrono::steady_clock;
-// The versions the vendored protocol files describe.
 constexpr uint32_t screencastVersion = 6, managementVersion = 23;
-// The first one that names windows by an identifier that KWin never reuses.
+// Use the first version that names windows by an identifier KWin never reuses.
 constexpr uint32_t uuidVersion = 13;
 constexpr auto streamTimeout = std::chrono::seconds(3);
 constexpr auto connectTimeout = std::chrono::seconds(1);
-// KWin looks at its desktop entries at most every 1.5 seconds, and rebuilds
-// their cache while it does.
+// KWin reads desktop entries at most every 1.5 seconds and rebuilds their cache then.
 constexpr auto grantTimeout = std::chrono::milliseconds(2900);
 constexpr auto grantRetry = std::chrono::milliseconds(150);
 constexpr auto newEntry = std::chrono::seconds(10);
@@ -72,7 +66,6 @@ struct Window {
 };
 struct Stream {
   zkde_screencast_stream_unstable_v1 *stream = nullptr;
-  // Empty for a screen.
   std::string uuid;
   std::mutex mutex;
   std::condition_variable changed;
@@ -82,7 +75,6 @@ struct Stream {
   std::string error;
 };
 
-/** Plasma's own windows, which are part of the desktop rather than something to clip. */
 bool desktopWindow(const std::string &appId) {
   static const char *const names[] = {
       "plasmashell", "org.kde.plasmashell", "ksmserver-logout-greeter", "org.kde.ksmserver-logout-greeter",
@@ -91,7 +83,6 @@ bool desktopWindow(const std::string &appId) {
   return std::any_of(std::begin(names), std::end(names), [&](const char *name) { return appId == name; });
 }
 
-/** One connection to KWin. Its thread owns everything but the streams' results. */
 class Connection {
 public:
   Connection() {
@@ -111,7 +102,6 @@ public:
       return;
     for (auto &[id, output] : outputs)
       describe(output);
-    // Once for the list of windows and the screens' details, once for the windows' details.
     hung = !roundtrip(deadline) || !roundtrip(deadline);
     if (hung)
       return;
@@ -152,11 +142,9 @@ public:
     wl_display_disconnect(display);
   }
   bool ready() const { return thread.joinable(); }
-  /** KWin answers, whatever it offers. */
   bool reachable() const { return display && !hung; }
   bool listsWindows() const { return management != nullptr; }
 
-  /** Runs this on the connection's thread, which alone touches the protocol objects. */
   void run(const std::function<void()> &callback) {
     std::packaged_task<void()> task(callback);
     auto result = task.get_future();
@@ -167,7 +155,6 @@ public:
     signal();
     result.get();
   }
-  // Only inside run().
   std::map<uint32_t, Output> outputs;
   std::vector<std::unique_ptr<Window>> windows;
   bool lost = false;
@@ -230,10 +217,8 @@ private:
   }
   void signal() const {
     const uint64_t one = 1;
-    // Only fails when the counter is full, and then the thread is already awake.
     [[maybe_unused]] const auto written = write(wake, &one, sizeof one);
   }
-  /** Before the thread starts. Gives up rather than hang with a compositor that does. */
   bool roundtrip(Clock::time_point deadline) {
     bool done = false;
     auto *callback = wl_display_sync(display);
@@ -281,7 +266,6 @@ private:
       bool blocked = false;
       if (!lost)
         blocked = wl_display_flush(display) < 0 && errno == EAGAIN;
-      // A negative file is skipped, so a lost connection only waits for tasks.
       pollfd files[]{{lost ? -1 : wl_display_get_fd(display), short(blocked ? POLLIN | POLLOUT : POLLIN), 0},
                      {wake, POLLIN, 0}};
       poll(files, 2, -1);
@@ -367,7 +351,6 @@ private:
     else
       wl_output_destroy(output.output);
   }
-  /** Asks for the logical layout, once both the screen and the manager are known. */
   void describe(Output &output) {
     if (output.logical || !logicalOutputs)
       return;
@@ -447,7 +430,6 @@ private:
   }
 };
 
-/** The patched linux-pipewire module's view of the stream. */
 struct Health {
   bool known = false, failed = false, valid = false;
   int state = 0;
@@ -471,8 +453,7 @@ public:
     auto *settings = obs_data_create();
     obs_data_set_int(settings, "AcroClipNode", this->stream->node);
     obs_data_set_int(settings, "AcroClipSerial", static_cast<long long>(this->stream->serial));
-    // KWin copies every frame it sends. Twice the recorded rate keeps the newest frame fresh
-    // without copying all of a 240 Hz screen.
+    // KWin copies every frame, so stream at twice the recorded rate, not the screen's full rate.
     obs_data_set_int(settings, "AcroClipMaxFramerate", std::max(fps, 1) * 2);
     value = obs_source_create_private("acroclip-pipewire-node-source", "Plasma capture", settings);
     obs_data_release(settings);
@@ -510,7 +491,6 @@ public:
   }
 
 private:
-  // PW_STREAM_STATE_PAUSED
   static constexpr int paused = 2;
   std::shared_ptr<Connection> connection;
   std::shared_ptr<Stream> stream;
@@ -639,7 +619,6 @@ private:
         return window.get();
     return nullptr;
   }
-  /** Pixels per logical unit on the screen that shows most of the window. */
   double scaleOf(const Window &window) const {
     double scale = 1;
     long long most = 0;
@@ -688,7 +667,7 @@ bool entryIsNew() {
   const auto age = std::chrono::system_clock::now() - written;
   return age > -newEntry && age < newEntry;
 }
-} // namespace
+}
 
 std::unique_ptr<DirectProvider> connectPlasma() {
   const auto started = Clock::now();
@@ -713,4 +692,4 @@ std::unique_ptr<DirectProvider> connectPlasma() {
     std::this_thread::sleep_for(grantRetry);
   }
 }
-} // namespace acroclip::wayland
+}

@@ -3,12 +3,9 @@
    --collection-header-height: 80px;
    padding: 0;
    overflow: hidden;
-   /* Chromium paints the Collection header's backdrop blur over the list when this clip is a squircle,
-      so the panel keeps a round corner at the radius that matches the squircles beside it. */
+   /* Chromium blur bleeds over squircle clips, so the panel keeps a round corner matching them. */
    border-radius: 14px;
    corner-shape: round;
-   /* Single-cell grid so the Collection header overlays the list, which runs
-      the full panel height like .library-content. */
    display: grid;
    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
 }
@@ -27,7 +24,6 @@
    position: absolute;
    z-index: -1;
    inset: 0 0 -40px;
-   /* Solid at the top edge, so what scrolls under fades out into the panel instead of showing through. */
    background: linear-gradient(to bottom, var(--surface) 10px, color-mix(in srgb, var(--surface) 80%, transparent) 64px);
    backdrop-filter: blur(6px);
    mask-image: linear-gradient(to bottom, #000 0%, #000e 30%, #000a 50%, #0005 70%, #0001 88%, transparent 100%);
@@ -72,7 +68,6 @@
    scroll-padding-top: calc(var(--collection-header-height) + 20px);
 }
 
-/* The track starts below the Collection header instead of running under it. */
 .sidebar-scroll::-webkit-scrollbar-track {
    margin-top: var(--collection-header-height);
 }
@@ -106,7 +101,6 @@
    }
 }
 
-/* Tags and applications only set the tab color. Everything else is the shared tab. */
 .application-filter {
    --tab-color: var(--application-color, var(--accent));
 }
@@ -145,7 +139,6 @@
    content: "";
    position: absolute;
    z-index: -1;
-   /* Overscan into the divider so the blur has no hard vertical edge. */
    inset: calc(-1 * var(--library-overlay-inset)) calc(-1 * var(--library-overlay-inset)) -80px calc(-1 * var(--library-overlay-inset) - 24px);
    background: linear-gradient(to bottom, var(--base) 10px, color-mix(in srgb, var(--base) 68%, transparent) 72px);
    backdrop-filter: blur(6px);
@@ -204,7 +197,6 @@
 .library-tools .search-input {
    box-shadow: 0 1px 2px #0005;
 }
-/* Icon buttons have no surface of their own, so the shadow sits on the glyph. */
 .library-heading .icon-button > svg {
    filter: drop-shadow(0 1px 2px #0008);
 }
@@ -212,7 +204,6 @@
 .library-view-menu {
    flex-shrink: 0;
 }
-/* Group headers span the grid and fold like the sidebar's sections. */
 .clip-group-header {
    grid-column: 1 / -1;
    margin: 14px 2px -8px;
@@ -277,7 +268,6 @@
    overflow-y: auto;
    scrollbar-gutter: stable;
    scroll-padding-top: calc(var(--library-heading-height) + 2 * var(--library-overlay-inset));
-   /* Initial clearance scrolls away; the viewport itself fills the workspace. */
    padding: calc(var(--library-heading-height) + 2 * var(--library-overlay-inset)) var(--library-overlay-inset) 72px;
 }
 
@@ -286,7 +276,6 @@
    grid-template-columns: repeat(auto-fill, minmax(min(var(--grid-thumbnail-size, 300px), 100%), 1fr));
    gap: 18px;
 }
-/* Stands in for the rows scrolled out of view. */
 .clip-grid-spacer {
    grid-column: 1 / -1;
    pointer-events: none;
@@ -336,15 +325,11 @@
    background: color-mix(in srgb, var(--application-color, #bdbdbd) 10%, transparent);
    opacity: 0;
    transform: scale(0.98);
-   /* Leaving settles at the same even pace as the thumbnail's crossfade, without a bounce. */
    transition:
       opacity 380ms cubic-bezier(0.45, 0, 0.55, 1) 40ms,
       inset 440ms cubic-bezier(0.45, 0, 0.55, 1) 40ms,
       transform 440ms cubic-bezier(0.45, 0, 0.55, 1) 40ms;
 }
-/* Once hovered, the card reaches as far as the background it shows. Otherwise a pointer resting on that
-   visible margin falls outside the card, and the background and scrub snap back under it. Half the grid
-   gap, so neighbours never overlap. */
 .clip-card:hover::after {
    content: "";
    position: absolute;
@@ -407,8 +392,6 @@
    display: flex;
    gap: 2px;
 }
-/* The switch lives inside the floating .library-scale pill, so it has no
-   border or background of its own anymore. */
 .library-view-switch .icon-button {
    width: 27px;
    height: 27px;
@@ -499,7 +482,6 @@
    width: 30px;
    height: 30px;
 }
-/* Mirrors a list row: its padding, thumbnail, one line of title and details, and the file facts on the right. */
 .clip-grid[data-view="list"] .clip-placeholder {
    display: flex;
    align-items: center;
@@ -537,10 +519,6 @@
    transform: none;
 }
 
-/* The strip sits under the thumbnail. Scrubbing cuts between its frames; only the layers move.
-   Revealing pushes through: the thumbnail flies forward as it fades while the frame behind
-   settles in from slightly larger and dimmer. Leaving reverses that, the thumbnail shrinking back
-   into place over an even crossfade while the frame falls away behind it. */
 .clip-scrub {
    position: absolute;
    inset: 0;
@@ -560,13 +538,16 @@
       scale 560ms cubic-bezier(0.16, 1, 0.3, 1),
       filter 360ms var(--ease);
 }
+.clip-card:not(:hover) .clip-thumbnail[data-resting] .clip-scrub {
+   scale: 1.07;
+   filter: brightness(0.7);
+}
 .clip-thumbnail img,
 .clip-thumbnail .thumbnail-fallback {
    position: relative;
 }
 .clip-thumbnail[data-scrubbing] :is(img, .thumbnail-fallback) {
    opacity: 0;
-   /* The scale property composes with the hover transform instead of competing with it. */
    scale: 1.16;
    transition:
       opacity 360ms cubic-bezier(0.4, 0, 0.2, 1),
@@ -579,8 +560,7 @@
       scale 520ms cubic-bezier(0.3, 0, 0.2, 1),
       transform 350ms var(--ease);
 }
-/* A frame that looks like the thumbnail would make the push-through look like a glitch, so it
-   becomes a plain crossfade both ways. */
+/* A look-alike frame would read as a glitch on push-through, so both ways use a plain crossfade. */
 .clip-thumbnail[data-same-frame] .clip-scrub {
    scale: none;
    filter: none;
@@ -589,7 +569,6 @@
    scale: none;
 }
 
-/* Over the frame the player was left at: dimmed, and labelled until the pointer comes back to scrub. */
 .viewed-overlay {
    position: absolute;
    inset: 0;
@@ -624,7 +603,6 @@
    opacity: 0;
 }
 
-/* A thumbnail fades in once it has loaded. Until then the card shows its surface, or the clapperboard under it. */
 .clip-thumbnail img:not([data-ready]) {
    opacity: 0;
 }
@@ -654,8 +632,7 @@
    border-radius: 8px;
    corner-shape: squircle;
 }
-/* The total stays put while the label widens to the left. The position never shows cut off: it fades in once
-   the label has room for it, and on the way out it leaves before the label narrows. */
+/* The total stays put as the label widens left; the position fades in only once it has room. */
 .duration-position {
    flex-shrink: 0;
    display: flex;
@@ -755,7 +732,6 @@
    position: absolute;
    right: -5px;
    top: 0;
-   /* Percentage margins follow card width, matching the 16:9 thumbnail above the title. */
    margin-top: calc(56.25% + 4px);
 }
 
@@ -810,12 +786,6 @@
 @media (max-width: 1120px) {
    .library-sidebar {
       width: 215px;
-   }
-   .library-tools {
-      gap: 8px;
-   }
-   .library-tools .search-input {
-      width: 170px;
    }
    .clip-grid:not([data-view="list"]) .clip-card:hover::after {
       inset: -7px;
@@ -908,7 +878,6 @@
    color: var(--muted);
 }
 
-/* A clip's tags as their icons alone, at the end of the details line. Names are in the tooltip. */
 .clip-tags {
    display: inline-flex;
    align-items: center;
@@ -922,7 +891,6 @@
 .clip-tag {
    display: flex;
 }
-/* A new tag opens its own slot, 13px plus the 4px gap, so its neighbours slide aside instead of jumping. */
 .clip-tag[data-arriving] {
    animation: clip-tag-arrive 420ms var(--spring) both;
 }
@@ -950,15 +918,14 @@
    white-space: nowrap;
    text-overflow: ellipsis;
 }
-.clip-source-label + .clip-age::before {
-   content: "·";
+.clip-source-label + .clip-age::before,
+.clip-grid-size::before {
+   content: "·" / "";
    margin-right: 6px;
 }
 
-/* Mirrors a grid card: the thumbnail, then a title line and a details line at the card's own line heights. */
 .clip-placeholder {
    align-self: start;
-   /* The library sits on the base colour, where the default skeleton tone is too bright. */
    --skeleton-color: var(--surface);
 }
 .clip-placeholder-thumbnail {
@@ -974,7 +941,6 @@
    display: flex;
    align-items: center;
 }
-/* The card's title is 14px at 1.4 line height, with a 20px minimum. */
 .clip-placeholder-title {
    height: 20px;
 }
@@ -982,7 +948,6 @@
    height: 11px;
    width: var(--placeholder-title);
 }
-/* The details line is 12px at 1.55, 5px under the title. */
 .clip-placeholder-detail {
    height: 18.6px;
    margin-top: 5px;
@@ -1017,18 +982,16 @@
    display: none;
 }
 
-@container (max-width: 720px) {
-   .library-heading {
-      flex-wrap: wrap;
-      gap: 12px;
+@container (max-width: 560px) {
+   .library-heading > div:first-child {
+      display: none;
    }
    .library-tools {
-      width: 100%;
+      flex: 1;
    }
    .library-tools .search-input {
       flex: 1;
       width: auto;
-      min-width: 100px;
    }
 }
 
@@ -1039,19 +1002,6 @@
 }
 
 @container (max-width: 640px) {
-   .library-heading {
-      flex-direction: column;
-      align-items: stretch;
-      gap: 12px;
-   }
-   .library-tools {
-      flex-wrap: wrap;
-   }
-   .library-tools .search-input {
-      flex: 1;
-      min-width: 140px;
-      width: auto;
-   }
    .library-scale .slider {
       display: none;
    }
@@ -1068,7 +1018,6 @@
    background: var(--accent-soft);
 }
 
-/* Empty tab rows dim through .sidebar-row. An empty section title dims further. */
 .sidebar-group-title[data-empty] {
    opacity: 0.5;
    transition: opacity 140ms ease;
@@ -1182,7 +1131,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-   /* A plain crossfade between the thumbnail and its frames, with no zoom. */
    .clip-scrub,
    .clip-thumbnail[data-scrubbing] .clip-scrub,
    .clip-thumbnail[data-scrubbing] :is(img, .thumbnail-fallback) {
@@ -1196,7 +1144,6 @@
    }
 }
 
-/* A search that finds nothing fades the last results out under the floating message. */
 .library-results {
    transition: opacity 180ms var(--ease);
 }
@@ -1204,7 +1151,6 @@
    opacity: 0;
 }
 
-/* A clip still saving: the card's frame with a breathing thumbnail, so the real card drops into its place. */
 .saving-card .clip-thumbnail {
    --skeleton-color: var(--surface);
 }
@@ -1213,8 +1159,6 @@
    inset: 0;
    border-radius: inherit;
 }
-/* A save shows the source's last picture under the same veil as Just viewed. Once the clip lands, its
-   card keeps that picture underneath, lifts the veil, and fades its own thumbnail in over it. */
 .clip-card:hover .saving-overlay {
    opacity: 1;
 }

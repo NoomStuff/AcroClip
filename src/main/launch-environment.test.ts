@@ -5,7 +5,6 @@ const { launchEnvironment } = await import("./launch-environment");
 
 describe("launch environment", () => {
    it("gives an app opened from the AppImage the environment from before it mounted", () => {
-      // What AppRun and Chromium set for 0.30.2's AppImage, read from its recorder's environment.
       const mount = "/tmp/.mount_AcroCliPToio";
       const environment = {
          HOME: "/home/someone",

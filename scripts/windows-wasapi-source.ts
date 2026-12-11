@@ -69,7 +69,7 @@ function run(command: string, args: string[], cwd?: string): Buffer {
    if (result.status !== 0) throw new Error(`${command} failed: ${result.stderr.toString()}\n${result.stdout.toString()}`);
    return result.stdout;
 }
-/** One spelling per path. Newer MSVC trackers write long-path forms such as \\?\D:\..., the same file as D:\.... */
+// Newer MSVC trackers write long-path spellings of the same file.
 export function windowsOrigin(value: string): string {
    const plain = value.replace(/^\\\\\?\\UNC\\/i, "\\\\").replace(/^\\\\\?\\/, "");
    return path.win32.normalize(plain).toUpperCase();
@@ -128,8 +128,7 @@ export function wasapiPacketFiles(record: WasapiRecord): FileRecord[] {
    ];
 }
 
-// Parse the actual PE export table, so obs.def is checked independently of the
-// captured dumpbin text and the build's own claims about its import library.
+// Checks the PE export table directly, not dumpbin text or the build's own claims.
 export function peExportNames(bytes: Buffer): string[] {
    const pe = bytes.readUInt32LE(0x3c);
    if (bytes.toString("ascii", pe, pe + 4) !== "PE\0\0") throw new Error("OBS binary has no PE header");

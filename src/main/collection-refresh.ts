@@ -1,27 +1,20 @@
 import { watch, type FSWatcher } from "node:fs";
 
-/** How long file events settle before one refresh reads the collection. */
 const SETTLE_MS = 250;
-/** Network and removable volumes can drop file events, so a slow poll still runs while the library is in view. */
+// Network and removable volumes can drop file events, so a slow poll still runs while the library is in view.
 export const FALLBACK_POLL_MS = 30_000;
-/** Without a working watcher, polling is the only way to notice outside changes. */
 export const UNWATCHED_POLL_MS = 5000;
 
 interface RefreshOptions {
    refresh: () => Promise<unknown>;
-   /** Refreshing waits while exports write into the collection. */
    busy: () => boolean;
    log: (message: string) => void;
    watch?: typeof watch;
 }
 
-// AcroClip's own writes land here and never change the library.
 const ownedPath = (name: string) => /(^|[\\/])\.acroclip([\\/]|$)/.test(name) || /(^|[\\/])\.acroclip-[^\\/]*$/.test(name);
 
-/**
- * Keeps the open collection current only while someone can see it. Hidden
- * windows do no filesystem work, so capture and games keep the disk to themselves.
- */
+// Hidden windows do no filesystem work, so capture and games keep the disk to themselves.
 export class CollectionRefresh {
    private readonly options: RefreshOptions;
    private root = "";
@@ -31,12 +24,10 @@ export class CollectionRefresh {
    private poll: ReturnType<typeof setInterval> | null = null;
    private running = false;
    private again = false;
-   /** A failure that repeats every poll, such as a deleted folder, is logged once until a refresh succeeds. */
    private failure = "";
    constructor(options: RefreshOptions) {
       this.options = options;
    }
-   /** Follows `root` while `active`. Becoming active refreshes at once. */
    update(root: string, active: boolean): void {
       const changedRoot = root !== this.root;
       if (!changedRoot && active === this.active) return;

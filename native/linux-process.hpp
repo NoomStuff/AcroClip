@@ -7,11 +7,9 @@ struct WindowsProcessImage {
   std::filesystem::path executable;
   std::filesystem::path runtimeExecutable;
 };
-// Only a Wine loader's leading, mapped PE executable qualifies. Later .exe
-// arguments and unverified names must not classify unrelated applications.
+// Only a Wine loader's leading PE executable qualifies, since later .exe arguments could misclassify other apps.
 std::optional<WindowsProcessImage>
 wineProcessImage(uint32_t pid, const std::filesystem::path &runtime);
-// Reads only this still-identified process. Oversized or unreadable cmdlines
-// are omitted rather than truncated into misleading catalog matches.
+// Truncated cmdlines would match the wrong catalog entries, so oversized ones are omitted.
 std::string linuxProcessArguments(uint32_t pid,
                                   const std::filesystem::path &runtime);

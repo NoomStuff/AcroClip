@@ -8,10 +8,8 @@ let asking: Promise<boolean> | null = null;
 
 export const captureRunning = (state: RecorderState["state"]) => state === "recording" || state === "waiting" || state === "starting";
 
-/** Asks before a change restarts capture, once per session. Agreeing once covers later changes. */
 export async function confirmCaptureRestart(ask: Ask): Promise<boolean> {
    if (agreed) return true;
-   // Changes made while the question is open share its answer.
    asking ??= ask({
       title: "Restart capture?",
       detail: "This change applies by restarting capture, which clears footage you haven't saved.",
@@ -25,7 +23,6 @@ export async function confirmCaptureRestart(ask: Ask): Promise<boolean> {
    return asking;
 }
 
-/** Saves a change made outside Settings. Resolves to null when the user backs out of the restart it needs. */
 export async function savePreferencesConfirmed(
    current: Preferences,
    next: Preferences,

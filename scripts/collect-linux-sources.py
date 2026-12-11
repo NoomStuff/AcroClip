@@ -51,9 +51,7 @@ def source_response(request, timeout=120):
 
 
 def concrete_repository_sources(sources):
-    # GitHub runners use apt's mirror transport. Explicit Ubuntu HTTPS URIs
-    # keep print-uris output usable by the source downloader. Apt still checks
-    # the same signed indexes and every downloaded member keeps its digest.
+    # Explicit HTTPS Ubuntu URIs keep print-uris usable by the downloader; apt still checks signed indexes.
     return sources.replace("mirror+file:/etc/apt/apt-mirrors.txt", "https://archive.ubuntu.com/ubuntu")
 
 
@@ -205,7 +203,6 @@ def _official_json(url):
 
 
 def official_json(url):
-    # Only memoize responses fetched from Launchpad during this process.
     # Never accept mutable publication metadata from a cross-job cache.
     return copy.deepcopy(_official_json(url))
 
@@ -455,7 +452,6 @@ def check(args):
         manifest["provenanceSha256"] = digest(stage / "provenance.json")
         manifest["stage"] = str(stage)
         (root / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
-    # This checks collected source inputs, not application packaging or static dependency closure.
     return 1 if blockers else 0
 
 
@@ -507,7 +503,6 @@ def collect(args):
             if relative in expected_files and expected_files[relative] != actual:
                 raise ValueError(f"Staged file changed: {relative}")
             if relative == MODULE and manifest["controlledModules"]:
-                # Only the exact source-replayed, source-package-bound module is exempt.
                 module = manifest["controlledModules"][0]
                 if actual != module["sha256"] or file.stat().st_size != module["size"]:
                     raise ValueError("Controlled staged module changed")
@@ -539,8 +534,7 @@ def collect(args):
                 source_uris = run(["apt-get", *options, "--print-uris", "--only-source", "source", f"{source}={source_version}"])
                 urls = {urllib.parse.unquote(line.split("'", 2)[1].rsplit("/", 1)[1]): line.split("'", 2)[1] for line in source_uris.splitlines() if line.startswith("'")}
                 if owner.split(":", 1)[0] in {"libavcodec60", "librsvg2-2", "librav1e0", "libplacebo338", "obs-studio"}:
-                    # These builds can embed static libraries or header-generated code.
-                    # Exact installed build dependencies come from the actual binary build.
+                    # These builds can embed static libraries or header-generated code, so build deps come from the binary build.
                     historical_inputs(root, owner, version)
             except (StopIteration, subprocess.CalledProcessError):
                 binary, source_record, binary_url, urls = historical_inputs(root, owner, version)
@@ -565,7 +559,6 @@ def collect(args):
                 if not member:
                     raise ValueError(f"Official .deb does not contain staged bytes for {file['path']}")
                 file["debMember"] = member
-            # Preserve authoritative signed-index checksums with every source archive.
             captured = []
             for line in source_record["Checksums-Sha256"].splitlines():
                 if not line.strip():

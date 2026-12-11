@@ -1,10 +1,8 @@
 import type { Clip } from "../../shared/types";
 import { formatSize } from "./format";
 
-/** A file people can take out of AcroClip: the clip itself or one of its shareables. */
 export interface ClipFile {
    path: string;
-   // The player's names: "Clip" and "Shareable 1".
    name: string;
    size: number;
    available: boolean;
@@ -17,7 +15,6 @@ export function clipFiles(clip: Clip): { original: ClipFile; shareables: ClipFil
    };
 }
 
-/** A shareable exists to be shared, so the newest one wins over the original. */
 export function defaultClipFile(clip: Clip): ClipFile | undefined {
    const { original, shareables } = clipFiles(clip);
    return shareables.at(-1) ?? (original.available ? original : undefined);

@@ -21,7 +21,6 @@ export function xdgDirectory(configured: string | undefined, fallback: string): 
 }
 export const linuxDesktopName = "dev.acroclip.app.desktop";
 const managedMarker = "X-AcroClip-Managed=true";
-/** Whether the user's entry is missing or one AcroClip wrote, so AcroClip may replace or remove it. */
 function ownsDesktopEntry(file: string): boolean | "missing" {
    try {
       return readFileSync(file, "utf8").split(/\r?\n/).includes(managedMarker);
@@ -30,11 +29,7 @@ function ownsDesktopEntry(file: string): boolean | "missing" {
       throw error;
    }
 }
-/**
- * The desktop entry the portals know AcroClip by. Chromium introduces itself to the portal as soon as
- * it connects to D-Bus, and a first launch without the entry is refused every global shortcut until
- * the next one. Synchronous, so it exists before that.
- */
+// Portals refuse global shortcuts from an app with no desktop entry, so write it before Chromium connects to D-Bus.
 export function linuxDesktopIdentity(dataDirectory: string, executable: string, icon: string): void {
    const directory = join(dataDirectory, "applications");
    const file = join(directory, linuxDesktopName);
@@ -56,10 +51,7 @@ export function linuxDesktopIdentity(dataDirectory: string, executable: string, 
       rmSync(temporary, { force: true });
    }
 }
-/**
- * Docks find a window's icon through the entry named after its app ID. A development run gets a
- * hidden one when neither a package nor an AppImage has installed AcroClip, and leaves theirs alone.
- */
+// Docks find window icons through the entry named after the app ID. Dev runs add a hidden entry only when nothing installed AcroClip.
 export function linuxDevelopmentDesktopIdentity(dataDirectories: readonly string[], executable: string, args: string[], icon: string): void {
    const [own, ...system] = dataDirectories;
    if (!own || [own, ...system].some((directory) => ownsDesktopEntry(join(directory, "applications", linuxDesktopName)) !== "missing")) return;
@@ -72,10 +64,7 @@ export function linuxDevelopmentDesktopIdentity(dataDirectories: readonly string
       { flag: "wx" }
    );
 }
-/**
- * A distro package installs its own entry under /usr/share. The user's copy from an earlier AppImage
- * would shadow it and start the old AppImage, and one written for /opt would outlive an uninstall.
- */
+// A user copy left by an earlier AppImage would shadow the distro entry and start the old AppImage.
 export function removeLinuxDesktopIdentity(dataDirectory: string): void {
    const file = join(dataDirectory, "applications", linuxDesktopName);
    if (ownsDesktopEntry(file) !== true) return;
@@ -92,14 +81,8 @@ export function systemdExec(executable: string, args: string[]): string {
       .join(" ");
 }
 
-/**
- * Who starts login items in this session. "xdg" desktops read ~/.config/autostart. Compositors such
- * as Hyprland and sway don't, unless a session manager like uwsm runs systemd's XDG autostart
- * target. When they do start graphical-session.target, a systemd user unit can stand in. "none"
- * means nothing would start AcroClip at login.
- */
+// Hyprland and sway don't read ~/.config/autostart, so a systemd user unit starts AcroClip where nothing else does.
 export type LinuxAutostart = "xdg" | "systemd" | "none";
-/** Compositors that never read ~/.config/autostart on their own. */
 const bareCompositors = new Set(["hyprland", "sway", "niri", "river", "wayfire", "dwl", "labwc", "mango", "cosmic-comp"]);
 export function linuxAutostart(environment: NodeJS.ProcessEnv, active: (unit: string) => boolean): LinuxAutostart {
    if (active("xdg-desktop-autostart.target")) return "xdg";
@@ -110,11 +93,7 @@ export function linuxAutostart(environment: NodeJS.ProcessEnv, active: (unit: st
 }
 
 const unitName = "acroclip.service";
-/**
- * Starts AcroClip at login. The autostart entry is always written, since a desktop that reads it
- * is the norm. Where nothing reads it, a systemd user unit starts AcroClip with the graphical
- * session instead. When both run, the second launch hands off to the first and quits.
- */
+// The autostart entry and a systemd unit can both run. The second launch hands off to the first and quits.
 export async function linuxStartup(
    enabled: boolean,
    configDirectory: string,

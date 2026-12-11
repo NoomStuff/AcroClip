@@ -149,12 +149,10 @@ try:
     screen = dict(sourceKind="screen", sourceId="screen:HEADLESS-1", sourceName="HEADLESS-1")
     settings = dict(quality="custom", customFPS=60, customCQ=24, clipSeconds=3, captureAudio=False, microphone=False, allowSoftwareEncoder=True, recordingSizeVersion=2, resolutionLimit=0)
 
-    # The preview shows the chosen window before anything records, and only while it's asked for.
     command(dict(action="preview", shown=True, target=target("AcroClip motion")))
     until(lambda: len(preview_frames) > 20, "idle preview frames")
     shown = preview_frames[-10:]
     assert {frame[:2] for frame in shown} == {(640, 360)} and len({frame[2] for frame in shown}) > 4, shown
-    # Meters start and stop on the same page, and must leave the preview running.
     command(dict(action="monitor-audio", enabled=True, audioSources=[], applicationPid=os.getpid()))
     count = len(preview_frames)
     until(lambda: len(preview_frames) > count + 10, "the preview while audio is monitored")
@@ -171,7 +169,6 @@ try:
     assert len(preview_frames) == count, "Preview frames continued after the preview stopped"
     command(dict(action="preview", shown=True, target=screen))
 
-    # A start takes over from the idle preview, and the preview follows the recording.
     command(dict(settings, **screen, action="start"))
     file = save("screen")
     color = picture(file, (1280, 720))
@@ -183,7 +180,6 @@ try:
     count = len(preview_frames)
     until(lambda: len(preview_frames) > count + 10, "the preview while recording")
 
-    # A window records alone, whatever covers it.
     command(dict(settings, **target("AcroClip red"), action="source"))
     green = paint("AcroClip green", "lime")
     # The app polls status, which is also what moves a switch to its new canvas.
@@ -197,13 +193,10 @@ try:
     green.terminate()
     result["windowSize"] = size
 
-    # Resizing keeps recording the whole window.
     swaymsg('[title="AcroClip red"]', "resize", "set", "width", "640", "px", "height", "480", "px")
     time.sleep(1)
     assert not ask("status", "status")["waiting"], ask("status", "status")
 
-    # On another workspace the window either keeps recording or waits. It never shows something else.
-    # Closing it waits with a clear reason, and footage from before stays available.
     red.terminate()
     closed = until(lambda: (lambda value: value if value["waiting"] else None)(ask("status", "status")), "the closed window")
     assert closed["message"] == "The window closed", closed
@@ -211,7 +204,6 @@ try:
     rejected = command(dict(settings, **target("AcroClip red"), action="source"), "error")[-1]
     assert "unavailable" in rejected["message"], rejected
 
-    # A rotated screen records upright.
     command(dict(action="stop"))
     swaymsg("output", "HEADLESS-2", "mode", "800x600")
     swaymsg("output", "HEADLESS-2", "transform", "90")
@@ -238,7 +230,6 @@ try:
     assert lost["message"] == "The selected screen is unavailable", lost
     command(dict(action="stop"))
 
-    # Nothing accumulates over repeated starts.
     threads = lambda: len(os.listdir(f"/proc/{helper.pid}/task"))
     descriptors = lambda: len(os.listdir(f"/proc/{helper.pid}/fd"))
     def cycle():

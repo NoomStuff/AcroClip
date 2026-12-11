@@ -5,28 +5,19 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import { publishedName } from "./release-downloads";
 
-/** The AUR package for each release: the published x64 AppImage, extracted into /opt. */
 export interface AurRelease {
    version: string;
-   /** SHA-256 of the published AcroClip-linux-x64.AppImage. */
    sha256: string;
    pkgrel?: number;
-   /** "Name <email>" for the PKGBUILD's Maintainer line. */
    maintainer?: string;
 }
 
 export const aurPackageName = "acroclip-bin";
 const repository = "https://github.com/NoomStuff/AcroClip";
 const description = "Clipping app that saves recent gameplay and lets you watch, manage and share clips";
-// AcroClip itself, OBS, FFmpeg with x264, Electron's FFmpeg, Electron and Chromium.
 const licenses = ["GPL-3.0-or-later", "GPL-2.0-or-later", "LGPL-2.1-or-later", "MIT", "BSD-3-Clause"];
-/**
- * Electron's own NEEDED libraries, then what the recorder takes from the host. The recorder's
- * "system" libraries (glibc, libglvnd) never ship. Its "host" libraries (see linux-library-policy.ts)
- * ship a fallback copy, but the host copy wins, so the audio, video and GPU stacks are listed too.
- */
+// The host copy of a library wins over the bundled fallback, so audio, video and GPU stacks are listed too.
 const depends = [
-   // Electron 44
    "alsa-lib",
    "at-spi2-core",
    "cairo",
@@ -38,7 +29,6 @@ const depends = [
    "hicolor-icon-theme",
    "libcups",
    "libgcc",
-   // Desktop notifications. Electron loads it at runtime.
    "libnotify",
    "libstdc++",
    "libx11",
@@ -54,9 +44,8 @@ const depends = [
    "nss",
    "pango",
    "systemd-libs",
-   // Opens links and folders. Started as a program, so namcap can't see it.
+   // Started as a program, so namcap can't see it.
    "xdg-utils",
-   // Recorder
    "libdrm",
    "libglvnd",
    "libpipewire",
@@ -90,12 +79,10 @@ function check(release: AurRelease): CheckedRelease {
    return { version: release.version, sha256: release.sha256, pkgrel, maintainer: release.maintainer };
 }
 
-/** The local name makepkg keeps the download under. A versioned name avoids reusing an old file. */
 export function aurSourceFile(version: string): string {
    return `AcroClip-${version}.AppImage`;
 }
 
-/** The versionless public download, under the release's tag. */
 function sourceUrl(version: string, tag: string): string {
    return `${repository}/releases/download/v${tag}/${publishedName(version, `AcroClip-${version}-linux-x86_64.AppImage`)}`;
 }
@@ -177,7 +164,6 @@ EOF
 `;
 }
 
-/** What makepkg --printsrcinfo prints for pkgbuild(), which the AUR requires next to it. */
 export function srcinfo(input: AurRelease): string {
    const release = check(input);
    const file = aurSourceFile(release.version);
@@ -206,7 +192,6 @@ export async function sha256File(file: string): Promise<string> {
    return hash.digest("hex");
 }
 
-/** Writes PKGBUILD and .SRCINFO into `output`. */
 export async function writeAurPackage(output: string, release: AurRelease): Promise<void> {
    const contents = { PKGBUILD: pkgbuild(release), ".SRCINFO": srcinfo(release) };
    await mkdir(output, { recursive: true });

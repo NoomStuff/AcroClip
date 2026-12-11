@@ -11,9 +11,7 @@ interface PlaybackOperation {
 }
 
 export interface PlaybackOptions {
-   /** Metadata the caller already read for this exact file stamp. */
    info?: MediaInfo;
-   /** The renderer could not decode the original, so prepare a converted copy. */
    compatible?: boolean;
    signal?: AbortSignal;
 }
@@ -24,14 +22,11 @@ export interface PlaybackOptions {
 const directContainers = new Set([".mp4", ".m4v", ".mov", ".webm", ".mkv", ".3gp"]);
 const decodableVideo = new Set(["h264", "av1", "vp9", "vp8"]);
 const decodableAudio = new Set(["aac", "opus", "vorbis", "mp3", "flac"]);
-/** Containers ffmpeg can copy decodable audio into without encoding again. */
 const copyableAudio = new Set(["aac", "mp3", "opus", "flac"]);
 const preparedName = /^[a-f0-9]{64}\.mp4$/;
 const temporaryName = /^[a-f0-9]{64}\.mp4\.[a-f0-9-]{36}\.mp4$/;
-/** Prepared copies are disposable. Keep the most recent ones up to this size. */
 const playbackCacheBytes = 4 * 1024 ** 3;
 
-/** Whether the renderer can play the original file and switch its audio tracks itself. */
 function playsDirectly(path: string, info: MediaInfo): boolean {
    return (
       !info.durationFromPackets &&
@@ -41,7 +36,6 @@ function playsDirectly(path: string, info: MediaInfo): boolean {
    );
 }
 
-/** Owns disposable playback copies. CollectionService owns authorization and directories. */
 export class PlaybackCache {
    private generation = 0;
    private pending = new Map<string, PlaybackOperation>();
@@ -49,10 +43,6 @@ export class PlaybackCache {
    private metadata = new Map<string, { stamp: string; info: MediaInfo }>();
    private pruning: Promise<void> | undefined;
 
-   /**
-    * Resolves to the file the renderer should play. Originals the renderer decodes return
-    * immediately, without waiting behind a conversion of another clip.
-    */
    async prepare(source: string, directory: string | (() => Promise<string>), selection?: number | number[], options: PlaybackOptions = {}): Promise<string> {
       const { signal } = options;
       const generation = this.generation;
@@ -134,10 +124,6 @@ export class PlaybackCache {
       for (const operation of this.pending.values()) operation.controller.abort();
    }
 
-   /**
-    * Removes the least recently played copies beyond `limit`, and temporary files a crash left
-    * behind. Copies the renderer still reads may stay on disk until it lets go of them.
-    */
    prune(directory: string, limit = playbackCacheBytes): Promise<void> {
       this.pruning ??= (async () => {
          try {
@@ -157,7 +143,6 @@ export class PlaybackCache {
             for (const file of files.filter((entry) => !!entry).sort((a, b) => b.used - a.used)) {
                if (preparedName.test(file.name)) {
                   total += file.size;
-                  // The most recent copy stays even when it alone exceeds the limit.
                   if (total <= limit || !kept) {
                      kept++;
                      continue;
@@ -187,7 +172,6 @@ export class PlaybackCache {
          throw error;
       });
       if (!cached?.isFile() || cached.size === 0) return false;
-      // The modification time orders copies for pruning.
       const now = new Date();
       await utimes(destination, now, now).catch(() => undefined);
       return true;
@@ -220,7 +204,6 @@ export class PlaybackCache {
       const selectedAudio = track ? info.tracks.filter((entry) => track.includes(entry.index)) : info.tracks;
       const mixed = !!track && track.length > 1;
       const copyAudio = !mixed && selectedAudio.every((entry) => copyableAudio.has(entry.codec));
-      // Titles let the renderer label tracks in a copy the same way as the original.
       const titles = track === undefined ? info.tracks.flatMap((entry, ordinal) => [`-metadata:s:a:${ordinal}`, `title=${entry.title}`]) : [];
       const output = [...titles, "-movflags", "+faststart", temporary];
       const transcode = () =>
@@ -233,7 +216,6 @@ export class PlaybackCache {
             belowNormal: true,
             signal,
          });
-      // Cheapest first: copy both, then encode only the audio, then encode everything.
       const attempts =
          decodableVideo.has(info.videoCodec) || (!compatible && info.videoCodec === "hevc")
             ? [...(copyAudio ? [() => remux("copy")] : []), () => remux("aac"), transcode]

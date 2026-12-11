@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Verify Linux static source inputs and assemble full runtime notice texts."""
 import argparse
 import hashlib
 import importlib.util
@@ -15,7 +14,6 @@ spec = importlib.util.spec_from_file_location("collector", Path(__file__).with_n
 collector = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(collector)
 
-# These are static/header inputs observed in the actual recorded build recipes.
 # Rust dev packages include test/build crates too, so capture the actual installed overset.
 required = {
     "ffmpeg": r"glslang-dev|spirv-tools|libvulkan-dev|libffmpeg-nvenc-dev",
@@ -41,8 +39,7 @@ def selected_builds(root):
             continue
         identifier = hashlib.sha256((package["binaryPackage"] + "=" + package["binaryVersion"]).encode()).hexdigest()[:16]
         buildinfo = root / "history" / identifier / "binary.buildinfo"
-        # Several runtime/development packages share one source build. Only
-        # the actual captured build publication supplies its build-info.
+        # Packages can share one source build, so only the captured build publication supplies build-info.
         if not buildinfo.is_file():
             continue
         record = next(record for record in collector.paragraphs(buildinfo.read_text()) if "Installed-Build-Depends" in record)
@@ -72,8 +69,7 @@ def collect_static(root):
                     continue
             subprocess.run([sys.executable, str(Path(__file__).with_name("collect-linux-static-sources.py")), "--output", str(root), "--buildinfo", str(buildinfo), "--packages", pattern], check=True)
             collected = True
-        # A newly captured static library can itself use reviewed static/header
-        # inputs. Discover those from its actual build-info on the next pass.
+        # New static libraries can use reviewed inputs, so discover them from build-info on the next pass.
         if not collected:
             return
 

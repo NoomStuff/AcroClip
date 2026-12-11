@@ -1,4 +1,3 @@
-# Builds from native/ with the recorder, or alone: cmake -S native/notifications -B <build>
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
   cmake_minimum_required(VERSION 3.24)
   project(acroclip_notifier LANGUAGES C CXX)
@@ -14,9 +13,8 @@ if(WIN32)
 
   acroclip_brand_windows_target(acroclip-notifier "AcroClip feedback")
 else()
-  # Protocol XML is vendored so every build host generates the same code:
-  # wlr-layer-shell-unstable-v1 from wlr-protocols 2b8d4332, the others from wayland-protocols 1.50.
-  # The layer-shell code references xdg_popup, so xdg-shell is compiled in too.
+  # Vendored protocol XML keeps generated code identical on every build host.
+  # Layer-shell code references xdg_popup, so xdg-shell is compiled too.
   find_package(PkgConfig REQUIRED)
   find_program(WAYLAND_SCANNER wayland-scanner REQUIRED)
   pkg_check_modules(NOTIFIER REQUIRED IMPORTED_TARGET wayland-client xkbcommon cairo pangocairo gio-2.0 gio-unix-2.0 x11 xext xrandr)
@@ -39,9 +37,7 @@ else()
   target_include_directories(acroclip-notifier PRIVATE ../vendor "${ACROCLIP_PROTOCOL_DIR}")
   target_compile_options(acroclip-notifier PRIVATE -Wall -Wextra)
   target_link_libraries(acroclip-notifier PRIVATE PkgConfig::NOTIFIER)
-  # Cairo, Pango, GLib and the X11 client libraries load from the recorder's bundled lib folder.
-  # DT_RPATH, unlike DT_RUNPATH, also covers their own dependencies, so the helper needs no
-  # LD_LIBRARY_PATH from the app.
+  # DT_RPATH, not DT_RUNPATH, so the bundled libraries' own dependencies resolve too.
   set_target_properties(acroclip-notifier PROPERTIES BUILD_RPATH "$ORIGIN/lib" INSTALL_RPATH "$ORIGIN/lib")
   target_link_options(acroclip-notifier PRIVATE "LINKER:--disable-new-dtags")
 endif()

@@ -18,6 +18,10 @@
    clip-path: inset(50%);
    white-space: nowrap;
 }
+/* React reinserts a row that moves down, so its hover reveals would replay from their hidden state. */
+.motion-list-item:is([data-moving], [data-dragging]) .motion-list-content * {
+   transition: none !important;
+}
 .motion-list-item[data-dragging] {
    z-index: 3;
 }

@@ -13,7 +13,6 @@ export function usePlaybackFade(
    const outgoing = useRef<HTMLCanvasElement>(null);
    const motion = useRef<Animation | null>(null);
    const shown = useRef<{ identity: string; url: string } | null>(null);
-   // A held frame covers a reload of the same clip until the new file shows a frame.
    const holding = useRef(false);
    const [decoded, setDecoded] = useState("");
    const key = `${identity}\0${url}\0${generation}`;
@@ -66,7 +65,6 @@ export function usePlaybackFade(
       },
       []
    );
-   /** Shows the current frame over the player until the file that replaces it shows one. */
    const hold = useCallback(() => {
       const node = video.current,
          surface = outgoing.current;
@@ -97,8 +95,7 @@ export function usePlaybackFade(
          decodedFrame();
          if (!completed && !disposed) frame = node.requestVideoFrameCallback(presented);
       };
-      // A paused seek can finish after its only presentation callback. Media
-      // readiness events also reveal that decoded frame without starting playback.
+      // Paused seeks can finish after the only presentation callback, so readiness events also count.
       const events = ["loadeddata", "canplay", "seeked"] as const;
       for (const event of events) node.addEventListener(event, decodedFrame);
       decodedFrame();
@@ -110,7 +107,6 @@ export function usePlaybackFade(
       };
    }, [video, visible, prepared, url, key, identity]);
    useVideoReveal(video, ready, key);
-   // The held frame fades out as the new file's frame fades in over it.
    useLayoutEffect(() => {
       const surface = outgoing.current;
       if (!ready || !holding.current || !surface) return;

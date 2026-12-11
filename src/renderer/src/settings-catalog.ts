@@ -16,37 +16,31 @@ export type SettingSection = (typeof settingSections)[number]["id"];
 
 interface SettingCopy {
    label: string;
-   /** Settings shown inside this one, like the quality details. They rank like the label. */
    names?: readonly string[];
-   /** The choices it offers. */
    options?: readonly string[];
-   /** The description under the label. Some settings change theirs with their value, so this is the text search knows. */
    detail?: string;
-   /** What people type that the copy doesn't say. */
    keywords?: string;
 }
-/** On Linux, closing the window quits AcroClip instead of leaving it in the tray. */
 export function startWithOSDetail(platform: string): string {
    return platform === "linux" ? "Opens when you sign in. Closing the window quits AcroClip and stops capturing." : settingCopy.startWithOS.detail;
 }
-/** The copy Settings shows and search reads, kept in one place so the two can't drift. */
 export const settingCopy = {
    clip: {
       label: "Save a clip",
       names: ["Clip length", "Clip shortcut"],
-      detail: "Press the shortcut in any app to save the last part of what you captured.",
+      detail: "Works in any app. Saves the footage from right before you press it.",
       keywords: "duration seconds minutes replay buffer hotkey keybind",
    },
    overlap: {
       label: "Overlapping clips",
       options: ["Save normally", "Save what's new", "Extend previous clip"],
-      detail: "What happens when you save again soon after a clip.",
+      detail: "When a new clip covers part of the last one.",
       keywords: "overlap merge trim duplicate back to back",
    },
    quality: {
       label: "Quality",
       names: ["Preset", "Resolution limit", "Frame rate", "Compression", "Replay memory", "Allow software encoding"],
-      options: ["Low", "Standard", "High", "Custom", "720p", "1080p", "1440p", "4K", "Source", "30", "60", "120"],
+      options: ["Low", "Standard", "High", "Custom", "720p", "1080p", "1440p", "4K", "Source", "24", "30", "60"],
       detail: "Screens scale to the resolution limit. Lower compression keeps more detail and uses more space.",
       keywords: "fps bitrate ram encoder cpu gpu",
    },
@@ -58,7 +52,7 @@ export const settingCopy = {
    },
    systemPicker: {
       label: "Use the desktop's screen picker",
-      detail: "Your desktop asks what to share instead of AcroClip listing it. Try this if captures come out black or glitchy.",
+      detail: "Pick what to share in your desktop's dialog instead of AcroClip's list. Try this if captures come out black or glitchy.",
       keywords: "wayland portal pipewire share region workspace linux black screen nvidia",
    },
    autoRecord: {
@@ -79,7 +73,7 @@ export const settingCopy = {
    },
    grouping: {
       label: "Group clips by application",
-      detail: "Save new clips in application folders. Existing files stay where they are.",
+      detail: "New clips go in a folder per app. Existing clips don't move.",
       keywords: "subfolder organize per game",
    },
    filename: {
@@ -88,20 +82,20 @@ export const settingCopy = {
       keywords: "filename pattern template naming",
    },
    shareSize: {
-      label: "Shareable size",
+      label: "Default shareable size",
       options: ["10 MB", "20 MB", "50 MB", "100 MB", "Custom"],
-      detail: "Shareables compress to fit under this size. You can pick another size for each clip.",
+      detail: "Shareables are compressed to fit under this size. Each clip can still use its own.",
       keywords: "share limit megabytes discord upload",
    },
    autoShare: {
       label: "Automatically create shareables",
-      detail: "Compress a copy after each save. Uses extra resources while capturing.",
+      detail: "Makes a shareable after every save. This uses CPU or GPU while you play.",
       keywords: "share discord upload",
    },
    discord: {
       label: "Discord status",
       options: ["Off", "Minimal", "Full"],
-      detail: "Adds AcroClip rich presence to the game you're capturing.",
+      detail: "Shows AcroClip in your Discord activity while you capture.",
       keywords: "activity",
    },
    notifications: {
@@ -126,10 +120,10 @@ export const settingCopy = {
       options: ["Check for updates"],
       keywords: "upgrade version download release",
    },
-   reportBug: { label: "Report a bug", detail: "Saves your logs to Downloads and opens a bug report on GitHub.", keywords: "issue problem feedback crash" },
+   reportBug: { label: "Report a bug", detail: "Saves your logs to Downloads, then opens a GitHub issue.", keywords: "issue problem feedback crash" },
    exportLogs: { label: "Export logs", detail: "Save logs and system details as a zip.", keywords: "diagnostics support" },
    resetSettings: { label: "Reset settings & setup", detail: "Reset settings, capture setup or both.", keywords: "defaults onboarding restore" },
-   clearCache: { label: "Clear cache", detail: "Thumbnails and playback copies rebuild in the background.", keywords: "previews space" },
+   clearCache: { label: "Clear cache", detail: "Deletes thumbnails and playback copies. They rebuild in the background.", keywords: "previews space" },
    clearHistory: { label: "Clear usage history", detail: "Remove logs, usage stats or both.", keywords: "statistics privacy" },
    factoryReset: { label: "Factory reset", detail: "Choose what to remove, then AcroClip restarts.", keywords: "wipe everything" },
    shortcutSheet: { label: "Shortcut sheet", detail: "Every shortcut on one screen.", keywords: "hotkey keyboard cheat" },
@@ -143,9 +137,7 @@ export interface SettingGroup {
    title?: string;
    detail?: string;
    items: readonly SettingId[];
-   /** Essentials repeats settings that live elsewhere. Search only lists a setting where it lives. */
    home: boolean;
-   /** Points from a short list to the full one. */
    more?: SettingSection;
    danger?: boolean;
 }
@@ -170,7 +162,6 @@ const shortcutGroups = shortcutGroupTests.map(({ test, ...group }): SettingGroup
    items: shortcutRegistry.filter(test).map((item) => `shortcut:${item.id}` as const),
 }));
 
-/** Which settings exist here. The picker only matters where AcroClip could do without it. */
 export function settingAvailable(id: SettingId, session: { directCapture: boolean }): boolean {
    return id !== "systemPicker" || session.directCapture;
 }
@@ -180,7 +171,7 @@ export const settingGroups: readonly SettingGroup[] = [
    { id: "essentials-saving", section: "essentials", title: "Saving", items: ["folder", "shareSize"], home: false, more: "clips" },
    { id: "essentials-startup", section: "essentials", title: "Startup", items: ["startWithOS", "startInTray", "autoRecord"], home: false, more: "app" },
    { id: "clips-clip", section: "clips", title: "Clip", items: ["clip", "overlap"], home: true },
-   { id: "clips-saving", section: "clips", title: "Saving", items: ["folder", "grouping", "filename"], home: true },
+   { id: "clips-saving", section: "clips", title: "Organisation", items: ["folder", "grouping", "filename"], home: true },
    { id: "clips-shareables", section: "clips", title: "Shareables", items: ["shareSize", "autoShare"], home: true },
    { id: "recording-sources", section: "recording", items: ["sources", "systemPicker"], home: true },
    { id: "recording-quality", section: "recording", title: "Quality", items: ["quality"], home: true },
@@ -207,7 +198,6 @@ export function sectionLabel(id: SettingSection): string {
    return settingSections.find((section) => section.id === id)!.label;
 }
 
-/** How clearly a setting matches: by its name, by one of its choices, or only by its description. */
 export type MatchStrength = 1 | 2 | 3;
 
 function settingTiers(id: SettingId): readonly [string, string, string] {
@@ -226,18 +216,12 @@ export function searchWords(text: string): string[] {
       .filter(Boolean);
 }
 
-/** The visible text search reads for a setting: its names, choices and description. Only these get highlighted. */
 export function searchableText(id: SettingId): string[] {
    if (id.startsWith("shortcut:")) return [shortcutRegistry.find((entry) => `shortcut:${entry.id}` === id)!.label];
    const copy: SettingCopy = settingCopy[id as FixedSetting];
    return [copy.label, ...(copy.names ?? []), ...(copy.options ?? []), ...(copy.detail ? [copy.detail] : [])];
 }
 
-/**
- * Every word typed has to start a word in the setting's own copy, so results narrow as you type. Group and tab names
- * don't count, or typing a tab's name would match everything on it. A setting is only as strong as its weakest word:
- * "save normally" finds Overlapping clips by its choice, not by its name.
- */
 function matchStrength(id: SettingId, wanted: readonly string[]): MatchStrength | 0 {
    const [names, options, context] = settingTiers(id).map(searchWords) as [string[], string[], string[]];
    let strength: MatchStrength = 3;
@@ -250,7 +234,6 @@ function matchStrength(id: SettingId, wanted: readonly string[]): MatchStrength 
    return strength;
 }
 
-/** Groups with a stronger match come first. Equal ones keep the order Settings uses, so close calls never shuffle. */
 export function searchSettings(query: string): { group: SettingGroup; items: SettingId[]; strength: MatchStrength }[] {
    const wanted = searchWords(query);
    if (!wanted.length) return [];

@@ -5,7 +5,6 @@ import { createPortal } from "react-dom";
 export type PopoverPlacement = "above" | "below";
 export type PopoverAlign = "start" | "end";
 
-/** Where a popover of this size goes next to its anchor, flipping sides when the preferred one has no room. */
 export function popoverPosition(
    anchor: { left: number; right: number; top: number; bottom: number },
    size: { width: number; height: number },
@@ -21,15 +20,10 @@ export function popoverPosition(
    const preferredLeft = align === "end" ? anchor.right - size.width : anchor.left;
    const left = Math.max(edge, Math.min(viewport.width - size.width - edge, preferredLeft));
    const top = above ? Math.max(edge, anchor.top - gap - size.height) : Math.min(viewport.height - size.height - edge, anchor.bottom + gap);
-   // Grow out of the anchor's nearest corner.
    const originX = Math.max(0, Math.min(size.width, (align === "end" ? anchor.right : anchor.left) - left));
    return { left, top, transformOrigin: `${originX}px ${above ? size.height : 0}px`, side: above ? "above" : "below" } as const;
 }
 
-/**
- * The base for every anchored popover: placed against its anchor, animated like menus,
- * and dismissed by Escape or a press outside both the popover and its anchor.
- */
 export function Popover({
    open,
    anchor,

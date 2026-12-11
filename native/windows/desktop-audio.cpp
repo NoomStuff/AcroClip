@@ -17,9 +17,7 @@ namespace acroclip::windows {
 namespace {
 std::mutex exclusionsMutex;
 std::vector<uint32_t> exclusions;
-/** Bumped when the app changes its exclusions, so the next round lists sessions again. */
 std::atomic<uint64_t> exclusionGeneration{0};
-/** Every running Desktop audio's listener, so a change of exclusions wakes them at once. */
 std::mutex listenersMutex;
 std::set<AudioChanges *> listeners;
 bool within(DWORD pid, DWORD root, const std::map<DWORD, DWORD> &parents) {
@@ -41,14 +39,11 @@ struct DesktopAudio {
   std::thread thread;
   std::mutex mutex;
   std::string failure = "Audio capture is starting";
-  /** Shared under `mutex` after every round, for native checks. */
   DesktopAudioActivity activity;
   uint64_t listings = 0;
   struct Child { obs_source_t *source; obs_sceneitem_t *item; ProcessCaptureHealth health; };
   std::map<DWORD, Child> children;
-  // A process snapshot walks every process on the system, which is most of an update's cost.
-  // Parents never change after a process starts, so the snapshot is reused until a session or
-  // excluded app names a process it hasn't seen or one that started after it. See snapshotStale.
+  // Parents never change after a process starts, so the snapshot is reused until a session or excluded app names an unseen process.
   std::map<DWORD, DWORD> parents;
   std::chrono::steady_clock::time_point parentsAt{};
   uint64_t parentsTakenAt = 0;
@@ -80,14 +75,9 @@ struct DesktopAudio {
   }
   using Session = ListenRouting::Session;
   SessionCache<Session> otherSessions;
-  /** Session managers of every output but the default, until outputs change. */
   std::vector<Microsoft::WRL::ComPtr<IAudioSessionManager2>> otherManagers;
   bool otherManagersStale = true;
-  // Windows reports when sessions start, stop or end and when outputs change, so the sessions are
-  // only listed after a change. That used to happen ten times a second whether or not anything
-  // changed. A listing every 2 s, or every second while a captured app plays on another output,
-  // catches anything a report could miss. The routing and the default output's session manager
-  // live as long as this thread, and the output is looked up again after a change or every 10 s.
+  // Sessions are listed after Windows reports a change, plus a periodic listing that catches missed reports.
   Microsoft::WRL::ComPtr<AudioChanges> changes;
   std::unique_ptr<ListenRouting> routing;
   bool outputsWatched = false;
@@ -97,15 +87,12 @@ struct DesktopAudio {
   std::chrono::steady_clock::time_point endpointAt{};
   std::chrono::steady_clock::time_point listedAt{};
   uint64_t listedExclusions = 0;
-  /** A captured app was last found on another output, which Windows doesn't report changes for. */
   bool moved = false;
-  /** A child was dropped between listings, so the next round lists again. */
   bool relist = false;
   std::set<DWORD> active;
   static constexpr std::chrono::seconds endpointInterval{10};
   static constexpr std::chrono::seconds listInterval{2};
   static constexpr std::chrono::seconds movedListInterval{1};
-  /** Child health and anything Windows reported are handled at least this often. */
   static constexpr std::chrono::milliseconds round{250};
   std::string missingOutput() const {
     return device.empty() || device == "default" ? "No audio output is connected. This track starts when one is."
@@ -122,7 +109,6 @@ struct DesktopAudio {
     outputMissing = false;
     routing.reset();
   }
-  /** There is no output to hear. Windows reports one connecting, and the routing stays to hear that. */
   bool outputMissing = false;
   void leaveOutput() {
     clear();
@@ -162,7 +148,6 @@ struct DesktopAudio {
       if (id != endpointId || !sessions.started()) {
         endpoint = found;
         endpointId = id;
-        // Its other-output listing left out the new default and included the old one.
         otherSessions.clear();
         otherManagersStale = true;
         sessions.start(endpoint.Get(), changes.Get());
@@ -182,16 +167,13 @@ struct DesktopAudio {
   void select(std::chrono::steady_clock::time_point now) {
     std::vector<uint32_t> excluded;
     { std::lock_guard<std::mutex> lock(exclusionsMutex); excluded = exclusions; }
-    // The app supplies its PID. Native-only fixtures exclude the recorder,
     // without treating their test launcher and sibling tone processes as AcroClip.
     excluded.push_back(GetCurrentProcessId());
     std::set<uint32_t> captured;
     for (const auto &[pid, child] : children) captured.insert(pid);
     const auto others = [&]() -> const std::vector<Session> & {
       return otherSessions.get(now, [&] {
-        // Listing the outputs and opening each one's manager took 2.1 ms with one other output,
-        // once a second for as long as a game stays on the old output. They're kept until
-        // Windows reports an output change, so a listing only reads the sessions.
+        // Output managers are cached until Windows reports an output change, because opening them is slow.
         if (otherManagersStale) {
           otherManagers.clear();
           for (auto &output : routing->outputs()) {
@@ -212,7 +194,6 @@ struct DesktopAudio {
     const std::vector<Session> listed = followCapturedSessions(onDefault, captured, others);
     std::set<DWORD> wanted(excluded.begin(), excluded.end());
     for (const auto &item : listed) wanted.insert(item.pid);
-    // About 2 us per process, against 9 ms for a snapshot of all of them.
     std::vector<SnapshotCheck> checks;
     for (DWORD pid : wanted) {
       const auto start = processStarted(pid);
@@ -230,8 +211,7 @@ struct DesktopAudio {
     std::set<DWORD> selected;
     active.clear();
     for (const auto &[pid, state] : listed) {
-      // An inactive session has no running streams. Only retain an existing
-      // capture through silence; never open a new one for an idle application.
+      // Retain an existing capture through silence, but never open one for an idle application.
       if (state != AudioSessionStateActive && !children.count(pid)) continue;
       if (std::any_of(excluded.begin(), excluded.end(), [&](DWORD root) { return within(pid, root, parents); })) continue;
       // Windows captures a process tree. An audible ancestor of a separately
@@ -249,9 +229,7 @@ struct DesktopAudio {
       if (std::any_of(selected.begin(), selected.end(), [&](DWORD other) { return other != pid && within(pid, other, parents); })) it = selected.erase(it);
       else ++it;
     }
-    // Process loopback has no endpoint selector, so a process that also plays on another output
-    // brings that audio along. Mixers like SteelSeries Sonar render one process to several
-    // outputs, and refusing them would leave the whole desktop track silent.
+    // Process loopback has no endpoint selector, so a process playing on another output brings that audio along. Refusing it would silence the desktop track.
     for (auto it = children.begin(); it != children.end();) {
       if (!selected.count(it->first)) {
         obs_sceneitem_remove(it->second.item);
@@ -320,7 +298,6 @@ struct DesktopAudio {
       // Failure must never fall back to an unfiltered device mix. A report from Windows ends the wait early.
       pending = changes->wait(round);
     }
-    // COM was set up on this thread, so it's released here too.
     forgetRouting();
   }
   bool render(uint64_t *timestamp, audio_output_data *output, size_t channels) {

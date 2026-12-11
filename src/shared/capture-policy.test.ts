@@ -52,9 +52,7 @@ describe("the desktop's own screens and windows", () => {
       expect(choose(picked, "screen:DP-2")).toBe(portalScreenId);
       expect(choose(numbered, "screen:DP-2")).toBe("screen:5:0");
       for (const id of ["eDP-1", "HDMI-A-1", "DVI-I-1", "HEADLESS-1", "Virtual-1", "WL-1"]) expect(choose(numbered, `screen:${id}`)).toBe("screen:5:0");
-      // Anything else unknown stays unselected.
       expect(choose(numbered, "screen:gone")).toBeUndefined();
-      // An unplugged screen is a lost choice. Another screen never takes its place.
       expect(choose(named, "screen:HDMI-A-1")).toBeUndefined();
    });
 });
@@ -68,10 +66,8 @@ describe("saved capture selection", () => {
       ];
       const saved = { sourceKind: "app" as const, sourceId: "window:10:0", sourceApplicationId: "game" };
       expect(captureSourceFor(sources, saved)?.id).toBe("window:20:0");
-      // The saved window still wins while it's open, even beside another window of the same app.
       expect(captureSourceFor([...sources, { ...sources[1]!, id: "window:10:0" }], saved)?.id).toBe("window:10:0");
       expect(captureSourceFor(sources, { ...saved, sourceApplicationId: "editor" })).toBeUndefined();
-      // Without a saved application only the exact window matches, as before.
       expect(captureSourceFor(sources, { ...saved, sourceApplicationId: "" })).toBeUndefined();
       expect(captureSourceFor(sources, { sourceKind: "screen", sourceId: "screen:9:0", sourceApplicationId: "game" })).toBeUndefined();
       expect(previewCaptureSource(sources, { ...saved, desktopFallback: false }, stoppedRecorder)?.id).toBe("window:20:0");

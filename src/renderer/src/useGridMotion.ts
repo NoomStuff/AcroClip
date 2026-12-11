@@ -7,7 +7,6 @@ const offscreen = (rect: DOMRect) => rect.bottom < 0 || rect.top > innerHeight;
 
 const mountedCards = (grid: HTMLElement) => {
    const nodes: { node: HTMLElement; key: string }[] = [];
-   // Bound measurements and animations so a tall window stays cheap.
    for (let index = 0; index < Math.min(grid.children.length, 120); index++) {
       const node = grid.children[index] as HTMLElement;
       const key = node.dataset["layoutKey"];
@@ -16,13 +15,6 @@ const mountedCards = (grid: HTMLElement) => {
    return nodes;
 };
 
-/**
- * Glides the library's cards to their new places when the view changes. The grid only mounts
- * the rows near the viewport, and calls `settle` once those are laid out: a changed `signature`
- * animates from the previous layout, and anything else only notes the cards that scrolled in.
- * `viewKeys` names every item in the view, mounted or not, so scrolling a card into the window
- * doesn't count as that card joining the view.
- */
 export function useGridMotion<T extends HTMLElement>(
    root: RefObject<T | null>,
    signature: unknown,
@@ -41,9 +33,7 @@ export function useGridMotion<T extends HTMLElement>(
    const previousFlow = useRef(flowResize);
    const previousLayout = useRef(layoutKey);
    const previousNavigation = useRef(navigationKey);
-   // The signature the mounted cards were last animated for.
    const applied = useRef<unknown>(undefined);
-   // Where every item's slot sat at the last settle, mounted or not.
    const places = useRef<((key: string) => GridPlace | undefined) | null>(null);
    const view = useRef({ signature, viewKeys, navigationKey, layoutKey, flowResize });
    view.current = { signature, viewKeys, navigationKey, layoutKey, flowResize };
@@ -54,10 +44,8 @@ export function useGridMotion<T extends HTMLElement>(
       const grid = root.current;
       if (!grid) return;
       const bounds = grid.getBoundingClientRect();
-      // Only cards and headers: a spacer's height is the grid's to set.
       const captures = mountedCards(grid).map(({ node }) => {
          const rect = node.getBoundingClientRect();
-         // Offscreen thumbnails never animate, so skip measuring them.
          const thumbnail = offscreen(rect) ? null : node.querySelector<HTMLElement>(".clip-thumbnail");
          const image = thumbnail?.getBoundingClientRect();
          return { node, rect, thumbnail, image };
@@ -96,7 +84,6 @@ export function useGridMotion<T extends HTMLElement>(
             previousNavigation.current === navigationKey &&
             previousFlow.current === flowResize
          ) {
-            // Scrolling changed which cards are mounted. Note where the new ones sit, so the next change can move them.
             const cards = mountedCards(grid);
             const active = new Set(cards.map((card) => card.node));
             const arrived = cards.filter((card) => !measured.current.has(card.node) && known.current.has(card.key));
@@ -141,7 +128,6 @@ export function useGridMotion<T extends HTMLElement>(
             controller.clear();
             images.clear();
          }
-         // Restore natural layout for measurement. Reapply the current visual sizes before paint.
          grid.style.removeProperty("grid-template-rows");
          for (const node of measured.current) {
             node.style.removeProperty("width");
@@ -162,7 +148,6 @@ export function useGridMotion<T extends HTMLElement>(
             measured.current.add(node);
             const rect = node.getBoundingClientRect();
             const hidden = offscreen(rect);
-            // Offscreen thumbnails never animate, so skip measuring them.
             const thumbnail = hidden ? null : node.querySelector<HTMLElement>(".clip-thumbnail");
             if (thumbnail) {
                const image = thumbnail.getBoundingClientRect();
@@ -224,13 +209,11 @@ export function useGridMotion<T extends HTMLElement>(
                }
             }
          }
-         // Keep layout slots at their destination sizes while the cards resize inside them.
          if (controller.active || images.active) grid.style.gridTemplateRows = rows;
          known.current = viewKeys;
       },
       [root, clear, releaseRows]
    );
-   // Without a visible grid there is nothing to move, and whatever shows next starts fresh.
    useLayoutEffect(() => {
       if (!root.current || !visible) clear();
    }, [root, signature, visible, clear]);
@@ -245,10 +228,6 @@ export function useGridMotion<T extends HTMLElement>(
          clear();
       };
    }, [clear]);
-   /**
-    * Runs `read` against the layout the grid has once its cards stop moving. Mid-glide, cards and
-    * thumbnails carry sizes set by hand and the rows are pinned, so those step aside for the read.
-    */
    const natural = useCallback(
       <Result>(read: () => Result): Result => {
          const grid = root.current;
@@ -263,7 +242,6 @@ export function useGridMotion<T extends HTMLElement>(
          const pinned = !!grid.style.gridTemplateRows;
          grid.style.removeProperty("grid-template-rows");
          const result = read();
-         // The pin is taken again from this layout, so it always describes the rows mounted now.
          if (pinned) grid.style.gridTemplateRows = getComputedStyle(grid).gridTemplateRows;
          for (const { style, width, height, basis } of sized) {
             style.width = width;

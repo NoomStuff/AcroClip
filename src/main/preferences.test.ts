@@ -20,7 +20,6 @@ describe("recording settings boundaries", () => {
    });
 });
 describe("settings held during capture", () => {
-   // Main always holds normalized preferences, so the test starts from the same.
    const current = mergePreferenceChanges(defaultPreferences, { ...defaultPreferences, collection: "C:/Clips" }, undefined);
    const value = { ...current, clipSeconds: 90, shareSizeMB: 30, collection: "C:/Other" };
    const merge = (keys: Array<keyof typeof current>) => mergePreferenceChanges(current, value, keys);

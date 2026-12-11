@@ -60,7 +60,6 @@ describe("Linux login items without XDG autostart", () => {
       expect(await readFile(unit, "utf8")).toContain('ExecStart="/apps/AcroClip.AppImage" "--startup"\nKillMode=process');
       expect(await readFile(wanted, "utf8")).toContain("WantedBy=graphical-session.target");
       expect(await readFile(join(directory, "autostart", "acroclip.desktop"), "utf8")).toContain("AcroClip.AppImage");
-      // Run again, as every launch does, then move to a desktop that reads autostart entries.
       await linuxStartup(true, directory, "/apps/AcroClip.AppImage", ["--startup"], "systemd");
       await linuxStartup(true, directory, "/apps/AcroClip.AppImage", ["--startup"], "xdg");
       await expect(readFile(unit)).rejects.toThrow();

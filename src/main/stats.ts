@@ -5,21 +5,14 @@ import { parseStatsLog, statsEventSchema } from "../shared/stats-log";
 import type { StatsEvent, StatsEventInput } from "../shared/stats-log";
 
 export interface StatsOptions {
-   /** The open collection, or "" while none is open. */
    root: () => string;
-   /** Creates the stats folder inside the collection and returns it. */
    directory: (root: string) => Promise<string>;
    enabled: () => boolean;
    onError?: (message: string) => void;
-   /** Batching delay. Writes are a few hundred bytes, so this only saves wakeups. */
    delayMs?: number;
 }
 
-/**
- * Appends usage events to the collection, so the history travels with the clips.
- * Writing never blocks the caller and never throws into it: a stats failure must not
- * cost a save, a share or a delete.
- */
+// Stats failures must never fail a save, share or delete, so writes never throw into callers.
 export class StatsLog {
    private pending: Array<{ root: string; event: StatsEvent }> = [];
    private timer: NodeJS.Timeout | undefined;
@@ -42,7 +35,6 @@ export class StatsLog {
       this.timer ??= setTimeout(() => void this.flush(), this.options.delayMs ?? 2000);
    }
 
-   /** Writes everything recorded so far. Safe to call repeatedly, such as before quitting. */
    flush(): Promise<void> {
       clearTimeout(this.timer);
       this.timer = undefined;
@@ -52,7 +44,6 @@ export class StatsLog {
       return this.writing;
    }
 
-   /** Removes every recorded event for a collection, including ones not written yet. */
    async clear(root: string): Promise<void> {
       this.pending = this.pending.filter((entry) => entry.root !== root);
       const clearing = this.writing.then(() => rm(join(root, ".acroclip", "stats"), { recursive: true, force: true }));
@@ -89,7 +80,6 @@ export class StatsLog {
       }
    }
 
-   // A read-only collection would otherwise log on every event.
    private report(message: string) {
       if (this.failed) return;
       this.failed = true;

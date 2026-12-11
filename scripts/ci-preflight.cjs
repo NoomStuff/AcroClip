@@ -36,9 +36,7 @@ module.exports = async function prepare({ github, context, core }) {
          // Unknown history must run checks, never skip them.
       }
    }
-   // A commit that only changes the version, on top of a commit whose full candidate
-   // passed, ships after building and verifying package bytes. The parent already ran
-   // every capture, media and UI suite on identical code.
+   // A version-only commit on a candidate-verified parent skips rebuilding: the parent already ran every suite on identical code.
    let fast = false;
    if (release) {
       let files = "";
@@ -46,9 +44,7 @@ module.exports = async function prepare({ github, context, core }) {
       try {
          files = execFileSync("git", ["diff", "--name-only", "HEAD^", "HEAD"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
          patch = execFileSync("git", ["diff", "--unified=0", "HEAD^", "HEAD", "--", "package.json"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
-      } catch {
-         // Without the parent in the checkout, this cannot be shown to be version-only.
-      }
+      } catch {}
       if (module.exports.versionOnly(files, patch)) {
          const parent = execFileSync("git", ["rev-parse", "HEAD^"], { encoding: "utf8" }).trim();
          const statuses = await github.paginate(github.rest.repos.listCommitStatusesForRef, { ...context.repo, ref: parent, per_page: 100 });
@@ -69,7 +65,6 @@ module.exports = async function prepare({ github, context, core }) {
       candidate_sha: commit,
       version,
       tag: `v${version}`,
-      // Every current main commit becomes a full private candidate, so releases land on proven code.
       build: candidate || main === commit,
       publish: release,
       fast,
@@ -92,7 +87,6 @@ module.exports = async function prepare({ github, context, core }) {
       .write();
 };
 
-/** True when a commit's diff changes nothing but the package.json version line. */
 module.exports.versionOnly = function versionOnly(files, patch) {
    const changed = files.trim().split("\n");
    const lines = patch.split("\n").filter((line) => /^[+-](?![+-])/.test(line));

@@ -1,5 +1,3 @@
-// OBS Studio's audio filters, run by the recorder. Defaults are OBS's own.
-// Ranges are the useful part of OBS's, which native/audio-filters.cpp accepts in full.
 interface AudioFilterParameter {
    key: string;
    label: string;

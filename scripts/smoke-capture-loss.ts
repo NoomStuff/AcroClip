@@ -284,8 +284,6 @@ try {
    }
    await verify("healthy", 1.5);
    if (!profileSwitch) {
-      // Real window resizes must keep producing decodable media on the original
-      // canvas, including shrinking and changing aspect ratio with buffered clips.
       for (const action of ["grow", "portrait", "shrink", "original"]) {
          await writeFile(actionPath, action);
          await delay(3000);
@@ -311,12 +309,9 @@ try {
       });
       await delay(3000);
       await waitForHistory();
-      // Each new source gets its own canvas, so the portrait window now records
-      // at its own size rather than inside the earlier landscape canvas.
       const switched = await verify("auto-resumed", 1.5, false, 360, 640, 24, "black");
       assert.equal(switched.previousFootage, false);
       assert.equal(switched.source, `${title} replacement`);
-      // A resize keeps the source's canvas. Selecting the source again refits it.
       await writeFile(actionPath, "original");
       await delay(3000);
       await waitForHistory();

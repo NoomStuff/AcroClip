@@ -2,19 +2,14 @@ import { spawn } from "node:child_process";
 import { posix } from "node:path";
 import { shell } from "electron";
 
-/** Set by Chromium inside AcroClip before any of its code runs, so they were never the person's. */
+// Chromium sets these before any AcroClip code runs, so they are not the person's.
 const chromiumVariables = ["CHROME_DESKTOP", "NO_AT_BRIDGE", "FC_FONTATIONS", "EGL_PLATFORM"];
-/** Describe how AcroClip itself started, and mean nothing to another app. */
 const launchVariables = ["GIO_LAUNCHED_DESKTOP_FILE", "GIO_LAUNCHED_DESKTOP_FILE_PID", "XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID"];
 const appImageVariables = ["APPDIR", "APPIMAGE", "ARGV0", "OWD"];
-/** The AppImage's AppRun puts its mounted folders in front of these. */
+// The AppImage's AppRun puts its mounted folders in front of these.
 const appImageLists = ["PATH", "LD_LIBRARY_PATH", "XDG_DATA_DIRS", "GSETTINGS_SCHEMA_DIR"];
 
-/**
- * The environment for an app AcroClip opens on Linux, as if the person had opened it themselves.
- * Without this, an app opened from the AppImage loads AcroClip's bundled libraries, a Chromium
- * browser groups its windows under AcroClip, and GTK apps start with accessibility turned off.
- */
+// Apps opened from the AppImage otherwise load AcroClip's libraries, group windows under AcroClip, and start with GTK accessibility off.
 export function launchEnvironment(environment: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
    const result: NodeJS.ProcessEnv = { ...environment };
    for (const key of [...chromiumVariables, ...launchVariables]) delete result[key];
@@ -36,14 +31,10 @@ export function launchEnvironment(environment: NodeJS.ProcessEnv = process.env):
    return result;
 }
 
-/** How long a failing opener takes to say so. One still running by then has started the app. */
+// A failing opener exits within this; one still running has started the app.
 const openerAnswer = 600;
 
-/**
- * Opens a file, folder or link in the person's default app with `xdg-open`, which is what
- * Electron's shell does, but with a clean environment. On desktops without their own opener,
- * `xdg-open` runs the app in the foreground, so it only waits long enough to hear a quick failure.
- */
+// xdg-open runs apps in the foreground without a desktop opener, so only wait briefly for failure.
 export function openOnLinux(target: string, environment: NodeJS.ProcessEnv = process.env): Promise<boolean> {
    return new Promise((resolve) => {
       const child = spawn("xdg-open", [target], { env: launchEnvironment(environment), stdio: "ignore", detached: true });
@@ -62,13 +53,11 @@ export function openOnLinux(target: string, environment: NodeJS.ProcessEnv = pro
    });
 }
 
-/** Electron's `shell.openPath`, opening Linux apps with a clean environment. Empty when it opened. */
 export async function openPath(path: string): Promise<string> {
    if (process.platform !== "linux") return shell.openPath(path);
    return (await openOnLinux(path)) ? "" : "No app opened it.";
 }
 
-/** Electron's `shell.openExternal`, opening the Linux browser with a clean environment. */
 export async function openExternal(url: string): Promise<void> {
    if (process.platform !== "linux") return shell.openExternal(url);
    if (!(await openOnLinux(url))) throw new Error("No browser opened the link.");

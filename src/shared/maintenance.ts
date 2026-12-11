@@ -1,16 +1,11 @@
 import { defaultPreferences } from "./defaults";
 import type { Preferences } from "./types";
 
-/**
- * What a factory reset can remove. The renderer's checklist and the native confirmation both
- * read these, so the two always describe the same thing.
- */
 export const resetParts = ["settings", "cache", "logs", "stats", "layout"] as const;
 export type ResetPart = (typeof resetParts)[number];
 
 export interface ResetPartCopy {
    label: string;
-   /** What goes, and what the user gives up with it. */
    detail: string;
 }
 
@@ -37,10 +32,7 @@ export const resetPartCopy: Record<ResetPart, ResetPartCopy> = {
    },
 };
 
-/**
- * The capture setup: source, quality, clip length and audio. Resetting these opens setup again. Every other setting, apart from the collection folder, is a plain setting, so a
- * new preference lands there unless it is added here.
- */
+// Setup keys reopen setup on reset. A new preference is a plain setting unless listed here.
 export const recordingSetupKeys = [
    "sourceKind",
    "sourceId",
@@ -68,7 +60,7 @@ export const recordingSetupKeys = [
    "audioSources",
 ] as const satisfies ReadonlyArray<keyof Preferences>;
 
-/** Never reset in place: the clips live there, and setup offers to change it. */
+// Never reset in place: the clips live there.
 const keptKeys: ReadonlyArray<keyof Preferences> = ["collection", "setupComplete"];
 
 export interface PreferenceResetParts {
@@ -87,7 +79,6 @@ export const preferenceResetCopy: Record<keyof PreferenceResetParts, ResetPartCo
    },
 };
 
-/** The current preferences with the chosen groups back at their defaults. */
 export function resetPreferenceGroups(current: Preferences, parts: PreferenceResetParts): Preferences {
    const defaults = structuredClone(defaultPreferences);
    const next = { ...current };
@@ -105,7 +96,6 @@ export interface HistoryParts {
    stats: boolean;
 }
 
-/** The native confirmation's detail line for a factory reset. */
 export function factoryResetDetail(parts: readonly ResetPart[]): string {
    const names = parts.map((part) => resetPartCopy[part].label.toLowerCase());
    const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)!}` : names[0]!;

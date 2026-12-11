@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// This helper owns only a nonactivating native panel. It never captures media.
 import Cocoa
 import CoreGraphics
 
@@ -33,7 +32,6 @@ final class FeedbackView: NSView {
     var confirmationAge: Double?
     var imageFromScale = 1.0
     var artworkData = ""
-    /// An application icon sits inside the tile at the size of the other banner graphics. A clip thumbnail fills it.
     var artworkIcon = false
     var recordingStatus = ""
     var recordPulseAge: Double?
@@ -68,7 +66,6 @@ final class FeedbackView: NSView {
     var phase = 0.0
     override var isOpaque: Bool { false }
     var onClick: (() -> Void)?
-    /// The card inside the shadow margin. Clicks on the shadow do nothing.
     let card = NSRect(x: 20, y: 20, width: 400, height: 88)
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func mouseUp(with event: NSEvent) {
@@ -79,7 +76,6 @@ final class FeedbackView: NSView {
         let padding = AffineTransform(translationByX: 12, byY: 12)
         (padding as NSAffineTransform).concat()
         NSColor(srgbRed: 17.0 / 255, green: 17.0 / 255, blue: 19.0 / 255, alpha: 1).setFill()
-        // Extend the right corners outside the display so the panel joins its edge.
         let shape = NSBezierPath(roundedRect: NSRect(x: 8 + backgroundOffset, y: 8, width: 440, height: 88), xRadius: 20, yRadius: 20)
         NSGraphicsContext.saveGraphicsState()
         let shadow = NSShadow()
@@ -303,7 +299,6 @@ final class Feedback {
         reducedMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         if reducedMotion { view.textTransition = false }
         lifetime = view.failure ? 6.5 : 3.2
-        // A banner keeps the screen it appeared on until it hides, so its updates never jump between displays.
         if !wasVisible || bannerScreen.map({ !NSScreen.screens.contains($0) }) ?? true {
             bannerScreen = capturedScreen(data["target"] as? [String: Any])
                 ?? NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main
@@ -318,8 +313,7 @@ final class Feedback {
         timer?.invalidate()
         timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in self?.tick() }
         RunLoop.main.add(timer!, forMode: .common)
-        // Window ordering can block. Start timing after it completes so the
-        // first tick does not skip most of the entry animation on a busy host.
+        // Start the timer after window ordering, which can block, so the first tick does not skip the entry animation.
         started = ProcessInfo.processInfo.systemUptime
         if !wasVisible { entered = started }
         if !wasVisible { view.backgroundOffset = reducedMotion ? 0 : 408; view.contentOffset = reducedMotion ? 0 : 96 }
@@ -327,7 +321,6 @@ final class Feedback {
         tick()
     }
     var bannerScreen: NSScreen?
-    /// The screen showing what is captured, so a new banner appears there rather than where the pointer is.
     func capturedScreen(_ captured: [String: Any]?) -> NSScreen? {
         guard let captured = captured else { return nil }
         if let window = (captured["window"] as? String).flatMap({ UInt32($0) }),

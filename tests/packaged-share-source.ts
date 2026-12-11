@@ -5,7 +5,6 @@ import { promisify } from "node:util";
 import { expect, type Page } from "@playwright/test";
 import type { Clip } from "../src/shared/types";
 
-/** Small capture fixtures correctly cannot use the minimum 1 MB share target. */
 export async function packagedShareSource(page: Page, ffmpeg: string, recording: Clip): Promise<Clip> {
    if (recording.size >= 1_000_000) return recording;
    const rejected = await page.evaluate(async (id) => {
@@ -18,8 +17,7 @@ export async function packagedShareSource(page: Page, ffmpeg: string, recording:
    }, recording.id);
    expect(rejected).toBe(true);
    const source = join(dirname(recording.path), "Packaged sharing fixture.mp4");
-   // The library ignores .acroclip- files. Publishing the finished file by
-   // rename keeps a scan from registering it half-written under another identity.
+   // Rename the finished file in place so a library scan never sees it half-written.
    const partial = join(dirname(recording.path), ".acroclip-sharing-fixture.mp4");
    await promisify(execFile)(
       ffmpeg,

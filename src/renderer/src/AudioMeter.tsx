@@ -3,7 +3,6 @@ import { advanceMeter } from "./audio-meter";
 import type { MeterReading } from "./audio-meter";
 import { api, onAudioLevels } from "./desktop";
 
-/** Levels arrive about 30 times a second while a source is heard. */
 const staleAfterMs = 250;
 export function AudioMeter({
    name,
@@ -22,13 +21,11 @@ export function AudioMeter({
 }) {
    const meter = useRef<HTMLDivElement>(null),
       target = useRef(0),
-      // When the level last arrived. Nothing arrives from a source that has gone quiet, so an old level falls to silence.
       heardAt = useRef(0);
    useEffect(() => {
       target.current = 0;
       if (!visible) return;
-      // Meter samples feed the existing animation directly. They do not change
-      // React state or rebuild recording controls and source lists.
+      // Meter samples bypass React state, so they never rebuild controls.
       const stopLevels = onAudioLevels((levels) => {
          const level = captureLevel ? levels.capture : levels.additional?.[sourceId];
          if (level === undefined) return;
@@ -62,7 +59,6 @@ export function AudioMeter({
             node.style.setProperty("--meter-peak", `${reading.peak}%`);
             node.dataset["clipping"] = live && reading.clipUntil > now ? "true" : "false";
             node.dataset["peakVisible"] = reading.peak > 0 ? "true" : "false";
-            // Zone edges match the meter fill: 70% (-18 dB) and 90% (-6 dB).
             node.dataset["peakZone"] = reading.peak >= 90 ? "hot" : reading.peak >= 70 ? "warm" : "safe";
             node.setAttribute("aria-valuenow", String(Math.round(reading.level * 0.6 - 60)));
             node.setAttribute(

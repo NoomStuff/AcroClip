@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer } from "electron";
 import type { AppEvent, DesktopAPI, PreviewFrame } from "../shared/types";
 const previewListeners = new Set<(frame: PreviewFrame) => void>();
-// Every frame is answered, even with nobody listening. The app sends the next one only after that.
+// The app sends the next frame only after an answer, so answer every frame, even with no listener.
 ipcRenderer.on("preview-frame", (_, frame: PreviewFrame) => {
    try {
       for (const listener of previewListeners) listener(frame);
@@ -14,6 +14,7 @@ const api: DesktopAPI = {
    sources: (options) => ipcRenderer.invoke("sources", options),
    games: () => ipcRenderer.invoke("games"),
    gameCatalog: () => ipcRenderer.invoke("game-catalog"),
+   gameIcons: (executables) => ipcRenderer.invoke("game-icons", executables),
    recordingCapabilities: () => ipcRenderer.invoke("recording-capabilities"),
    previewSource: (sourceId, owner) => ipcRenderer.invoke("preview-source", sourceId, owner),
    listenAudio: (source) => ipcRenderer.invoke("listen-audio", source),
@@ -28,7 +29,7 @@ const api: DesktopAPI = {
    restorePortal: () => ipcRenderer.invoke("portal-restore"),
    forgetPortal: (kind) => ipcRenderer.invoke("portal-forget", kind),
    stopRecording: () => ipcRenderer.invoke("record-stop"),
-   saveClip: () => ipcRenderer.invoke("record-save"),
+   saveClip: (seconds?: number) => ipcRenderer.invoke("record-save", seconds),
    createShareable: (id, target) => ipcRenderer.invoke("share", id, target),
    cancelJob: (id) => ipcRenderer.invoke("cancel-job", id),
    renameClip: (id, name) => ipcRenderer.invoke("rename", id, name),

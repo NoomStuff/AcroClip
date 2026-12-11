@@ -1,5 +1,4 @@
-// Adapted from Better Osiris useGridHoverGuide: one retained frame loop,
-// exponential chase using elapsed time, and a 0.01 percent settling threshold.
+// Adapted from Better Osiris useGridHoverGuide.
 export interface FrameScheduler {
    request: (callback: FrameRequestCallback) => number;
    cancel: (frame: number) => void;

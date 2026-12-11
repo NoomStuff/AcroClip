@@ -1,39 +1,22 @@
 import { flushSync } from "react-dom";
 import type { NotificationTone } from "./notifications";
 
-/**
- * Notification movement between the toast stack and the status-bar pills.
- *
- * The store changes right away, so the real toast and pills always match the
- * state. The motion runs on a ghost, a fixed box that resizes from one shape
- * to the other with a copy of each inside. Resizing (not scaling) keeps text
- * at its real size while the two copies crossfade. The copy keeps its tone
- * attribute so its colors match the real pill exactly. The ghost is aria-hidden
- * and inert, so nothing can find or click it.
- *
- * Each notification has at most one flight. Opening and closing a message
- * quickly reverses its flight from wherever the ghost is, so two ghosts never
- * stack and nothing jumps back to a start it already left.
- */
+// The store changes at once, so the real toast and pills always match its state. Motion runs on a ghost: a fixed, aria-hidden box that resizes between the two shapes with a copy of each inside. Resizing, not scaling, keeps text at its real size.
+// Each notification has at most one flight. A new one reverses from where the ghost is, so ghosts never stack.
 
-/** Quick, with a small overshoot before it settles. Growing out of a pill uses it. */
 const SPRING = "cubic-bezier(0.34, 1.36, 0.64, 1)";
-/** No overshoot. A box that shrinks past its pill and bounces back reads as a glitch. */
+// No overshoot: a box that shrinks past its pill and bounces back looks like a glitch.
 const SETTLE = "cubic-bezier(0.2, 0.8, 0.2, 1)";
 const FLIGHT_MS = 340;
 const LEAVE_MS = 160;
 
-/** Each pill lists every id it stands for, space separated. */
 const chipSelector = (id: number) => `[data-notification-chip~="${id}"]`;
 const toastSelector = (id: number) => `[data-toast-id="${id}"]`;
 const pillSelector = (tone: NotificationTone) => `.notification-area > .notification-pill[data-tone="${tone}"]`;
 
 const still = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-/**
- * Where each pill ends up after the latest render, measured before its own
- * glide starts. Flights aim here rather than at a pill that is still moving.
- */
+// Flights aim at where each pill will land, not where it is mid-glide.
 export const pillTargets = new Map<NotificationTone, DOMRect>();
 
 interface Look {
@@ -66,7 +49,6 @@ const box = (value: Look): Keyframe => ({
    boxShadow: value.shadow,
 });
 
-/** A copy of `element` pinned to the ghost's top left at its real size. */
 function layer(element: HTMLElement, rect: DOMRect): HTMLElement {
    const copy = element.cloneNode(true) as HTMLElement;
    // Keep the copy out of class and attribute lookups meant for the real thing.
@@ -74,11 +56,9 @@ function layer(element: HTMLElement, rect: DOMRect): HTMLElement {
    copy.removeAttribute("data-notification-chip");
    copy.removeAttribute("data-toast-id");
    copy.removeAttribute("role");
-   // An open pill shows a collapse arrow. Its copy shows the message it stands for.
    for (const node of Array.from(copy.querySelectorAll(".holding"))) node.classList.remove("holding");
    for (const node of Array.from(copy.querySelectorAll("[aria-expanded]"))) node.removeAttribute("aria-expanded");
    copy.classList.add("notification-layer");
-   // A toast hidden behind its own flight is copied visible.
    copy.style.opacity = "";
    copy.style.width = `${rect.width}px`;
    copy.style.height = `${rect.height}px`;
@@ -101,20 +81,16 @@ interface Flight {
    ghost: HTMLDivElement;
    pill: HTMLElement;
    toast: HTMLElement;
-   /** Lets go of the real pill or toast this flight hides. */
    release: () => void;
 }
-/** The flight each notification is on, by id. */
 const flights = new Map<number, Flight>();
 
-/** Where an interrupted flight had got to: the ghost's look and how visible each copy was. */
 interface Midway {
    look: Look;
    pill: number;
    toast: number;
 }
 
-/** Stops a notification's flight where it is, so the next motion can start from there. */
 function interrupt(id: number): Midway | null {
    const flight = flights.get(id);
    if (!flight) return null;
@@ -130,10 +106,6 @@ function interrupt(id: number): Midway | null {
    return midway;
 }
 
-/**
- * Resize the ghost between two looks while one copy fades into the other. A
- * flight that takes over from an interrupted one continues from its opacities.
- */
 function fly(
    id: number,
    route: { from: Look; to: Look; towards: "pill" | "toast" },
@@ -156,7 +128,6 @@ function fly(
    const flight: Flight = { ghost: element, ...copies, release };
    flights.set(id, flight);
    const done = () => {
-      // A later flight took over and owns the cleanup now.
       if (flights.get(id) !== flight) return;
       flights.delete(id);
       element.remove();
@@ -165,10 +136,7 @@ function fly(
    element.animate([box(route.from), box(route.to)], { duration: FLIGHT_MS, easing: pillward ? SETTLE : SPRING, fill: "both" }).finished.then(done, done);
 }
 
-/**
- * Move a toast into its pill. `commit` makes the store change (toast to chip,
- * or pinned to closed). It runs synchronously so the pill is in place to aim at.
- */
+// commit runs synchronously so the target pill is in place before the flight aims at it.
 export function flyToChip(toast: HTMLElement | null, id: number, tone: NotificationTone, commit: () => void): void {
    const midway = interrupt(id);
    if (!toast || still()) return commit();
@@ -180,15 +148,12 @@ export function flyToChip(toast: HTMLElement | null, id: number, tone: Notificat
    if (!pill) return;
    const to = pillLook(pill, pillTargets.get(tone) ?? pill.getBoundingClientRect());
    const arriving = layer(pill, to.rect);
-   // An existing pill stays as an empty shell that eases to its new size; a new one waits hidden.
    const waiting = existed ? "receiving" : "awaiting";
    pill.classList.add(waiting);
-   // The flight is this pill's entrance, so drop the pop-in the render just started.
    if (!existed) for (const animation of pill.getAnimations()) animation.cancel();
    fly(id, { from, to, towards: "pill" }, { pill: arriving, toast: leaving }, midway, () => pill.classList.remove(waiting));
 }
 
-/** A pinned toast just mounted: grow it out of its pill. */
 export function flyFromChip(toast: HTMLElement, id: number): void {
    const midway = interrupt(id);
    const pill = document.querySelector<HTMLElement>(chipSelector(id));
@@ -202,22 +167,18 @@ export function flyFromChip(toast: HTMLElement, id: number): void {
    });
 }
 
-/** Close the pinned toast back into its pill. */
 export function closePinned(id: number, tone: NotificationTone, commit: () => void): void {
    flyToChip(document.querySelector<HTMLElement>(toastSelector(id)), id, tone, commit);
 }
 
-/** Slide a toast out to the right, for dismissals and plain notices that time out. */
 export function leave(toast: HTMLElement | null, commit: () => void): void {
    const id = Number(toast?.dataset["toastId"]);
-   // A toast dismissed mid-flight leaves from where its flight had got to.
    const midway = Number.isFinite(id) ? interrupt(id) : null;
    if (!toast || still()) return commit();
    const rect = midway?.look.rect ?? toast.getBoundingClientRect();
    const copy = layer(toast, toast.getBoundingClientRect());
    flushSync(commit);
    const element = ghost(copy);
-   // Below the stack, so toasts gliding into the gap pass over it.
    element.classList.add("leaving");
    Object.assign(element.style, { left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, height: `${rect.height}px` });
    const done = () => element.remove();
@@ -232,7 +193,6 @@ export function leave(toast: HTMLElement | null, commit: () => void): void {
       .finished.then(done, done);
 }
 
-/** Clear all: the pills shrink away right to left, then the store empties. */
 export function sweepOut(commit: () => void): void {
    const pills = Array.from(document.querySelectorAll<HTMLElement>(".notification-area > .notification-pill")).reverse();
    if (!pills.length || still()) return commit();
@@ -253,7 +213,6 @@ export function sweepOut(commit: () => void): void {
    void Promise.all(animations.map((animation) => animation.finished.catch(() => undefined))).then(commit);
 }
 
-/** A pill that appears without a flight pops in. */
 export function popIn(element: HTMLElement): void {
    if (still()) return;
    element.animate(
@@ -265,11 +224,7 @@ export function popIn(element: HTMLElement): void {
    );
 }
 
-/**
- * Glide children to their new layout places. Positions come from offsetTop and
- * offsetLeft, which ignore transforms, so an entrance animation in progress
- * can't be mistaken for a move.
- */
+// offsetTop and offsetLeft ignore transforms, so an entrance in progress is not read as a move.
 export function glide(container: HTMLElement, last: Map<string, { x: number; y: number }>, key: (element: HTMLElement) => string | undefined): void {
    const next = new Map<string, { x: number; y: number }>();
    for (const child of Array.from(container.children) as HTMLElement[]) {

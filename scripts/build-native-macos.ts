@@ -33,8 +33,7 @@ const run = (command: string, args: string[]) => {
    if (result.status !== 0) throw new Error(`${command} failed: ${result.stderr || result.stdout}`);
    return result.stdout;
 };
-// GitHub's git transport sometimes drops a clone mid-handshake ("expected flush after ref
-// listing"). Retry the network step, starting from an empty folder each time.
+// GitHub's git transport sometimes drops a clone mid-handshake. Retry from an empty folder.
 const fetchWithRetry = (folder: string, step: () => void) => {
    for (let attempt = 1; ; attempt++) {
       try {
@@ -52,7 +51,6 @@ await mkdir(folder, { recursive: true });
 if (!existsSync(path.join(source, "libobs/obs.h")))
    fetchWithRetry(source, () => run("git", ["clone", "--depth", "1", "--branch", "32.2.2", "https://github.com/obsproject/obs-studio.git", source]));
 if (run("git", ["-C", source, "rev-parse", "HEAD"]).trim() !== commit) throw new Error("OBS headers differ from the pinned source commit.");
-// These header-only SIMD adapters match OBS's pinned macOS dependency recipe.
 if (!existsSync(path.join(simde, "simde/x86/sse2.h"))) {
    fetchWithRetry(simde, () => {
       run("git", ["init", simde]);

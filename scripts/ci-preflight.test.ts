@@ -50,7 +50,6 @@ it.each(["public", "unpublished", "draft", "private", "explicit", "superseded", 
       else {
          await prepare({ github, context, core });
          expect(outputs.get("candidate_sha")).toBe(commit);
-         // Every current main commit is a full candidate. Only superseded commits skip packaging.
          expect(outputs.get("build")).toBe(String(scenario !== "superseded"));
          expect(outputs.get("publish")).toBe(String(["unpublished", "draft"].includes(scenario)));
       }

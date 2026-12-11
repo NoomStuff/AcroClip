@@ -1,4 +1,3 @@
-"""Test an actual AppImage payload against private X11 and PulseAudio fixtures."""
 import argparse
 import hashlib
 import json
@@ -23,11 +22,8 @@ bun = shutil.which("bun")
 if not bun:
     raise RuntimeError("Bun must be on PATH")
 root = pathlib.Path.cwd()
-# Exercise the source-matched Linux app separately before testing the actual
-# AppImage payload. Both checks use private display, audio and profile state.
 print("Verifying Linux UI and native capture before the independent AppImage check", flush=True)
-# Only the Linux-specific specs: the Windows app checks already run every platform-neutral
-# flow, and repeating them under Xvfb on slower runners only added timing failures.
+# Skip platform-neutral flows here: repeating them under Xvfb on slower runners only added timing failures.
 subprocess.run([sys.executable, str(root / "scripts/run-linux-ui.py"), bun, "x", "playwright", "test", "linux-native", "linux-desktop"],
                cwd=root, env=dict(os.environ, ACROCLIP_NATIVE_UI="1"), check=True)
 evidence = root / ".cache/linux-packaged" / str(uuid.uuid4())
@@ -57,8 +53,6 @@ def digest(file):
 
 
 try:
-    # Extraction executes the real AppImage runtime. No development Electron or
-    # loose media/recorder overrides participate in the assertions below.
     artifact.chmod(artifact.stat().st_mode | 0o111)
     with open(evidence / "extract.log", "w") as log:
         subprocess.run([str(artifact), "--appimage-extract"], cwd=evidence,
@@ -74,7 +68,6 @@ try:
     env["ACROCLIP_PACKAGED_EXE"] = str(executable)
     env["ACROCLIP_TEST_EVIDENCE"] = str(evidence)
 
-    # Reserve an actual TCP display port. Existing desktop displays stay alone.
     display = None
     for number in range(90, 180):
         if pathlib.Path(f"/tmp/.X11-unix/X{number}").exists():

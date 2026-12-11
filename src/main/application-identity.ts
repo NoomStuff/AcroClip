@@ -7,20 +7,12 @@ const executableKey = (executable: string) => {
    const path = executable.replaceAll("\\", "/");
    return process.platform === "win32" ? path.toLowerCase() : path;
 };
-/**
- * The id clips use to know which application they came from. A recognized game uses its catalog id.
- * Other apps use their executable with its folder name, so moving a game library to another drive
- * or reinstalling keeps the id, while two different "game.exe" files in different folders stay apart.
- */
+// Other apps key by executable and folder name, so moving a game library keeps the id.
 export function applicationId(executable: string, gameId?: string): string {
-   // A custom game's id is its path, so it keys like any other app.
    if (gameId && !gameId.startsWith("custom:")) return sha256(`game:${gameId}`);
    return sha256(`app:${executableKey(executable).split("/").slice(-2).join("/")}`);
 }
-/**
- * Ids an application had before, newest scheme first: the folder key from before its game was
- * recognized, and the full-path hash older versions used. Clips saved under these move to the new id.
- */
+// Older ids, newest first. Clips saved under these move to the current id.
 export function previousApplicationIds(executable: string, gameId?: string): string[] {
    const legacy = sha256(process.platform === "win32" ? executable.toLowerCase() : executable);
    return gameId && !gameId.startsWith("custom:") ? [applicationId(executable), legacy] : [legacy];
@@ -46,6 +38,8 @@ export function executableLabel(executable: string): string {
    return known[filename.toLowerCase()] ?? filename.replace(/[_-]+/g, " ").replace(/^\w/, (value) => value.toUpperCase());
 }
 export { normalizeApplicationLabel } from "../shared/application-label";
+// Apps built on these runtimes often keep the runtime's description, so their product name is the better label.
+const runtimes = new Set(["electron", "chromium", "nw.js", "node.js", "cefsharp", "java(tm) platform se binary"]);
 const names = new Map<string, Promise<string>>();
 export function applicationLabel(executable: string): Promise<string> {
    const key = process.platform === "win32" ? executable.toLowerCase() : executable;
@@ -106,7 +100,7 @@ async function readDescription(executable: string): Promise<string> {
                      .toString("utf16le", value, value + characters * 2)
                      .split("\0")[0]
                      ?.trim();
-                  if (name) return normalizeApplicationLabel(name);
+                  if (name && !runtimes.has(name.toLowerCase())) return normalizeApplicationLabel(name);
                }
                index = data.indexOf(key, index + key.length);
             }

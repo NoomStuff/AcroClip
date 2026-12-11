@@ -36,8 +36,7 @@ export async function prepareUpdateFeed(directory: string, output: string, tag: 
    const hash = createHash("sha512");
    for await (const bytes of createReadStream(packagePath)) hash.update(bytes);
    if (hash.digest("base64") !== file.sha512 || file.sha512 !== feed.sha512) throw new Error("Update package checksum differs.");
-   // Absolute tag URLs let electron-updater find the installed version's blockmap
-   // by swapping the version in this path, while public names stay versionless.
+   // electron-updater swaps the version in this path to find the blockmap, so tag URLs stay absolute.
    const url = `https://github.com/NoomStuff/AcroClip/releases/download/${tag}/${encodeURIComponent(publishedName(tag.slice(1), name))}`;
    file.url = url;
    feed.path = url;

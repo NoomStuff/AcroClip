@@ -31,8 +31,7 @@ class AudioHealth {
     const HRESULT initialized = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     if (FAILED(initialized) && initialized != RPC_E_CHANGED_MODE) return EndpointState::failed;
     EndpointState state = EndpointState::failed;
-    // Create/use/release all COM interfaces on this checking thread. OBS invokes
-    // health from both command and packet threads, so no enumerator is shared.
+    // Use COM interfaces only on this checking thread. OBS calls health from command and packet threads, so no enumerator is shared.
     {
       using Microsoft::WRL::ComPtr;
       ComPtr<IMMDeviceEnumerator> enumerator;

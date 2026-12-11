@@ -90,8 +90,7 @@ test("configured global capture keys work in the tray with a controlled applicat
       await press(115);
       await expect.poll(async () => (await page.evaluate(() => window.acroClip.state())).recorder.state).toBe("stopped");
       await promisify(execFile)(resolve("resources/media/ffmpeg.exe"), ["-v", "error", "-i", file, "-f", "null", "-"], { windowsHide: true });
-      // The bundled ffmpeg has no rawvideo encoder, so one PNG frame goes through
-      // image2pipe and nativeImage turns it back into channel values.
+      // The bundled ffmpeg has no rawvideo encoder, so the frame goes through PNG.
       const frame = await promisify(execFile)(
          resolve("resources/media/ffmpeg.exe"),
          ["-v", "error", "-ss", "0.5", "-i", file, "-vf", "crop=2:2:iw/2:ih/2", "-frames:v", "1", "-c:v", "png", "-f", "image2pipe", "-"],

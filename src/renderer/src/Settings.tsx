@@ -1,16 +1,17 @@
 import {
    AlertCircle,
    AudioLines,
+   CircleDot,
+   Layers,
+   Share2,
+   Zap,
    Bug,
    Check,
    ChevronRight,
-   Clock3,
-   Copy,
    Download,
    Eraser,
    FileArchive,
    FileText,
-   FileVideo,
    FolderOpen,
    FolderTree,
    History,
@@ -22,21 +23,20 @@ import {
    Radio,
    RefreshCw,
    RotateCcw,
-   RotateCw,
-   Scissors,
    ScreenShare,
    SearchX,
    Trash2,
 } from "lucide-react";
 import { requiresCaptureRestart } from "../../shared/capture-restart";
 import { captureRunning, confirmCaptureRestart } from "./capture-restart";
+import { ClipLengths } from "./ClipLengths";
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { filenameFields, filenamePatterns, filenameTemplateError, filenameTemplateWarning, previewFilename } from "../../shared/filename";
 import { preferenceResetCopy, resetPartCopy, resetParts } from "../../shared/maintenance";
 import type { ShortcutAction } from "../../shared/shortcuts";
-import { bindingFor, formatBinding, shortcutClashes, shortcutConflict, shortcutRegistry } from "../../shared/shortcuts";
-import type { AppState, DiscordPresenceLevel, OverlapClips, Preferences, RecorderState } from "../../shared/types";
+import { bindingFor, extraClipClashes, formatBinding, shortcutClashes, shortcutConflict, shortcutRegistry } from "../../shared/shortcuts";
+import type { AppState, DiscordPresenceLevel, OverlapClips, Preferences } from "../../shared/types";
 import type { Run } from "./desktop";
 import { api, reportFeedback } from "./desktop";
 import type { Ask, DialogRequest } from "./Dialog";
@@ -50,7 +50,7 @@ import { initialLocation, reportLocation } from "./navigation-history";
 import { NotificationSettings } from "./NotificationSettings";
 import { overlapDetail } from "./overlap-copy";
 import { PresetNumberInput } from "./PresetNumberInput";
-import { customQualityError, QualityPresets, RecordingPresets } from "./RecordingPresets";
+import { QualityPresets, RecordingPresets } from "./RecordingPresets";
 import { clipLengthWarning, useInstalledMemory } from "./replay-estimate";
 import { SelectionIndicator } from "./SelectionIndicator";
 import type { SettingGroup, SettingId, SettingSection } from "./settings-catalog";
@@ -68,7 +68,6 @@ import {
 import { Field, Toggle } from "./SettingsControls";
 import { ShortcutInput } from "./ShortcutInput";
 import { SidebarTab } from "./SidebarTab";
-import { TimeInput } from "./TimeInput";
 import { Button, Empty, SearchInput, Select } from "./ui";
 import { noMatchTitle } from "./empty-flavor";
 import { updateAction, updateDownloading, updateDownloadLabel } from "./update-action";
@@ -161,48 +160,11 @@ function FilenameEditor({
       </div>
    );
 }
-/**
- * Save problems and waiting changes float over the bottom of the page, so showing one never moves
- * the settings under the pointer. The last message stays while it fades out.
- */
-function SaveFeedback({ message, tone, action }: { message: string; tone: "error" | "info"; action: ReactNode }) {
-   const [last, setLast] = useState({ message, tone, action });
-   useLayoutEffect(() => {
-      if (message) setLast({ message, tone, action });
-   }, [message, tone, action]);
-   const shown = message ? { message, tone, action } : last;
-   return (
-      <div className="settings-save-feedback" role="status" aria-hidden={!message || undefined} data-shown={!!message || undefined} data-tone={shown.tone}>
-         <span>{shown.message}</span>
-         {message && shown.action}
-      </div>
-   );
-}
-/** Capture that went down and is coming back within moments, as a settings change restarts it, still counts as running. */
-function useCaptureRestart(recorderState: RecorderState["state"]): boolean {
-   const [restarting, setRestarting] = useState(false);
-   const liveAt = useRef(0);
-   useEffect(() => {
-      if (recorderState === "recording" || recorderState === "waiting") {
-         liveAt.current = Date.now();
-         setRestarting(false);
-         return;
-      }
-      const recent = Date.now() - liveAt.current < (recorderState === "starting" ? 15_000 : 1_000);
-      setRestarting(recent && recorderState !== "error");
-      if (!recent || recorderState === "starting") return;
-      const timer = setTimeout(() => setRestarting(false), 3000);
-      return () => clearTimeout(timer);
-   }, [recorderState]);
-   return restarting;
-}
 export interface SettingsTarget {
    section: "clips" | "games" | "shortcuts";
    request: number;
 }
 const sectionOrder = settingSections.map((item) => item.id);
-/** Settings that rebuild the recorder, so changing one while capturing restarts capture. */
-const captureRestartSettings: ReadonlySet<SettingId> = new Set(["clip", "overlap", "quality", "qualityPreset", "systemPicker", "folder"]);
 export function Settings({
    state,
    run,
@@ -226,7 +188,6 @@ export function Settings({
       () => settingSections.find((item) => item.id === initialLocation("settings", "essentials"))?.id ?? "essentials"
    );
    const [query, setQuery] = useState("");
-   // Only a Wayland desktop that lets AcroClip list its screens can do without its own picker.
    const [directDesktop, setDirectDesktop] = useState(false);
    useEffect(() => {
       if (state.platform !== "linux") return;
@@ -274,8 +235,7 @@ export function Settings({
       return () => window.removeEventListener("acroclip-shortcut", command);
    }, []);
    useDirectionalContent(content, section, sectionOrder.indexOf(section), true, "", "y");
-   const { draft, write: autosave, status, error: saveError, retrying, retry, flush } = useSettingsAutosave(state.preferences, state.pendingPreferences);
-   /** A change that restarts capture asks first, once per session. Backing out leaves the setting as it was. */
+   const { draft, write: autosave, status, error: saveError, retrying, flush } = useSettingsAutosave(state.preferences, state.pendingPreferences);
    const write = (next: Preferences) => {
       const restarts = captureRunning(state.recorder.state) && (requiresCaptureRestart(draft, next) || next.collection !== draft.collection);
       if (!restarts) return autosave(next);
@@ -283,12 +243,7 @@ export function Settings({
          if (agreed) autosave(next);
       });
    };
-   const waiting = Object.keys(state.pendingPreferences) as Array<keyof Preferences>;
-   const recording = ["recording", "waiting", "starting"].includes(state.recorder.state);
-   const restarting = useCaptureRestart(state.recorder.state);
-   // Search shows each matching group whole, so a match keeps its neighbours for context. Only the matches stay at full strength.
    const matched = searching ? new Set(results.flatMap(({ items }) => items)) : null;
-   // Tabs with nothing to find fade back. Essentials counts when one of the settings it repeats matched.
    const hitSections = matched
       ? new Set<SettingSection>([
            ...results.map(({ group }) => group.section),
@@ -298,7 +253,6 @@ export function Settings({
    const shown: { id: string; group: SettingGroup; items: readonly SettingId[] }[] = (
       searching ? results.map(({ group }) => group) : settingGroups.filter((group) => group.section === section)
    ).map((group) => ({ id: group.id, group, items: group.items.filter((id) => settingAvailable(id, { directCapture })) }));
-   const restartShown = (recording || restarting) && shown.some(({ items }) => items.some((id) => captureRestartSettings.has(id)));
    const collectionFolder = useRef<HTMLDivElement>(null);
    const gameSearch = useRef<HTMLInputElement>(null);
    const handledNavigationRequest = useRef(0);
@@ -321,13 +275,15 @@ export function Settings({
    }, [target, section, searching]);
    useEffect(() => () => clearTimeout(highlightTimer.current), []);
    const mac = state.platform === "darwin";
-   // Clashing shortcuts are marked on their rows, so the footer does not repeat them.
    const inlineClash = shown.some(({ items }) => items.some((id) => id.startsWith("shortcut:") || id === "clip")) && shortcutConflict(draft, mac) !== null;
-   const qualityError = customQualityError(draft);
    const memoryBytes = useInstalledMemory();
    const lengthWarning = clipLengthWarning(draft, memoryBytes);
    const filenamePattern = draft.filenamePreset === "custom" ? draft.filenameTemplate : filenamePatterns[draft.filenamePreset];
    const filenameError = filenameTemplateError(filenamePattern);
+   useEffect(() => {
+      if (saveError && !retrying && !filenameError && !inlineClash)
+         reportFeedback({ kind: "notice", error: true, message: `Settings not saved. ${saveError}` });
+   }, [saveError, retrying, filenameError, inlineClash]);
    const change = <K extends keyof Preferences>(key: K, value: Preferences[K]) => write({ ...draft, [key]: value });
    const chooseFolder = async () => {
       await run(async () => {
@@ -349,7 +305,6 @@ export function Settings({
          }
       });
    const [maintaining, setMaintaining] = useState<"settings" | "cache" | "history" | "factory" | null>(null);
-   /** Every maintenance action confirms first. A checklist answers with the ticked IDs. */
    const maintain = (task: NonNullable<typeof maintaining>, request: Omit<DialogRequest, "resolve" | "danger">, act: (ticked: string[]) => Promise<void>) =>
       void run(async () => {
          const answer = await ask({ ...request, danger: true });
@@ -461,29 +416,19 @@ export function Settings({
    const setting = (id: SettingId): ReactNode => {
       if (id.startsWith("shortcut:")) return shortcutRow(id.slice("shortcut:".length) as ShortcutAction);
       switch (id as Exclude<SettingId, `shortcut:${string}`>) {
-         case "clip": {
-            const clashes = shortcutClashes(draft, "saveClip", mac);
+         case "clip":
             return (
-               <Field icon={Clock3} label={settingCopy.clip.label} detail={clipDetail()} className={clashes.length ? "shortcut-clash" : ""}>
-                  <div className="clip-combo">
-                     <div className="clip-length-control">
-                        <WarningIcon message={lengthWarning?.message ?? ""} error={!!lengthWarning?.error} id="clip-length-message" />
-                        <TimeInput min={5} max={1800} value={draft.clipSeconds} label="Clip length" onValueChange={(value) => change("clipSeconds", value)} />
-                     </div>
-                     <ShortcutInput
-                        global
-                        clash={clashes.length > 0}
-                        label="Clip shortcut"
-                        value={draft.shortcut}
-                        onChange={(value) => change("shortcut", value)}
-                     />
-                  </div>
-               </Field>
+               <ClipLengths
+                  draft={draft}
+                  write={write}
+                  detail={clipDetail()}
+                  clash={(index) => (index ? extraClipClashes(draft, index - 1, mac) : shortcutClashes(draft, "saveClip", mac))}
+                  warning={lengthWarning}
+               />
             );
-         }
          case "overlap":
             return (
-               <Field icon={Scissors} label={settingCopy.overlap.label} detail={overlapDetail(draft.overlapClips, draft.clipSeconds)}>
+               <Field icon={Layers} label={settingCopy.overlap.label} detail={overlapDetail(draft.overlapClips, draft.clipSeconds)}>
                   <Select label={settingCopy.overlap.label} value={draft.overlapClips} onChange={(value) => change("overlapClips", value as OverlapClips)}>
                      <option value="keep">Save normally</option>
                      <option value="trim">Save what's new</option>
@@ -525,7 +470,7 @@ export function Settings({
          case "autoRecord":
             return (
                <Toggle
-                  icon={FileVideo}
+                  icon={CircleDot}
                   label={settingCopy.autoRecord.label}
                   detail={settingCopy.autoRecord.detail}
                   checked={draft.autoRecord}
@@ -586,7 +531,7 @@ export function Settings({
             );
          case "shareSize":
             return (
-               <Field icon={FileVideo} label={settingCopy.shareSize.label} detail={settingCopy.shareSize.detail}>
+               <Field icon={Share2} label={settingCopy.shareSize.label} detail={settingCopy.shareSize.detail}>
                   <PresetNumberInput
                      label={settingCopy.shareSize.label}
                      inputLabel="Shareable size in MB"
@@ -603,7 +548,7 @@ export function Settings({
          case "autoShare":
             return (
                <Toggle
-                  icon={Copy}
+                  icon={Zap}
                   label={settingCopy.autoShare.label}
                   detail={settingCopy.autoShare.detail}
                   checked={draft.autoShare}
@@ -705,7 +650,7 @@ export function Settings({
          case "resetSettings":
             return (
                <Field icon={RotateCcw} label={settingCopy.resetSettings.label} detail={settingCopy.resetSettings.detail}>
-                  <Button className="destructive" busy={maintaining === "settings"} disabled={!!maintaining} onClick={resetSettings}>
+                  <Button className="danger" busy={maintaining === "settings"} disabled={!!maintaining} onClick={resetSettings}>
                      Reset settings
                   </Button>
                </Field>
@@ -713,7 +658,7 @@ export function Settings({
          case "clearCache":
             return (
                <Field icon={Eraser} label={settingCopy.clearCache.label} detail={settingCopy.clearCache.detail}>
-                  <Button className="destructive" busy={maintaining === "cache"} disabled={!!maintaining} onClick={clearCache}>
+                  <Button className="danger" busy={maintaining === "cache"} disabled={!!maintaining} onClick={clearCache}>
                      Clear cache
                   </Button>
                </Field>
@@ -721,7 +666,7 @@ export function Settings({
          case "clearHistory":
             return (
                <Field icon={History} label={settingCopy.clearHistory.label} detail={settingCopy.clearHistory.detail}>
-                  <Button className="destructive" busy={maintaining === "history"} disabled={!!maintaining} onClick={clearHistory}>
+                  <Button className="danger" busy={maintaining === "history"} disabled={!!maintaining} onClick={clearHistory}>
                      Clear history
                   </Button>
                </Field>
@@ -729,7 +674,7 @@ export function Settings({
          case "factoryReset":
             return (
                <Field icon={Trash2} label={settingCopy.factoryReset.label} detail={settingCopy.factoryReset.detail}>
-                  <Button className="destructive" busy={maintaining === "factory"} disabled={!!maintaining} onClick={factoryReset}>
+                  <Button className="danger" busy={maintaining === "factory"} disabled={!!maintaining} onClick={factoryReset}>
                      Reset…
                   </Button>
                </Field>
@@ -771,8 +716,7 @@ export function Settings({
          </section>
       );
    };
-   // Marks what was typed without touching the DOM React owns. Only text search actually read lights up, so a word in a
-   // heading or a button that only shares the letters stays plain.
+   // Highlights edit DOM text directly, without touching nodes React owns.
    useLayoutEffect(() => {
       const body = content.current?.querySelector(".settings-body");
       const words = searchWords(query);
@@ -791,7 +735,6 @@ export function Settings({
             if (!known.has(text.trim())) continue;
             for (const word of words)
                for (let index = text.indexOf(word); index >= 0; index = text.indexOf(word, index + word.length)) {
-                  // Search matches the start of words, so the highlight does too.
                   if (index > 0 && /[\p{L}\p{N}]/u.test(text[index - 1]!)) continue;
                   const range = new Range();
                   range.setStart(node, index);
@@ -871,10 +814,6 @@ export function Settings({
             <div className="settings-scroll">
                <header className="settings-heading">
                   <h1>{title}</h1>
-                  <p className="settings-capture-note" data-shown={restartShown || undefined} aria-hidden={!restartShown || undefined}>
-                     <RotateCw size={13} aria-hidden="true" />
-                     <span>Changes here restart capture</span>
-                  </p>
                </header>
                <div className="settings-body">
                   {searching && !results.length && (
@@ -890,15 +829,6 @@ export function Settings({
                   </MotionList>
                </div>
             </div>
-            <SaveFeedback
-               message={
-                  qualityError ||
-                  (!filenameError && !inlineClash && saveError ? `${saveError}${retrying ? " Retrying…" : ""}` : "") ||
-                  (waiting.length ? "Where clips are saved changes once clips and shareables finish saving." : "")
-               }
-               tone={qualityError || (saveError && !filenameError && !inlineClash) ? "error" : "info"}
-               action={saveError && !filenameError && !retrying ? <Button onClick={retry}>Retry save</Button> : null}
-            />
          </div>
       </div>
    );

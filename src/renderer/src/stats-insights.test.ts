@@ -13,14 +13,14 @@ const save = (time: number, clipId: string): StatsEvent => ({
    seconds: 30,
    outcome: "saved",
    application: "game",
-   source: "Game",
+   source: "Deadlock",
 });
 const clip = (id: string, overrides: Partial<Clip> = {}): Clip => ({
    id,
    path: `/c/${id}.mp4`,
    relativePath: `Game/${id}.mp4`,
    name: id,
-   source: "Game",
+   source: "Deadlock",
    size: 1e6,
    duration: 30,
    width: 2560,
@@ -83,7 +83,7 @@ describe("stats insights", () => {
       ];
       // A save from before the log named screens counts toward the monitor in use now.
       const summary = summarizeStats(events, [], { now: at(2, 12), assume: { auto: false, screen: "Screen 1" } });
-      expect(summary.applications.map((entry) => entry.name)).toEqual(["Game"]);
+      expect(summary.applications.map((entry) => entry.name)).toEqual(["Deadlock"]);
       expect(summary.screens.map((entry) => [entry.name, entry.moments])).toEqual([
          ["Screen 1", 2],
          ["Screen 2", 2],

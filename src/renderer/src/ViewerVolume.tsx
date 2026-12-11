@@ -4,9 +4,8 @@ import { Volume, Volume1, Volume2, VolumeX } from "lucide-react";
 import { IconButton } from "./ui";
 import { pointerSmoothingMs, useSmoothValue } from "./useSmoothValue";
 
-/** One mouse wheel notch. */
 const volumeStep = 0.05;
-// Matches the thumb inset in Viewer.css, so the pointer and the thumb line up.
+// Must match the thumb inset in Viewer.css.
 const thumbInset = 6;
 
 export function ViewerVolume({
@@ -28,16 +27,13 @@ export function ViewerVolume({
    useEffect(() => () => clearTimeout(timer.current), []);
    const silent = muted || volume === 0;
    const VolumeIcon = silent ? VolumeX : volume < 0.33 ? Volume : volume < 0.67 ? Volume1 : Volume2;
-   // Scrolling over the button or the slider steps the volume. The listener is native and not
-   // passive, so the wheel never also scrolls the page behind it.
+   // Native, non-passive listener so the wheel never also scrolls the page behind it.
    const latest = useRef({ volume, muted, disabled, onVolume });
    latest.current = { volume, muted, disabled, onVolume };
    useEffect(() => {
       const element = root.current;
       if (!element) return;
-      // One scroll gesture remembers the level it started from, so scrolling down to silence
-      // restores it on unmute like dragging does. The unrounded level carries through the
-      // gesture, so small trackpad deltas still add up.
+      // Carry the unrounded level through the gesture, or small trackpad deltas round away.
       let gesture: { restore: number; level: number } | null = null;
       let settle: ReturnType<typeof setTimeout> | undefined;
       const wheel = (event: WheelEvent) => {
@@ -49,7 +45,6 @@ export function ViewerVolume({
          gesture ??= { restore: current.volume, level: shown };
          clearTimeout(settle);
          settle = setTimeout(() => (gesture = null), 400);
-         // A mouse notch moves 5%. Trackpads report pixels and move proportionally.
          const notches = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? event.deltaY / 3 : event.deltaY / 100;
          gesture.level = Math.min(1, Math.max(0, gesture.level - notches * volumeStep));
          const next = Math.round(gesture.level * 100) / 100;
@@ -77,7 +72,7 @@ export function ViewerVolume({
             timer.current = setTimeout(() => setHovered(false), 350);
          }}
       >
-         <IconButton label={silent ? "Unmute playback" : "Mute playback"} onClick={onMute} disabled={disabled}>
+         <IconButton label={silent ? "Unmute playback" : "Mute playback"} title="" onClick={onMute} disabled={disabled}>
             <VolumeIcon size={16} />
          </IconButton>
          <div className="player-volume-popover">
@@ -92,11 +87,7 @@ export function ViewerVolume({
    );
 }
 
-/**
- * A vertical level that fills from the bottom, like a meter above its button. Pointer dragging
- * is handled here rather than by the range input, whose track styling doesn't follow vertical
- * writing modes. The input stays for keyboard control and assistive technology.
- */
+// Pointer dragging lives here, since the range input's track styling ignores vertical writing modes.
 function VolumeSlider({
    volume,
    muted,

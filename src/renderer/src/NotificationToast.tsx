@@ -6,7 +6,6 @@ import { IconButton } from "./ui";
 
 const NOTICE_MS = 4000;
 const ERROR_MS = 6500;
-/** Older toasts wait their turn instead of filling the screen. */
 const MAX_TOASTS = 3;
 
 export function NotificationIcon({ tone, size }: { tone: NotificationTone; size: number }) {
@@ -15,14 +14,12 @@ export function NotificationIcon({ tone, size }: { tone: NotificationTone; size:
    return <Check size={size} />;
 }
 
-/** The bottom-right stack. New entries bounce in; chipped ones fly into the status bar when their countdown ends. */
 export function NotificationToast() {
    const { entries, open } = useNotifications();
    const stack = useRef<HTMLDivElement>(null);
    const places = useRef(new Map<string, { x: number; y: number }>());
    const pinned = open !== null ? entries.find((entry) => entry.id === open) : undefined;
    const live = entries.filter((entry) => entry.phase === "toast").slice(0, MAX_TOASTS);
-   // Newest sits nearest the status bar.
    const shown = [...(pinned ? [pinned] : []), ...live].reverse();
    useLayoutEffect(() => {
       if (stack.current) glide(stack.current, places.current, (element) => element.dataset["toastId"]);
@@ -42,7 +39,6 @@ function Toast({ entry, pinned }: { entry: NotificationEntry; pinned: boolean })
    const counting = !pinned && !hovering;
    const duration = entry.tone === "success" ? NOTICE_MS : ERROR_MS;
 
-   // Hovering holds the toast; leaving starts the countdown over.
    useEffect(() => {
       if (!counting) return;
       const timer = window.setTimeout(() => {

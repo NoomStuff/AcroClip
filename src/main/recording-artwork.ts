@@ -20,7 +20,6 @@ export function recordingArtwork(
          sourceId,
          application: { id: actual.applicationId, icon: actual.appIcon ?? "", ...(actual.applicationName ? { name: actual.applicationName } : {}) },
       };
-   // Hidden and minimized windows can disappear from desktop enumeration while
-   // their buffered footage still belongs to the same application.
+   // Hidden and minimized windows drop out of desktop enumeration while their footage still belongs to the app.
    return previous?.sourceId === sourceId ? previous : undefined;
 }

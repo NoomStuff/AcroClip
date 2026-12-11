@@ -10,7 +10,6 @@ import { applyRecordingPreset } from "../shared/recording-presets";
 import { preferencesSchema } from "../shared/validation";
 import { z } from "zod";
 import { migrateNotificationPreferences } from "../shared/notifications";
-/** Settings errors reach the Settings page as text, so report the first problem plainly. */
 function parsePreferences(value: unknown): Preferences {
    const result = preferencesSchema.safeParse(value);
    if (!result.success) throw new Error(result.error.issues[0]?.message ?? "Check your settings.");
@@ -24,40 +23,22 @@ export function mergePreferenceChanges(current: Preferences, value: unknown, cha
    for (const key of keys) Object.assign(merged, { [key]: incoming[key] });
    return parsePreferences(merged);
 }
-/**
- * "Reduce clip overlap" became one of three overlap choices. Existing settings
- * keep their behavior.
- */
 function migrateOverlapPreference(stored: Record<string, unknown>): Partial<Preferences> {
    const { avoidOverlap, ...rest } = stored;
    if (rest["overlapClips"] !== undefined) return rest as Partial<Preferences>;
    return { ...rest, overlapClips: avoidOverlap === true ? "trim" : "keep" } as Partial<Preferences>;
 }
-/**
- * The usage history became part of the app rather than a choice. It stays on this computer and
- * Settings can clear it, so an old "off" is dropped with the setting.
- */
 function dropRetiredPreferences(stored: Partial<Preferences>): Partial<Preferences> {
    const rest: Partial<Preferences> & { stats?: unknown } = { ...stored };
    delete rest.stats;
    return rest;
 }
-/**
- * New installs group clips by application. Settings saved before that default keep the flat layout
- * they were using, so existing collections don't change shape.
- */
 function keepFolderLayout(stored: Partial<Preferences>): Partial<Preferences> {
    return stored.folderLayout === undefined ? { ...stored, folderLayout: "flat" } : stored;
 }
-/** Every rename of a stored setting, applied before the schema sees the file. */
 function migrateStoredPreferences(stored: unknown): Partial<Preferences> {
    return keepFolderLayout(dropRetiredPreferences(migrateOverlapPreference(migrateNotificationPreferences(stored))));
 }
-/**
- * Puts the default back for each setting the schema refuses and drops settings it doesn't know, so
- * one bad or unfamiliar value, such as one written by a newer or older version, costs only that
- * setting. Gives up on problems that don't belong to one setting.
- */
 function repairPreferences(candidate: Record<string, unknown>, collection: string): Preferences {
    const defaults: Record<string, unknown> = { ...defaultPreferences, collection };
    let repaired = { ...candidate };
@@ -75,10 +56,6 @@ function repairPreferences(candidate: Record<string, unknown>, collection: strin
    }
    return preferencesSchema.parse(repaired);
 }
-/**
- * Reads the saved settings, falling back to the last good backup. When neither is valid as a whole,
- * the newest readable one is kept with its bad settings reset, rather than starting over.
- */
 export async function readPreferences(path: string, collection: string): Promise<Preferences> {
    for (const repair of [false, true])
       for (const candidate of [path, `${path}.bak`]) {
@@ -104,8 +81,6 @@ async function readStoredPreferences(file: string, collection: string, repair: b
          ? applyRecordingPreset(parsed, parsed.quality)
          : parsed;
    if (typeof stored === "object" && stored && !("resolutionLimit" in stored)) {
-      // Retain legacy dimensions as stored metadata. The new screen limit
-      // maps intentional custom geometry to its shorter edge; apps stay original.
       migrated.resolutionLimit =
          migrated.quality === "custom"
             ? Math.min(migrated.customWidth, migrated.customHeight)
@@ -115,7 +90,6 @@ async function readStoredPreferences(file: string, collection: string, repair: b
                 ? 1440
                 : 1080;
    }
-   // High once used CQ 18. Presets own their values, so only Custom keeps an edited CQ.
    if (migrated.quality === "high" && migrated.customCQ === 18) migrated.customCQ = 20;
    return migrated;
 }
@@ -143,18 +117,11 @@ export async function writePreferences(path: string, value: Preferences): Promis
       await rm(temporary, { force: true });
    }
 }
-/** What capture is doing while a settings change applies. */
 export interface PreferenceCapture {
    starting: boolean;
-   /** Changes that rebuild the recorder restart capture while this is true. */
    running: boolean;
-   /** Where clips land can't change while saves or shareables are in progress. */
    busy: boolean;
 }
-/**
- * Which edited keys can apply now, and which must wait. Changes that rebuild the recorder apply by
- * restarting capture, so only where clips land waits, for saves and shareables to finish.
- */
 export function splitHeldPreferences(
    current: Preferences,
    merge: (applied: Array<keyof Preferences>) => Preferences,

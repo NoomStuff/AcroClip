@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { allowPlasmaCapture, kwinExec, plasmaEntry, plasmaEntryName } from "./plasma-capture";
 
-/** KDE's desktop file unescaping, then QProcess::splitCommand, which is how KWin finds the program. */
 function kwinProgram(line: string): string | undefined {
    const value = line.replace(/\\([\\tnrs])/g, (_, char: string) => ({ t: "\t", n: "\n", r: "\r", s: " " })[char] ?? char);
    const words: string[] = [];

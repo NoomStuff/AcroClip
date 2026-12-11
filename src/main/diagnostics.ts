@@ -6,11 +6,6 @@ import type { ZipEntry } from "./zip";
 
 export type LogLevel = "info" | "warn" | "error";
 
-/**
- * One rotating log file. Lines queue in memory and reach disk in order, after `delayMs`
- * (0 writes on the next turn). A rotation keeps exactly one previous file, so the folder
- * stays bounded at roughly twice `maxBytes`.
- */
 export class LogFile {
    private pending: string[] = [];
    private timer: NodeJS.Timeout | undefined;
@@ -46,7 +41,6 @@ export class LogFile {
       return this.writing;
    }
 
-   /** For a process that is about to die: no promise will get to run. */
    flushSync(): void {
       clearTimeout(this.timer);
       this.timer = undefined;
@@ -60,12 +54,9 @@ export class LogFile {
             renameSync(this.path, this.previousPath);
          }
          appendFileSync(this.path, text);
-      } catch {
-         /* Diagnostics must not break the app, even while it fails. */
-      }
+      } catch {}
    }
 
-   /** Drops queued lines and both files. Writes after this start a fresh file. */
    clear(): Promise<void> {
       clearTimeout(this.timer);
       this.timer = undefined;
@@ -98,7 +89,6 @@ const sessionSchema = z.object({
    startedAt: z.number(),
    endedAt: z.number().optional(),
    clean: z.boolean(),
-   // Set when the process noticed its own failure before it went down.
    crash: z.string().max(2000).optional(),
 });
 export type SessionRecord = z.infer<typeof sessionSchema>;
@@ -108,17 +98,13 @@ export interface DiagnosticsOptions {
    version: string;
    pid?: number;
    now?: () => number;
-   /** Per file, before it rotates. */
    appLogBytes?: number;
    recorderLogBytes?: number;
 }
 
 const historyLimit = 50;
 
-/**
- * Local diagnostics: the app log, the native recorder's own log, and a record of how each run
- * ended. Nothing here leaves the computer; an export packs it for the user to attach themselves.
- */
+// Nothing here leaves the computer; an export packs the logs for the user to attach themselves.
 export class Diagnostics {
    readonly directory: string;
    readonly app: LogFile;
@@ -130,7 +116,6 @@ export class Diagnostics {
       this.options = options;
       this.directory = options.directory;
       this.app = new LogFile(join(options.directory, "app.log"), options.appLogBytes ?? 2 * 1024 * 1024);
-      // The recorder writes OBS's log, which can burst during source changes.
       this.recorder = new LogFile(join(options.directory, "recorder.log"), options.recorderLogBytes ?? 4 * 1024 * 1024, 1000);
    }
 
@@ -149,11 +134,9 @@ export class Diagnostics {
       this.app.write(`${new Date(this.now).toISOString()} ${level.toUpperCase().padEnd(5)} ${text}\n`);
    }
 
-   /** Raw output from the native recorder, kept whole for bug reports. */
    recorderOutput(chunk: string): void {
       const text = this.recorderPartial + chunk;
       const end = text.lastIndexOf("\n");
-      // Hold a partial line until it completes, so timestamps sit at line starts.
       this.recorderPartial = end === -1 ? text : text.slice(end + 1);
       if (this.recorderPartial.length > 64 * 1024) {
          this.recorder.write(`${this.recorderPartial}\n`);
@@ -173,10 +156,7 @@ export class Diagnostics {
       this.recorder.write(`\n${new Date(this.now).toISOString()} ===== recorder started: ${detail} =====\n`);
    }
 
-   /**
-    * Marks this run as started and returns how the previous one ended. A previous run that
-    * never marked itself clean crashed, was killed, or lost power.
-    */
+   // A run that never marked itself clean crashed, was killed, or lost power.
    async begin(): Promise<SessionRecord | null> {
       await mkdir(this.directory, { recursive: true });
       const previous = await readFile(this.sessionPath, "utf8")
@@ -189,7 +169,7 @@ export class Diagnostics {
       return previous;
    }
 
-   /** Writes synchronously: this runs while the app quits. */
+   // Writes synchronously because this runs while the app quits.
    end(): void {
       if (!this.session) return;
       this.session = { ...this.session, clean: true, endedAt: this.now };
@@ -202,16 +182,12 @@ export class Diagnostics {
       }
    }
 
-   /**
-    * Removes the logs and the record of past runs. The marker for this run stays, so the next
-    * launch still knows whether this one closed cleanly.
-    */
+   // Keeps this run's marker so the next launch still knows whether this run closed cleanly.
    async clear(): Promise<void> {
       this.recorderPartial = "";
       await Promise.all([this.app.clear(), this.recorder.clear(), rm(this.historyPath, { force: true })]);
    }
 
-   /** The process is going down with this error. Keep it with the run, and get the logs on disk. */
    crashed(description: string): void {
       this.log(`crash: ${description}`, "error");
       this.app.flushSync();
@@ -220,12 +196,9 @@ export class Diagnostics {
       this.session = { ...this.session, crash: description.slice(0, 2000) };
       try {
          writeFileSync(this.sessionPath, JSON.stringify(this.session));
-      } catch {
-         /* Already failing. */
-      }
+      } catch {}
    }
 
-   /** Past runs, oldest first, not counting the current one. */
    async history(): Promise<SessionRecord[]> {
       const text = await readFile(this.historyPath, "utf8").catch(() => "");
       return text.split("\n").flatMap((line) => {
@@ -242,7 +215,6 @@ export class Diagnostics {
       await Promise.all([this.app.flush(), this.recorder.flush()]);
    }
 
-   /** Every log file, with `redact` applied, ready for an archive. */
    async entries(redact: (text: string) => string): Promise<ZipEntry[]> {
       await this.flush();
       const files = [this.app.previousPath, this.app.path, this.recorder.previousPath, this.recorder.path, this.historyPath];
@@ -262,10 +234,7 @@ export class Diagnostics {
    }
 }
 
-/**
- * Replaces the user's home folder with `~`, so an export doesn't carry their account name.
- * Windows paths compare without case, and either slash direction.
- */
+// Windows paths compare without case and with either slash direction.
 export function homeRedactor(home: string, platform: NodeJS.Platform = process.platform): (text: string) => string {
    const trimmed = home.replace(/[\\/]+$/, "");
    if (trimmed.length < 3) return (text) => text;
@@ -275,7 +244,6 @@ export function homeRedactor(home: string, platform: NodeJS.Platform = process.p
    return (text) => text.replace(pattern, "~");
 }
 
-/** Reads the current session marker synchronously, for tests and crash handlers. */
 export function readSession(directory: string): SessionRecord | null {
    try {
       const parsed = sessionSchema.safeParse(JSON.parse(readFileSync(join(directory, "session.json"), "utf8")));

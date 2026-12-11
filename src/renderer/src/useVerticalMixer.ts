@@ -14,13 +14,10 @@ export function setVerticalMixer(next: boolean): void {
    vertical = next;
    try {
       localStorage.setItem(storageKey, String(next));
-   } catch {
-      /* The choice still applies until the app restarts. */
-   }
+   } catch {}
    listeners.forEach((listener) => listener());
 }
 
-/** Whether the audio mixer shows channels as side by side strips with upright faders. */
 export function useVerticalMixer(): boolean {
    return useSyncExternalStore(
       (listener) => {

@@ -24,7 +24,6 @@ function token() {
    };
 }
 type Command = Record<string, unknown> & { action: string };
-/** A stand-in recorder. `answer` is what the desktop's picker does: share, decline, or stay open. */
 async function fixture(ready: Record<string, unknown>, answer: "share" | "decline" | "open" = "share", remembered = "", screens = "two") {
    const root = await mkdtemp(join(tmpdir(), "acroclip-wayland-protocol-"));
    roots.push(root);
@@ -125,7 +124,6 @@ describe.skipIf(process.platform !== "linux")("the desktop's picker", () => {
       expect(picks).toHaveBeenCalled();
       expect(await child.choosePortal("app", preferences, [])).toBe(true);
       expect([screen.read(), window.read()]).toEqual(["screen-token", "window-token"]);
-      // Only the latest pick is shared. The other comes back from its token.
       expect(child.portalPicks()).toMatchObject({ screen: "remembered", app: "shared" });
       expect((await commands("portal-choose")).map((command) => command["window"])).toEqual([false, true]);
    });

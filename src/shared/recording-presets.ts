@@ -12,8 +12,7 @@ export function applyRecordingPreset(value: Preferences, quality: Preferences["q
    return quality === "custom" ? { ...value, quality } : { ...value, ...recordingPresets[quality], recordingSizeVersion: 2, quality };
 }
 
-// p refers to the shorter edge, so landscape, ultrawide and portrait retain
-// their proportions. Application capture always keeps its source pixels.
+// `limit` caps the shorter edge. Application capture keeps source pixels.
 export function fitResolutionLimit(source: PixelSize, limit: number, application = false): PixelSize {
    if (source.width <= 0 || source.height <= 0) return { width: 0, height: 0 };
    const scale = application || limit === 0 ? 1 : Math.min(1, limit / Math.min(source.width, source.height));

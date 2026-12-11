@@ -3,8 +3,7 @@ description: Install matching build and verification dependencies
 runs:
    using: composite
    steps:
-      # The pinned OBS packages come from a PPA that drops old builds and goes
-      # down for hours. Keep the exact .deb files, so a cache hit never needs Launchpad.
+      # Keep the exact OBS .deb files so a cache hit never needs the PPA, which drops old builds and goes down for hours.
       - name: Restore pinned OBS packages
         id: pins
         uses: actions/cache/restore@v6.1.0
@@ -15,8 +14,7 @@ runs:
         env:
            PINS_CACHED: ${{ steps.pins.outputs.cache-hit }}
         run: |
-           # Ubuntu's own archive only: a second mirror can lag behind it, and APT's per-file
-           # fallback then mixes package indexes from different days into broken dependencies.
+           # Ubuntu's archive only: a second mirror can lag, and APT's per-file fallback then mixes indexes from different days.
            echo 'Acquire::Retries "3";' | sudo tee /etc/apt/apt.conf.d/80-acroclip-retries > /dev/null
            retry() {
               for wait in 15 45 90; do
@@ -33,7 +31,6 @@ runs:
               mkdir -p .cache/apt-pins
               (cd .cache/apt-pins && retry apt-get download $pins)
            fi
-           # Installing the kept files resolves only their dependencies from the Ubuntu archive.
            retry sudo apt-get install -y ./.cache/apt-pins/*.deb gcc-mingw-w64-x86-64 wine64
            retry sudo apt-get install -y cmake g++ make pkg-config patch python3 libx11-dev libxcb-composite0-dev libxcb-damage0-dev libxcb-dri3-dev libxcb-present-dev libxext-dev libxrandr-dev libcairo2-dev libpango1.0-dev libpulse-dev libsimde-dev libwayland-dev libxkbcommon-dev libglib2.0-dev libpipewire-0.3-dev libdrm-dev xvfb openbox x11-apps x11-utils x11-xserver-utils ffmpeg pulseaudio pulseaudio-utils sway xwayland pipewire wireplumber xdg-desktop-portal xdg-desktop-portal-wlr meson ninja-build libsystemd-dev libinih-dev wayland-protocols p7zip-full unzip
         shell: bash

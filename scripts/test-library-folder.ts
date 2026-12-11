@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { CollectionService, fileIdentity } from "../src/main/collection";
 import { ffmpegBase, probe, runMedia } from "../src/main/media";
 
-// Copy samples before opening a collection. The supplied folder is read only.
+// The supplied folder is read only, so the test works on copies.
 const folder = process.argv[2];
 assert.ok(folder, "Pass a folder of real videos");
 const supported = new Set([".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v", ".ts", ".flv"]);

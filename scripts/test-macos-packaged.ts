@@ -168,7 +168,7 @@ try {
    desktop.process().stderr?.on("data", (data: Buffer) => applicationErrors.push(data.toString()));
    const page = await desktop.firstWindow();
    expect((await page.evaluate(() => window.acroClip.state())).preferences).toMatchObject({ setupComplete: true, sourceKind: "app", recordingSizeVersion: 2 });
-   await expect(page.getByRole("button", { name: "Start capturing", exact: true })).toBeVisible();
+   await expect(page.getByRole("button", { name: "Start capturing", exact: true })).toBeVisible({ timeout: 30000 });
    const candidates = await page.evaluate(() => window.acroClip.games());
    const selected = candidates.find((candidate) => candidate.pid === identity.pid);
    const other = candidates.find((candidate) => candidate.pid === decoyIdentity.pid);
@@ -225,8 +225,7 @@ try {
       },
       { sources: audioSources, sourceId: captureSource!.id }
    );
-   // The device query gives up after 3 s while the recorder applies the new
-   // audio sources, so a slow runner may need another query.
+   // The device query gives up after 3 s, so a slow runner may need another query.
    await expect.poll(() => page.evaluate(() => window.acroClip.audioDevices("output")), { timeout: 20000 }).toEqual([{ id: "system", name: "System audio" }]);
    await page.getByRole("button", { name: "Start capturing", exact: true }).click();
    await expect.poll(() => page.evaluate(async () => (await window.acroClip.state()).recorder.state), { timeout: 30000 }).toBe("recording");

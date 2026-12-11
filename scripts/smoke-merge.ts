@@ -8,8 +8,6 @@ import { createInterface } from "node:readline";
 import { CollectionService } from "../src/main/collection";
 import { probe, runMedia } from "../src/main/media";
 
-// Two overlapping saves from one real capture session, merged the way the app
-// does after the second save lands.
 if (process.platform !== "win32") throw new Error("This capture proof requires Windows");
 const runtime = path.resolve("resources/recorder");
 const folder = path.resolve(".cache/native-merge", randomUUID());
@@ -103,7 +101,6 @@ try {
       const outcome = await service.mergeRecordings(id(older), id(newer), (file) => rename(file, path.join(trash, `${randomUUID()}-${path.basename(file)}`)));
       assert.ok(outcome.merged, `Real overlapping saves merge: ${outcome.merged ? "" : outcome.reason}`);
       const merged = await probe(newer);
-      // Saved three seconds apart with six seconds each: about nine seconds of footage.
       assert.ok(merged.duration > newerInfo.duration + 2 && merged.duration < olderInfo.duration + newerInfo.duration - 1, `Merged ${merged.duration} s`);
       assert.deepEqual(
          merged.tracks.map((track) => track.title),

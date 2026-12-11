@@ -1,6 +1,5 @@
 #include "isolation.h"
 // SPDX-License-Identifier: MIT
-// Isolated, animated Direct3D surface for verifying real OBS game hooks.
 #include <algorithm>
 #include <cmath>
 #include <cstring>

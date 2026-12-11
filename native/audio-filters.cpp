@@ -16,8 +16,7 @@ extern struct obs_source_info expander_filter;
 extern struct obs_source_info upward_compressor_filter;
 extern struct obs_source_info eq_filter;
 extern struct obs_source_info invert_polarity_filter;
-// The vendored filters name themselves through the module locale. The
-// recorder has no OBS interface, so the lookup key is the name.
+// Vendored filters look up names through obs_module_text, which has no OBS locale here.
 const char *obs_module_text(const char *value) { return value; }
 }
 
@@ -42,7 +41,6 @@ struct Kind {
   std::vector<Choice> choices;
   std::vector<Fixed> fixed;
 };
-// OBS's own ranges. src/shared/audio-filters.ts narrows them to useful values.
 const std::vector<Kind> &kinds() {
   static const std::vector<Kind> value{
       {"gain", "gain_filter", {{"db", -30, 30, 0, false}}, {}, {}},
@@ -66,8 +64,7 @@ const std::vector<Kind> &kinds() {
        {},
        {{"sidechain_source", "none"}}},
       {"limiter", "limiter_filter", {{"threshold", -60, 0, -6, false}, {"release_time", 1, 1000, 60, true}}, {}, {}},
-      // Expander and Gate are presets of the same filter. OBS resets every
-      // setting when its preset field changes, so that field stays fixed.
+      // OBS resets all settings when the preset field changes, so that field must stay fixed.
       {"expander",
        "expander_filter",
        {{"ratio", 1, 20, 2, false},
@@ -188,15 +185,13 @@ void applyChain(obs_source_t *source, const Chain &chain) {
     for (size_t index = 0; index < chain.size(); ++index) {
       auto *filter = current.filters[index];
       Data existing(obs_source_get_settings(filter), &obs_data_release);
-      // Rebuilding a filter would reset its envelope or noise model, so only
-      // changed settings reach the filter.
+      // Rebuilding a filter resets its envelope or noise model, so only changed settings are sent.
       if (signature(chain[index]) != obs_data_get_string(existing.get(), signatureKey)) obs_source_update(filter, settingsData(chain[index]).get());
       if (obs_source_enabled(filter) != chain[index].enabled) obs_source_set_enabled(filter, chain[index].enabled);
     }
     return;
   }
-  // Create the whole chain before touching the source, so a failure leaves
-  // the previous filters in place rather than a partial chain.
+  // Build the whole chain first so a failure keeps the previous filters.
   std::vector<obs_source_t *> created;
   try {
     for (const auto &filter : chain) {

@@ -199,7 +199,6 @@ it("reports an install that did not change the version on the next launch", asyn
    expect(await updates.reviewPreviousInstall()).toMatch("0.15.0 didn't install");
    expect(await readdir(profile)).toEqual([]);
    for (const fromVersion of ["0.14.0", "0.13.0"]) {
-      // A different running version means the install (or a manual one) applied.
       await writeFile(record, JSON.stringify({ fromVersion, targetVersion: "0.14.1", startedAt: Date.now() }));
       expect(await updates.reviewPreviousInstall()).toBeNull();
    }

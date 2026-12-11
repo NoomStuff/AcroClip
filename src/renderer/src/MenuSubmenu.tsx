@@ -5,7 +5,6 @@ import type { CSSProperties, ReactNode } from "react";
 import { Check, ChevronRight } from "lucide-react";
 import { insidePolygon, submenuAimArea, submenuPosition } from "./menu-position";
 
-/** Shared by one menu's submenus, so only one is open and a pointer aiming at it does not open the ones it crosses. */
 export type SubmenuCoordinator = {
    active: { id: string; dismiss: () => void; aiming: () => boolean } | null;
    waiting: { id: string; open: () => void } | null;
@@ -13,7 +12,6 @@ export type SubmenuCoordinator = {
 export const createSubmenuCoordinator = (): SubmenuCoordinator => ({ active: null, waiting: null });
 export const MenuFamilyContext = createContext({ id: "", closing: false, dismiss: () => {}, submenus: createSubmenuCoordinator() });
 
-// How long a pointer may rest on the way to a submenu before it counts as having stopped aiming.
 const aimPause = 260;
 export function MenuSubmenu({
    label,
@@ -82,7 +80,6 @@ export function MenuSubmenu({
    };
    const hover = () => {
       const active = coordinator.active;
-      // Another submenu is still being aimed at, so this one waits until that aim ends.
       if (active && active.id !== id && active.aiming()) {
          coordinator.waiting = { id, open: () => open() };
          return;
@@ -261,7 +258,6 @@ export function MenuSubmenu({
       </div>
    );
 }
-/** A `--category-color` in `style` colors the item and its check while checked. */
 export function MenuCheckboxItem({ checked, onClick, style, children }: { checked: boolean; onClick: () => void; style?: CSSProperties; children: ReactNode }) {
    return (
       <button
@@ -280,7 +276,6 @@ export function MenuCheckboxItem({ checked, onClick, style, children }: { checke
    );
 }
 
-/** A labelled set of choices that stays open, so related choices can be made in one visit. */
 export function MenuRadioGroup({ label, children }: { label: string; children: ReactNode }) {
    return (
       <div role="group" aria-label={label}>

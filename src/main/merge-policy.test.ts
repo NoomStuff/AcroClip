@@ -15,10 +15,8 @@ describe("merging overlapping saves", () => {
       expect(mergeCandidate(clip("a", 100_000), clip("b", 130_000), options)).toEqual({ merge: true, seconds: 90, added: 30 });
    });
    it("saves two moments further apart normally, even when their footage overlaps", () => {
-      // Two highlights 55 s apart would otherwise become one clip with a dull middle.
       expect(mergeCandidate(clip("a", 100_000), clip("b", 155_000), options)).toMatchObject({ merge: false });
       expect(mergeCandidate(clip("a", 100_000), clip("b", 131_000), options)).toMatchObject({ merge: false });
-      // Long clips extend within a minute, short ones within half their length.
       expect(mergeCandidate(clip("a", 100_000, 300), clip("b", 160_000, 300), { ...options, clipSeconds: 300 })).toEqual({
          merge: true,
          seconds: 360,

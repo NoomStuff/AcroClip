@@ -7,7 +7,6 @@ export interface GameDefinition {
    id: string;
    name: string;
    executables: { name: string; os: string; arguments?: string; is_launcher?: boolean }[];
-   /** Discord's hash for the game's icon. */
    icon?: string;
 }
 export interface DetectedGame extends GameCandidate {
@@ -15,7 +14,6 @@ export interface DetectedGame extends GameCandidate {
    gameName: string;
 }
 const endpoint = "https://discord.com/api/v9/applications/detectable";
-/** Saved catalogs from before icons were kept download again on the next refresh. */
 const SAVED_FORMAT = 2;
 const iconHash = /^(a_)?[0-9a-f]{32}$/;
 const normalize = (value: string) => value.replaceAll("\\", "/").toLowerCase();
@@ -54,7 +52,6 @@ export function parseCatalog(input: unknown): GameDefinition[] {
             (!("arguments" in exe) || typeof exe.arguments === "string") &&
             (!("is_launcher" in exe) || typeof exe.is_launcher === "boolean")
       );
-      // Discord sends `icon_hash`. Saved catalogs keep it as `icon`.
       const icon: unknown = "icon" in item ? item.icon : item.icon_hash;
       if (executables.length) entries.push({ id: item.id, name: item.name, executables, ...(typeof icon === "string" && iconHash.test(icon) ? { icon } : {}) });
    }
@@ -71,9 +68,7 @@ export class GameCatalog {
    private loadPromise: Promise<void> | null = null;
    private updated = 0;
    private attempted = 0;
-   // The filtered list only changes when the catalog does, so build it once per index.
    private listed: GameCatalogSnapshot | null = null;
-   /** Catalog games with an icon, by the application id their clips use. Built on first use. */
    private icons: Map<string, { id: string; icon: string }> | null = null;
    private readonly file: string;
    private readonly onWarning: (message: string) => void;
@@ -111,7 +106,6 @@ export class GameCatalog {
                this.reindex();
             }
          } catch {
-            /* Offline capture remains available with the fallback and local additions. */
          } finally {
             this.loaded = true;
          }
@@ -177,7 +171,6 @@ export class GameCatalog {
       });
       return this.loading;
    }
-   /** The Discord application and icon behind a recognized game's application id, if it has an icon. */
    icon(application: string): { id: string; icon: string } | undefined {
       if (!this.icons) {
          this.icons = new Map();
@@ -206,14 +199,10 @@ export class GameCatalog {
    }
 }
 
-/** How long another game stays in front before capture follows it, so alt-tabbing between two games keeps the buffer. */
 export const GAME_SWITCH_MS = 3000;
 
-/**
- * The game in front wins, then the one being captured, then the one focused last, then a fullscreen one.
- * While a game is captured, another game only takes over once it has been in front since `foregroundSince`
- * for `GAME_SWITCH_MS`. Without `foregroundSince` the game in front wins at once.
- */
+// Priority: the game in front, then the captured game, then the last focused, then a fullscreen one.
+// A rival takes over a captured game only after it has been in front for GAME_SWITCH_MS.
 export function selectGame(
    games: DetectedGame[],
    currentId: string | null,

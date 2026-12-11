@@ -98,8 +98,7 @@ export async function verifyUpdaterAssets(release: string, installer: string, ve
       metadata.files[0]!.size !== bytes.length
    )
       throw new Error("latest.yml does not identify the verified installer.");
-   // A blockmap for a previous installer can break differential updates even
-   // when latest.yml is correct. Regenerate it without changing the installer.
+   // A blockmap from a previous installer breaks differential updates even when latest.yml is correct.
    const regenerated = path.join(scratch, "regenerated.blockmap");
    await buildBlockMap(installer, "gzip", regenerated);
    const blockmap = `${installer}.blockmap`;
@@ -131,8 +130,7 @@ export async function verifyPackagedResources(project: string, unpacked: string,
          "Packaged license or icon"
       );
    }
-   // electron-builder renames the Electron license and changes the executable's
-   // product resources. All other official runtime files must remain identical.
+   // electron-builder renames the Electron license and changes executable resources. Other runtime files must match.
    const electron = await inventory(path.join(project, "node_modules/electron/dist"));
    if (!electron.length) throw new Error("Installed Electron runtime is missing.");
    for (const file of electron) {
@@ -159,7 +157,7 @@ async function extractChecked(extractor: string, archive: string, destination: s
    archivePaths(execFileSync(extractor, ["l", "-slt", archive], { encoding: "utf8", windowsHide: true, maxBuffer: 32 * 1024 * 1024 }));
    execFileSync(extractor, ["x", "-y", `-o${destination}`, archive], { windowsHide: true, stdio: "pipe", timeout: 180000 });
    if ((await hashFile(archive)) !== before) throw new Error("Archive changed during verification.");
-   await inventory(destination); // Reject extracted symlinks before hashing them.
+   await inventory(destination);
 }
 
 export function installerPayloadArchive(files: FileRecord[]): string | undefined {
@@ -173,8 +171,7 @@ export function installerPayloadArchive(files: FileRecord[]): string | undefined
 export async function extractInstallerPayload(extractor: string, archive: string, destination: string): Promise<string> {
    await mkdir(destination);
    await extractChecked(extractor, archive, destination);
-   // Full 7z extracts the NSIS wrapper. The reduced builder 7za may expose its
-   // embedded archive directly. Both must lead to the same complete app bytes.
+   // Full 7z extracts the NSIS wrapper, but the reduced 7za may expose the embedded archive directly.
    const nested = installerPayloadArchive(await inventory(destination));
    if (!nested) return destination;
    const payload = `${destination}-payload`;
@@ -213,8 +210,7 @@ export async function verifyRelease(project: string, sourceArchive: string): Pro
       throw new Error("Source ZIP manifest differs from the reviewed source kit.");
    const archivedBlockers = await validateKit(archivedKit, sourceFolder, project);
    if (archivedBlockers.length) throw new Error(`Source ZIP evidence is incomplete:\n${archivedBlockers.join("\n")}`);
-   // A clean checkout alone says nothing about ignored out/. Recompile from the
-   // archived commit before checking packaged JavaScript and renderer assets.
+   // A clean checkout does not cover ignored out/, so recompile from the archived commit first.
    execFileSync("bun", ["run", "build"], { cwd: project, windowsHide: true, stdio: "inherit", timeout: 180000 });
    const unpacked = path.join(project, "release/win-unpacked");
    const appFiles = await verifyAsar(project, path.join(unpacked, "resources/app.asar"));

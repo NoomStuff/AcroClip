@@ -1,15 +1,9 @@
 import type { AppEvent, AppState, Clip, ClipChanges, RecorderState } from "../shared/types";
 
-// These fields are replaced as a whole by their owners. Mutable jobs,
-// categories and recorder status must still be compared by value.
+// Compare jobs, categories and recorder status by value; their owners do not replace them whole.
 const immutableFields = new Set<keyof AppState>(["folders", "applicationIcons", "preferences"]);
 
-/**
- * Turns app snapshots into the smallest event that brings the renderer up to
- * date. A library rescan replaces every clip object, so clips are compared one
- * by one and only changed clips cross IPC. Unchanged clips keep their renderer
- * objects, which lets memoized cards skip rendering.
- */
+// Rescans replace every clip object, so clips are compared one by one, and unchanged ones keep their renderer objects for memoized cards.
 export class StateChanges {
    private previous = new Map<keyof AppState, { value: unknown; json: string | undefined }>();
    private sentClips = new Map<string, string>();
@@ -41,10 +35,7 @@ export class StateChanges {
       return undefined;
    }
 
-   /**
-    * The recorder reports every second, mostly without news. Its own event skips the rest of the
-    * state, and only goes out when the renderer's copy is out of date.
-    */
+   // The recorder reports every second, so it has its own event and the full state goes out only when it changed.
    recorder(recorder: RecorderState): Extract<AppEvent, { type: "recorder" }> | undefined {
       const prior = this.previous.get("recorder");
       // Before the first snapshot there is nothing to compare with. The renderer replays these onto it.

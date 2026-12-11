@@ -1,9 +1,6 @@
 /* global module */
-// Publication consumes the sealed artifact. It never packages application code.
-// One release carries the app downloads, updater feeds and corresponding sources.
 // It stays a private draft until every byte matches, then becomes public at once.
 
-/** The included commits. Tests pass `notes` instead of reading GitHub. */
 async function releaseBody(github, repo, tag, commit, notes) {
    if (notes === undefined) {
       const { pathToFileURL } = await import("node:url");
@@ -55,7 +52,6 @@ module.exports = async function publish({ github, context, core, directory = "ca
    const published = releases.filter((release) => !release.draft);
    if (published.length > 1) throw Error(`Multiple public releases use ${tag}`);
    if (published[0]) {
-      // A retry after publication only confirms the public bytes. It never changes them.
       const remote = await assets(published[0]);
       if (remote.length !== files.length || !remote.every(matches)) throw Error(`Public release ${tag} differs from the sealed candidate`);
       core.info(`${tag} is already public with the sealed bytes`);
@@ -93,7 +89,6 @@ module.exports = async function publish({ github, context, core, directory = "ca
    const uploaded = await assets(release);
    if (uploaded.length !== files.length || !uploaded.every(matches)) throw Error("Remote release bytes differ from the sealed candidate");
    await assertCurrent();
-   // Publishing creates the tag at the draft's verified commit and makes the feeds live.
    await github.rest.repos.updateRelease({ ...repo, release_id: release.id, draft: false, make_latest: "true" });
    const finalCommit = (await github.rest.repos.getCommit({ ...repo, ref: `refs/tags/${tag}` })).data.sha;
    if (finalCommit !== manifest.commit) throw Error("Published tag differs from verified commit");

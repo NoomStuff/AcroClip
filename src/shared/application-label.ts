@@ -9,18 +9,39 @@ const known: Record<string, string> = {
    discord: "Discord",
    steam: "Steam",
    "obs studio": "OBS Studio",
+   "microsoft teams": "Microsoft Teams",
 };
 
 export function normalizeApplicationLabel(name: string): string {
    const trimmed = name.trim();
    if (/^(?:screen|display|monitor)\s*\d+$/i.test(trimmed) || /^desktop$/i.test(trimmed)) return "Desktop";
-   const tail = trimmed.split(/\s+[─–—-]\s+/).at(-1) ?? trimmed;
+   const tail = trimmed.split(/\s+[─–—|-]\s+/).at(-1) ?? trimmed;
    const key = tail.toLowerCase();
    return Object.hasOwn(known, key) ? known[key]! : trimmed;
 }
 
-/** Whether a capture source names an app or game, rather than a screen or a missing label. */
+const placeholders = new Set([
+   "",
+   "unknown",
+   "desktop",
+   "screen",
+   "entire screen",
+   "no game",
+   "other",
+   "game",
+   "application",
+   "auto",
+   "shared window",
+   "built-in screen",
+   "source audio",
+]);
+
+// Screen captures and unidentified files carry stand-in names that must not read as an app.
+export function capturedApplicationName(source: string | undefined): string | undefined {
+   const label = normalizeApplicationLabel(source ?? "");
+   return placeholders.has(label.toLowerCase()) ? undefined : label;
+}
+
 export function isGameLabel(name: string): boolean {
-   const label = normalizeApplicationLabel(name).toLowerCase();
-   return !!label && !["desktop", "screen", "entire screen", "unknown", "no game", "auto", "application"].includes(label);
+   return capturedApplicationName(name) !== undefined;
 }

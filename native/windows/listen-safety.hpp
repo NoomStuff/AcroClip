@@ -16,7 +16,6 @@
 #include <stdexcept>
 #include <vector>
 namespace acroclip::windows {
-/** Every process and its parent, from one snapshot. */
 inline std::map<DWORD, DWORD> processParents() {
   HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
   if (snapshot == INVALID_HANDLE_VALUE) throw std::runtime_error("Desktop audio processes could not be identified");
@@ -29,11 +28,8 @@ inline std::map<DWORD, DWORD> processParents() {
   CloseHandle(snapshot);
   return result;
 }
-/** When a process started, in FILETIME units. A reused id starts later. */
 struct ProcessStart {
-  /** False once the process is gone, so there's nothing to look up. */
   bool exists = true;
-  /** 0 when Windows won't say, as for some protected processes. */
   uint64_t started = 0;
 };
 inline ProcessStart processStarted(DWORD pid) {
@@ -45,7 +41,6 @@ inline ProcessStart processStarted(DWORD pid) {
   CloseHandle(process);
   return {true, known ? (uint64_t(created.dwHighDateTime) << 32) | created.dwLowDateTime : 0};
 }
-/** The device isn't connected or is disabled, which ends when it's back. */
 struct DeviceUnavailable : std::runtime_error {
   DeviceUnavailable() : std::runtime_error("The listening output is unavailable") {}
 };
@@ -70,9 +65,7 @@ public:
     return value;
   }
   struct Session { DWORD pid; AudioSessionState state; };
-  /** Every live session on one output, by process. */
   static std::vector<Session> sessions(IMMDevice *endpoint) { return sessions(manager(endpoint).Get()); }
-  /** One output's session manager, which can be kept and listed again cheaply. */
   static Microsoft::WRL::ComPtr<IAudioSessionManager2> manager(IMMDevice *endpoint) {
     Microsoft::WRL::ComPtr<IAudioSessionManager2> value;
     if (FAILED(endpoint->Activate(__uuidof(IAudioSessionManager2), CLSCTX_ALL, nullptr, reinterpret_cast<void **>(value.GetAddressOf()))))
@@ -99,12 +92,10 @@ public:
     }
     return listed;
   }
-  /** Calls `client` when outputs come, go or the default changes, until unwatch. */
   void watch(IMMNotificationClient *client) {
     if (FAILED(enumerator->RegisterEndpointNotificationCallback(client))) throw std::runtime_error("Audio output changes could not be followed");
   }
   void unwatch(IMMNotificationClient *client) { enumerator->UnregisterEndpointNotificationCallback(client); }
-  /** Every active output device. */
   std::vector<Device> outputs() {
     Microsoft::WRL::ComPtr<IMMDeviceCollection> collection;
     UINT count=0;
@@ -132,16 +123,10 @@ public:
     return false;
   }
 };
-/**
- * Hears from Windows when Desktop audio's sources may have changed: a session starts, stops or
- * goes away, an output comes or goes, or the default output changes. Windows calls it on its own
- * threads, so it only sets flags and wakes the waiting thread, and it owns everything it touches.
- * Volume and property changes fire often and never change who is captured, so they're ignored.
- */
+// Windows calls these callbacks on its own threads, so they only set flags and wake the waiting thread.
 class AudioChanges final : public IMMNotificationClient, public IAudioSessionNotification, public IAudioSessionEvents {
 public:
   struct Pending { bool sessions = false; bool outputs = false; };
-  /** Waits up to `timeout` for a change, and returns and clears what changed. */
   Pending wait(std::chrono::milliseconds timeout) {
     std::unique_lock<std::mutex> lock(mutex);
     woken.wait_for(lock, timeout, [&] { return pending.sessions || pending.outputs || stopping; });
@@ -149,9 +134,7 @@ public:
     pending = {};
     return result;
   }
-  /** Lists sessions again at once, for changes Windows doesn't report. */
   void sessionsChanged() { mark(true, false); }
-  /** Ends a wait at once, for shutting down. */
   void stop() {
     { std::lock_guard<std::mutex> lock(mutex); stopping = true; }
     woken.notify_all();
@@ -171,7 +154,6 @@ public:
     AddRef();
     return S_OK;
   }
-  // Outputs.
   HRESULT STDMETHODCALLTYPE OnDeviceStateChanged(LPCWSTR, DWORD) override { return mark(false, true); }
   HRESULT STDMETHODCALLTYPE OnDeviceAdded(LPCWSTR) override { return mark(false, true); }
   HRESULT STDMETHODCALLTYPE OnDeviceRemoved(LPCWSTR) override { return mark(false, true); }
@@ -179,9 +161,7 @@ public:
     return flow == eRender && role == eConsole ? mark(false, true) : S_OK;
   }
   HRESULT STDMETHODCALLTYPE OnPropertyValueChanged(LPCWSTR, const PROPERTYKEY) override { return S_OK; }
-  // A new session on the watched output.
   HRESULT STDMETHODCALLTYPE OnSessionCreated(IAudioSessionControl *) override { return mark(true, false); }
-  // One watched session.
   HRESULT STDMETHODCALLTYPE OnStateChanged(AudioSessionState) override { return mark(true, false); }
   HRESULT STDMETHODCALLTYPE OnSessionDisconnected(AudioSessionDisconnectReason) override { return mark(true, false); }
   HRESULT STDMETHODCALLTYPE OnDisplayNameChanged(LPCWSTR, LPCGUID) override { return S_OK; }
@@ -207,11 +187,7 @@ private:
   bool stopping = false;
 };
 
-/**
- * One output's sessions through a session manager that's kept, with every listed session's state
- * changes reported to `events`. Sessions are watched once each, by their instance id, so listing
- * again only registers the new ones.
- */
+// Sessions are watched once each by instance id, so listing again only registers new ones.
 class SessionWatch {
 public:
   using Session = ListenRouting::Session;
@@ -238,7 +214,6 @@ public:
     listener.Reset();
   }
   bool started() const { return !!manager; }
-  /** Every live session, as ListenRouting::sessions lists them. Windows only reports new sessions after a listing. */
   std::vector<Session> list() {
     Microsoft::WRL::ComPtr<IAudioSessionEnumerator> enumerated;
     int count = 0;
@@ -274,13 +249,11 @@ public:
       if (state == AudioSessionStateExpired) continue;
       listed.push_back({pid, state});
     }
-    // Whatever is left has ended.
     for (auto &[id, control] : watched) control->UnregisterAudioSessionNotification(listener.Get());
     watched = std::move(seen);
     return listed;
   }
 private:
-  /** Puts watches taken out during a failed listing back, so stop() still unregisters them. */
   void keep(std::map<std::wstring, Microsoft::WRL::ComPtr<IAudioSessionControl>> &seen) {
     for (auto &entry : seen) watched.insert(std::move(entry));
     seen.clear();

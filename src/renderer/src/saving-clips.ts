@@ -1,7 +1,6 @@
 import { useRef } from "react";
 import type { Clip, SavingClip } from "../../shared/types";
 
-/** The clip a save produced, once it is in the library. Windows and macOS paths ignore case. */
 export function landedClip(saving: SavingClip, clips: readonly Clip[], platform: string): Clip | undefined {
    if (!saving.path) return undefined;
    const key = (path: string) => (platform === "linux" ? path : path.toLowerCase());
@@ -9,23 +8,17 @@ export function landedClip(saving: SavingClip, clips: readonly Clip[], platform:
    return clips.find((clip) => key(clip.path) === target);
 }
 
-/** Saves still on their way. One whose clip already arrived is shown as that clip instead. */
 export function pendingSaves(saving: readonly SavingClip[], clips: readonly Clip[], platform: string): SavingClip[] {
    return saving.filter((item) => !landedClip(item, clips, platform));
 }
 
-/** A landed clip's card takes over the placeholder's slot and shows its picture until its own thumbnail loads. */
 export interface Arrival {
    layoutKey: string;
    thumbnail?: string;
-   /** Set once its card has shown the hand-over, so a card scrolled back into view doesn't repeat it. */
    landed?: boolean;
 }
 
-/**
- * Pairs each landed clip with the save it came from. A save leaves the state in the same update its
- * clip arrives in, so the last copy of every save is kept until its clip shows up.
- */
+// A save leaves the state in the same update its clip arrives in, so its last copy is kept until then.
 export function trackArrivals(
    tracked: Map<string, SavingClip>,
    arrivals: Map<string, Arrival>,

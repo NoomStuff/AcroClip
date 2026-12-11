@@ -1,8 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { provisionMedia } from "./provision-media";
 
-// Local packaging stages the same media and recorder as CI. Publication is a
-// separate operation over verified artifacts, never an electron-builder mode.
+// Publication runs over verified artifacts and is never an electron-builder mode.
 const mode = process.argv[2];
 if (mode !== "dist" && mode !== "dir") throw new Error("Pass dist or dir.");
 const extra = process.argv.slice(3);

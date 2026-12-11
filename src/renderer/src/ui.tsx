@@ -27,7 +27,7 @@ export function ContextHeader({
    className = "",
    status = false,
 }: {
-   label: string;
+   label?: string;
    title: string;
    icon: ReactNode;
    actions?: ReactNode;
@@ -48,7 +48,7 @@ export function ContextHeader({
          data-has-actions={!!actions || undefined}
          role={status ? "status" : undefined}
       >
-         <span className="context-header-label">{label}</span>
+         {label && <span className="context-header-label">{label}</span>}
          {onTitleClick ? (
             <button className="context-header-title" data-tooltip={hint ?? title} data-tooltip-overflow={hint ? undefined : ""} onClick={onTitleClick}>
                {content}
@@ -97,7 +97,6 @@ export function Segmented<T extends string>({
    values: { value: T; label: string; disabled?: boolean }[];
    onChange: (value: T) => void;
    label: string;
-   // Sized to sit in a settings row next to other row controls.
    compact?: boolean;
 }) {
    return (
@@ -117,9 +116,8 @@ export function Segmented<T extends string>({
       </div>
    );
 }
-/** How far the pressed thumb travels between off and on, in px. Matches ui.css: a 40px switch, 3px inset, 22px pressed thumb. */
+// Must match ui.css: a 40px switch, 3px inset, 22px pressed thumb.
 const switchTravel = 12;
-/** Dragging past either end gives this much at most, so the thumb feels held rather than stuck. */
 const switchStretch = 4;
 const rubberBand = (distance: number) => switchStretch * (1 - 1 / (distance / 12 + 1));
 
@@ -167,7 +165,6 @@ export function Toggle({
             swallowClick.current = false;
             event.preventDefault();
          }}
-         // Dragging the thumb sets whichever side it is released past. A plain press still toggles.
          onPointerDown={(event) => {
             const bounds = track.current?.getBoundingClientRect();
             if (disabled || event.button !== 0 || !bounds) return;
@@ -188,12 +185,10 @@ export function Toggle({
             const current = drag.current;
             if (!current || current.pointer !== event.pointerId) return;
             const offset = event.clientX - current.startX;
-            // A click that wobbles a few pixels is still a click. Below this the release toggles like any press.
             if (!current.moved && Math.abs(offset) < 8) return;
             current.moved = true;
             current.position = current.from + offset;
             const on = current.position > switchTravel / 2;
-            // Crossing the middle gives the thumb a small pop, like a detent.
             if (on !== current.on && !matchMedia("(prefers-reduced-motion: reduce)").matches)
                thumb.current?.animate([{ scale: 1 }, { scale: 1.14 }, { scale: 1 }], { duration: 220, easing: "ease-out" });
             current.on = on;
@@ -237,7 +232,6 @@ export function Toggle({
       </label>
    );
 }
-/** A tickbox drawn like the switches: a dark slot that fills with the accent. Place it inside its label. */
 export function Checkbox({
    checked,
    onChange,
@@ -246,7 +240,6 @@ export function Checkbox({
 }: Omit<InputHTMLAttributes<HTMLInputElement>, "type" | "checked" | "onChange"> & {
    checked: boolean;
    onChange: (checked: boolean) => void;
-   /** Ticking marks something for removal, so it fills red. */
    danger?: boolean;
 }) {
    return (
@@ -279,7 +272,6 @@ export function Field({ label, detail, children, stacked = false }: { label: str
       </FieldDescription.Provider>
    );
 }
-/** The one search field: a pill on the page that lifts on focus, with a clear button once there's text. */
 export function SearchInput({
    label,
    placeholder = label,
@@ -328,7 +320,6 @@ export function Empty({
    title: string;
    detail?: string;
    children?: ReactNode;
-   /** Floats over a list instead of taking its place, so what the list drops fades out where it was. */
    floating?: boolean;
 }) {
    return (
@@ -345,7 +336,6 @@ export interface ContextMenuRequest {
    top: number;
    restoreFocus: HTMLElement;
 }
-/** A menu behind a button. Without a trigger it has no button, and only a context request opens it, like right-clicking what it belongs to. */
 export function Menu({
    trigger,
    children,
@@ -359,7 +349,6 @@ export function Menu({
    trigger?: ReactNode;
    children: ReactNode;
    label: string;
-   // The trigger's tooltip, when it should say more than its name, such as the current choice.
    title?: string | undefined;
    className?: string;
    columns?: number;
@@ -513,13 +502,11 @@ export function Menu({
                   onClick={(event) => {
                      dismiss();
                      restoreFocus();
-                     // Picking an option pops the trigger, like a dropdown taking its choice.
                      if (!contextAnchor && event.target instanceof Element && event.target.closest('[role="menuitemradio"], [role="menuitemcheckbox"]'))
                         selectionBounce(ref.current?.querySelector("button"));
                   }}
                   onKeyDown={(event) => {
                      if (event.key === "Tab") {
-                        // Restore the anchor so Tab continues in the original document order.
                         dismiss();
                         restoreFocus();
                         return;
@@ -567,7 +554,6 @@ export function MenuItem({
    onClick: () => void;
    danger?: boolean;
    disabled?: boolean;
-   // Destructive items start their own group unless they share one.
    separated?: boolean;
 }) {
    return (

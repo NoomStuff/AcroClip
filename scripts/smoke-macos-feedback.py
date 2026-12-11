@@ -195,9 +195,7 @@ def notice(identity, label, saving=True, expected_motion=None):
 
 def save(label, stop=True):
     output = folder / (label + ".mkv")
-    # A recording-start acknowledgement precedes the first encoded video packet.
-    # Wait for actual buffered footage, rather than assuming a fixed sleep is
-    # enough on an Intel runner. Still fail if capture never becomes ready.
+    # Wait for buffered footage, not a fixed sleep: Intel runners acknowledge start before the first packet.
     deadline = time.monotonic() + 25
     while True:
         index = len(events["recorder"])
@@ -227,8 +225,6 @@ def pixels(output, x, y):
 
 def capture_evidence(output, identity, shown):
     screen = identity["screenFrame"]
-    # OBS fits the whole source into a fixed output. Map a blank patch inside the
-    # actual Cocoa panel to video pixels, away from the icon, text and corners.
     scale = min(width / screen["width"], height / screen["height"])
     offset_x = (width - screen["width"] * scale) / 2
     offset_y = (height - screen["height"] * scale) / 2
@@ -264,9 +260,7 @@ try:
     captures = []
     for kind in ("screen", "app"):
         start_capture(identity, kind)
-        # A dark sample is only evidence of the popup if the same location was
-        # actually covered by our colorful fixture before the popup appeared.
-        # Hide the preceding request before taking the next baseline.
+        # A dark sample proves the popup only if the fixture covered that spot first.
         if kind == "app":
             send(notifier, dict(message="Clip saved", saving=False, id="before-app"))
             wait("notifier", lambda event: event.get("id") == "before-app" and event["event"] == "hidden", 6)
@@ -282,8 +276,7 @@ try:
         assert all(any(all(abs(pixel[channel] - color[channel]) <= 22 for channel in range(3)) for color in colors)
                    for pixel in before["panelPixels"]), "The popup location was not covered by the actual selected fixture"
         if kind == "screen":
-            # Current official OBS display capture excludes no arbitrary helper.
-            # Prove visibility and record the limitation rather than claim privacy.
+            # OBS display capture cannot exclude helper windows, so record visibility instead of claiming privacy.
             assert evidence["darkPanelFrames"] > 10, evidence
         else:
             assert evidence["darkPanelFrames"] == 0, "A separate popup appeared inside selected-window capture"
@@ -328,8 +321,7 @@ try:
     reduced_proof = None
     if motion_preferences:
         motion_preferences.set(True)
-        # A fresh native process reads the real OS preference. No helper-only
-        # override can turn this into simulated accessibility behavior.
+        # A fresh native process reads the real OS preference, not a simulated override.
         notifier = launch([str(runtime / "acroclip-notifier")], "notifier", True)
         ready = wait("notifier", lambda event: event["event"] == "ready" and event["pid"] == notifier.pid)
         assert ready["bundleIdentifier"] == notifier_identity["bundleIdentifier"], ready

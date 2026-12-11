@@ -23,7 +23,6 @@ import type { MergeResult } from "./clip-merge";
 import { packetsAround, planTrim, probeTrimSource, writeTrim } from "./trim";
 
 const categorySchema = z.object({ id: z.string(), name: z.string(), color: z.string(), icon: z.string().max(80).optional() });
-/** A grid of evenly spaced frames, read left to right, then top to bottom. */
 export type KeyframeStrip = { url: string; frames: number; columns: number };
 type StripJob = {
    order: number;
@@ -32,19 +31,13 @@ type StripJob = {
    run: () => Promise<KeyframeStrip | null>;
    settle: (result: Promise<KeyframeStrip | null>) => void;
 };
-/**
- * Explorer shows dot folders, so on Windows the metadata folder gets the Hidden attribute. Anyone
- * tidying their clips would otherwise see an unknown folder and delete their tags with it.
- * Other platforms already hide dot folders. A failure only leaves the folder visible.
- */
+// Windows hides the metadata folder, since tidying would otherwise delete the tags in it.
 function hideFolder(path: string): void {
    if (process.platform !== "win32") return;
    spawn("attrib", ["+h", path], { windowsHide: true, stdio: "ignore" }).on("error", () => undefined);
 }
 const thumbnailName = (identity: string) => `${identity}.content-frame-v2.jpg`;
-// Earlier thumbnails stay on show while their replacement is made, newest first.
 const legacyThumbnailNames = (identity: string) => [`${identity}.last-keyframe-v1.jpg`, `${identity}.jpg`];
-/** Sources that name how a clip was found or captured, not an application, so no application adopts them. */
 const genericSources = new Set(["desktop", "unknown", "game", "clip"]);
 const fileSchema = z.object({ relativePath: z.string(), absolutePath: z.string(), identity: z.string() });
 const shareSchema = fileSchema.extend({
@@ -52,9 +45,7 @@ const shareSchema = fileSchema.extend({
    size: z.number().nonnegative(),
    targetMB: z.number().positive(),
    createdAt: z.number(),
-   // The file stamp its identity was last sampled at, so a restart can reuse it.
    stamp: z.string().optional(),
-   // Made by "Create shareables automatically" rather than on request.
    automatic: z.boolean().optional(),
 });
 const previewSchema = z.object({
@@ -79,12 +70,9 @@ const clipSchema = fileSchema.extend({
    createdAt: z.number(),
    categories: z.array(z.string()),
    shareables: z.array(shareSchema),
-   // When someone first opened, changed or shared the clip. A merge only
-   // replaces clips nobody has used yet.
    viewedAt: z.number().optional(),
    editedAt: z.number().optional(),
    sharedAt: z.number().optional(),
-   // How many saved clips this file combines.
    mergedFrom: z.number().int().min(2).optional(),
    // A copy of the capture details in the file's tag, which wins whenever the file has them.
    capture: z
@@ -98,9 +86,7 @@ const metadataSchema = z
       collectionId: z.string(),
       categories: z.array(categorySchema),
       clips: z.array(clipSchema),
-      // When this collection started recording views. Older clips count as watched.
       viewsTrackedSince: z.number().optional(),
-      // The folder each application's clips go to when they're grouped by application, by application id.
       applicationFolders: z.record(z.string().max(512), z.string().max(255)).optional(),
    })
    .superRefine((metadata, context) => {
@@ -124,10 +110,8 @@ const metadataSchema = z
 type Metadata = z.infer<typeof metadataSchema>;
 type StoredClip = Metadata["clips"][number];
 type StoredFile = z.infer<typeof fileSchema>;
-/** One listing of the thumbnail folder per scan. Undefined when the folder is unusable. */
 type ThumbnailIndex = { directory: string; files: Set<string> } | undefined;
 type ThumbnailJob = { identity: string; source: string; duration: number; order: number };
-// Anything ffmpeg reads. Formats the player can't open directly play from a converted copy.
 const supported = new Set([".mp4", ".mkv", ".mov", ".webm", ".avi", ".m4v", ".ts", ".flv", ".m2ts", ".mts", ".3gp", ".mpg", ".mpeg", ".wmv", ".ogv"]);
 const normal = (path: string) => (process.platform === "win32" ? path.toLowerCase() : path);
 export function withinRoot(root: string, path: string): boolean {
@@ -136,7 +120,6 @@ export function withinRoot(root: string, path: string): boolean {
 }
 const safeRelative = (path: string) => !isAbsolute(path) && !path.split(/[\\/]/).includes("..");
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
-/** The library record for a stored clip. Callers supply what they verified about its files. */
 function clipRecord(
    stored: StoredClip,
    files: Pick<Clip, "path" | "relativePath" | "size" | "thumbnail" | "playbackUrl" | "shareables"> & Partial<Pick<Clip, "availability" | "originalMissing">>,
@@ -176,7 +159,6 @@ function captureDetails({
 }
 
 export type MergeOutcome = { merged: true; duration: number; size: number; previousKept: boolean } | { merged: false; reason: string };
-// Merges and trims write their result beside the clip before publishing it.
 const outputTemporary = /^\.acroclip-(merge|trim)-[\da-f-]{36}\.(mp4|mkv|mov|m4v|webm)$/i;
 const fileStamp = (value: BigIntStats) => `${value.dev}:${value.ino}:${value.size}:${value.mtimeNs}:${value.ctimeNs}:${value.birthtimeNs}`;
 
@@ -186,7 +168,7 @@ async function publishWithoutOverwrite(source: string, destination: string): Pro
    } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
       if (!["ENOTSUP", "ENOSYS", "EPERM", "EXDEV"].includes(code ?? "")) throw error;
-      // Removable drives may not support hard links. Exclusive copy still protects existing files.
+      // Removable drives may lack hard links, so the exclusive copy still protects existing files.
       await copyFile(source, destination, constants.COPYFILE_EXCL);
    }
 }
@@ -213,16 +195,11 @@ export interface CollectionOptions {
    beforeFolderChange?: () => void;
    onChange?: () => void;
    onJob?: (job: Job) => void;
-   /** `log` only reaches the app log; the others reach the user at that tone. */
    onWarning?: (message: string, level: "log" | "warning" | "error") => void;
    mediaUrl?: (path: string) => string;
-   /** Files read at once while scanning. Asked again before each file, so capture starting mid-scan slows it down. */
    scanConcurrency?: () => number;
-   /** Thumbnails made at once. Asked again before each one starts. */
    thumbnailConcurrency?: () => number;
-   /** Threads for a shareable encode, asked as each one starts. 0 fills the machine. */
    shareableThreads?: () => number;
-   /** Prepare hover strips for the whole library after scans. The app turns this on; tests don't. */
    backgroundStrips?: boolean;
    /** The capture setup now, stored once as a guess on AcroClip's own clips that predate capture details. */
    assumeCapture?: () => CaptureDetails | undefined;
@@ -256,41 +233,28 @@ export class CollectionService {
    private fileChanges: Promise<void> = Promise.resolve();
    private fileMutation: Promise<void> | undefined;
    private cache = new Map<string, { stamp: string; info: MediaInfo }>();
-   // The thumbnail folder as last listed, plus every thumbnail made since. Undefined when it is unusable.
    private thumbnailFiles: ThumbnailIndex;
-   // Which file identity each clip's thumbnail is made from. A clip whose original is gone uses its shareable.
    private thumbnailSources = new Map<string, string>();
-   // Thumbnails are made after the scan, beside it, so the library opens without waiting for ffmpeg.
-   // Newest clips go first, since the library opens on them.
    private thumbnailJobs = new Map<string, ThumbnailJob>();
    private thumbnailsRunning = new Map<string, Promise<void>>();
-   // Files that couldn't make a thumbnail aren't tried again until the collection reopens.
    private thumbnailFailed = new Set<string>();
    private thumbnailLifetime = new AbortController();
    private thumbnailPublish: ReturnType<typeof setTimeout> | undefined;
    // Renames, moves and deletions wait for ffmpeg to let go of the files, since Windows can't change an open file.
    private thumbnailsPaused = 0;
-   // Scanning may reuse sampled identities. Export, rename and deletion always
-   // read a fresh identity through resolveFile instead of trusting this cache.
    private identities = new Map<string, { stamp: string; identity: string }>();
    private writtenMetadata: { snapshot: string; stamp: string } | undefined;
    private automaticJobs = new Set<string>();
-   // Hover strips are made one at a time, so sweeping across the library never starts a burst of
-   // decoders. The newest request goes first: it is the clip under the pointer.
    private stripJobs = new Map<string, StripJob>();
    private stripOrder = 0;
    private stripWorking = false;
    private stripFill: ReturnType<typeof setTimeout> | undefined;
-   // Failed strips aren't retried by the background fill until the app restarts. A hover still tries.
    private stripFailed = new Set<string>();
    private activeOutputs = new Set<string>();
-   // Clips a merge is reading. Background previews skip them: the older one is about to go and the newer one to change.
    private merging = new Set<string>();
-   // Loudness envelopes for the player's peak moments, beside the thumbnails, by file identity.
    private loudnessStore: { root: string; cache: LoudnessCache } | undefined;
    private loudnessFill: ReturnType<typeof setTimeout> | undefined;
    private loudnessFilling = false;
-   // Like strips, a clip whose audio couldn't be read isn't tried again by the background fill this session.
    private loudnessFailed = new Set<string>();
    constructor(options: CollectionOptions = {}) {
       this.options = options;
@@ -305,7 +269,6 @@ export class CollectionService {
       const root = this.root;
       let changed = false;
       for (const art of artworks) {
-         // Clips saved under an older id scheme join the stable id, keeping their own name and icon file.
          const previous = new Set(art.previousIds ?? []);
          previous.delete(art.id);
          const moved = new Set<string>();
@@ -319,8 +282,6 @@ export class CollectionService {
          const folders = this.metadata.applicationFolders;
          const folder = folders && !folders[art.id] ? [...previous].map((id) => folders[id]).find((value) => value !== undefined) : undefined;
          if (folder) this.metadata.applicationFolders = { ...folders, [art.id]: folder };
-         // Clips saved before the application was known only carry its name as their source. Once it is
-         // known, the ones with that name join it, so they show its icon and share its folder.
          const adopted = new Set<string>();
          const label = art.name ? normalizeApplicationLabel(art.name) : "";
          if (art.name && label && !genericSources.has(label.toLowerCase())) {
@@ -367,7 +328,6 @@ export class CollectionService {
    finishFileChanges(): Promise<void> {
       return this.fileChanges;
    }
-   /** Settles once every export finishes, including exports queued meanwhile. */
    async jobsSettled(): Promise<void> {
       while (this.pendingJobs.length) await this.queue.catch(() => undefined);
    }
@@ -383,20 +343,12 @@ export class CollectionService {
    private url(path: string) {
       return this.options.mediaUrl?.(path) ?? pathToFileURL(path).href;
    }
-   /**
-    * The keyframe strip for scrubbing a clip's thumbnail, made on first request and kept beside
-    * the thumbnail under the same file identity. Null when the original is unavailable.
-    */
    keyframeStrip(id: string): Promise<KeyframeStrip | null> {
       return this.requestStrip(this.visible(id), this.stored(id), ++this.stripOrder, true);
    }
    private stripFile(identity: string, duration: number) {
       return join(this.root, ".acroclip", "thumbnails", `${identity}.keyframes-v2-${keyframeStripFrames(duration)}.jpg`);
    }
-   /**
-    * Queues a strip at a priority: hovers count up from 1, the background fill sits below every
-    * hover, newest clips first. A hover on a queued clip moves it to the front.
-    */
    private async requestStrip(clip: Clip, stored: StoredClip, order: number, existing: boolean): Promise<KeyframeStrip | null> {
       if (clip.originalMissing || !(clip.duration > 0)) return null;
       const frames = keyframeStripFrames(clip.duration);
@@ -408,7 +360,6 @@ export class CollectionService {
          pending.order = Math.max(pending.order, order);
          return pending.promise;
       }
-      // A strip made earlier never waits behind one being made now.
       if (
          existing &&
          (await stat(output).then(
@@ -435,7 +386,6 @@ export class CollectionService {
       void this.makeStrips();
       return promise;
    }
-   /** After each scan settles, so a save or a burst of file changes starts one fill, not many. */
    private scheduleStripFill() {
       if (!this.options.backgroundStrips) return;
       clearTimeout(this.stripFill);
@@ -445,14 +395,9 @@ export class CollectionService {
       );
       this.stripFill.unref?.();
    }
-   /**
-    * Makes strips for every clip that lacks one, newest first, so hovering and seeking rarely
-    * wait. Strips left behind by deleted or replaced files are removed.
-    */
    private async fillStrips(): Promise<void> {
       const root = this.root;
       if (!root || this.phase !== "ready" || this.scanRetryNeeded) return;
-      // Thumbnails are what the library shows. Hover previews wait until they're done.
       if (this.thumbnailJobs.size || this.thumbnailsRunning.size) {
          this.scheduleStripFill();
          return;
@@ -460,7 +405,6 @@ export class CollectionService {
       const directory = join(root, ".acroclip", "thumbnails");
       const names = new Set(await readdir(directory).catch(() => [] as string[]));
       if (root !== this.root) return;
-      // Clips whose file is offline still own their strips; only a forgotten identity lets one go.
       const known = new Set(this.metadata.clips.map((stored) => stored.identity));
       for (const name of names) {
          const match = /^([a-f0-9]{64})\.keyframes-v(\d+)-\d+\.jpg$/i.exec(name);
@@ -472,7 +416,6 @@ export class CollectionService {
          if (!stored || this.merging.has(clip.id) || clip.originalMissing || !(clip.duration > 0)) continue;
          const output = this.stripFile(stored.identity, clip.duration);
          if (names.has(basename(output)) || this.stripFailed.has(output)) continue;
-         // Below every hover, which count up from 1. Newer clips come first.
          void this.requestStrip(clip, stored, clip.createdAt - 1e13, false).then(
             (strip) => strip || this.stripFailed.add(output),
             (error: unknown) => {
@@ -481,7 +424,6 @@ export class CollectionService {
             }
          );
       }
-      // With every strip already made, nothing else starts the peak moments, which wait for strips anyway.
       this.scheduleLoudnessFill();
    }
    private async makeStrips(): Promise<void> {
@@ -492,7 +434,6 @@ export class CollectionService {
             let next: [string, StripJob] | undefined;
             for (const entry of this.stripJobs) if (!entry[1].started && (!next || entry[1].order > next[1].order)) next = entry;
             if (!next) {
-               // Peak moments come after hover previews, the last of the library's background work.
                this.scheduleLoudnessFill(1000);
                return;
             }
@@ -511,10 +452,6 @@ export class CollectionService {
       if (this.loudnessStore?.root !== root) this.loudnessStore = { root, cache: new LoudnessCache(join(root, ".acroclip", "thumbnails", "loudness-v1.json")) };
       return this.loudnessStore.cache;
    }
-   /**
-    * Where the player keeps the loudness envelope of the clip at `path`: its key and the stored
-    * levels, if any. Null for a file that isn't a clip in this collection.
-    */
    async storedLoudness(path: string): Promise<{ key: string; levels: number[] | undefined } | null> {
       const target = normal(resolve(path));
       const clip = this.clips.find((entry) => !entry.originalMissing && normal(entry.path) === target);
@@ -529,7 +466,6 @@ export class CollectionService {
       await this.safeDirectory(dirname(cache.file));
       if (root === this.root) await cache.set(key, levels);
    }
-   /** Writes stored envelopes now, before the app quits. */
    flushLoudness(): Promise<void> {
       return this.loudnessStore?.cache.flush() ?? Promise.resolve();
    }
@@ -542,11 +478,6 @@ export class CollectionService {
       );
       this.loudnessFill.unref?.();
    }
-   /**
-    * Measures every clip that has no envelope yet, newest first and one at a time, once thumbnails
-    * and hover previews are done. Each takes a fraction of a second, but they yield to any of
-    * that work arriving meanwhile, and pick up again after it.
-    */
    private async fillLoudness(): Promise<void> {
       const root = this.root;
       if (this.loudnessFilling || !root || this.phase !== "ready" || this.scanRetryNeeded) return;
@@ -572,13 +503,11 @@ export class CollectionService {
                this.warn(`Peak moments unavailable for ${clip.name}: ${message(error)}`, "log");
             }
          }
-         // Envelopes of files the collection no longer knows go, as their strips do.
          if (root === this.root) await cache.retain(new Set(this.metadata.clips.map((stored) => stored.identity)));
       } finally {
          this.loudnessFilling = false;
       }
    }
-   /** Usage history lives next to the collection info, so it moves with the clips. */
    async statsDirectory(root: string): Promise<string> {
       if (root !== this.root) throw new Error("The collection changed before stats were written.");
       const directory = join(root, ".acroclip", "stats");
@@ -589,10 +518,6 @@ export class CollectionService {
       return join(this.root, ".acroclip", "collection.json");
    }
 
-   /**
-    * Removes the thumbnails, hover strips and playback copies AcroClip made, then opens the
-    * collection again so they rebuild. Clips, tags and shareables are untouched.
-    */
    async clearCache(): Promise<void> {
       const root = this.root;
       if (!root) return;
@@ -683,7 +608,6 @@ export class CollectionService {
       }
       if (this.metadataWritable && this.metadata.viewsTrackedSince === undefined) this.metadata.viewsTrackedSince = Date.now();
       this.seedIdentities();
-      // Render the collection's own indexed previews before touching the video files.
       this.thumbnailFiles = await this.thumbnailIndex();
       this.clips = this.thumbnailFiles
          ? this.metadata.clips.flatMap((stored) => {
@@ -691,24 +615,18 @@ export class CollectionService {
               return clip ? [clip] : [];
            })
          : [];
-      // Icons come from the collection's own folder too, so they show with the first clips.
       this.applicationIcons = await this.applicationArtwork(new Set(this.clips.map((clip) => clip.id)));
       this.notify();
       await this.scan();
-      // Copies from earlier sessions only cost disk space until they are played again.
       void this.playbackCache.prune(join(this.root, ".acroclip", "playback"));
    }
 
-   // A file whose stamp still matches the one recorded at its last scan keeps that
-   // sampled identity, exactly as the in-session cache does. Restarts then verify
-   // the library with one stat per video instead of reading every file.
    private seedIdentities(): void {
       for (const clip of this.metadata.clips)
          for (const [file, stamp] of [[clip, clip.preview?.stamp], ...clip.shareables.map((share) => [share, share.stamp] as const)] as const)
             if (stamp && safeRelative(file.relativePath)) this.identities.set(resolve(this.root, file.relativePath), { stamp, identity: file.identity });
    }
 
-   /** Each visible clip's application icon, read once per icon file. */
    private async applicationArtwork(visibleIds: ReadonlySet<string>): Promise<Record<string, string>> {
       const reads = new Map<string, Promise<string | undefined>>();
       const owners: Array<[id: string, file: string]> = [];
@@ -786,7 +704,6 @@ export class CollectionService {
       );
    }
 
-   /** Verified shareables of a stored clip. Their sampled stamps persist for the next launch. */
    private async verifiedShareables(stored: StoredClip, retained: Set<string>): Promise<Shareable[]> {
       const shares: Shareable[] = [];
       for (const share of stored.shareables) {
@@ -833,7 +750,6 @@ export class CollectionService {
          .catch(() => undefined)
          .then(async () => {
             const existing = await stat(path, { bigint: true }).catch(() => undefined);
-            // The primary is still exactly what this service last wrote, so it is known to be valid.
             const ours = !!existing && this.writtenMetadata?.stamp === fileStamp(existing);
             if (ours && this.writtenMetadata?.snapshot === snapshot) return;
             await this.safeDirectory(dirname(path));
@@ -883,14 +799,12 @@ export class CollectionService {
       }
       return cached;
    }
-   /** The best thumbnail on disk for a file identity: the current kind, else an older one until it's replaced. */
    private thumbnailUrl(identity: string | undefined): string {
       const thumbnails = this.thumbnailFiles;
       if (!thumbnails || !identity) return "";
       const name = [thumbnailName(identity), ...legacyThumbnailNames(identity)].find((file) => thumbnails.files.has(file));
       return name ? this.url(join(thumbnails.directory, name)) : "";
    }
-   /** Records which file a clip's thumbnail comes from, and queues one when it lacks the current kind. */
    private wantThumbnail(clipId: string, identity: string, source: string, duration: number, createdAt: number): string {
       this.thumbnailSources.set(clipId, identity);
       const thumbnails = this.thumbnailFiles;
@@ -902,7 +816,6 @@ export class CollectionService {
       }
       return this.thumbnailUrl(identity);
    }
-   /** Clips with the thumbnails made since they were built. Returns the same array when none changed. */
    private withThumbnails(clips: Clip[]): Clip[] {
       let changed = false;
       const next = clips.map((clip) => {
@@ -916,7 +829,6 @@ export class CollectionService {
    private thumbnailLimit(): number {
       return Math.max(1, Math.min(8, this.options.thumbnailConcurrency?.() ?? 2));
    }
-   /** Starts queued thumbnails up to the current limit. Each one that finishes starts the next. */
    private makeThumbnails(): void {
       const thumbnails = this.thumbnailFiles;
       if (!thumbnails || this.thumbnailsPaused) return;
@@ -943,8 +855,7 @@ export class CollectionService {
          await createThumbnail(job.source, temporary, job.duration, { signal });
          if (signal.aborted) return;
          await rename(temporary, path);
-         // A scan can list the folder again while this ran. Its listing replaces the one this job
-         // started with, and would otherwise never learn about the new file.
+         // A scan listing the folder mid-job would replace this job's listing and miss the new file.
          const current = this.thumbnailFiles;
          const indexes = current && current !== thumbnails && current.directory === thumbnails.directory ? [thumbnails, current] : [thumbnails];
          for (const index of indexes) index.files.add(name);
@@ -956,7 +867,6 @@ export class CollectionService {
          this.publishThumbnails();
       } catch (error) {
          if (signal.aborted) return;
-         // A file moved or deleted meanwhile is queued again from where the next scan finds it.
          if (!existsSync(job.source)) return;
          this.thumbnailFailed.add(job.identity);
          this.warn(`Preview thumbnail unavailable for ${basename(job.source)}: ${message(error)}`, "log");
@@ -964,7 +874,6 @@ export class CollectionService {
          await rm(temporary, { force: true }).catch(() => undefined);
       }
    }
-   /** Thumbnails finish many times a second when the machine is free. The library hears about them in batches. */
    private publishThumbnails(): void {
       if (this.thumbnailPublish) return;
       this.thumbnailPublish = setTimeout(() => {
@@ -976,7 +885,6 @@ export class CollectionService {
       }, 120);
       this.thumbnailPublish.unref?.();
    }
-   /** Stops every thumbnail, queued or running, and waits for running ones to let go of their files. */
    private async stopThumbnails(): Promise<void> {
       this.thumbnailJobs.clear();
       this.thumbnailLifetime.abort();
@@ -985,13 +893,11 @@ export class CollectionService {
       this.thumbnailPublish = undefined;
       await Promise.all(this.thumbnailsRunning.values());
    }
-   /** Makes a clip's thumbnail before any other still waiting, and publishes it once made. */
    private async thumbnailNow(clipId: string): Promise<void> {
       const identity = this.thumbnailSources.get(clipId);
       if (!identity) return;
       const queued = this.thumbnailJobs.get(identity);
       if (queued) queued.order = Infinity;
-      // A full set of workers frees a slot as soon as one finishes, and this job takes it.
       while (this.thumbnailJobs.has(identity) || this.thumbnailsRunning.has(identity)) {
          this.makeThumbnails();
          const running = this.thumbnailsRunning.get(identity);
@@ -1005,7 +911,6 @@ export class CollectionService {
          this.notify();
       }
    }
-   /** Settles once no thumbnail is queued or being made. */
    async thumbnailsSettled(): Promise<void> {
       while (this.thumbnailsRunning.size) await Promise.all(this.thumbnailsRunning.values());
       if (this.thumbnailPublish) {
@@ -1028,7 +933,6 @@ export class CollectionService {
             if (withinRoot(this.root, actual) && (await identity(actual)) === file.identity) return actual;
          } catch (error) {
             if (scanning && !["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
-            /* Try verified recovery below. */
          }
       }
       try {
@@ -1056,8 +960,6 @@ export class CollectionService {
       }
    }
 
-   // Poll file metadata only. Reading media, generating previews and publishing
-   // refresh state belong to scan(), and only run after something changes.
    refresh(): Promise<Clip[]> {
       if (this.scanRunning) return this.scanRunning;
       if (this.refreshRunning) return this.refreshRunning;
@@ -1129,8 +1031,6 @@ export class CollectionService {
          }
       };
       await walk(this.root);
-      // Owned shareables are excluded from discovery, but changes to registered
-      // files still need to update their original clip's available exports.
       const shares = [...new Set(this.metadata.clips.flatMap((clip) => clip.shareables.map((share) => share.relativePath)))].sort();
       const records = await mapConcurrent(shares, 4, async (path) => {
          if (!safeRelative(path)) return;
@@ -1141,8 +1041,7 @@ export class CollectionService {
       return hash.digest("hex");
    }
    private async scanWithStamp(): Promise<Clip[]> {
-      // Snapshot before scanning so edits arriving during a scan trigger the
-      // next poll instead of becoming an unchecked baseline.
+      // Snapshot before scanning, so edits during a scan trigger the next poll instead of being missed.
       const stamp = await this.collectionStamp();
       const clips = await this.scanCollection();
       this.changeStamp = this.scanRetryNeeded ? undefined : stamp;
@@ -1208,7 +1107,6 @@ export class CollectionService {
          for (const entry of entries) {
             if (entry.isSymbolicLink() || entry.name === ".acroclip") continue;
             const path = join(directory, entry.name);
-            // A merge or trim interrupted by a crash or shutdown leaves its unpublished copy behind.
             if (entry.isFile() && outputTemporary.test(entry.name)) {
                if (!this.activeOutputs.has(normal(path))) await rm(path, { force: true }).catch(() => undefined);
                continue;
@@ -1249,7 +1147,6 @@ export class CollectionService {
          byIdentity.set(clip.identity, identities);
       }
       const prior = this.clips;
-      // Thumbnails made since the last listing stay known even if the folder can't be listed this time.
       const listed = await this.thumbnailIndex();
       if (listed && this.thumbnailFiles?.directory === listed.directory) for (const name of this.thumbnailFiles.files) listed.files.add(name);
       this.thumbnailFiles = listed;
@@ -1295,16 +1192,12 @@ export class CollectionService {
                   this.metadata.clips.push(stored);
                }
                used.add(stored.id);
-               // A file renamed outside the app keeps its clip, and the name follows it. The app's own rename
-               // changes both together, so a name that matched the old file name is never a custom one.
                const renamedFrom = stored.relativePath !== rel ? basename(stored.relativePath, extname(stored.relativePath)) : undefined;
                if (renamedFrom !== undefined && stored.name === renamedFrom) stored.name = basename(actual, extname(actual));
                stored.relativePath = rel;
                stored.absolutePath = actual;
                const cached = await this.cachedMedia(actual, fileStat, stored.preview);
                const { tag, ...info } = cached.info;
-               // A clip this collection hasn't seen, like one moved in from elsewhere or one whose
-               // metadata was lost, takes its game and save time from the tag AcroClip wrote into it.
                if (discovered && tag) {
                   if (tag.source) stored.source = tag.source;
                   if (tag.application) stored.application = { id: tag.application.id, ...(tag.application.name ? { name: tag.application.name } : {}) };
@@ -1350,8 +1243,6 @@ export class CollectionService {
          }
       };
       await Promise.all(Array.from({ length: concurrencyLimit() }, (_, worker) => readNext(worker)));
-      // Keep verified shareables reachable when their original disappears.
-      // Their original record and associations remain intact for recovery.
       for (const stored of this.metadata.clips.filter((clip) => !used.has(clip.id))) {
          try {
             const original = await this.resolveFile(stored, true);
@@ -1394,7 +1285,6 @@ export class CollectionService {
       }
       this.applicationIcons = await this.applicationArtwork(new Set(result.map((clip) => clip.id)));
       this.folders = folders.sort((a, b) => a.localeCompare(b));
-      // Tags can change while files are read. Publish the memberships as they are now.
       const tags = new Map(this.metadata.clips.map((stored) => [stored.id, stored.categories]));
       for (const clip of result) clip.categories = [...(tags.get(clip.id) ?? clip.categories)];
       const visible = new Set(result.map((clip) => clip.id));
@@ -1595,7 +1485,6 @@ export class CollectionService {
             move.file.absolutePath = move.destination;
          }
       } catch (error) {
-         // Keep completed moves associated and remove unused copies if a source cannot be removed.
          for (const move of moves) if (!move.removed) await rm(move.destination, { force: true });
          await this.writeMetadata();
          await this.scan();
@@ -1606,12 +1495,10 @@ export class CollectionService {
       await this.writeMetadata();
       await this.scan();
    }
-   /** `grouped` says the clip went to its application's folder, which new clips of that application then keep using. */
    async registerRecording(path: string, source: string, application?: ApplicationArtwork, grouped = false): Promise<Clip> {
       const actual = await realpath(path);
       if (!withinRoot(this.root, actual)) throw new Error("The saved clip is outside the collection.");
-      // Registration scans publish library updates before this method returns.
-      // Give those scans the known source before they expose the new recording.
+      // Registration scans publish before this returns, so pass the known source before they expose the recording.
       this.registeringSources.set(normal(actual), source);
       try {
          return await this.registerKnownRecording(actual, source, application, grouped);
@@ -1619,12 +1506,6 @@ export class CollectionService {
          this.registeringSources.delete(normal(actual));
       }
    }
-   /**
-    * The folder, relative to the collection, that new clips of an application go to when clips are
-    * grouped by application. An application keeps the folder its first clip went to, so a name that
-    * resolves differently later, or a renamed game, doesn't split its clips. If that folder is gone,
-    * the current name starts a new one.
-    */
    applicationFolder(applicationId: string | undefined, name: string): string {
       const remembered = applicationId ? this.metadata.applicationFolders?.[applicationId] : undefined;
       if (remembered && this.root && existsSync(join(this.root, remembered))) return remembered;
@@ -1632,11 +1513,9 @@ export class CollectionService {
    }
    private rememberApplicationFolder(applicationId: string, path: string): void {
       const folder = relative(this.root, dirname(path));
-      // Only a folder directly inside the collection is an application folder.
       if (!folder || folder.startsWith("..") || isAbsolute(folder) || folder.includes(sep)) return;
       const remembered = this.metadata.applicationFolders?.[applicationId];
       if (remembered === folder || (remembered && existsSync(join(this.root, remembered)))) return;
-      // Windows without a known executable get a new id each session, so the oldest entries make way.
       const entries = Object.entries(this.metadata.applicationFolders ?? {}).filter(([id]) => id !== applicationId);
       this.metadata.applicationFolders = Object.fromEntries([...entries.slice(-499), [applicationId, folder]]);
    }
@@ -1644,8 +1523,7 @@ export class CollectionService {
       await this.scan();
       let clip = this.clips.find((entry) => normal(entry.path) === normal(actual));
       if (!clip) {
-         // A watcher scan may have listed the directory before this save finished.
-         // Its completed snapshot cannot establish that the new file is unreadable.
+         // A watcher scan may have listed the folder before this save finished, so its snapshot can't prove the file unreadable.
          await this.scan();
          clip = this.clips.find((entry) => normal(entry.path) === normal(actual));
       }
@@ -1656,18 +1534,14 @@ export class CollectionService {
          try {
             const stored = await storeApplicationArtwork(this.root, application);
             if (stored) this.stored(clip.id).application = stored;
-         } catch {
-            /* Artwork failure must not turn a completed clip into a failed save. */
-         }
+         } catch {}
       }
       await this.writeMetadata();
       if (this.scanRunning) await this.scanRunning;
       await this.scan();
-      // The saved banner shows this clip's thumbnail, so it goes ahead of the rest of the queue.
       await this.thumbnailNow(clip.id);
       return this.visible(clip.id);
    }
-   /** Creates a tag. With `clipId`, the same metadata write also applies it to that clip. */
    async createCategory(name: string, color = "#b197fc", icon = "tag", clipId?: string): Promise<string> {
       if (!this.metadataWritable) throw new Error("Changing tags is locked while collection info is damaged.");
       const cleaned = name.trim();
@@ -1675,7 +1549,6 @@ export class CollectionService {
       if (icon.length > 80) throw new Error("Choose a valid tag icon.");
       if (!/^#[\da-f]{6}$/i.test(color)) throw new Error("Choose a valid tag color.");
       if (this.categories.some((category) => category.name.toLowerCase() === cleaned.toLowerCase())) throw new Error("A tag with that name already exists.");
-      // A clip removed while the editor was open doesn't block creating the tag.
       const stored = clipId === undefined ? undefined : this.metadata.clips.find((entry) => entry.id === clipId);
       const id = randomUUID();
       this.metadata.categories.push({ id, name: cleaned, color, icon });
@@ -1738,10 +1611,8 @@ export class CollectionService {
          () => [...stored.categories]
       );
    }
-   /** Tags live only in metadata, so a tag change updates the library without rescanning files. */
    private retag(affected: (clip: Clip) => boolean, categories: (clip: Clip) => string[]): void {
       if (this.clips.some(affected)) this.clips = this.clips.map((clip) => (affected(clip) ? { ...clip, categories: categories(clip) } : clip));
-      // Publish even when no visible clip changed: the tag list itself may have.
       this.notify();
    }
    toggleCategory(clipId: string, categoryId: string): Promise<void> {
@@ -1769,7 +1640,6 @@ export class CollectionService {
       const stored = this.stored(id);
       const deleted = new Set(paths.map((path) => normal(resolve(path))));
       stored.shareables = stored.shareables.filter((share) => !deleted.has(normal(resolve(this.root, share.relativePath))));
-      // Retain associations for shareables that failed to trash, even if the original is gone.
       if (deleted.has(normal(resolve(this.root, stored.relativePath))) && !stored.shareables.length)
          this.metadata.clips = this.metadata.clips.filter((clip) => clip.id !== id);
       await this.writeMetadata();
@@ -1786,7 +1656,6 @@ export class CollectionService {
       if (!this.metadataWritable) throw new Error("Creating shareables is locked while collection info is damaged.");
       const clip = this.visible(id);
       if (clip.originalMissing) throw new Error("The original is missing. Existing shareables are still available.");
-      // A shareable made during a trim could come from either version of the clip.
       if (this.pendingJobs.some((job) => job.clipId === id && job.kind === "trim")) throw new Error("Wait for the trim to finish before creating a shareable.");
       const job: Job = { id: randomUUID(), clipId: id, kind: "shareable", state: "queued", progress: 0, message: "Waiting to create shareable" };
       if (automatic) this.automaticJobs.add(job.id);
@@ -1881,12 +1750,6 @@ export class CollectionService {
       this.queue = operation;
       await operation;
    }
-   /**
-    * Keep `start` to `end` of a clip, as a new clip beside it or in place of its file. The trim is
-    * written and verified beside the clip first. Replacing moves the original to the trash, and a
-    * clip that can't go to the trash stays where it is. Resolves to the trimmed clip's id, or null
-    * when the trim failed or was cancelled, which the job reports.
-    */
    async trimClip(id: string, start: number, end: number, mode: "copy" | "replace", trash: (path: string) => Promise<void>): Promise<string | null> {
       if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start) throw new Error("Choose a part of the clip to keep.");
       if (!this.metadataWritable) throw new Error("Trimming is locked while collection info is damaged.");
@@ -1958,7 +1821,6 @@ export class CollectionService {
       await operation;
       return trimmed;
    }
-   /** Publishes a trim beside the original as "name (Trim)", numbered when that name is taken. */
    private async publishTrimBeside(original: string, output: string): Promise<{ destination: string; name: string }> {
       const stem = basename(original, extname(original));
       for (let attempt = 1; attempt <= 99; attempt++) {
@@ -1973,7 +1835,6 @@ export class CollectionService {
       }
       throw new Error("Too many trimmed copies of this clip share a name. Rename one and try again.");
    }
-   /** A new clip next to the original, with the original's source and tags. */
    private async publishTrimCopy(id: string, original: string, output: string): Promise<string> {
       const stored = this.stored(id);
       const { destination, name } = await this.publishTrimBeside(original, output);
@@ -1986,18 +1847,15 @@ export class CollectionService {
          name,
          source: stored.source,
          ...(stored.application ? { application: { ...stored.application } } : {}),
-         // The same moment, so the copy sorts beside its original.
          createdAt: stored.createdAt,
          categories: [...stored.categories],
          shareables: [],
-         // Made and opened by hand, so a later save never merges it away.
          viewedAt: now,
          editedAt: now,
       };
       this.metadata.clips.push(copy);
       return copy.id;
    }
-   /** The trim takes the original's place and record. The original goes to the trash. */
    private async replaceWithTrim(id: string, original: string, output: string, trash: (path: string) => Promise<void>): Promise<string> {
       const stored = this.stored(id);
       try {
@@ -2006,7 +1864,6 @@ export class CollectionService {
          throw new Error("The original couldn't be moved to the trash, so it was kept. Save the trim as a copy instead.", { cause: error });
       }
       let destination = original;
-      // A just-written file is often held for a moment by antivirus or indexing on Windows.
       for (let attempt = 0; ; attempt++) {
          try {
             await rename(output, original);
@@ -2014,7 +1871,6 @@ export class CollectionService {
          } catch (error) {
             const code = (error as NodeJS.ErrnoException).code ?? "";
             if (attempt >= 4 || !["EPERM", "EBUSY", "EACCES"].includes(code)) {
-               // The original is already in the trash. Keep the trim visible under its own name instead.
                const published = await this.publishTrimBeside(original, output);
                destination = published.destination;
                stored.name = published.name;
@@ -2030,19 +1886,15 @@ export class CollectionService {
       stored.previewUnavailable = undefined;
       return id;
    }
-   /** A job from "Create shareables automatically". Known until the job's final update has been reported. */
    automaticJob(jobId: string): boolean {
       return this.automaticJobs.has(jobId);
    }
-   /** Made by "Create shareables automatically" rather than on request. */
    automaticShareable(clipId: string, shareableId: string): boolean {
       return !!this.metadata.clips.find((clip) => clip.id === clipId)?.shareables.find((share) => share.id === shareableId)?.automatic;
    }
    cancelJob(id: string): void {
       this.controllers.get(id)?.abort();
    }
-   /** Stop automatic shareables of a clip about to be merged away, and wait until they settle. */
-   /** Whether there were any to cancel. */
    async cancelAutomaticShareables(clipId: string): Promise<boolean> {
       const pending = () => this.pendingJobs.filter((job) => job.clipId === clipId && this.automaticJobs.has(job.id));
       const cancelled = pending().length > 0;
@@ -2057,7 +1909,6 @@ export class CollectionService {
       if (!stored || stored[field] !== undefined) return;
       stored[field] = Date.now();
       await this.writeMetadata();
-      // Grouping by watched follows without rescanning files.
       if (field === "viewedAt") {
          this.clips = this.clips.map((clip) => (clip.id === id ? { ...clip, watched: true } : clip));
          this.notify();
@@ -2066,13 +1917,11 @@ export class CollectionService {
    markViewed(id: string): Promise<void> {
       return this.mark(id, "viewedAt");
    }
-   /** Copying or dragging out a clip or one of its shareables. */
    async markShared(path: string): Promise<void> {
       const target = normal(resolve(path));
       const clip = this.clips.find((entry) => normal(entry.path) === target || entry.shareables.some((share) => normal(share.path) === target));
       if (clip) await this.mark(clip.id, "sharedAt");
    }
-   /** Nobody has opened, changed or shared this clip, and only automatic work has touched it. */
    untouched(id: string): boolean {
       const stored = this.metadata.clips.find((clip) => clip.id === id);
       return (
@@ -2085,18 +1934,12 @@ export class CollectionService {
       );
    }
 
-   /**
-    * Replace `newerId`'s file with a lossless merge of both clips, then move
-    * the older clip and its automatic shareables to the trash. The merge is
-    * written and verified beside the newer clip before anything changes, and
-    * either clip changing meanwhile keeps both.
-    */
+   // Write and verify the merge before changing anything; if either clip changes meanwhile, keep both.
    async mergeRecordings(olderId: string, newerId: string, trash: (path: string) => Promise<void>): Promise<MergeOutcome> {
       this.merging.add(olderId).add(newerId);
       try {
          return await this.mergeUnlocked(olderId, newerId, trash);
       } catch (error) {
-         // Nothing is replaced before the last step, which reports for itself, so both clips are still whole.
          return { merged: false, reason: message(error) };
       } finally {
          this.merging.delete(olderId);
@@ -2131,18 +1974,15 @@ export class CollectionService {
             return refuse(message(error));
          }
          const identity = result.kind === "merged" ? await fileIdentity(temporary) : undefined;
-         // A just-written file is often held for a while by antivirus, indexing or a player. Saves wait
-         // for file changes, so each try holds them only briefly.
+         // Antivirus, indexing or a player often holds a just-written file for a while.
          for (let attempt = 1; ; attempt++) {
             const outcome = await this.changeFiles(async (): Promise<MergeOutcome | { previousKept: boolean } | { busy: string }> => {
-               // Either clip may have been opened, changed or moved while the merge was written.
                const [olderNow, newerNow] = [await this.resolveFile(this.stored(olderId)), await this.resolveFile(this.stored(newerId))];
                if (!usable()) return refuse(`${this.touchedReason([olderId, newerId])} during the merge`);
                if (!olderNow || !newerNow || normal(olderNow) !== normal(olderPath) || normal(newerNow) !== normal(newerPath))
                   return refuse("A clip moved or changed during the merge.");
                const stored = this.stored(newerId);
                if (identity) {
-                  // One atomic replace: the newer clip's path holds either its own footage or the verified merge.
                   try {
                      await rename(temporary, newerPath);
                   } catch (error) {
@@ -2194,7 +2034,6 @@ export class CollectionService {
          await rm(temporary, { force: true }).catch(() => undefined);
       }
    }
-   /** Why a clip can't be merged away, for the log. */
    private touchedReason(ids: string[]): string {
       for (const id of ids) {
          const stored = this.metadata.clips.find((clip) => clip.id === id);
@@ -2216,7 +2055,6 @@ export class CollectionService {
       const key = normal(actual);
       const allowed = this.clips.some((clip) => normal(clip.path) === key || clip.shareables.some((share) => normal(share.path) === key));
       if (!allowed) throw new Error("That video isn't part of this collection.");
-      // The scan already read this file's metadata. Reuse it while the file is unchanged.
       const scanned = this.cache.get(actual);
       const info = scanned && scanned.stamp === fileStamp(await stat(actual, { bigint: true })) ? scanned.info : undefined;
       const directory = async () => {
@@ -2228,7 +2066,6 @@ export class CollectionService {
          .prepare(actual, directory, track, { signal: operation, compatible: options.compatible === true, ...(info ? { info } : {}) })
          .catch((error: unknown) => {
             const text = message(error);
-            // AcroClip's own messages pass through. Media tool output belongs in the log.
             if (operation.aborted || /^(The |That |Choose |Cancelled$|ff(mpeg|probe) is missing)/.test(text)) throw error;
             this.warn(`Playback preparation failed for ${basename(actual)}: ${text}`, "log");
             throw new Error("This video couldn't be prepared for playback. It may be damaged or use a format AcroClip can't convert.", { cause: error });

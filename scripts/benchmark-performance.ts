@@ -10,7 +10,6 @@ import { defaultPreferences, stoppedRecorder } from "../src/shared/defaults";
 import type { AppState } from "../src/shared/types";
 import { groupFolders, summarizeClips } from "../src/renderer/src/library-index";
 
-// Real files and media, always in a disposable collection. Run before and after
 // a change on the same machine. Medians avoid a single noisy filesystem sample.
 const root = await mkdtemp(join(tmpdir(), "acroclip-performance-"));
 const results: Record<string, number> = {};
@@ -58,7 +57,6 @@ try {
    await measure("warm collection scan ms", async () => {
       await collection.scan();
    });
-   // An app restart: metadata and thumbnails exist, nothing is cached in memory.
    await measure("collection reopen ms", async () => {
       const reopened = new CollectionService({ scanConcurrency: () => 3 });
       await reopened.open(collectionRoot);
@@ -82,7 +80,6 @@ try {
       },
       5
    );
-   // Opening clips: every iteration opens a clip this session hasn't played yet.
    const multiTrack = join(root, "multi-track.mkv");
    await runMedia("ffmpeg", [
       ...ffmpegBase,
@@ -138,7 +135,6 @@ try {
          assert.ok(await opening.playback(clip.path));
       });
    }
-   // The work a second audio track costs the main process before it plays.
    const nextTracks = unopened("tracks-");
    await measure("first audio track change ms", async () => {
       const clip = nextTracks();

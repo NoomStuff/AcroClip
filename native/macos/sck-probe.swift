@@ -37,7 +37,6 @@ final class Samples: NSObject, SCStreamOutput {
                 if CVPixelBufferGetPixelFormatType(image) == kCVPixelFormatType_32BGRA {
                     colors.insert("\(pixel[2]),\(pixel[1]),\(pixel[0])")
                 } else {
-                    // Raw center values are enough to distinguish changing 10-bit frames.
                     colors.insert((0..<4).map { String(format: "%02x", pixel[$0]) }.joined())
                 }
             }

@@ -1,4 +1,3 @@
-// A small accent in an otherwise neutral icon should not tint the entire application.
 export function sampleApplicationColor(pixels: Uint8ClampedArray): string | null {
    const buckets = Array.from({ length: 24 }, () => ({ weight: 0, x: 0, y: 0, saturation: 0 }));
    let visible = 0;

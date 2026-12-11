@@ -6,9 +6,6 @@ import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { dlopen, ptr } from "bun:ffi";
 
-// Compare the real compiled splash before/after a change. Windows Forms runs on a private
-// desktop and launches a dummy child, never the app, so no shortcuts, audio or capture start.
-// bun scripts/benchmark-splash.ts --baseline <commit>
 if (process.platform !== "win32") throw new Error("The splash benchmark requires Windows");
 const { openDesktop, spawnOnDesktop } = await import("./windows-desktop");
 const baselineFlag = process.argv.indexOf("--baseline");

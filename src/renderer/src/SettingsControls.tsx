@@ -5,7 +5,6 @@ import { Keyboard, Power } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { Toggle as Switch } from "./ui";
 
-/** Disables the controls inside without adding a box, so rows around it still join up. */
 export function Lock({ locked, children }: { locked: boolean; children: ReactNode }) {
    return (
       <fieldset className="settings-lock" disabled={locked}>
@@ -38,7 +37,6 @@ export function Field({
       const element = row.querySelector<HTMLElement>("[data-row-target]");
       return element && !element.matches(":disabled") ? element : null;
    };
-   // A row with one main control acts as that control, like a toggle row acts as its switch.
    const activate = (event: MouseEvent<HTMLDivElement>) => {
       const element = target(event.currentTarget);
       if (!element || reopening.current || (event.target as Element).closest(".field-control")) return;

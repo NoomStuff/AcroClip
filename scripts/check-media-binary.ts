@@ -1,6 +1,5 @@
 import { execFileSync } from "node:child_process";
 
-// Unix bundles must not depend on Homebrew or build-machine codec libraries.
 export function checkMediaBinary(source: string): void {
    if (process.platform === "win32") return;
    const description = execFileSync("file", ["-b", source], { encoding: "utf8" });

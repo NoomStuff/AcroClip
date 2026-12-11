@@ -167,8 +167,7 @@ test("verified portable update lifecycle shares state with Settings", async () =
       await expect(chip).toHaveAttribute("aria-label", "Restart to update");
       await expect(chip.locator(".lucide-download")).toBeVisible();
       await chip.click();
-      // The production shutdown callback waits for the native helper to exit
-      // before invoking the installer. CI teardown can exceed the default 5s.
+      // Shutdown waits for the native helper to exit, and CI teardown can exceed the default 5s.
       await expect
          .poll(() => app.evaluate(() => (globalThis as typeof globalThis & { updateFixture: { installs: number } }).updateFixture.installs), { timeout: 20000 })
          .toBe(1);

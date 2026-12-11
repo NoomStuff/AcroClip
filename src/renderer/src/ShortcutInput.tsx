@@ -31,17 +31,13 @@ export function ShortcutInput({
    onChange: (value: string) => void;
    label?: string;
    clash?: boolean;
-   /** Works in every app, so keys that type need a modifier. */
    global?: boolean;
 }) {
    const description = useFieldDescription();
    const [editing, setEditing] = useState(false);
-   // Keys pop in while a shortcut is entered and once it lands, never just because the field appeared.
    const [entered, setEntered] = useState(false);
-   // Modifiers show as they are pressed, so you can see the combination build before it commits.
    const [held, setHeld] = useState<string[]>([]);
-   // Modifiers are tracked from their own key presses too. With AltGr, Windows drops Ctrl and Alt
-   // from the final key's flags, so the preview and the saved binding could disagree without this.
+   // With AltGr, Windows drops Ctrl and Alt from the final key's flags, so track modifiers from their own presses.
    const pressed = useRef(new Set<ShortcutModifier>());
    const track = (event: KeyboardEvent<HTMLElement>, down: boolean) => {
       const modifier = modifierCodes[event.code];
@@ -127,7 +123,6 @@ export function ShortcutInput({
          ) : editing ? (
             <>
                Press a shortcut…
-               {/* Without this, clearing an optional shortcut is undiscoverable. */}
                {value && <span className="shortcut-hint">Backspace clears</span>}
             </>
          ) : keys.length ? (

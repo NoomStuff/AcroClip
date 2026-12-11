@@ -30,7 +30,6 @@ export function AudioMixerRow({
    volume: number;
    captureLevel: boolean;
    visible: boolean;
-   /** Why the track records silence right now, such as its app being closed. */
    issue?: string | undefined;
    onEnable: (enabled: boolean) => void;
    onMute: () => void;

@@ -11,8 +11,7 @@
 #include <string>
 #include <vector>
 
-// Global shortcuts through the desktop portal. Chromium's own portal client refuses GNOME and
-// can't say what the desktop answered, so a shortcut nobody allowed looked registered.
+// Chromium's portal client refuses GNOME and hides the desktop answer, so a denied shortcut looked registered.
 namespace {
 using json = nlohmann::json;
 constexpr const char *desktop = "org.freedesktop.portal.Desktop";
@@ -43,8 +42,7 @@ public:
       g_clear_error(&error);
       return 3;
     }
-    // The portal learns which app this is from the connection's first call. Older portals have no
-    // registry and read the app from its systemd scope instead, so a failure here is fine.
+    // The portal reads the app identity from the first call. Older portals lack the registry, so failure here is fine.
     if (GVariant *reply = g_dbus_connection_call_sync(connection, desktop, desktopPath, "org.freedesktop.host.portal.Registry", "Register",
                                                       g_variant_new("(sa{sv})", "dev.acroclip.app", nullptr), nullptr, G_DBUS_CALL_FLAGS_NONE, -1, nullptr, &error))
       g_variant_unref(reply);
@@ -93,10 +91,8 @@ private:
   GDBusConnection *connection = nullptr;
   GDataInputStream *lines = nullptr;
   std::string session;
-  /** The app's ID for each one sent to the desktop. */
   std::map<std::string, std::string> requestedIds;
   unsigned sequence = 0;
-  /** Only the newest bind's answers count. */
   unsigned generation = 0;
 
   void unavailable(const std::string &reason) { emit({{"event", "unavailable"}, {"reason", reason}}); }
@@ -125,7 +121,6 @@ private:
         this);
   }
 
-  /** The shortcuts this keyboard layout has a key for, in its own names. The rest are reported. */
   std::vector<Shortcut> reachable(std::vector<Shortcut> shortcuts) {
     std::vector<Shortcut> usable;
     json missing = json::array();
@@ -167,7 +162,6 @@ private:
 
   std::string token() { return "acroclip" + std::to_string(getpid()) + "_" + std::to_string(++sequence); }
 
-  /** Calls a portal method and hands over the Response of the request it starts. */
   void request(const char *method, const std::string &handleToken, GVariant *parameters, std::function<void(unsigned, GVariant *)> answered,
                std::function<void(const std::string &)> failed) {
     auto *pending = new Pending{this, generation, 0, std::move(answered), std::move(failed)};
@@ -292,6 +286,6 @@ private:
     if (session == handle) emit({{"event", "activated"}, {"id", requestedId(id)}});
   }
 };
-} // namespace
+}
 
 int runShortcuts() { return Portal().run(); }

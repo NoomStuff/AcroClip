@@ -10,8 +10,7 @@
 #include <iostream>
 #include <stdexcept>
 
-// This does not create capture sources, open devices, request permissions or
-// enable the production Mac recorder. CI proves linking and module loading.
+// Only checks linking and module loading, so it never requests permissions or opens devices.
 int main(int argc, char **argv) {
   @autoreleasepool {
     bool started = false;
