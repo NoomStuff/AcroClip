@@ -10,7 +10,7 @@ import { PortalShortcuts } from "./portal-shortcuts";
 import { mkdir, realpath, rm, stat, statfs, writeFile } from "node:fs/promises";
 import { arch, availableParallelism, cpus, freemem, homedir, release, totalmem, version as kernelVersion } from "node:os";
 import { createHash, randomUUID } from "node:crypto";
-import { basename, dirname, extname, isAbsolute, join, resolve } from "node:path";
+import { basename, delimiter, dirname, extname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import type {
@@ -27,6 +27,7 @@ import type {
    RecorderState,
    RecordingCapabilities,
    SavingClip,
+   SourceKind,
 } from "../shared/types";
 import { recordingArtwork, type RecordingArtwork } from "./recording-artwork";
 import { DISCORD_CLIENT_ID, DiscordPresence, PresenceSession, discordGameIcon, discordIpcPaths, presenceActivity, type PresenceGame } from "./discord-presence";
@@ -102,6 +103,9 @@ import { ActivityTracker } from "./activity";
 import { libraryWorkers, shareableThreads } from "./library-work";
 import { desktopGame, DesktopGameWatch, presenceDesktopGame } from "./desktop-game";
 import { copyFileToClipboard } from "./clipboard-file";
+import { installDate } from "./install-date";
+import { guardRealCopy } from "./real-copy-guard";
+import { defaultTagColor } from "../shared/palette";
 
 protocol.registerSchemesAsPrivileged([
    { scheme: "acroclip-media", privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } },
@@ -112,6 +116,13 @@ const portalDesktop = process.platform === "linux" && !!process.env["WAYLAND_DIS
 const here = dirname(fileURLToPath(import.meta.url));
 const testProfile = process.env["ACROCLIP_PROFILE"];
 if (testProfile) app.setPath("userData", resolve(testProfile));
+const realCopy = process.env["ACROCLIP_REAL_COPY"];
+if (realCopy) guardRealCopy(realCopy, (process.env["ACROCLIP_REAL_COPY_ORIGINALS"] ?? "").split(delimiter).filter(Boolean), shell);
+// A real copy's profile folder is new, so a copy without a recorded install date takes it from the profile it copied.
+const installedAt = installDate(
+   app.getPath("userData"),
+   (realCopy && process.env["ACROCLIP_REAL_COPY_ORIGINALS"]?.split(delimiter)[0]) || app.getPath("userData")
+);
 const sharedDesktop = process.env["ACROCLIP_TEST"] === "1" && process.env["ACROCLIP_SHARED_DESKTOP"] === "1";
 app.setName("AcroClip");
 const appStartedAt = Date.now();
@@ -198,6 +209,11 @@ const collections = new CollectionService({
    thumbnailConcurrency: () => libraryWork(),
    shareableThreads: () => shareableThreads({ background: activity.background, processors: availableParallelism() }),
    backgroundStrips: true,
+   // Until the monitors are listed there's no guess, so a scan at startup doesn't store one without its screen.
+   assumeCapture: () => {
+      const screen = currentScreen();
+      return screen ? { mode: preferences.sourceKind === "auto" ? "auto" : "screen", screen } : undefined;
+   },
    onChange: () => emitState(),
    onJob: (job) => {
       if (job.state === "failed") notice(job.message, true, "info", collections.automaticJob(job.id) ? "background" : "action");
@@ -348,13 +364,61 @@ async function writeLogArchive(destination: string) {
    ];
    await writeFile(destination, createZip(entries));
 }
-let captureSession: { startedAt: number; sourceKind?: "screen" | "app"; application?: string; source?: string } | null = null;
+let captureSession: {
+   startedAt: number;
+   sourceKind?: "screen" | "app";
+   mode?: SourceKind;
+   application?: string;
+   source?: string;
+   screen?: string;
+} | null = null;
+let sessionSaves = 0;
+// The screen a captured window sat on when last asked. Windows move rarely, so this is asked once a minute.
+let windowScreen: { sourceId: string; screen: string | undefined; at: number } | null = null;
+let locatingWindow = false;
+function screenAt(monitor: GameCandidate["monitor"]): string | undefined {
+   const screens = captureSources.cached.filter((source) => source.kind === "screen");
+   if (screens.length === 1) return screens[0]!.name;
+   if (!monitor) return undefined;
+   const x = (monitor.left + monitor.right) / 2,
+      y = (monitor.top + monitor.bottom) / 2;
+   return screens.find(({ bounds }) => bounds && x >= bounds.x && x < bounds.x + bounds.width && y >= bounds.y && y < bounds.y + bounds.height)?.name;
+}
+function footageScreen(footage: ReturnType<typeof bufferedCaptureSource>): string | undefined {
+   if (footage.kind === "screen") return captureSources.cached.find((source) => source.id === footage.id)?.name;
+   if (footage.kind !== "app" || !footage.id) return undefined;
+   const known = windowScreen?.sourceId === footage.id ? windowScreen : null;
+   if ((!known || Date.now() - known.at > 60_000) && !locatingWindow) {
+      locatingWindow = true;
+      const sourceId = footage.id;
+      void recorder
+         .capturableApplications()
+         .then((windows) => {
+            const window = windows.find((candidate) => candidate.id === sourceId);
+            windowScreen = { sourceId, screen: window ? screenAt(window.monitor) : undefined, at: Date.now() };
+         })
+         .catch(() => undefined)
+         .finally(() => (locatingWindow = false));
+   }
+   return known?.screen;
+}
+function currentScreen(): string | undefined {
+   const screens = captureSources.cached.filter((source) => source.kind === "screen");
+   const selected = preferences.sourceKind === "screen" ? screens.find((source) => source.id === preferences.sourceId) : undefined;
+   return (selected ?? screens.find((source) => source.displayId === String(screen.getPrimaryDisplay().id)))?.name;
+}
 function trackCaptureSession(current: RecorderState) {
    if (current.state === "recording") {
-      captureSession ??= { startedAt: current.startedAt ?? Date.now() };
+      if (!captureSession) {
+         captureSession = { startedAt: current.startedAt ?? Date.now() };
+         sessionSaves = 0;
+      }
       const footage = bufferedCaptureSource(current);
       if (footage.kind === "screen" || footage.kind === "app") captureSession.sourceKind = footage.kind;
+      captureSession.mode = preferences.sourceKind;
       if (footage.name) captureSession.source = footage.name;
+      const screen = footageScreen(footage);
+      if (screen) captureSession.screen = screen;
       if (lastRecordingArtwork?.application.id) captureSession.application = lastRecordingArtwork.application.id;
    } else if (captureSession && current.state !== "waiting" && current.state !== "starting") endCaptureSession(current.state === "error" ? "error" : "stopped");
 }
@@ -614,7 +678,7 @@ const recorder = new Recorder({
                ...(into ? { into } : {}),
                ...(capture.application?.id ? { application: capture.application.id } : {}),
                ...(clip.source ? { source: clip.source } : {}),
-               ...(request ? { trigger: request[1].trigger } : {}),
+               ...(request ? { trigger: request[1].trigger, ...request[1].capture } : {}),
                bufferSeconds: preferences.clipSeconds,
             },
             landedAt
@@ -852,7 +916,10 @@ function updatePresence() {
    const named: PresenceGame | undefined = name ? { name, ...(art ? { icon: discordGameIcon(art.id, art.icon) } : {}) } : undefined;
    presence.set(presenceActivity({ level: preferences.discordPresence, ...presenceSession.update(recorder.status.state, named, Date.now()) }));
 }
-const savesRequested = new Map<string, { requestedAt: number; session: string; trigger: SaveTrigger; seconds: number }>();
+const savesRequested = new Map<
+   string,
+   { requestedAt: number; session: string; trigger: SaveTrigger; seconds: number; capture: { mode?: SourceKind; screen?: string; sessionClip?: number } }
+>();
 const saveChain = new SaveChain(async (olderId, newerId) => {
    const sharesCancelled = await collections.cancelAutomaticShareables(olderId);
    const outcome = await collections.mergeRecordings(olderId, newerId, (path) => shell.trashItem(path));
@@ -1069,6 +1136,7 @@ function rememberSourceApplication(available: CaptureSource[]): void {
 }
 async function startRecording(options: { quiet?: boolean; restart?: boolean } = {}) {
    if (sharedDesktop) throw new Error("Capture is off in this test run, because it would record the screen of the person at the computer.");
+   if (realCopy) throw new Error("Capture is off on a copy of your data, so clips can't land in the real collection.");
    if (!preferences.setupComplete) throw new Error("Finish setup before capturing.");
    if (closingRequested) throw new Error("AcroClip is preparing to exit. Keep the app open to capture.");
    if (captureActive()) throw new Error("Capture is already running.");
@@ -1220,14 +1288,18 @@ async function saveClip(trigger: SaveTrigger, requested?: number) {
       const status = recorder.status;
       const session = status.startedAt ? `${status.startedAt}:${status.bufferedSourceId || status.sourceId || ""}` : "";
       for (const path of savesRequested.keys()) if (!recorder.pendingSavePaths.some((pending) => samePath(pending, path))) savesRequested.delete(path);
-      savesRequested.set(destination, { requestedAt, session, trigger, seconds });
+      // Numbered as requested, so a save that fails still uses up its number and the next stays honest about order.
+      const sessionClip = captureSession ? ++sessionSaves : undefined;
+      const screen = footageScreen(footage);
+      const capture = { mode: preferences.sourceKind, ...(screen ? { screen } : {}), ...(sessionClip ? { sessionClip } : {}) };
+      savesRequested.set(destination, { requestedAt, session, trigger, seconds, capture });
       // Saves wait for file changes, since each second of waiting is lost from the clip's start.
       const waited = Date.now() - requestedAt;
       log(
          `save: requested by ${trigger}, ${seconds} s, ${status.availableSeconds.toFixed(1)} s available from ${footage.kind ?? "unknown"}${waited > 500 ? `, ${waited} ms after the shortcut` : ""}`
       );
       try {
-         await recorder.save(destination, requestedAt, application, seconds);
+         await recorder.save(destination, requestedAt, application, seconds, { mode: capture.mode, ...(screen ? { screen } : {}), trigger });
       } catch (error) {
          savesRequested.delete(destination);
          throw error;
@@ -1569,14 +1641,16 @@ interface GlobalKeys {
    unregister: (accelerator: string) => void;
    unregisterAll: () => void;
 }
-const globalKeys: GlobalKeys = hyprlandShortcuts ??
-   portalShortcuts ?? {
-      register: (accelerator, callback) =>
-         (process.platform !== "linux" || x11Reachable(accelerator, () => functionKeyNames(helperPath("acroclip-notifier")))) &&
-         globalShortcut.register(accelerator, callback),
-      unregister: (accelerator) => globalShortcut.unregister(accelerator),
-      unregisterAll: () => globalShortcut.unregisterAll(),
-   };
+const globalKeys: GlobalKeys = realCopy
+   ? { register: () => true, unregister: () => undefined, unregisterAll: () => undefined }
+   : (hyprlandShortcuts ??
+     portalShortcuts ?? {
+        register: (accelerator, callback) =>
+           (process.platform !== "linux" || x11Reachable(accelerator, () => functionKeyNames(helperPath("acroclip-notifier")))) &&
+           globalShortcut.register(accelerator, callback),
+        unregister: (accelerator) => globalShortcut.unregister(accelerator),
+        unregisterAll: () => globalShortcut.unregisterAll(),
+     });
 // Hyprland keeps runtime binds after AcroClip ends, for example on a signal from the session.
 app.on("will-quit", () => {
    hyprlandShortcuts?.close();
@@ -2002,13 +2076,13 @@ function registerIPC() {
          case "create": {
             const clipId = request.clipId === undefined ? undefined : idSchema.parse(request.clipId);
             const before = clipId === undefined ? undefined : tagsOf(clipId);
-            await collections.createCategory(request.name ?? "New tag", request.color ?? "#b197fc", request.icon ?? "tag", clipId);
+            await collections.createCategory(request.name ?? "New tag", request.color ?? defaultTagColor, request.icon ?? "tag", clipId);
             action("tag-create");
             if (clipId !== undefined && before) recordTags(clipId, before);
             return;
          }
          case "update":
-            return collections.updateCategory(idSchema.parse(request.id), request.name ?? "", request.color ?? "#b197fc", request.icon ?? "tag");
+            return collections.updateCategory(idSchema.parse(request.id), request.name ?? "", request.color ?? defaultTagColor, request.icon ?? "tag");
          case "delete":
             await collections.deleteCategory(idSchema.parse(request.id));
             action("tag-delete");
@@ -2075,7 +2149,13 @@ function registerIPC() {
    handle("stats-summary", async (from) => {
       const since = z.number().int().min(0).optional().parse(from);
       const events = collections.root ? await stats.read(collections.root) : [];
-      return summarizeStats(events, collections.clips, since === undefined ? {} : { from: since });
+      // Older logs don't say which monitor or capture mode a save used; the setup in use now is the guess.
+      const current = currentScreen();
+      return summarizeStats(events, collections.clips, {
+         ...(since === undefined ? {} : { from: since }),
+         installedAt: await installedAt,
+         assume: { auto: preferences.sourceKind === "auto", ...(current ? { screen: current } : {}) },
+      });
    });
    handle("diagnostics-error", (value) => {
       const report = rendererErrorSchema.parse(value);

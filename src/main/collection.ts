@@ -1,4 +1,5 @@
 import { constants, existsSync } from "node:fs";
+import { defaultTagColor } from "../shared/palette";
 import { spawn } from "node:child_process";
 import type { BigIntStats } from "node:fs";
 import { copyFile, link, lstat, mkdir, open, readFile, readdir, realpath, rename, rm, stat, statfs, writeFile } from "node:fs/promises";
@@ -7,7 +8,8 @@ import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } 
 import { pathToFileURL } from "node:url";
 import { z } from "zod";
 import { storeApplicationArtwork, readApplicationArtwork } from "./application-icons";
-import type { ApplicationArtwork } from "../shared/types";
+import type { ApplicationArtwork, CaptureDetails } from "../shared/types";
+import { saveTriggers } from "../shared/stats";
 import type { Category, Clip, FolderContents, Job, Shareable } from "../shared/types";
 import { collectionFolder, folderContents, folderName } from "./collection-folders";
 import { normalizeApplicationLabel } from "./application-identity";
@@ -73,6 +75,11 @@ const clipSchema = fileSchema.extend({
    editedAt: z.number().optional(),
    sharedAt: z.number().optional(),
    mergedFrom: z.number().int().min(2).optional(),
+   // A copy of the capture details in the file's tag, which wins whenever the file has them.
+   capture: z
+      .object({ mode: z.enum(["screen", "app", "auto"]), screen: z.string().max(256).optional(), trigger: z.enum(saveTriggers).optional() })
+      .optional()
+      .catch(undefined),
 });
 const metadataSchema = z
    .object({
@@ -133,9 +140,23 @@ function clipRecord(
       tracks: info?.tracks ?? [],
       categories: [...stored.categories],
       ...(stored.mergedFrom ? { mergedFrom: stored.mergedFrom } : {}),
+      ...(stored.capture ? { capture: captureDetails(stored.capture) } : {}),
       watched: stored.viewedAt !== undefined || (viewsTrackedSince !== undefined && stored.createdAt < viewsTrackedSince),
       ...files,
    };
+}
+
+/** Capture details without empty fields, as the clip type wants them. */
+function captureDetails({
+   mode,
+   screen,
+   trigger,
+}: {
+   mode: CaptureDetails["mode"];
+   screen?: string | undefined;
+   trigger?: CaptureDetails["trigger"] | undefined;
+}): CaptureDetails {
+   return { mode, ...(screen ? { screen } : {}), ...(trigger ? { trigger } : {}) };
 }
 
 export type MergeOutcome = { merged: true; duration: number; size: number; previousKept: boolean } | { merged: false; reason: string };
@@ -181,6 +202,8 @@ export interface CollectionOptions {
    thumbnailConcurrency?: () => number;
    shareableThreads?: () => number;
    backgroundStrips?: boolean;
+   /** The capture setup now, stored once as a guess on AcroClip's own clips that predate capture details. */
+   assumeCapture?: () => CaptureDetails | undefined;
 }
 export class CollectionService {
    root = "";
@@ -1185,6 +1208,13 @@ export class CollectionService {
                stored.preview = { stamp: fileStamp(fileStat), size: Number(fileStat.size), info };
                const recordingSource = this.registeringSources.get(normal(actual));
                if (recordingSource !== undefined) stored.source = recordingSource;
+               // The tag is the record of how a clip was captured, so it wins. AcroClip's own older clips,
+               // known by a tag or a source it set, get a one-time guess. A video from elsewhere gets none.
+               if (tag?.mode) stored.capture = captureDetails({ ...tag, mode: tag.mode });
+               else if (!stored.capture && (tag || stored.source !== "Unknown")) {
+                  const guess = this.options.assumeCapture?.();
+                  if (guess) stored.capture = guess;
+               }
                result.push(
                   clipRecord(
                      stored,
@@ -1513,7 +1543,7 @@ export class CollectionService {
       await this.thumbnailNow(clip.id);
       return this.visible(clip.id);
    }
-   async createCategory(name: string, color = "#b197fc", icon = "tag", clipId?: string): Promise<string> {
+   async createCategory(name: string, color = defaultTagColor, icon = "tag", clipId?: string): Promise<string> {
       if (!this.metadataWritable) throw new Error("Changing tags is locked while collection info is damaged.");
       const cleaned = name.trim();
       if (!cleaned || cleaned.length > 80) throw new Error("Choose a tag name between 1 and 80 characters.");

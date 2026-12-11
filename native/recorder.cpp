@@ -333,7 +333,7 @@ json captureCandidates() {
              {"pixelSize", [&] { RECT area{}; GetClientRect(window, &area); return json{{"width", area.right - area.left}, {"height", area.bottom - area.top}}; }()},
              {"foreground", window == GetForegroundWindow()},
              {"fullscreen", fullscreen},
-             {"monitor", fullscreen ? json{{"left", monitor.rcMonitor.left}, {"top", monitor.rcMonitor.top}, {"right", monitor.rcMonitor.right}, {"bottom", monitor.rcMonitor.bottom}} : json(nullptr)}});
+             {"monitor", monitor.cbSize && monitor.rcMonitor.right > monitor.rcMonitor.left ? json{{"left", monitor.rcMonitor.left}, {"top", monitor.rcMonitor.top}, {"right", monitor.rcMonitor.right}, {"bottom", monitor.rcMonitor.bottom}} : json(nullptr)}});
         return TRUE;
       },
       reinterpret_cast<LPARAM>(&windows));

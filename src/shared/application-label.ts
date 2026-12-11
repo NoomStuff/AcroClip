@@ -20,10 +20,28 @@ export function normalizeApplicationLabel(name: string): string {
    return Object.hasOwn(known, key) ? known[key]! : trimmed;
 }
 
-const placeholders = new Set(["", "unknown", "desktop", "game", "application", "auto", "shared window", "built-in screen", "source audio"]);
+const placeholders = new Set([
+   "",
+   "unknown",
+   "desktop",
+   "screen",
+   "entire screen",
+   "no game",
+   "other",
+   "game",
+   "application",
+   "auto",
+   "shared window",
+   "built-in screen",
+   "source audio",
+]);
 
 // Screen captures and unidentified files carry stand-in names that must not read as an app.
 export function capturedApplicationName(source: string | undefined): string | undefined {
    const label = normalizeApplicationLabel(source ?? "");
    return placeholders.has(label.toLowerCase()) ? undefined : label;
+}
+
+export function isGameLabel(name: string): boolean {
+   return capturedApplicationName(name) !== undefined;
 }

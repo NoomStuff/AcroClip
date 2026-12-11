@@ -1,12 +1,42 @@
 import { spawn } from "node:child_process";
-import { resolve } from "node:path";
+import { existsSync } from "node:fs";
+import { rm } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { demoScenarios, isDemoScenario, seedDemo } from "./demo-data";
+import { prepareRealCopy, realCopyBudget } from "./real-copy";
 import { windowsDevExecutable } from "./windows-dev-identity";
+
+// --demo runs on a profile and collection of its own in .cache/demo/<scenario>, filled with clips and
+// history. Name a scenario to pick one; --fresh rebuilds it. --real-copy[=GB|all] runs on a refreshed
+// copy of your real profile and collection instead, as scripts/real-copy.ts describes.
+const demo = process.argv.includes("--demo");
+const named = process.argv.find((arg) => !arg.startsWith("-") && isDemoScenario(arg));
+const unknown = process.argv.slice(2).find((arg) => !arg.startsWith("-"));
+if (demo && unknown && !named) throw new Error(`No demo called "${unknown}". Try one of: ${Object.keys(demoScenarios).join(", ")}.`);
+const scenario = isDemoScenario(named) ? named : "year";
+const demoHome = resolve(".cache/demo", scenario);
+const demoPaths = { profile: join(demoHome, "profile"), collection: join(demoHome, "collection") };
+if (demo && process.argv.includes("--fresh")) await rm(demoHome, { recursive: true, force: true });
+if (demo && !existsSync(join(demoPaths.collection, ".acroclip", "collection.json"))) {
+   console.log(`Making the ${scenario} demo: ${demoScenarios[scenario].description}...`);
+   await seedDemo(demoPaths, scenario);
+}
+
+const realBudget = realCopyBudget(process.argv);
+if (demo && realBudget !== null) throw new Error("Pick --demo or --real-copy, not both.");
+const realCopy = realBudget === null ? null : await prepareRealCopy(realBudget);
 
 const executable = await windowsDevExecutable(process.cwd());
 const child = spawn(process.execPath, [resolve("node_modules/electron-vite/bin/electron-vite.js"), "dev"], {
    stdio: "inherit",
    windowsHide: true,
-   env: { ...process.env, ...(executable ? { ELECTRON_EXEC_PATH: executable } : {}) },
+   env: {
+      ...process.env,
+      ...(executable ? { ELECTRON_EXEC_PATH: executable } : {}),
+      // Test mode keeps the demo from recording on its own, updating, or showing up on Discord.
+      ...(demo ? { ACROCLIP_PROFILE: demoPaths.profile, ACROCLIP_TEST: "1" } : {}),
+      ...realCopy?.env,
+   },
 });
 child.on("error", (error) => {
    console.error(error);

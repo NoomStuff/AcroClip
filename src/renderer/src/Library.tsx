@@ -118,6 +118,11 @@ export interface JustWatched {
    position: number;
 }
 
+export interface LibraryTarget {
+   filter: string;
+   request: number;
+}
+
 export function Library({
    state,
    visible = true,
@@ -128,6 +133,7 @@ export function Library({
    justWatched,
    openSettings,
    openGames,
+   target = null,
 }: {
    state: Pick<AppState, "clips" | "folders" | "applicationIcons" | "categories" | "collectionStatus" | "jobs" | "preferences" | "platform" | "savingClips">;
    visible?: boolean;
@@ -138,6 +144,8 @@ export function Library({
    justWatched: JustWatched | null;
    openSettings: () => void;
    openGames: () => void;
+   /** A filter another page asked to show, such as a game picked on the stats page. */
+   target?: LibraryTarget | null;
 }) {
    const layout = useRef<HTMLDivElement>(null);
    const searchInput = useRef<HTMLInputElement>(null);
@@ -260,6 +268,11 @@ export function Library({
    }, [state.jobs]);
    const [filter, setFilter] = useState(() => initialLocation("library", "all"));
    useEffect(() => reportLocation("library", filter), [filter]);
+   useEffect(() => {
+      if (!target) return;
+      setFilter(target.filter);
+      setQuery("");
+   }, [target]);
    useEffect(() => {
       const restore = (event: Event) => setFilter((event as CustomEvent<NavigationLocation>).detail.library);
       window.addEventListener("acroclip-restore-location", restore);

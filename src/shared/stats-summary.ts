@@ -1,4 +1,4 @@
-import { capturedApplicationName } from "./application-label";
+import { capturedApplicationName, isGameLabel, normalizeApplicationLabel } from "./application-label";
 import { saveTriggers, statsActions, watchedBuckets } from "./stats";
 import type { SaveTrigger, StatsAction } from "./stats";
 import type { StatsEvent } from "./stats-log";
@@ -9,11 +9,15 @@ interface DayStats {
    captureSeconds: number;
    appSeconds: number;
    moments: number;
+   /** New clips only, without extensions, so it matches what the library gained. */
+   clips: number;
    savedSeconds: number;
    views: number;
    watchSeconds: number;
    shareables: number;
    copies: number;
+   /** New clips per game name. */
+   games: Record<string, number>;
 }
 
 interface ApplicationStats {
@@ -24,6 +28,8 @@ interface ApplicationStats {
    captureSeconds: number;
    views: number;
    watchSeconds: number;
+   /** A monitor captured as a whole, named by the screen when the log knows it. */
+   screen?: true;
 }
 
 interface ClipStats {
@@ -35,12 +41,20 @@ interface ClipStats {
    completions: number;
    copies: number;
    replayPeak: number | null;
+   /** How often playback passed each stretch of the clip, start to end. */
+   heat: number[];
 }
+
+export type ClipFate = "deleted" | "shared" | "edited" | "watched" | "untouched";
 
 export interface StatsSummary {
    generatedAt: number;
    range: { from: number | null; to: number };
    since: number | null;
+   /** The first recorded event at all, so a range can tell how much of it was tracked. */
+   historyStart: number | null;
+   /** When AcroClip was installed, or the first event if that is earlier. */
+   installedAt: number | null;
    app: {
       launches: number;
       uncleanExits: number;
@@ -97,9 +111,23 @@ export interface StatsSummary {
    activeDays: number;
    averages: { momentsPerActiveDay: number | null; captureSecondsPerActiveDay: number | null };
    streaks: { current: number; longest: number };
+   records: {
+      /** The local day with the most saves. */
+      bestDay: { date: string; moments: number } | null;
+      /** The shortest time between two saves. */
+      quickestFollowUpSeconds: number | null;
+      /** The longest run of days without a save, between two days with one. */
+      longestBreakDays: number | null;
+   };
    hours: { moments: number[]; captureSeconds: number[] };
    weekdays: { moments: number[]; captureSeconds: number[] };
+   /** Saves by weekday (Sunday first) and then by local hour. */
+   week: number[][];
    applications: ApplicationStats[];
+   /** Monitors captured as a whole, apart from the games. */
+   screens: ApplicationStats[];
+   /** What became of the clips saved in the range. Each counts once, by the furthest it got: deleted, then shared, then watched. */
+   fates: Record<ClipFate, number>;
    library: {
       clips: number;
       bytes: number;
@@ -122,6 +150,32 @@ export interface SummaryOptions {
    now?: number;
    from?: number;
    topClips?: number;
+   /** What the capture setup is now, which stands in for what older events didn't record. */
+   assume?: CaptureAssumption;
+   /** When AcroClip was installed, as the profile records it. */
+   installedAt?: number;
+}
+
+export interface CaptureAssumption {
+   /** The monitor selected now, or the primary one. */
+   screen?: string;
+   /** Auto capture is selected now. */
+   auto: boolean;
+}
+
+/**
+ * Fills in the capture mode and monitor that captures and saves logged before they were recorded. A save
+ * whose clip is still around takes them from the clip. Otherwise it's a naive guess from the setup in use
+ * now: auto if that's selected, else screen, the most common choice. A save can't tell for itself: a
+ * desktop clip credited to a game logs the game's name like an app capture.
+ * Only AcroClip's own events are filled, so clips from elsewhere never get a monitor or mode.
+ */
+function assumeCapture(event: StatsEvent, assume: CaptureAssumption | undefined, clips: Map<string, Clip>): StatsEvent {
+   if (event.type !== "save" && event.type !== "capture") return event;
+   const known = event.type === "save" ? clips.get(event.clipId)?.capture : undefined;
+   const screen = event.screen ?? known?.screen ?? assume?.screen;
+   const mode = event.mode ?? known?.mode ?? (assume ? (assume.auto ? "auto" : "screen") : undefined);
+   return { ...event, ...(mode ? { mode } : {}), ...(screen ? { screen } : {}) };
 }
 
 const pad = (value: number) => String(value).padStart(2, "0");
@@ -155,35 +209,88 @@ const round = (value: number, digits = 1) => Math.round(value * 10 ** digits) / 
 const zeros = (length: number) => Array<number>(length).fill(0);
 const countBy = <K extends string>(keys: readonly K[]) => Object.fromEntries(keys.map((key) => [key, 0])) as Record<K, number>;
 
+/**
+ * AcroClip has keyed games by full executable path, then by folder and executable, then by catalog game. The library moves
+ * clips to the newest id, but the history keeps the id each event had, so older ids map to the one the library uses now:
+ * through a saved clip that still exists, or else through the game's name.
+ */
+function currentApplications(events: StatsEvent[], clips: Clip[], clipById: Map<string, Clip>) {
+   const byId = new Map<string, { id: string; name: string }>();
+   const byName = new Map<string, { id: string; name: string }>();
+   for (const clip of clips) {
+      const name = capturedApplicationName(clip.source);
+      if (!clip.applicationId || !name) continue;
+      const entry = { id: clip.applicationId, name };
+      byId.set(clip.applicationId, entry);
+      byName.set(name.toLowerCase(), entry);
+   }
+   for (const event of events) {
+      if (event.type !== "save" || !event.application || byId.has(event.application)) continue;
+      const clip = clipById.get(event.clipId);
+      const entry = clip?.applicationId ? byId.get(clip.applicationId) : undefined;
+      if (entry) byId.set(event.application, entry);
+   }
+   return {
+      resolve: (id: string | undefined, source: string | undefined) => {
+         if (id && byId.has(id)) return byId.get(id);
+         const name = capturedApplicationName(source);
+         return id && name ? byName.get(name.toLowerCase()) : undefined;
+      },
+   };
+}
+
 export function summarizeStats(events: StatsEvent[], clips: Clip[], options: SummaryOptions = {}): StatsSummary {
    const now = options.now ?? Date.now();
    const from = options.from;
-   const inRange = events.filter((event) => (from === undefined || event.at >= from) && event.at <= now).sort((a, b) => a.at - b.at);
    const clipById = new Map(clips.map((clip) => [clip.id, clip]));
+   const inRange = events
+      .filter((event) => (from === undefined || event.at >= from) && event.at <= now)
+      .map((event) => assumeCapture(event, options.assume, clipById))
+      .sort((a, b) => a.at - b.at);
    const days = new Map<string, DayStats>();
    const day = (at: number) => {
       const key = dayKey(at);
       let entry = days.get(key);
       if (!entry) {
-         entry = { date: key, captureSeconds: 0, appSeconds: 0, moments: 0, savedSeconds: 0, views: 0, watchSeconds: 0, shareables: 0, copies: 0 };
+         entry = {
+            date: key,
+            captureSeconds: 0,
+            appSeconds: 0,
+            moments: 0,
+            clips: 0,
+            savedSeconds: 0,
+            views: 0,
+            watchSeconds: 0,
+            shareables: 0,
+            copies: 0,
+            games: {},
+         };
          days.set(key, entry);
       }
       return entry;
    };
    const applications = new Map<string, ApplicationStats>();
-   const application = (id: string | undefined, source: string | undefined) => {
-      const name = capturedApplicationName(source);
-      const key = id || (name ? `source:${source}` : "other");
+   const current = currentApplications(events, clips, clipById);
+   const application = (eventId: string | undefined, source: string | undefined, screen?: string) => {
+      const desktop = !eventId && normalizeApplicationLabel(source ?? "") === "Desktop";
+      const known = current.resolve(eventId, source);
+      const id = known?.id ?? eventId;
+      const name = known?.name ?? capturedApplicationName(source);
+      const key = desktop ? `screen:${screen ?? ""}` : id || (name ? `source:${source}` : "other");
       let entry = applications.get(key);
       if (!entry) {
          entry = { key, name: name || id || "Other", moments: 0, savedSeconds: 0, captureSeconds: 0, views: 0, watchSeconds: 0 };
+         if (desktop) {
+            entry.name = screen || "Desktop";
+            entry.screen = true;
+         }
          applications.set(key, entry);
       }
-      if (name) entry.name = name;
+      if (name && !desktop) entry.name = name;
       return entry;
    };
    const clipApplication = new Map<string, ApplicationStats>();
-   const clipStats = new Map<string, ClipStats & { heat: number[] }>();
+   const clipStats = new Map<string, ClipStats>();
    const clipEntry = (clipId: string) => {
       let entry = clipStats.get(clipId);
       if (!entry) {
@@ -204,10 +311,14 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
       return entry;
    };
 
+   const historyStart = events.reduce<number | null>((first, event) => (first === null || event.at < first ? event.at : first), null);
+   const installedAt = options.installedAt === undefined ? historyStart : Math.min(options.installedAt, historyStart ?? Infinity);
    const summary: StatsSummary = {
       generatedAt: now,
       range: { from: from ?? null, to: now },
       since: inRange[0]?.at ?? null,
+      historyStart,
+      installedAt,
       app: { launches: 0, uncleanExits: 0, updates: [], windowOpens: 0, windowSeconds: 0, settingsChanges: 0, topSettings: [], setupCompletedAt: null },
       capture: { sessions: 0, seconds: 0, longestSessionSeconds: 0, endedByError: 0, bySourceKind: { screen: 0, app: 0 } },
       saves: {
@@ -236,9 +347,13 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
       activeDays: 0,
       averages: { momentsPerActiveDay: null, captureSecondsPerActiveDay: null },
       streaks: { current: 0, longest: 0 },
+      records: { bestDay: null, quickestFollowUpSeconds: null, longestBreakDays: null },
       hours: { moments: zeros(24), captureSeconds: zeros(24) },
       weekdays: { moments: zeros(7), captureSeconds: zeros(7) },
+      week: Array.from({ length: 7 }, () => zeros(24)),
       applications: [],
+      screens: [],
+      fates: { deleted: 0, shared: 0, edited: 0, watched: 0, untouched: 0 },
       library: librarySummary(clips),
    };
    const latencies: number[] = [];
@@ -247,6 +362,8 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
    const deletedForKeepRate = { watched: 0, unwatched: 0 };
    let bufferSeconds = 0;
    let bufferedSaves = 0;
+   let lastSave: number | undefined;
+   const reached = { saved: new Set<string>(), edited: new Set<string>(), watched: new Set<string>(), shared: new Set<string>(), deleted: new Set<string>() };
    for (const event of inRange) {
       switch (event.type) {
          case "launch":
@@ -271,7 +388,7 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
             summary.capture.longestSessionSeconds = Math.max(summary.capture.longestSessionSeconds, event.seconds);
             if (event.ended === "error") summary.capture.endedByError++;
             if (event.sourceKind) summary.capture.bySourceKind[event.sourceKind] += event.seconds;
-            const owner = event.application || event.source ? application(event.application, event.source) : undefined;
+            const owner = event.application || event.source ? application(event.application, event.source, event.screen) : undefined;
             if (owner) owner.captureSeconds += event.seconds;
             forEachHour(event.startedAt, event.startedAt + event.seconds * 1000, (at, seconds) => {
                day(at).captureSeconds += seconds;
@@ -283,16 +400,27 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
          }
          case "save": {
             summary.saves.moments++;
-            if (event.outcome === "extended") summary.saves.extensions++;
-            else summary.saves.newClips++;
+            if (event.outcome === "extended") {
+               summary.saves.extensions++;
+               if (event.into) reached.edited.add(event.into);
+            } else {
+               summary.saves.newClips++;
+               reached.saved.add(event.clipId);
+            }
             summary.saves.savedSeconds += event.seconds;
+            if (lastSave !== undefined) {
+               const gap = (event.at - lastSave) / 1000;
+               if (summary.records.quickestFollowUpSeconds === null || gap < summary.records.quickestFollowUpSeconds)
+                  summary.records.quickestFollowUpSeconds = round(gap);
+            }
+            lastSave = event.at;
             if (event.latencyMs !== undefined) latencies.push(event.latencyMs);
             if (event.trigger) summary.saves.triggers[event.trigger]++;
             if (event.bufferSeconds) {
                bufferSeconds += Math.min(1, event.seconds / event.bufferSeconds);
                bufferedSaves++;
             }
-            const owner = application(event.application, event.source);
+            const owner = application(event.application, event.source, event.screen);
             owner.moments++;
             owner.savedSeconds += event.seconds;
             clipApplication.set(event.clipId, owner);
@@ -300,14 +428,21 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
             const entry = day(event.at);
             entry.moments++;
             entry.savedSeconds += event.seconds;
+            if (event.outcome !== "extended") {
+               entry.clips++;
+               const game = owner.screen ? "Desktop" : owner.name;
+               entry.games[game] = (entry.games[game] ?? 0) + 1;
+            }
             const date = new Date(event.at);
             summary.hours.moments[date.getHours()]!++;
             summary.weekdays.moments[date.getDay()]!++;
+            summary.week[date.getDay()]![date.getHours()]!++;
             break;
          }
          case "view": {
             summary.watching.views++;
             summary.watching.seconds += event.seconds;
+            reached.watched.add(event.clipId);
             if (event.completed) summary.watching.completions++;
             const entry = clipEntry(event.clipId);
             entry.views++;
@@ -326,6 +461,7 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
          }
          case "shareable":
             summary.sharing.shareables++;
+            reached.shared.add(event.clipId);
             if (event.automatic) summary.sharing.automatic++;
             summary.sharing.bytes += event.bytes;
             summary.sharing.bytesSaved += Math.max(0, event.sourceBytes - event.bytes);
@@ -334,6 +470,7 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
             break;
          case "copy":
             summary.sharing.copies[event.method]++;
+            reached.shared.add(event.clipId);
             summary.sharing.copies[event.file]++;
             clipEntry(event.clipId).copies++;
             day(event.at).copies++;
@@ -342,6 +479,8 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
             summary.cleanup.deleted++;
             if (event.scope === "clip") {
                summary.cleanup.deletedClips++;
+               reached.deleted.add(event.clipId);
+               if (event.watched) reached.watched.add(event.clipId);
                if (!event.watched) summary.cleanup.deletedUnwatched++;
                if (from === undefined || event.clipCreatedAt >= from) deletedForKeepRate[event.watched ? "watched" : "unwatched"]++;
                if (event.clipCreatedAt) deletedAges.push((event.at - event.clipCreatedAt) / 86_400_000);
@@ -349,6 +488,7 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
             break;
          case "action":
             summary.actions[event.action]++;
+            if (event.action === "trim" && event.clipId) reached.edited.add(event.clipId);
             break;
       }
    }
@@ -374,15 +514,28 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
    };
    if (deletedAges.length) summary.cleanup.averageAgeDays = round(deletedAges.reduce((sum, age) => sum + age, 0) / deletedAges.length);
 
+   for (const clipId of reached.saved) {
+      const fate: ClipFate = reached.deleted.has(clipId)
+         ? "deleted"
+         : reached.shared.has(clipId)
+           ? "shared"
+           : reached.edited.has(clipId)
+             ? "edited"
+             : reached.watched.has(clipId) || clipById.get(clipId)?.watched
+               ? "watched"
+               : "untouched";
+      summary.fates[fate]++;
+   }
+
    const clipsSeen = [...clipStats.values()];
    summary.watching.clipsViewed = clipsSeen.filter((entry) => entry.views > 0).length;
    summary.watching.topClips = clipsSeen
       .filter((entry) => entry.views > 0)
       .sort((a, b) => b.views - a.views || b.watchSeconds - a.watchSeconds || a.clipId.localeCompare(b.clipId))
       .slice(0, options.topClips ?? 10)
-      .map(({ heat, ...entry }) => {
-         const peak = Math.max(...heat);
-         const index = heat.indexOf(peak);
+      .map((entry) => {
+         const peak = Math.max(...entry.heat);
+         const index = entry.heat.indexOf(peak);
          const duration = clipById.get(entry.clipId)?.duration;
          return {
             ...entry,
@@ -410,6 +563,11 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
       summary.days.filter((entry) => entry.moments > 0).map((entry) => entry.date),
       now
    );
+   summary.records.bestDay = summary.days.reduce<StatsSummary["records"]["bestDay"]>(
+      (best, entry) => (entry.moments > (best?.moments ?? 0) ? { date: entry.date, moments: entry.moments } : best),
+      null
+   );
+   summary.records.longestBreakDays = longestBreak(summary.days.filter((entry) => entry.moments > 0).map((entry) => entry.date));
    summary.hours.captureSeconds = summary.hours.captureSeconds.map((value) => round(value));
    summary.weekdays.captureSeconds = summary.weekdays.captureSeconds.map((value) => round(value));
    summary.capture.seconds = round(summary.capture.seconds);
@@ -417,7 +575,7 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
    summary.saves.savedSeconds = round(summary.saves.savedSeconds);
    summary.watching.seconds = round(summary.watching.seconds);
    summary.sharing.encodeSeconds = round(summary.sharing.encodeSeconds);
-   summary.applications = [...applications.values()]
+   const ranked = [...applications.values()]
       .map((entry) => ({
          ...entry,
          savedSeconds: round(entry.savedSeconds),
@@ -425,11 +583,13 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
          watchSeconds: round(entry.watchSeconds),
       }))
       .sort((a, b) => b.moments - a.moments || b.captureSeconds - a.captureSeconds || a.name.localeCompare(b.name));
+   summary.applications = ranked.filter((entry) => !entry.screen && isGameLabel(entry.name));
+   summary.screens = ranked.filter((entry) => entry.screen);
    return summary;
 }
 
-function libraryApplication(clip: Clip | undefined, application: (id: string | undefined, source: string | undefined) => ApplicationStats) {
-   return clip ? application(clip.applicationId, clip.source) : undefined;
+function libraryApplication(clip: Clip | undefined, application: (id: string | undefined, source: string | undefined, screen?: string) => ApplicationStats) {
+   return clip ? application(clip.applicationId, clip.source, clip.capture?.screen) : undefined;
 }
 
 function streaks(dates: string[], now: number): StatsSummary["streaks"] {
@@ -450,6 +610,20 @@ function streaks(dates: string[], now: number): StatsSummary["streaks"] {
       offset++;
    }
    return { current, longest };
+}
+
+const dayIndex = (date: string) => {
+   const [year, month, dayOfMonth] = date.split("-").map(Number) as [number, number, number];
+   return Math.round(Date.UTC(year, month - 1, dayOfMonth) / 86_400_000);
+};
+
+function longestBreak(dates: string[]): number | null {
+   let longest: number | null = null;
+   for (let index = 1; index < dates.length; index++) {
+      const gap = dayIndex(dates[index]!) - dayIndex(dates[index - 1]!) - 1;
+      if (gap > 0 && (longest === null || gap > longest)) longest = gap;
+   }
+   return longest;
 }
 
 function librarySummary(clips: Clip[]): StatsSummary["library"] {
@@ -492,6 +666,7 @@ function librarySummary(clips: Clip[]): StatsSummary["library"] {
       longestClipId: longest?.id ?? null,
       largestClipId: largest?.id ?? null,
       applications: [...applications.values()]
+         .filter((entry) => isGameLabel(entry.name))
          .map((entry) => ({ ...entry, seconds: round(entry.seconds) }))
          .sort((a, b) => b.clips - a.clips || a.name.localeCompare(b.name)),
       months: [...months].map(([month, count]) => ({ month, clips: count })).sort((a, b) => a.month.localeCompare(b.month)),

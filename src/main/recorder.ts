@@ -1358,7 +1358,13 @@ export class Recorder {
    get pendingSavePaths(): readonly string[] {
       return [...this.requests.values()];
    }
-   async save(file?: string, requestedAt = Date.now(), application?: ApplicationArtwork, seconds?: number): Promise<void> {
+   async save(
+      file?: string,
+      requestedAt = Date.now(),
+      application?: ApplicationArtwork,
+      seconds?: number,
+      details: Pick<ClipTag, "mode" | "screen" | "trigger"> = {}
+   ): Promise<void> {
       if (this.current.state !== "recording" && this.current.state !== "waiting") throw new Error("Start capturing before saving a clip");
       if (!file) throw new Error("A destination path is required for the clip");
       const requestId = randomUUID();
@@ -1370,6 +1376,7 @@ export class Recorder {
          version: 1,
          savedAt: Math.round(requestedAt),
          ...(application ? { application: { id: application.id, ...(application.name ? { name: application.name } : {}) } } : {}),
+         ...details,
          sourceId,
       } satisfies ClipTag & { sourceId: string };
       const command = {
