@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { link, mkdir, mkdtemp, readFile, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -70,6 +70,26 @@ it("refreshes edits in the copy from the real data and leaves the originals alon
 
 it("refuses a copy inside the originals", async () => {
    await expect(prepareRealCopy(0, join(real().collection, "copy"))).rejects.toThrow("overlaps");
+});
+
+it("refuses to follow a linked folder in the copy to the originals", async () => {
+   const { collection } = real();
+   await prepareRealCopy(0, join(base, "copy"));
+   await rm(join(base, "copy", "collection"), { recursive: true });
+   await symlink(collection, join(base, "copy", "collection"), "junction");
+   await writeFile(join(collection, "stray.mp4"), "the user's own file");
+   await expect(prepareRealCopy(0, join(base, "copy"))).rejects.toThrow("Refusing");
+   expect(await readFile(join(collection, "stray.mp4"), "utf8")).toBe("the user's own file");
+});
+
+it("replaces a hard link to an original with a real copy", async () => {
+   const { collection } = real();
+   const copy = await prepareRealCopy(Infinity, join(base, "copy"));
+   await rm(join(copy.collection, "old.mp4"));
+   await link(join(collection, "old.mp4"), join(copy.collection, "old.mp4"));
+   await prepareRealCopy(Infinity, join(base, "copy"));
+   await writeFile(join(copy.collection, "old.mp4"), "edited in the copy");
+   expect(await readFile(join(collection, "old.mp4"), "utf8")).toBe("o".repeat(600));
 });
 
 it("keeps a placeholder's edges and MP4 index, so it identifies as the real clip", async () => {

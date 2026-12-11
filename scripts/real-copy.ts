@@ -1,8 +1,8 @@
 import { constants, existsSync, type Dirent } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { copyFile, mkdir, open, readdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, open, readdir, readFile, realpath, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { delimiter, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, delimiter, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { z } from "zod";
 
 export const realCopyHelp = `--real-copy[=GB|all]  Run on a copy of your real AcroClip data in .cache/real-copy: the profile,
@@ -96,6 +96,18 @@ async function indexRanges(path: string, size: number): Promise<Array<[number, n
    }
 }
 
+/** Throws unless `path` stays in the copy once links and junctions along it are followed, so a linked folder can't lead to an original. */
+async function assertInCopy(copyRoot: string, path: string): Promise<void> {
+   let existing = path;
+   const rest: string[] = [];
+   while (!existsSync(existing) && dirname(existing) !== existing) {
+      rest.unshift(basename(existing));
+      existing = dirname(existing);
+   }
+   const resolved = join(await realpath(existing), ...rest);
+   if (!inside(await realpath(copyRoot), resolved)) throw new Error(`Refusing to write ${path}: it leads to ${resolved}, outside ${copyRoot}.`);
+}
+
 /**
  * A placeholder with the clip's size, its first and last bytes and its MP4 index, and nothing between. The library
  * identifies a clip by exactly those bytes, so the placeholder keeps its thumbnail, tags and stats; it just won't play.
@@ -129,9 +141,10 @@ async function mirror(copyRoot: string, target: string, wanted: Map<string, Want
    const result = { copied: 0, stubbed: 0, unchanged: 0, removed: 0, skipped: [] as string[] };
    for (const [rel, source] of wanted) {
       const destination = join(target, rel);
-      if (!inside(copyRoot, destination)) throw new Error(`Refusing to write ${destination} outside ${copyRoot}.`);
+      await assertInCopy(copyRoot, destination);
       const current = await stat(destination).catch(() => null);
-      if (current && current.size === source.size && Math.abs(current.mtimeMs - source.mtimeMs) < 2 && stubs.has(rel) === !!source.stub) {
+      // A hard link would share its bytes with another file, maybe an original, so it gets replaced by a real copy.
+      if (current && current.nlink <= 1 && current.size === source.size && Math.abs(current.mtimeMs - source.mtimeMs) < 2 && stubs.has(rel) === !!source.stub) {
          result.unchanged++;
          continue;
       }
@@ -154,6 +167,7 @@ async function mirror(copyRoot: string, target: string, wanted: Map<string, Want
    }
    for (const rel of (await walk(target, () => false)).keys()) {
       if (wanted.has(rel) || keep(rel)) continue;
+      await assertInCopy(copyRoot, join(target, rel));
       await rm(join(target, rel), { force: true });
       result.removed++;
    }
@@ -195,7 +209,7 @@ function rewritePaths(value: unknown, swaps: readonly [string, string][]): unkno
 
 async function rewriteJson(copyRoot: string, path: string, swaps: readonly [string, string][]): Promise<void> {
    if (!existsSync(path)) return;
-   if (!inside(copyRoot, path)) throw new Error(`Refusing to write ${path} outside ${copyRoot}.`);
+   await assertInCopy(copyRoot, path);
    const text = await readFile(path, "utf8");
    await writeFile(path, JSON.stringify(rewritePaths(JSON.parse(text), swaps), null, 2));
 }
