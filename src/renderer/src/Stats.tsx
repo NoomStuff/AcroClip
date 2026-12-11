@@ -1252,6 +1252,7 @@ function Library({
       let total = library.clips - months.reduce((sum, entry) => sum + entry.clips, 0);
       return months.map((entry) => (total += entry.clips));
    }, [months, library.clips]);
+   const installed = useMemo(() => installMarker(months, summary.installedAt), [months, summary.installedAt]);
    const shelves = useMemo(() => gameShelves(clips), [clips]);
    const unwatched = useMemo(() => clips.filter((clip) => !clip.watched).length, [clips]);
    const waiting = useMemo(() => backlogClips(clips, backlog), [clips, backlog]);
@@ -1287,6 +1288,7 @@ function Library({
                      names={months.map((entry) => entry.name)}
                      ticks={monthTicks(months.map((entry) => entry.date))}
                      format={(value) => `${clipCount(value)} total`}
+                     {...(installed ? { marker: installed } : {})}
                      {...(months.at(-1)!.clips ? { note: `${plural(months.at(-1)!.clips, "clip")} added this month` } : {})}
                   />
                </div>
@@ -1571,6 +1573,16 @@ function TagGames({ games, total, icons, looks }: { games: TagGame[]; total: num
 }
 
 /** The last two years of months, with empty months filled in so gaps read as gaps. */
+/** Where AcroClip arrived on the growth chart, for a library that holds older clips. */
+function installMarker(months: Array<{ date: Date }>, installedAt: number | null) {
+   if (installedAt === null) return undefined;
+   const installed = new Date(installedAt);
+   const index = months.findIndex(({ date }) => date.getFullYear() === installed.getFullYear() && date.getMonth() === installed.getMonth());
+   if (index <= 0) return undefined;
+   const daysInMonth = new Date(installed.getFullYear(), installed.getMonth() + 1, 0).getDate();
+   return { at: index + (installed.getDate() - 1) / daysInMonth, label: "Installed AcroClip" };
+}
+
 function libraryMonths(entries: StatsSummary["library"]["months"]) {
    const counts = new Map(entries.map((entry) => [entry.month, entry.clips]));
    const first = entries[0]?.month;
@@ -1881,6 +1893,7 @@ function AreaChart({
    partial = false,
    rest = "latest",
    soften = false,
+   marker,
 }: {
    label: string;
    values: number[];
@@ -1895,6 +1908,8 @@ function AreaChart({
    rest?: "peak" | "latest";
    /** Draws the line through lightly averaged values, so a drop to nothing eases out over a few points. The tooltips keep the real values. */
    soften?: boolean;
+   /** A moment to point out, at a fractional position: 2.5 is halfway through the third point's period. */
+   marker?: { at: number; label: string };
 }) {
    const top = niceCeiling(Math.max(...values));
    const lines = top >= 2 && top % 2 === 0 ? [top, top / 2] : [top];
@@ -1947,6 +1962,16 @@ function AreaChart({
                {lines.map((line) => (
                   <span key={line} className="stats-bars-grid" style={{ bottom: `${(line / top) * 100}%` }} aria-hidden="true" />
                ))}
+               {marker && (
+                  <span
+                     className="stats-area-marker"
+                     style={{ left: `${(marker.at / values.length) * 100}%` }}
+                     data-flip={marker.at / values.length > 0.7 || undefined}
+                     aria-hidden="true"
+                  >
+                     <span>{marker.label}</span>
+                  </span>
+               )}
                <svg className="stats-area-fill" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
                   <path d={area} />
                </svg>

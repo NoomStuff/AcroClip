@@ -117,6 +117,15 @@ const testProfile = process.env["ACROCLIP_PROFILE"];
 if (testProfile) app.setPath("userData", resolve(testProfile));
 const realCopy = process.env["ACROCLIP_REAL_COPY"];
 if (realCopy) guardRealCopy(realCopy, (process.env["ACROCLIP_REAL_COPY_ORIGINALS"] ?? "").split(delimiter).filter(Boolean), shell);
+// A real copy's profile is new, so its install date comes from the profile it copied.
+const installProfile = (realCopy && process.env["ACROCLIP_REAL_COPY_ORIGINALS"]?.split(delimiter)[0]) || undefined;
+async function profileCreatedAt(): Promise<number | undefined> {
+   const created = await stat(installProfile ?? app.getPath("userData")).then(
+      (info) => info.birthtimeMs,
+      () => 0
+   );
+   return created > 0 ? created : undefined;
+}
 const sharedDesktop = process.env["ACROCLIP_TEST"] === "1" && process.env["ACROCLIP_SHARED_DESKTOP"] === "1";
 app.setName("AcroClip");
 const appStartedAt = Date.now();
@@ -2145,8 +2154,10 @@ function registerIPC() {
       const events = collections.root ? await stats.read(collections.root) : [];
       // Older logs don't say which monitor or capture mode a save used; the setup in use now is the guess.
       const current = currentScreen();
+      const installedAt = await profileCreatedAt();
       return summarizeStats(events, collections.clips, {
          ...(since === undefined ? {} : { from: since }),
+         ...(installedAt === undefined ? {} : { installedAt }),
          assume: { auto: preferences.sourceKind === "auto", ...(current ? { screen: current } : {}) },
       });
    });

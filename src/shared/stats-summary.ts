@@ -53,6 +53,8 @@ export interface StatsSummary {
    since: number | null;
    /** The first recorded event at all, so a range can tell how much of it was tracked. */
    historyStart: number | null;
+   /** When AcroClip was installed: the profile's creation, or the first event if that is earlier. */
+   installedAt: number | null;
    app: {
       launches: number;
       uncleanExits: number;
@@ -150,6 +152,8 @@ export interface SummaryOptions {
    topClips?: number;
    /** What the capture setup is now, which stands in for what older events didn't record. */
    assume?: CaptureAssumption;
+   /** When the profile was created, which is the closest record of the install. */
+   installedAt?: number;
 }
 
 export interface CaptureAssumption {
@@ -307,11 +311,14 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
       return entry;
    };
 
+   const historyStart = events.reduce<number | null>((first, event) => (first === null || event.at < first ? event.at : first), null);
+   const installedAt = options.installedAt === undefined ? historyStart : Math.min(options.installedAt, historyStart ?? Infinity);
    const summary: StatsSummary = {
       generatedAt: now,
       range: { from: from ?? null, to: now },
       since: inRange[0]?.at ?? null,
-      historyStart: events.reduce<number | null>((first, event) => (first === null || event.at < first ? event.at : first), null),
+      historyStart,
+      installedAt,
       app: { launches: 0, uncleanExits: 0, updates: [], windowOpens: 0, windowSeconds: 0, settingsChanges: 0, topSettings: [], setupCompletedAt: null },
       capture: { sessions: 0, seconds: 0, longestSessionSeconds: 0, endedByError: 0, bySourceKind: { screen: 0, app: 0 } },
       saves: {
