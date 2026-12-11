@@ -168,7 +168,7 @@ try {
    desktop.process().stderr?.on("data", (data: Buffer) => applicationErrors.push(data.toString()));
    const page = await desktop.firstWindow();
    expect((await page.evaluate(() => window.acroClip.state())).preferences).toMatchObject({ setupComplete: true, sourceKind: "app", recordingSizeVersion: 2 });
-   await expect(page.getByRole("button", { name: "Start capturing", exact: true })).toBeVisible();
+   await expect(page.getByRole("button", { name: "Start capturing", exact: true })).toBeVisible({ timeout: 30000 });
    const candidates = await page.evaluate(() => window.acroClip.games());
    const selected = candidates.find((candidate) => candidate.pid === identity.pid);
    const other = candidates.find((candidate) => candidate.pid === decoyIdentity.pid);

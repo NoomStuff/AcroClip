@@ -3,7 +3,7 @@ import { shareableTargetAllowed } from "../shared/shareable-target";
 import { applicationId, applicationLabel, normalizeApplicationLabel } from "./application-identity";
 import { isPackagedApp, registerWindowsIdentity, windowsAppId } from "./identity";
 import { app, BrowserWindow, dialog, globalShortcut, ipcMain, nativeImage, protocol, shell, Tray, session, systemPreferences, screen } from "electron";
-import { mkdirSync, realpathSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { portalTokenStore } from "./portal-token";
 import { HyprlandShortcuts } from "./hyprland-shortcuts";
 import { PortalShortcuts } from "./portal-shortcuts";
@@ -2272,7 +2272,16 @@ function registerIPC() {
 }
 const instanceHandoff = { acroclip: "handoff" };
 const instanceWait = { acroclip: "wait" };
+const instanceOwner = () => join(app.getPath("userData"), "instance-owner");
 // Development builds share the installed app's profile and lock. An installed app exits for them; any other running instance comes forward.
+function waitsForInstalledApp(): boolean {
+   if (isPackagedApp() || clipArgument(process.argv) || process.argv.includes(startupArgument)) return false;
+   try {
+      return readFileSync(instanceOwner(), "utf8") === "installed";
+   } catch {
+      return false;
+   }
+}
 async function takeOverInstance(): Promise<boolean> {
    for (let attempt = 0; attempt < 40; attempt++) {
       await new Promise((done) => setTimeout(done, 500));
@@ -2281,13 +2290,19 @@ async function takeOverInstance(): Promise<boolean> {
    return false;
 }
 if (app.requestSingleInstanceLock(isPackagedApp() ? undefined : instanceHandoff)) startApp();
-else if (isPackagedApp()) app.quit();
+else if (!waitsForInstalledApp()) app.quit();
 else
    void takeOverInstance().then((taken) => {
       if (taken) startApp();
       else app.quit();
    });
 function startApp() {
+   try {
+      mkdirSync(app.getPath("userData"), { recursive: true });
+      writeFileSync(instanceOwner(), isPackagedApp() ? "installed" : "development");
+   } catch (error) {
+      log(`instance: owner not recorded: ${errorMessage(error)}`);
+   }
    // The portal only recognizes apps with a desktop entry, so it must exist before Chromium asks.
    let desktopIdentityError = "";
    if (process.platform === "linux" && process.env["ACROCLIP_TEST"] !== "1") {
