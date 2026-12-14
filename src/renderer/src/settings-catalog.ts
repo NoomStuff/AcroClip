@@ -83,7 +83,7 @@ export const settingCopy = {
    },
    shareSize: {
       label: "Default shareable size",
-      options: ["10 MB", "20 MB", "50 MB", "100 MB", "Custom"],
+      options: ["10 MB", "20 MB", "100 MB", "Custom"],
       detail: "Shareables are compressed to fit under this size. Each clip can still use its own.",
       keywords: "share limit megabytes discord upload",
    },

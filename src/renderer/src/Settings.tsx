@@ -76,7 +76,7 @@ import { useSettingsAutosave } from "./useSettingsAutosave";
 import { useDirectionalContent } from "./useDirectionalContent";
 import { WarningIcon } from "./WarningIcon";
 
-const shareSizes = [10, 20, 50, 100];
+const shareSizes = [10, 20, 100];
 // 0 stands for Never, since the custom field only takes whole days.
 const cleanupChoices = [7, 30, 0];
 const discordPresenceDetail: Record<DiscordPresenceLevel, string> = {
