@@ -116,6 +116,8 @@ export interface Preferences {
    // `sourceId` names one window, which is gone after an app restart, so capture finds the app's current window by this.
    sourceApplicationId: string;
    sourceApplicationName: string;
+   // Where the saved screen sits on the desktop, because a numbered `sourceId` can name another screen after a restart.
+   sourceScreen: string;
    microphone: boolean;
    microphoneDevice: string;
    captureAudio: boolean;

@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import type { CSSProperties } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { portalWindowId, previewCaptureSource, selectedCaptureSource, sourceChoices } from "../../shared/capture-policy";
+import { captureSourceFor, portalWindowId, previewCaptureSource, sourceChoices } from "../../shared/capture-policy";
 import { bindingFor, clipLengthLabel, formatBinding } from "../../shared/shortcuts";
 import type { AppState, CaptureSource, GameCandidate, Preferences, RecordingCapabilities, SourceKind } from "../../shared/types";
 import { AdditionalAudio } from "./AdditionalAudio";
@@ -148,7 +148,7 @@ export function Recording({
    );
    const sourceColors = useApplicationColors(sourceIcons, visible);
    const sourceColor = sourceColors[source?.applicationId ?? ""];
-   const fallbackScreen = selectedCaptureSource(sources, { sourceKind: "screen", sourceId: state.preferences.sourceId });
+   const fallbackScreen = captureSourceFor(sources, { ...state.preferences, sourceKind: "screen" });
    const kindSources = useMemo(() => sources.filter((item) => item.kind === state.preferences.sourceKind), [sources, state.preferences.sourceKind]);
    const selectableSources = useMemo(() => kindSources.filter((item) => !item.picker), [kindSources]);
    const shared = kindSources.find((item) => item.picker);

@@ -1,13 +1,5 @@
 import { glibcProblem, linuxRecorderEnvironment } from "./linux-runtime";
-import {
-   captureSourceFor,
-   portalScreenId,
-   portalWindowId,
-   selectedCaptureSource,
-   type PortalPicks,
-   type PickerState,
-   type WaylandScreen,
-} from "../shared/capture-policy";
+import { captureSourceFor, portalScreenId, portalWindowId, type PortalPicks, type PickerState, type WaylandScreen } from "../shared/capture-policy";
 import { applicationId } from "./application-identity";
 import { promisify } from "node:util";
 import { execFile, spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
@@ -488,7 +480,12 @@ export class Recorder {
             preferGameCapture: true,
          };
       if (preferences.desktopFallback) {
-         const screen = selectedCaptureSource(sources, { sourceKind: "screen", sourceId: preferences.sourceId });
+         const screen = captureSourceFor(sources, {
+            sourceKind: "screen",
+            sourceId: preferences.sourceId,
+            sourceApplicationId: "",
+            sourceScreen: preferences.sourceScreen,
+         });
          if (screen)
             return {
                ...nativeAudioPreferences(preferences),

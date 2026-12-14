@@ -21,6 +21,7 @@ export const defaultPreferences: Preferences = {
    sourceId: "",
    sourceApplicationId: "",
    sourceApplicationName: "",
+   sourceScreen: "",
    microphone: false,
    microphoneDevice: "default",
    captureAudio: true,

@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { bufferedCaptureSource, captureSourceFor, portalScreenId, waylandSources, selectedCaptureSource, previewCaptureSource } from "./capture-policy";
+import {
+   bufferedCaptureSource,
+   captureSourceFor,
+   portalScreenId,
+   screenPlacement,
+   waylandSources,
+   selectedCaptureSource,
+   previewCaptureSource,
+} from "./capture-policy";
 import { stoppedRecorder } from "./defaults";
 import type { RecordingCapabilities } from "./types";
 
@@ -71,6 +79,26 @@ describe("saved capture selection", () => {
       expect(captureSourceFor(sources, { ...saved, sourceApplicationId: "" })).toBeUndefined();
       expect(captureSourceFor(sources, { sourceKind: "screen", sourceId: "screen:9:0", sourceApplicationId: "game" })).toBeUndefined();
       expect(previewCaptureSource(sources, { ...saved, desktopFallback: false }, stoppedRecorder)?.id).toBe("window:20:0");
+   });
+   it("finds a saved screen by its place on the desktop after the numbered IDs swap", () => {
+      const left = { x: 0, y: 0, width: 1920, height: 1080 },
+         right = { x: 1920, y: 0, width: 1920, height: 1080 };
+      const sources = [
+         { id: "screen:1:0", kind: "screen" as const, name: "Screen 1", thumbnail: "", bounds: right },
+         { id: "screen:2:0", kind: "screen" as const, name: "Screen 2", thumbnail: "", bounds: left },
+      ];
+      const saved = {
+         sourceKind: "screen" as const,
+         sourceId: "screen:1:0",
+         sourceApplicationId: "",
+         sourceScreen: screenPlacement({ kind: "screen", bounds: left }),
+      };
+      expect(captureSourceFor(sources, saved)?.id).toBe("screen:2:0");
+      expect(captureSourceFor(sources, { ...saved, sourceScreen: "" })?.id).toBe("screen:1:0");
+      expect(captureSourceFor(sources, { ...saved, sourceScreen: "5,5,800,600" })?.id).toBe("screen:1:0");
+      expect(
+         captureSourceFor([sources[0]!, { ...sources[1]!, bounds: right }], { ...saved, sourceScreen: screenPlacement({ kind: "screen", bounds: right }) })?.id
+      ).toBe("screen:1:0");
    });
    const sources = [
       { id: "screen:0", kind: "screen" as const, name: "Screen", thumbnail: "" },

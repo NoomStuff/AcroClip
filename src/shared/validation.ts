@@ -100,6 +100,7 @@ export const preferencesSchema = z
       sourceId: z.string().max(1000),
       sourceApplicationId: z.string().max(200).default(""),
       sourceApplicationName: z.string().max(300).default(""),
+      sourceScreen: z.string().max(200).default(""),
       microphone: z.boolean(),
       microphoneDevice: z.string().max(1000),
       captureAudio: z.boolean(),

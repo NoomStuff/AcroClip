@@ -1,11 +1,11 @@
 import { isWaylandSession } from "./linux-session";
 import { app, desktopCapturer, nativeImage, screen } from "electron";
-import type { DesktopCapturerSource } from "electron";
+import type { DesktopCapturerSource, Display } from "electron";
 import { createHash, randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { CaptureSource, GameCandidate, RecordingCapabilities } from "../shared/types";
-import { waylandSources } from "../shared/capture-policy";
+import { screenModel, waylandSources } from "../shared/capture-policy";
 import { DesktopEntries, type RasterizeIcon } from "./desktop-entries";
 import type { Recorder } from "./recorder";
 import { applicationId as stableApplicationId, applicationLabel, executableLabel, previousApplicationIds } from "./application-identity";
@@ -98,7 +98,7 @@ export class CaptureSources {
       const displays = new Map(screen.getAllDisplays().map((display) => [String(display.id), display]));
       this.previewSources = new Map(list.map((source) => [source.id, { ...source, thumbnail: nativeImage.createEmpty() }]));
       this.previewPids = new Map(nativeWindows.map((source) => [source.id.split(":")[1]!, source.pid]));
-      this.cached = list
+      const sources: CaptureSource[] = list
          .filter(
             (s) =>
                s.id.split(":")[1] !== this.ownWindow() &&
@@ -167,12 +167,27 @@ export class CaptureSources {
                ...(s.display_id ? { displayId: s.display_id } : {}),
             };
          });
+      this.cached = this.nameScreens(sources, displays);
       for (const id of this.thumbnailAt.keys())
          if (!this.cached.some((source) => source.id === id) || Date.now() - this.thumbnailAt.get(id)! >= 60_000) this.thumbnailAt.delete(id);
       if (this.cached.some((source) => source.appIcon && source.appIcon !== previous.get(source.id)?.appIcon)) this.onChange(this.cached);
       if (process.platform === "win32" || process.platform === "darwin") this.hydrateIcons(nativeWindows);
       this.hydrateNames(nativeWindows);
       return this.cached;
+   }
+   // Chromium numbers screens by enumeration order, which can change after a restart, so name them after the monitor where possible.
+   private nameScreens(sources: CaptureSource[], displays: Map<string, Display>): CaptureSource[] {
+      const screens = sources.filter((source) => source.kind === "screen");
+      if (screens.length < 2) return sources;
+      const model = (source: CaptureSource) => {
+         const display = source.displayId ? displays.get(source.displayId) : undefined;
+         return display?.internal ? "Built-in screen" : screenModel(display?.label ?? "");
+      };
+      const models = screens.map(model);
+      return sources.map((source) => {
+         const name = source.kind === "screen" ? model(source) : "";
+         return name && models.filter((other) => other === name).length === 1 ? { ...source, name } : source;
+      });
    }
    private async loadWayland(capabilities: RecordingCapabilities): Promise<CaptureSource[]> {
       const [screens, listed] = await Promise.all([

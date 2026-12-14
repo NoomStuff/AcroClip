@@ -85,7 +85,7 @@ import { Feedback, type BannerTarget, type FeedbackDetails } from "./feedback";
 import { bannerOpen, captureErrorReport, feedbackRequest, routeNotice, type NoticeKind, type NoticeSurface } from "./notice-routing";
 import { RecordingNotices, type RecordingNoticeKind } from "./recording-notices";
 import { SaveFailure } from "./save-failure";
-import { bufferedCaptureSource, captureSourceFor, portalScreenId, previewCaptureSource } from "../shared/capture-policy";
+import { bufferedCaptureSource, captureSourceFor, portalScreenId, previewCaptureSource, screenPlacement } from "../shared/capture-policy";
 import { needsMicrophonePermission } from "../shared/audio-policy";
 import { StorageMonitor } from "./storage";
 import { StateChanges } from "./state-changes";
@@ -1115,23 +1115,33 @@ async function ensureMicrophoneAccess(value: Preferences): Promise<void> {
          throw new Error("Allow microphone access in System Settings, or mute microphone sources.");
    }
 }
-function withSourceApplication(next: Preferences): Preferences {
+function withCaptureSource(next: Preferences): Preferences {
+   if (next.sourceKind === "screen") {
+      if (next.sourceId === preferences.sourceId && next.sourceKind === preferences.sourceKind) return next;
+      const source = captureSources.cached.find((item) => item.id === next.sourceId);
+      return { ...next, sourceScreen: source ? screenPlacement(source) : "" };
+   }
    if (next.sourceKind !== "app" || !next.sourceId) return next;
    if (next.sourceId === preferences.sourceId && next.sourceApplicationId) return next;
    const source = captureSources.cached.find((item) => item.id === next.sourceId);
    if (!source?.applicationId) return { ...next, sourceApplicationId: "", sourceApplicationName: "" };
    return { ...next, sourceApplicationId: source.applicationId, sourceApplicationName: source.applicationName ?? source.name };
 }
-function rememberSourceApplication(available: CaptureSource[]): void {
-   if (preferences.sourceKind !== "app") return;
+function rememberCaptureSource(available: CaptureSource[]): void {
    const source = captureSourceFor(available, preferences);
-   if (!source?.applicationId || (source.id === preferences.sourceId && source.applicationId === preferences.sourceApplicationId)) return;
-   preferences = {
-      ...preferences,
-      sourceId: source.id,
-      sourceApplicationId: source.applicationId,
-      sourceApplicationName: source.applicationName ?? source.name,
-   };
+   let next: Preferences | undefined;
+   if (preferences.sourceKind === "screen" && source) {
+      // A missing monitor can leave the numbered ID on another screen, so only an unset placement is learned here.
+      const sourceScreen = preferences.sourceScreen || screenPlacement(source);
+      if (source.id !== preferences.sourceId || sourceScreen !== preferences.sourceScreen) next = { ...preferences, sourceId: source.id, sourceScreen };
+   } else if (
+      preferences.sourceKind === "app" &&
+      source?.applicationId &&
+      (source.id !== preferences.sourceId || source.applicationId !== preferences.sourceApplicationId)
+   )
+      next = { ...preferences, sourceId: source.id, sourceApplicationId: source.applicationId, sourceApplicationName: source.applicationName ?? source.name };
+   if (!next) return;
+   preferences = next;
    const written = preferences;
    preferenceWrites = preferenceWrites.catch(() => undefined).then(() => writePreferences(preferencePath, written));
    recorder.updatePreferences(written);
@@ -1157,7 +1167,7 @@ async function startRecording(options: { quiet?: boolean; restart?: boolean } = 
       const available = await captureSources.list();
       if (closingRequested) throw new Error("AcroClip is preparing to exit. Keep the app open to capture.");
       await recorder.start(preferences, available);
-      rememberSourceApplication(available);
+      rememberCaptureSource(available);
    })();
    emitState();
    updateTray();
@@ -1728,9 +1738,13 @@ function registerIPC() {
    handle("capture-shortcut", (enabled) => suspendShortcuts(z.boolean().parse(enabled) && windowShown()));
    handle("recording-capabilities", () => recordingCapabilities());
    handle("state", () => state());
-   handle("sources", (options) =>
-      captureSources.list(z.object({ thumbnails: z.boolean().optional() }).strict().optional().parse(options)?.thumbnails === true && !sharedDesktop)
-   );
+   handle("sources", async (options) => {
+      const sources = await captureSources.list(
+         z.object({ thumbnails: z.boolean().optional() }).strict().optional().parse(options)?.thumbnails === true && !sharedDesktop
+      );
+      if (!captureActive()) rememberCaptureSource(sources);
+      return sources;
+   });
    handle("games", async () => {
       const candidates = await recorder.games(preferences.customGames);
       return Promise.all(
@@ -1841,7 +1855,7 @@ function registerIPC() {
             // A change made while capture starts applies to the started capture, by switching or restarting it.
             await startingCapture?.catch(() => undefined);
             const capture = currentPreferenceCapture();
-            const next = withSourceApplication(build(capture));
+            const next = withCaptureSource(build(capture));
             if (!next.collection.trim()) throw new Error("Choose a collection folder.");
             if (next.shortcut && !isValidShortcut(next.shortcut))
                throw new Error("That key combination isn't supported. Try a letter, number or function key.");

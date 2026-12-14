@@ -23,18 +23,19 @@ export interface PortalPicks {
    app: PickerState;
    size?: { width: number; height: number };
 }
+export function screenModel(label: string): string {
+   const words = label.trim().split(/\s+/);
+   const company = words.findLastIndex((word) => /^(inc|corp|corporation|co|company|ltd|llc|gmbh|electronics|technologies|computer)[.,]*$/i.test(word));
+   const name = company > 0 && company < words.length - 1 ? words.slice(company + 1) : words;
+   const brand = words[0]!;
+   if (name !== words && name[0]!.toLowerCase() !== brand.toLowerCase()) name.unshift(brand);
+   const model = name.join(" ");
+   // Virtual and unidentified screens report placeholders such as "0x0000".
+   return /[a-z]/i.test(model) && !/^(0x|unknown)/i.test(name.at(-1)!) && !/^(0x|unknown)/i.test(model) ? model : "";
+}
 export function screenNames(screens: WaylandScreen[]): string[] {
    const builtIn = (screen: WaylandScreen) => /^(eDP|LVDS|DSI)/i.test(screen.id);
-   const model = (screen: WaylandScreen) => {
-      const words = screen.name.trim().split(/\s+/);
-      const company = words.findLastIndex((word) => /^(inc|corp|corporation|co|company|ltd|llc|gmbh|electronics|technologies|computer)[.,]*$/i.test(word));
-      const name = company > 0 && company < words.length - 1 ? words.slice(company + 1) : words;
-      const brand = words[0]!;
-      if (name !== words && name[0]!.toLowerCase() !== brand.toLowerCase()) name.unshift(brand);
-      const label = name.join(" ");
-      // Virtual and unidentified screens report placeholders such as "0x0000".
-      return /[a-z]/i.test(label) && !/^(0x|unknown)/i.test(name.at(-1)!) && !/^(0x|unknown)/i.test(label) ? label : "";
-   };
+   const model = (screen: WaylandScreen) => screenModel(screen.name);
    if (screens.length === 1) return [builtIn(screens[0]!) ? "Built-in screen" : model(screens[0]!) || "Desktop"];
    const plain = screens.map((screen, index) => (builtIn(screen) ? "Built-in screen" : model(screen) || `Screen ${index + 1}`));
    return plain.map((name, index) => (plain.filter((other) => other === name).length > 1 ? `${name} (${screens[index]!.id})` : name));
@@ -117,6 +118,11 @@ function screenScheme(id: string): "picker" | "numbered" | "connector" | null {
    if (/^screen:-?\d+:-?\d+$/.test(id)) return "numbered";
    return /^screen:[A-Za-z]+[A-Za-z0-9]*(-[A-Z])?-\d+$/.test(id) ? "connector" : null;
 }
+/** Numbered screen IDs follow enumeration order, which can change after a restart, while a screen keeps its place on the desktop. */
+export function screenPlacement(source: Pick<CaptureSource, "kind" | "bounds">): string {
+   const bounds = source.kind === "screen" ? source.bounds : undefined;
+   return bounds ? `${bounds.x},${bounds.y},${bounds.width},${bounds.height}` : "";
+}
 export function selectedCaptureSource(sources: CaptureSource[], preferences: Pick<Preferences, "sourceKind" | "sourceId">): CaptureSource | undefined {
    if (preferences.sourceKind === "auto") return undefined;
    const exact = sources.find((source) => source.kind === preferences.sourceKind && source.id === preferences.sourceId);
@@ -130,8 +136,12 @@ export function selectedCaptureSource(sources: CaptureSource[], preferences: Pic
 // Match the application's current window, so restarting the app keeps the saved choice.
 export function captureSourceFor(
    sources: CaptureSource[],
-   preferences: Pick<Preferences, "sourceKind" | "sourceId" | "sourceApplicationId">
+   preferences: Pick<Preferences, "sourceKind" | "sourceId" | "sourceApplicationId"> & Partial<Pick<Preferences, "sourceScreen">>
 ): CaptureSource | undefined {
+   if (preferences.sourceKind === "screen" && preferences.sourceScreen) {
+      const placed = sources.filter((source) => screenPlacement(source) === preferences.sourceScreen);
+      if (placed.length === 1) return placed[0];
+   }
    const exact = selectedCaptureSource(sources, preferences);
    if (exact || preferences.sourceKind !== "app" || !preferences.sourceApplicationId) return exact;
    return sources.find((source) => source.kind === "app" && source.applicationId === preferences.sourceApplicationId);
@@ -139,7 +149,7 @@ export function captureSourceFor(
 
 export function previewCaptureSource(
    sources: CaptureSource[],
-   preferences: Pick<Preferences, "sourceKind" | "sourceId" | "sourceApplicationId" | "desktopFallback">,
+   preferences: Pick<Preferences, "sourceKind" | "sourceId" | "sourceApplicationId" | "desktopFallback"> & Partial<Pick<Preferences, "sourceScreen">>,
    recorder: RecorderState
 ): CaptureSource | undefined {
    if (preferences.sourceKind !== "auto") return captureSourceFor(sources, preferences);
