@@ -1,6 +1,7 @@
 import {
    AlertCircle,
    AudioLines,
+   BrushCleaning,
    CircleDot,
    Layers,
    Share2,
@@ -76,6 +77,8 @@ import { useDirectionalContent } from "./useDirectionalContent";
 import { WarningIcon } from "./WarningIcon";
 
 const shareSizes = [10, 20, 50, 100];
+// 0 stands for Never, since the custom field only takes whole days.
+const cleanupChoices = [7, 30, 0];
 const discordPresenceDetail: Record<DiscordPresenceLevel, string> = {
    off: "Your rich presence stays untouched.",
    minimal: "Adds AcroClip rich presence to the game you're capturing.",
@@ -542,6 +545,22 @@ export function Settings({
                      value={draft.shareSizeMB}
                      unit="MB"
                      onValueChange={(value) => change("shareSizeMB", value)}
+                  />
+               </Field>
+            );
+         case "cleanup":
+            return (
+               <Field icon={BrushCleaning} label={settingCopy.cleanup.label} detail={settingCopy.cleanup.detail}>
+                  <PresetNumberInput
+                     label={settingCopy.cleanup.label}
+                     inputLabel="Days before cleanup"
+                     presets={cleanupChoices}
+                     presetLabel={(days) => (days ? `${days} days` : "Never")}
+                     min={1}
+                     max={3650}
+                     value={draft.cleanupDays ?? 0}
+                     unit="days"
+                     onValueChange={(days) => change("cleanupDays", days || null)}
                   />
                </Field>
             );

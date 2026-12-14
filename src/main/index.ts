@@ -799,6 +799,9 @@ function emitState() {
    const event = stateChanges.event(state());
    if (event) send(event);
 }
+function cleanUpCollection() {
+   void collections.cleanUp(preferences.cleanupDays).catch((error: unknown) => log(`cleanup: ${errorMessage(error)}`, "warn"));
+}
 function updateStorageActivity() {
    storage.setActivity(collections.root, captureActive() || recorder.status.pendingSaves > 0 || collections.pendingJobs.length > 0);
 }
@@ -1528,7 +1531,8 @@ async function requestExit() {
 function trustedPath(path: unknown): string {
    const candidate = z.string().max(4096).parse(path);
    const full = resolve(candidate);
-   if (!samePath(resolve(collections.root), full) && !fileOwner(full)) throw new Error("This file isn't part of the open collection.");
+   if (!samePath(resolve(collections.root), full) && !fileOwner(full) && !collections.untrimmedOwner(full))
+      throw new Error("This file isn't part of the open collection.");
    const actual = realpathSync(full);
    if (!withinRoot(collections.root, actual)) throw new Error("This file moved outside the collection.");
    return actual;
@@ -1916,6 +1920,7 @@ function registerIPC() {
             recorder.updatePreferences(next);
             updatePresence();
             if (changed.includes("extraClips")) updateTray();
+            if (changed.includes("cleanupDays") || changed.includes("collection")) cleanUpCollection();
             emitState();
             return state();
          });
@@ -2222,7 +2227,7 @@ function registerIPC() {
    handle("trim", async (id, start, end, mode) => {
       const clipId = idSchema.parse(id);
       const range = z.object({ start: z.number().finite().min(0), end: z.number().finite().positive() }).parse({ start, end });
-      const result = await collections.trimClip(clipId, range.start, range.end, z.enum(["copy", "replace"]).parse(mode), (path) => shell.trashItem(path));
+      const result = await collections.trimClip(clipId, range.start, range.end, z.enum(["copy", "replace"]).parse(mode));
       if (result) action("trim", clipId);
       return result;
    });
@@ -2556,6 +2561,8 @@ function startApp() {
             void startRecording({ quiet: !(preferences.startInTray && launchedAtLogin()) }).catch(captureActionError);
          if (process.env["ACROCLIP_TEST"] !== "1") setTimeout(() => void recorder.gameCatalog().catch(() => undefined), 5000).unref();
          await collectionReady;
+         setTimeout(cleanUpCollection, 60_000).unref();
+         setInterval(cleanUpCollection, 60 * 60_000).unref();
          stats.record({
             type: "launch",
             version: app.getVersion(),

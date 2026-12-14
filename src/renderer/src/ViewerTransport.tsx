@@ -39,6 +39,7 @@ export function ViewerTransport({
    onNext,
    loudness,
    preview,
+   scrubPreview,
    onSeek,
    onToggle,
    onVolume,
@@ -72,6 +73,8 @@ export function ViewerTransport({
    onNext: () => void;
    loudness: number[] | undefined;
    preview: Pick<Clip, "id" | "thumbnail" | "width" | "height" | "frameRate">;
+   /** False while the player shows footage the preview strip doesn't cover. */
+   scrubPreview: boolean;
    onSeek: (value: number) => void;
    onToggle: () => void;
    onVolume: (value: number, restore: number) => void;
@@ -139,7 +142,7 @@ export function ViewerTransport({
       key: mediaKey,
    });
    const fraction = duration > 0 ? Math.min(1, Math.max(0, drawnTime / duration)) : 0;
-   const scrub = useKeyframeScrub(preview, visible && !disabled && duration > 0, { eager: true });
+   const scrub = useKeyframeScrub(preview, scrubPreview && visible && !disabled && duration > 0, { eager: true });
    const [bar, setBar] = useState(0);
    const gradient = useId();
    const previewSize =

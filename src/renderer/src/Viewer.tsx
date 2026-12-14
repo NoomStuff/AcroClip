@@ -50,7 +50,7 @@ import { restartThreshold } from "./play-queue";
 import type { QueuePosition } from "./play-queue";
 import { startWatch, watchEvent, watchSeek, watchTick } from "./view-stats";
 import type { WatchSession } from "./view-stats";
-import { lastKeptTime, trims } from "./trim-range";
+import { lastKeptTime, trimChanged, trimNotice } from "./trim-range";
 import { SeekQueue } from "./seek-queue";
 import { loadOpenWith } from "./open-with";
 import { useKeyframeScrub } from "./useKeyframeScrub";
@@ -147,7 +147,7 @@ export function Viewer({
       if (clip && visible) setLoading(true);
    }
    const [trim, setTrim] = useState<TrimRange | null>(null);
-   const [trimMode, setTrimMode] = useState<"copy" | "replace">("copy");
+   const [trimMode, setTrimMode] = useState<"copy" | "replace">("replace");
    const trimRef = useRef(trim);
    useLayoutEffect(() => {
       trimRef.current = trim;
@@ -250,7 +250,10 @@ export function Viewer({
       return () => left({ clipId: watchedClip, position: playedFraction() });
    }, [visible, watchedClip, left, playedFraction]);
    const shareable = clip?.shareables.find((item) => item.id === shareId) ?? clip?.shareables.at(-1);
-   const path = version === "shareable" ? shareable?.path : clip?.path;
+   // A trimmed clip is trimmed again on its untrimmed recording, with the handles where the current trim sits.
+   const untrimmed = trim ? clip?.untrimmed : undefined;
+   const filePath = version === "shareable" ? shareable?.path : clip?.path;
+   const path = untrimmed?.path ?? filePath;
    const [compatiblePaths, setCompatiblePaths] = useState<ReadonlySet<string>>(() => new Set());
    const [trackCopyPaths, setTrackCopyPaths] = useState<ReadonlySet<string>>(() => new Set());
    const compatible = !!path && compatiblePaths.has(path);
@@ -280,7 +283,7 @@ export function Viewer({
    const ownsMedia = (media: HTMLVideoElement) =>
       visible && urlOwner === currentPlayback.current.identity && urlGeneration === currentPlayback.current.generation && media.currentSrc === url;
    const [loudness, setLoudness] = useState<{ path: string; revision: number; levels: number[] } | null>(null);
-   const clipPath = clip?.originalMissing ? undefined : clip?.path;
+   const clipPath = clip?.originalMissing ? undefined : (untrimmed?.path ?? clip?.path);
    const loudnessCurrent = !!loudness && loudness.path === clipPath && loudness.revision === revision;
    useEffect(() => {
       if (!clipPath || !visible || loudnessCurrent) return;
@@ -323,8 +326,8 @@ export function Viewer({
    const clipLength = clip?.duration ?? 0;
    useEffect(() => placeAt(clipLength > 0 ? Math.min(1, Math.max(0, time / clipLength)) : null), [placeAt, time, clipLength]);
    useEffect(() => {
-      if (visible && path) void loadOpenWith(path).catch(() => undefined);
-   }, [visible, path]);
+      if (visible && filePath) void loadOpenWith(filePath).catch(() => undefined);
+   }, [visible, filePath]);
    // Runs after the reset above, so a clip opened from a moment starts there instead of at zero.
    const handledStart = useRef<number | undefined>(undefined);
    useEffect(() => {
@@ -513,7 +516,8 @@ export function Viewer({
       frame = requestAnimationFrame(watch);
       return () => cancelAnimationFrame(frame);
    }, [trim, playing, url]);
-   const clipDuration = duration || clip?.duration || 0;
+   const clipDuration = duration || untrimmed?.duration || clip?.duration || 0;
+   const trimBase = untrimmed ? { start: untrimmed.start, end: untrimmed.end } : { start: 0, end: clipDuration };
    const trimAvailable = !!clip && !clip.originalMissing && clipDuration > 0 && !trimJob && !job;
    const trimLayer = !!trim || !!trimJob;
    const bottomLayer = useRef<HTMLDivElement>(null);
@@ -536,11 +540,31 @@ export function Viewer({
       if (!clip || clip.originalMissing) return;
       rememberPlayback();
       setVersion("original");
+      setTrimMode("replace");
+      const kept = clip.untrimmed;
+      if (kept) {
+         seek.current = Math.min(kept.end, kept.start + seek.current);
+         setTime(seek.current);
+         setDuration(kept.duration);
+         setTrim({ start: kept.start, end: kept.end });
+         return;
+      }
       setTrim({ start: 0, end: video.current && version === "original" && Number.isFinite(video.current.duration) ? video.current.duration : clip.duration });
-      // rememberPlayback reads refs only. The trim always starts from the whole original.
+      // rememberPlayback reads refs only.
       // eslint-disable-next-line react-hooks/exhaustive-deps
    }, [clip, version]);
-   const stopTrim = () => setTrim(null);
+   const stopTrim = useCallback(() => {
+      const kept = trimRef.current ? clip?.untrimmed : undefined;
+      if (kept) {
+         rememberPlayback();
+         seek.current = Math.min(kept.end - kept.start, Math.max(0, seek.current - kept.start));
+         setTime(seek.current);
+         setDuration(0);
+      }
+      setTrim(null);
+      // rememberPlayback reads refs only.
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+   }, [clip?.untrimmed]);
    const handledTrimRequest = useRef<number | undefined>(undefined);
    useEffect(() => {
       if (!visible || !trimRequest || handledTrimRequest.current === trimRequest.at || clip?.id !== trimRequest.clipId) return;
@@ -563,7 +587,7 @@ export function Viewer({
       currentClip.current = clip?.id;
    }, [clip?.id]);
    const saveTrim = () => {
-      if (!clip || !trim || trimJob || !trims(trim, clipDuration, clip.frameRate)) return;
+      if (!clip || !trim || trimJob || !trimChanged(trim, trimBase, clip.frameRate)) return;
       const clipId = clip.id,
          range = trim,
          mode = trimMode;
@@ -571,16 +595,19 @@ export function Viewer({
          const result = await api.trimClip(clipId, range.start, range.end, mode);
          if (!result || currentClip.current !== clipId) return;
          const media = video.current;
-         const at = Math.min(range.end - range.start, Math.max(0, (media?.currentTime ?? seek.current) - range.start));
+         const position = media?.currentTime ?? seek.current;
+         const at = result.restored ? position : Math.min(range.end - range.start, Math.max(0, position - range.start));
          const playing = !!media && !media.paused;
          setTrim(null);
-         if (mode === "copy") showClip(result, { time: at, play: playing });
+         const notice = trimNotice(result, mode);
+         if (notice) reportFeedback({ kind: "notice", message: notice, error: false });
+         if (mode === "copy") showClip(result.clipId, { time: at, play: playing });
          else {
             seek.current = at;
             resume.current = playing;
             setTime(at);
+            setDuration(0);
             setRevision((value) => value + 1);
-            reportFeedback({ kind: "notice", message: "Clip trimmed. The original is in the trash.", error: false });
          }
       });
    };
@@ -709,11 +736,11 @@ export function Viewer({
       const key = (event: KeyboardEvent) => {
          if (event.key !== "Escape" || event.defaultPrevented || document.querySelector(".select-menu,.floating-menu,[role=dialog]")) return;
          if (document.fullscreenElement) return;
-         setTrim(null);
+         stopTrim();
       };
       window.addEventListener("keydown", key);
       return () => window.removeEventListener("keydown", key);
-   }, [visible, trim, trimJob]);
+   }, [visible, trim, trimJob, stopTrim]);
    useEffect(() => {
       if (!visible) return;
       const command = (event: Event) => {
@@ -1074,7 +1101,7 @@ export function Viewer({
                <div className="viewer-bottom-layer" ref={bottomLayer}>
                   {trimLayer ? (
                      <TrimActions
-                        trimmed={!trim || trims(trim, clipDuration, clip.frameRate)}
+                        trimmed={!trim || trimChanged(trim, trimBase, clip.frameRate)}
                         mode={trimMode}
                         onMode={setTrimMode}
                         job={trimJob}
@@ -1116,7 +1143,7 @@ export function Viewer({
                                  {...(job ? { progress: job.progress } : {})}
                                  aria-label={
                                     job
-                                       ? `${job.state === "queued" ? "Waiting to create shareable" : "Creating shareable"}, ${Math.round(job.progress * 100)} percent`
+                                       ? `${job.state === "queued" ? `Waiting to ${job.update ? "update" : "create"}` : job.update ? "Updating" : "Creating"} shareable, ${Math.round(job.progress * 100)} percent`
                                        : undefined
                                  }
                               >
@@ -1239,7 +1266,7 @@ export function Viewer({
                         ref={video}
                         className={`player-video ${fade.ready ? "ready" : ""}`}
                         tabIndex={0}
-                        {...fileDragProps(path)}
+                        {...fileDragProps(filePath)}
                         src={url}
                         onLoadedMetadata={(event) => {
                            const media = event.currentTarget;
@@ -1397,6 +1424,7 @@ export function Viewer({
                onNext={stepForward}
                loudness={loudnessCurrent ? loudness.levels : undefined}
                preview={clip}
+               scrubPreview={!untrimmed}
                onSeek={seekTo}
                seeker={seeker}
                mediaKey={playbackIdentity}
@@ -1604,8 +1632,8 @@ function TrimActions({
                   triggerContent={<ChevronDown size={16} />}
                   value={mode}
                   options={[
-                     { value: "copy", label: "Save as copy" },
                      { value: "replace", label: "Save" },
+                     { value: "copy", label: "Save as copy" },
                   ]}
                   onChange={(value) => onMode(value === "replace" ? "replace" : "copy")}
                />

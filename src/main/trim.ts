@@ -63,6 +63,8 @@ export type TrimPlan =
         copiedChecks: number[];
         encodedChecks: number[];
         frameDuration: number;
+        /** Seconds kept beyond the chosen range, when the cuts had to move out to keyframes. */
+        extended: number;
      }
    | { kind: "unsupported"; reason: string };
 
@@ -200,6 +202,19 @@ export function nearestFrame(points: readonly PacketPoint[], time: number, durat
 const outputContainers = new Set([".mp4", ".mov", ".m4v", ".mkv", ".webm"]);
 const isMp4Container = (extension: string) => [".mp4", ".mov", ".m4v"].includes(extension);
 const losslessAudio = (codec: string) => ["flac", "alac", "wavpack", "truehd", "mlp"].includes(codec) || codec.startsWith("pcm_");
+// The bundled FFmpeg only encodes H.264, and RGB H.264 would need libx264rgb.
+const encodable = (video: TrimStream) => video.codec === "h264" && !video.pixelFormat.startsWith("gbr");
+const interlaced = (video: TrimStream) => !!video.fieldOrder && !["unknown", "progressive"].includes(video.fieldOrder);
+
+/** The first cut at or after `from` that drops no frame a kept frame decodes from. */
+function safeCopyEnd(packets: readonly PacketPoint[], from: number): number | undefined {
+   for (const key of packets.filter((packet) => packet.key && packet.time >= from - epsilon)) {
+      const leading = packets.filter((packet) => packet.time < key.time && packet.dts >= key.dts).map((packet) => packet.time);
+      const cut = leading.length ? Math.min(...leading) : key.time;
+      if (cut >= from - epsilon) return cut;
+   }
+   return undefined;
+}
 
 export function planTrim(
    source: TrimSource,
@@ -235,8 +250,9 @@ export function planTrim(
       ? endPackets.filter((packet) => packet.time < previousKey.time && packet.dts >= previousKey.dts).map((packet) => packet.time)
       : [];
    const safeEnd = dependent.length ? Math.min(...dependent) : previousKey?.time;
-   const copyEnd = Math.min(snappedEnd, Math.abs(snappedEnd - source.duration) < epsilon ? source.duration : (safeEnd ?? snappedStart));
-   const spans: Omit<TrimSpan, "readStart">[] = [];
+   const atEnd = Math.abs(snappedEnd - source.duration) < epsilon;
+   const copyEnd = Math.min(snappedEnd, atEnd ? source.duration : (safeEnd ?? snappedStart));
+   let spans: Omit<TrimSpan, "readStart">[] = [];
    if ([...startPackets, ...endPackets].every((packet) => packet.key)) spans.push({ start: snappedStart, end: snappedEnd, encode: false });
    else if (copyEnd <= copyStart + epsilon) spans.push({ start: snappedStart, end: snappedEnd, encode: true });
    else {
@@ -244,14 +260,19 @@ export function planTrim(
       spans.push({ start: copyStart, end: copyEnd, encode: false });
       if (copyEnd < snappedEnd - epsilon) spans.push({ start: copyEnd, end: snappedEnd, encode: true });
    }
-   const encodedSeconds = spans.filter((span) => span.encode).reduce((sum, span) => sum + span.end - span.start, 0);
-   if (encodedSeconds > epsilon) {
-      if (video.codec !== "h264")
-         return unsupported(`AcroClip can only cut ${video.codec.toUpperCase()} clips at keyframes. Trim it in a video editor to cut it exactly.`);
-      if (video.pixelFormat.startsWith("gbr") || (video.fieldOrder && !["unknown", "progressive"].includes(video.fieldOrder)))
-         return unsupported("This clip's video format can't be cut exactly in AcroClip. Trim it in a video editor instead.");
-      if (encodedSeconds > maximumEncodedSeconds) return unsupported("This clip has too few keyframes for a quick trim. Trim it in a video editor instead.");
+   let encodedSeconds = spans.filter((span) => span.encode).reduce((sum, span) => sum + span.end - span.start, 0);
+   let extended = 0;
+   if (encodedSeconds > epsilon && !encodable(video)) {
+      // Without a matching encoder, keep whole keyframe groups so nothing is re-encoded and no chosen frame is lost.
+      const keyStart = startPackets.filter((packet) => packet.key && packet.time <= snappedStart + epsilon).at(-1)?.time;
+      const keyEnd = atEnd ? source.duration : safeCopyEnd(endPackets, snappedEnd);
+      if (keyStart === undefined || keyEnd === undefined)
+         return unsupported("This clip has too few keyframes for a quick trim. Trim it in a video editor instead.");
+      spans = [{ start: keyStart, end: keyEnd, encode: false }];
+      extended = snappedStart - keyStart + (keyEnd - snappedEnd);
+      encodedSeconds = 0;
    }
+   if (encodedSeconds > maximumEncodedSeconds) return unsupported("This clip has too few keyframes for a quick trim. Trim it in a video editor instead.");
    const points = [...startPackets, ...endPackets].sort((a, b) => a.time - b.time);
    const inside = (span: Omit<TrimSpan, "readStart">) => [
       ...new Set(points.filter((point) => point.time >= span.start - epsilon && point.time < span.end - epsilon).map((point) => point.time)),
@@ -261,8 +282,9 @@ export function planTrim(
       frameDuration = Math.max(frameDuration, point.duration ?? 0, Math.max(0, (points[index + 1]?.time ?? point.time) - point.time));
    return {
       kind: "cut",
-      start: snappedStart,
-      end: snappedEnd,
+      start: spans[0]!.start,
+      end: spans.at(-1)!.end,
+      extended,
       spans: spans.map((span) => ({
          ...span,
          readStart: Math.max(0, (points.filter((point) => point.key && point.time <= span.start + epsilon).at(-1)?.time ?? 0) - 1),
@@ -304,7 +326,7 @@ function colorArguments(video: TrimStream): string[] {
       if (value) args.push(flag, flag === "-colorspace" && value === "gbr" ? "rgb" : value);
    return args;
 }
-function encoderArguments(video: TrimStream): string[] {
+function encoderArguments(video: TrimStream, maxBitrate: number | undefined): string[] {
    return [
       "-c:v",
       "libx264",
@@ -312,8 +334,9 @@ function encoderArguments(video: TrimStream): string[] {
       "fast",
       "-crf",
       "17",
+      ...(maxBitrate ? ["-maxrate", String(Math.round(maxBitrate)), "-bufsize", String(Math.round(maxBitrate * 2))] : []),
       "-x264-params",
-      "open-gop=0:repeat-headers=1",
+      ["open-gop=0", "repeat-headers=1", ...(interlaced(video) ? ["interlaced=1", ["bb", "tb"].includes(video.fieldOrder) ? "bff=1" : "tff=1"] : [])].join(":"),
       // Two threads leave the game and recorder their CPU share.
       "-threads",
       "2",
@@ -332,6 +355,8 @@ const concatList = (paths: string[], durations: number[]) =>
 
 export interface TrimOptions extends Pick<MediaOptions, "signal"> {
    onProgress?: (fraction: number) => void;
+   /** Caps the bitrate of re-encoded frames, in bits per second, so a size-limited file stays near its limit. */
+   maxBitrate?: number;
 }
 export async function writeTrim(
    source: TrimSource,
@@ -372,7 +397,7 @@ export async function writeTrim(
          args.push(
             "-vf",
             `trim=start=${absoluteStart - epsilon}:end=${absoluteEnd - epsilon},setpts=PTS-round(${absoluteStart}/TB)`,
-            ...encoderArguments(video),
+            ...encoderArguments(video, options.maxBitrate),
             "-t",
             String(span.end - span.start)
          );
