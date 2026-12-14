@@ -84,6 +84,26 @@ describe("trim planning", () => {
       expect(copied.end).toBeCloseTo(7 - 1 / 30);
       expect(result.spans.at(-1)).toMatchObject({ start: copied.end, encode: true });
    });
+   it("cuts codecs it can't encode at the keyframes around the chosen range instead of refusing", () => {
+      const result = plan(2.5, 7.5, source({}, "hevc"));
+      expect(result.kind).toBe("cut");
+      if (result.kind !== "cut") return;
+      expect(result.spans.map(({ start, end, encode }) => [start, end, encode])).toEqual([[2, 8, false]]);
+      expect([result.start, result.end]).toEqual([2, 8]);
+      expect(result.extended).toBeCloseTo(1);
+      expect(result.encodedSeconds).toBe(0);
+   });
+   it("keeps a keyframe cut on the chosen side of frames that decode after the next keyframe", () => {
+      const reordered = packets().map((packet) => (Math.abs(packet.time - (8 - 1 / 30)) < 1e-9 ? { ...packet, dts: 8.01 } : packet));
+      const result = plan(2.5, 7.99, source({}, "av1"), reordered);
+      expect(result.kind === "cut" && result.end).toBe(9);
+   });
+   it("re-encodes interlaced H.264 at the cuts like any other H.264 clip", () => {
+      const value = source();
+      value.streams[0]!.fieldOrder = "tt";
+      const result = plan(2.5, 7.5, value);
+      expect(result.kind === "cut" && result.extended).toBe(0);
+   });
    it("keeps tracks a trim couldn't carry and formats it can't write untouched", () => {
       expect(plan(2.5, 7.5, source({ streams: [...source().streams, stream(3, "subtitle", "mov_text")] })).kind).toBe("unsupported");
       expect(plan(2.5, 7.5, source({ streams: [stream(0, "video", "h264"), stream(1, "audio", "pcm_s16le")] })).kind).toBe("unsupported");

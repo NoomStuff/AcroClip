@@ -1,0 +1,522 @@
+import { mkdir, readdir, rename, rm, stat, statfs } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { basename, dirname, extname, join, relative, resolve } from "node:path";
+import { z } from "zod";
+import type { Clip, Job, TrimResult } from "../shared/types";
+import type { Metadata, StoredClip, StoredFile } from "./collection";
+import { errorMessage, fileIdentity, keepOriginal, normal, pathExists, publishWithoutOverwrite, replaceFile, safeRelative } from "./file-ops";
+import { packetsAround, planTrim, probeTrimSource, writeTrim } from "./trim";
+
+const untrimmedName = z.string().regex(/^(?!\.\.?$)[^\\/]+$/);
+export const untrimmedSchema = z.object({
+   file: untrimmedName,
+   identity: z.string(),
+   duration: z.number().positive(),
+   start: z.number().nonnegative(),
+   end: z.number().positive(),
+   trimmedAt: z.number(),
+});
+type Untrimmed = z.infer<typeof untrimmedSchema>;
+// Written before a trim swaps files, so a crash midway can be finished or undone on the next open.
+export const swapSchema = z.object({
+   clipId: z.string(),
+   clip: z.string(),
+   staged: z.string(),
+   createdUntrimmed: untrimmedName.optional(),
+   releasedUntrimmed: untrimmedName.optional(),
+   after: untrimmedSchema.optional(),
+   staleShareables: z.array(z.string()),
+});
+type Swap = z.infer<typeof swapSchema>;
+type TrimRange = { start: number; end: number };
+const missing = (error: unknown) => ["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "");
+
+export interface JobControl {
+   id: string;
+   signal: AbortSignal;
+   update(change: Partial<Job>): void;
+}
+export type JobLane = "encode" | "trim";
+export interface JobSpec {
+   clipId: string;
+   kind: Job["kind"];
+   lane: JobLane;
+   message: string;
+   update?: boolean;
+}
+
+/** What trims need from the collection that owns the clips. */
+export interface TrimHost {
+   root(): string;
+   metadata(): Metadata;
+   clips(): readonly Clip[];
+   metadataWritable(): boolean;
+   /** Open, scanned and without pending jobs. */
+   idle(): boolean;
+   stored(id: string): StoredClip;
+   visible(id: string): Clip;
+   resolveFile(file: StoredFile): Promise<string | undefined>;
+   changeFiles<T>(action: () => Promise<T>): Promise<T>;
+   writeMetadata(): Promise<void>;
+   safeDirectory(path: string): Promise<void>;
+   warn(text: string, level?: "log" | "warning" | "error"): void;
+   runJob(spec: JobSpec, work: (job: JobControl) => Promise<void>): Promise<void>;
+   encodeShareable(
+      original: string,
+      temporary: string,
+      targetMB: number,
+      name: string,
+      signal: AbortSignal,
+      onProgress: (progress: number, adjusting: boolean) => void
+   ): Promise<void>;
+   /** Keeps the scan from treating a file being written as a clip, until the returned release runs. */
+   claimOutput(path: string): () => void;
+}
+
+/**
+ * Trims a clip in place, keeping its first recording in `.acroclip/untrimmed` so a later trim can widen it again,
+ * and keeps the clip's shareables in step with the trim.
+ */
+export class ClipTrims {
+   private readonly host: TrimHost;
+   constructor(host: TrimHost) {
+      this.host = host;
+   }
+
+   async trim(id: string, start: number, end: number, mode: "copy" | "replace"): Promise<TrimResult | null> {
+      const host = this.host;
+      if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start) throw new Error("Choose a part of the clip to keep.");
+      if (!host.metadataWritable()) throw new Error("Trimming is locked while collection info is damaged.");
+      if (host.visible(id).originalMissing) throw new Error("The original is missing. Existing shareables are still available.");
+      host.stored(id).editedAt ??= Date.now();
+      await host.writeMetadata();
+      let result: TrimResult | null = null;
+      let ranges: { before: TrimRange; after: TrimRange } | undefined;
+      await host.runJob({ clipId: id, kind: "trim", lane: "trim", message: "Waiting to trim" }, async (job) => {
+         const work = join(host.root(), ".acroclip", `trim-${job.id}`);
+         let staged: string | undefined;
+         let release: (() => void) | undefined;
+         const { signal } = job;
+         try {
+            signal.throwIfAborted();
+            job.update({ state: "running", message: "Trimming clip" });
+            const stored = host.stored(id);
+            const original = await host.resolveFile(stored);
+            if (!original) throw new Error("The clip moved or changed. Try again after the library updates.");
+            const identity = stored.identity;
+            const before = stored.untrimmed;
+            const untrimmed = before && (await this.verified(before));
+            const sourcePath = untrimmed ?? original;
+            const source = await probeTrimSource(sourcePath, signal);
+            staged = join(dirname(original), `.acroclip-trim-${job.id}${extname(original)}`);
+            release = host.claimOutput(staged);
+            const frameRate = source.streams.find((stream) => stream.type === "video" && !stream.attachedPicture)?.frameRate || 30;
+            const whole = start <= 0.5 / frameRate && end >= source.duration - 0.5 / frameRate;
+            let range: TrimRange = { start: 0, end: source.duration };
+            let extended = 0;
+            if (whole) {
+               if (!untrimmed) throw new Error("Move a handle to choose what to keep.");
+               await publishWithoutOverwrite(untrimmed, staged);
+            } else {
+               const [startPackets, endPackets] = await Promise.all([packetsAround(source, start, signal), packetsAround(source, end, signal)]);
+               const plan = planTrim(source, start, end, startPackets, endPackets);
+               if (plan.kind === "unsupported") throw new Error(plan.reason);
+               const size = (await stat(sourcePath)).size;
+               const needed = BigInt(Math.ceil((size * (plan.end - plan.start)) / Math.max(source.duration, 0.001))) + 128n * 1024n * 1024n;
+               const space = await statfs(dirname(original), { bigint: true })
+                  .then((value) => value.bavail * value.bsize)
+                  .catch(() => undefined);
+               if (space !== undefined && space < needed) throw new Error("Not enough free storage to trim this clip.");
+               await host.safeDirectory(join(host.root(), ".acroclip"));
+               await mkdir(work, { recursive: true });
+               await writeTrim(source, plan, staged, work, {
+                  signal,
+                  onProgress: (progress) => job.update({ progress, message: progress >= 0.92 ? "Checking trim" : "Trimming clip" }),
+               });
+               range = { start: plan.start, end: plan.end };
+               extended = plan.extended;
+            }
+            signal.throwIfAborted();
+            const output = staged;
+            const kept: Untrimmed | undefined = whole
+               ? undefined
+               : {
+                    file: before?.file ?? "",
+                    identity: untrimmed ? before!.identity : identity,
+                    duration: source.duration,
+                    ...range,
+                    trimmedAt: Date.now(),
+                 };
+            const clipId = await host.changeFiles(async () => {
+               const current = await host.resolveFile(host.stored(id));
+               if (
+                  !current ||
+                  normal(current) !== normal(original) ||
+                  host.stored(id).identity !== identity ||
+                  host.stored(id).untrimmed?.file !== before?.file
+               )
+                  throw new Error("The clip changed while trimming. It was kept as it is.");
+               if (mode === "copy") return this.publishCopy(id, original, output, untrimmed ? kept : undefined);
+               await this.swap(host.stored(id), original, output, { after: kept, create: !untrimmed, release: whole ? before?.file : undefined });
+               return id;
+            });
+            result = { clipId, restored: whole && mode === "replace", extended };
+            if (mode === "replace")
+               ranges = { before: untrimmed && before ? { start: before.start, end: before.end } : { start: 0, end: source.duration }, after: range };
+            job.update({
+               state: "complete",
+               progress: 1,
+               message: mode === "copy" ? "Trimmed copy saved" : result.restored ? "Full clip restored" : "Clip trimmed",
+            });
+         } catch (error) {
+            job.update({
+               state: signal.aborted ? "cancelled" : "failed",
+               message: signal.aborted ? "Trim canceled. The clip is unchanged." : errorMessage(error),
+            });
+         } finally {
+            if (staged) await rm(staged, { force: true }).catch(() => undefined);
+            release?.();
+            await rm(work, { recursive: true, force: true }).catch(() => undefined);
+         }
+      });
+      if (ranges) void this.syncShareables(id, ranges.before, ranges.after);
+      return result;
+   }
+
+   path(file: string): string {
+      return join(this.host.root(), ".acroclip", "untrimmed", file);
+   }
+   record(stored: StoredClip): Pick<Clip, "untrimmed"> {
+      const kept = stored.untrimmed;
+      return kept ? { untrimmed: { path: this.path(kept.file), duration: kept.duration, start: kept.start, end: kept.end } } : {};
+   }
+   /** The clip whose untrimmed recording is at `path`, so the viewer may play it while trimming. */
+   owner(path: string): string | undefined {
+      const target = normal(resolve(path));
+      return this.host.clips().find((clip) => clip.untrimmed && normal(resolve(clip.untrimmed.path)) === target)?.id;
+   }
+   /** The untrimmed recording to delete along with `stored`, unless another clip still uses it. */
+   async releasedBy(stored: StoredClip): Promise<string | undefined> {
+      const kept = stored.untrimmed;
+      if (!kept || this.host.metadata().clips.some((clip) => clip !== stored && clip.untrimmed?.file === kept.file)) return undefined;
+      return this.verified(kept);
+   }
+   /** Forgets an untrimmed recording that is gone from disk. */
+   async check(stored: StoredClip): Promise<void> {
+      if (!stored.untrimmed) return;
+      try {
+         if (!(await stat(this.path(stored.untrimmed.file))).isFile()) stored.untrimmed = undefined;
+      } catch (error) {
+         if (missing(error)) stored.untrimmed = undefined;
+      }
+   }
+
+   private inUse(file: string): boolean {
+      const metadata = this.host.metadata();
+      return (
+         metadata.clips.some((clip) => clip.untrimmed?.file === file) ||
+         (metadata.swaps ?? []).some((swap) => swap.createdUntrimmed === file || swap.after?.file === file || swap.releasedUntrimmed === file)
+      );
+   }
+   private async verified(kept: Untrimmed): Promise<string | undefined> {
+      const path = this.path(kept.file);
+      try {
+         return (await fileIdentity(path)) === kept.identity ? path : undefined;
+      } catch (error) {
+         if (!missing(error)) throw error;
+         return undefined;
+      }
+   }
+   private async publishBeside(original: string, output: string): Promise<{ destination: string; name: string }> {
+      const stem = basename(original, extname(original));
+      for (let attempt = 1; attempt <= 99; attempt++) {
+         const name = `${stem} (Trim${attempt > 1 ? ` ${attempt}` : ""})`;
+         const destination = join(dirname(original), `${name}${extname(original)}`);
+         try {
+            await publishWithoutOverwrite(output, destination);
+            return { destination, name };
+         } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+         }
+      }
+      throw new Error("Too many trimmed copies of this clip share a name. Rename one and try again.");
+   }
+   private async publishCopy(id: string, original: string, output: string, untrimmed: Untrimmed | undefined): Promise<string> {
+      const stored = this.host.stored(id);
+      const { destination, name } = await this.publishBeside(original, output);
+      const now = Date.now();
+      const copy: StoredClip = {
+         id: randomUUID(),
+         relativePath: relative(this.host.root(), destination),
+         absolutePath: destination,
+         identity: await fileIdentity(destination),
+         name,
+         source: stored.source,
+         ...(stored.application ? { application: { ...stored.application } } : {}),
+         createdAt: stored.createdAt,
+         categories: [...stored.categories],
+         shareables: [],
+         viewedAt: now,
+         editedAt: now,
+         ...(untrimmed ? { untrimmed } : {}),
+      };
+      this.host.metadata().clips.push(copy);
+      return copy.id;
+   }
+   /**
+    * Puts `staged` in place of the clip's file. A first trim keeps the original in the untrimmed folder,
+    * and a restore lets go of it. The journal entry lets the next open finish or undo a swap a crash interrupted.
+    */
+   private async swap(
+      stored: StoredClip,
+      clipPath: string,
+      staged: string,
+      change: { after: Untrimmed | undefined; create: boolean; release: string | undefined }
+   ): Promise<void> {
+      const host = this.host;
+      const after = change.after && { ...change.after };
+      let created: string | undefined;
+      if (change.create && after) {
+         await host.safeDirectory(join(host.root(), ".acroclip", "untrimmed"));
+         created = await this.newName(clipPath);
+         after.file = created;
+      }
+      const stale = stored.shareables.filter((share) => !share.stale).map((share) => share.id);
+      const swap: Swap = {
+         clipId: stored.id,
+         clip: relative(host.root(), clipPath),
+         staged: relative(host.root(), staged),
+         ...(created ? { createdUntrimmed: created } : {}),
+         ...(change.release ? { releasedUntrimmed: change.release } : {}),
+         ...(after ? { after } : {}),
+         staleShareables: stale,
+      };
+      for (const share of stored.shareables) if (stale.includes(share.id)) share.stale = true;
+      host.metadata().swaps = [...(host.metadata().swaps ?? []), swap];
+      await host.writeMetadata();
+      try {
+         if (created) await keepOriginal(clipPath, this.path(created));
+         await replaceFile(staged, clipPath);
+      } catch (error) {
+         await this.undoSwap(swap);
+         await host.writeMetadata();
+         const code = (error as NodeJS.ErrnoException).code ?? "";
+         throw new Error(
+            ["EPERM", "EBUSY", "EACCES"].includes(code)
+               ? "The clip is open in another app, so it was kept as it is. Close it there, then trim again."
+               : code === "ENOSPC"
+                 ? "Not enough free storage to keep the untrimmed recording, so the clip was kept as it is."
+                 : `The clip couldn't be replaced, so it was kept as it is. ${errorMessage(error)}`,
+            { cause: error }
+         );
+      }
+      await this.finishSwap(swap);
+   }
+   private async newName(clipPath: string): Promise<string> {
+      const stem = basename(clipPath, extname(clipPath)).slice(0, 150);
+      for (let stamp = Date.now(); ; stamp++) {
+         const name = `${stem} (${stamp})${extname(clipPath)}`;
+         if (!this.inUse(name) && !(await pathExists(this.path(name)))) return name;
+      }
+   }
+   private async undoSwap(swap: Swap): Promise<void> {
+      const root = this.host.root();
+      const metadata = this.host.metadata();
+      const clipPath = resolve(root, swap.clip);
+      if (swap.createdUntrimmed) {
+         const kept = this.path(swap.createdUntrimmed);
+         if (await pathExists(kept)) {
+            if (!(await pathExists(clipPath))) await rename(kept, clipPath);
+            else if ((await fileIdentity(kept)) === (await fileIdentity(clipPath))) await rm(kept, { force: true });
+         }
+      }
+      await rm(resolve(root, swap.staged), { force: true });
+      const stored = metadata.clips.find((clip) => clip.id === swap.clipId);
+      for (const share of stored?.shareables ?? []) if (swap.staleShareables.includes(share.id)) share.stale = undefined;
+      metadata.swaps = metadata.swaps?.filter((entry) => entry !== swap);
+   }
+   private async finishSwap(swap: Swap): Promise<void> {
+      const root = this.host.root();
+      const metadata = this.host.metadata();
+      const stored = metadata.clips.find((clip) => clip.id === swap.clipId);
+      const clipPath = resolve(root, swap.clip);
+      if (stored) {
+         stored.relativePath = swap.clip;
+         stored.absolutePath = clipPath;
+         stored.identity = await fileIdentity(clipPath);
+         stored.untrimmed = swap.after;
+         stored.preview = undefined;
+         stored.previewUnavailable = undefined;
+      }
+      metadata.swaps = metadata.swaps?.filter((entry) => entry !== swap);
+      if (swap.releasedUntrimmed && !this.inUse(swap.releasedUntrimmed)) await rm(this.path(swap.releasedUntrimmed), { force: true });
+   }
+   /** Finishes or undoes swaps a crash interrupted, then drops shareables that were waiting for an update that can no longer happen. */
+   async recover(): Promise<void> {
+      const host = this.host;
+      if (!host.metadataWritable()) return;
+      const metadata = host.metadata();
+      const swaps = metadata.swaps ?? [];
+      const stale = metadata.clips.some((clip) => clip.shareables.some((share) => share.stale));
+      if (!swaps.length && !stale) return;
+      for (const swap of [...swaps]) {
+         try {
+            if (!safeRelative(swap.clip) || !safeRelative(swap.staged)) metadata.swaps = metadata.swaps?.filter((entry) => entry !== swap);
+            else if (await pathExists(resolve(host.root(), swap.staged))) await this.undoSwap(swap);
+            else await this.finishSwap(swap);
+         } catch (error) {
+            host.warn(`Couldn't finish an interrupted trim: ${errorMessage(error)}`, "log");
+         }
+      }
+      for (const clip of metadata.clips) {
+         if (!clip.shareables.some((share) => share.stale)) continue;
+         for (const share of clip.shareables.filter((entry) => entry.stale && safeRelative(entry.relativePath)))
+            await rm(resolve(host.root(), share.relativePath), { force: true }).catch(() => undefined);
+         clip.shareables = clip.shareables.filter((share) => !share.stale);
+      }
+      await host.writeMetadata();
+   }
+   /** Brings a clip's shareables up to its new trim: a cut when the new range fits inside the old one, otherwise a new encode. */
+   private syncShareables(id: string, before: TrimRange, after: TrimRange): Promise<void> {
+      const host = this.host;
+      if (
+         !host
+            .metadata()
+            .clips.find((clip) => clip.id === id)
+            ?.shareables.some((share) => share.stale)
+      )
+         return Promise.resolve();
+      return host.runJob({ clipId: id, kind: "shareable", update: true, lane: "encode", message: "Waiting to update shareables" }, async (job) => {
+         const { signal } = job;
+         const work = join(host.root(), ".acroclip", `sync-${job.id}`);
+         const temporaryFiles: string[] = [];
+         try {
+            job.update({ state: "running", message: "Updating shareables" });
+            const stale = host.stored(id).shareables.filter((share) => share.stale);
+            const same = Math.abs(after.start - before.start) < 0.001 && Math.abs(after.end - before.end) < 0.001;
+            const inside = after.start >= before.start - 0.001 && after.end <= before.end + 0.001;
+            for (const [index, share] of stale.entries()) {
+               signal.throwIfAborted();
+               const progress = (fraction: number, text = "Updating shareables") =>
+                  job.update({ progress: Math.min(0.99, (index + fraction) / stale.length), message: text });
+               const path = await host.resolveFile(share);
+               if (!path) throw new Error("A shareable moved or changed while the clip was trimmed.");
+               const temporary = join(dirname(path), `.acroclip-${job.id}-${index}.mp4`);
+               temporaryFiles.push(temporary);
+               let ready = same;
+               if (!ready && inside)
+                  ready = await this.cutShareable(
+                     path,
+                     temporary,
+                     share.targetMB,
+                     after.start - before.start,
+                     after.end - before.start,
+                     work,
+                     signal,
+                     progress
+                  ).catch((error: unknown) => {
+                     if (signal.aborted) throw error;
+                     host.warn(`Encoding a shareable again instead of cutting it: ${errorMessage(error)}`, "log");
+                     return false;
+                  });
+               if (!ready) {
+                  await rm(temporary, { force: true });
+                  const original = await host.resolveFile(host.stored(id));
+                  if (!original) throw new Error("The clip moved or changed. Create the shareable again.");
+                  await host.encodeShareable(original, temporary, share.targetMB, `${job.id}-${index}`, signal, (fraction, adjusting) =>
+                     progress(fraction, adjusting ? "Adjusting to fit size limit" : "Updating shareables")
+                  );
+               }
+               await host.changeFiles(async () => {
+                  const current = host.stored(id).shareables.find((entry) => entry.id === share.id);
+                  if (!current?.stale) return;
+                  if (!same) await replaceFile(temporary, path);
+                  current.identity = await fileIdentity(path);
+                  current.size = (await stat(path)).size;
+                  current.relativePath = relative(host.root(), path);
+                  current.absolutePath = path;
+                  current.stamp = undefined;
+                  current.stale = undefined;
+               });
+            }
+            job.update({ state: "complete", progress: 1, message: "Shareables updated" });
+         } catch (error) {
+            await this.dropStaleShareables(id).catch((failure: unknown) => host.warn(`Couldn't remove outdated shareables: ${errorMessage(failure)}`, "log"));
+            job.update({
+               state: signal.aborted ? "cancelled" : "failed",
+               message: signal.aborted
+                  ? "Shareable update canceled. Create it again to share the trim."
+                  : `Couldn't update the shareable. ${errorMessage(error)}`,
+            });
+         } finally {
+            await Promise.all(temporaryFiles.map((path) => rm(path, { force: true }).catch(() => undefined)));
+            await rm(work, { recursive: true, force: true }).catch(() => undefined);
+         }
+      });
+   }
+   private async cutShareable(
+      path: string,
+      output: string,
+      targetMB: number,
+      start: number,
+      end: number,
+      work: string,
+      signal: AbortSignal,
+      onProgress: (fraction: number) => void
+   ): Promise<boolean> {
+      const source = await probeTrimSource(path, signal);
+      const [startPackets, endPackets] = await Promise.all([packetsAround(source, start, signal), packetsAround(source, end, signal)]);
+      const plan = planTrim(source, start, end, startPackets, endPackets);
+      if (plan.kind !== "cut" || plan.extended > 0.001) return false;
+      await mkdir(work, { recursive: true });
+      await writeTrim(source, plan, output, work, { signal, onProgress, maxBitrate: (targetMB * 8_000_000) / Math.max(0.1, plan.end - plan.start) });
+      return (await stat(output)).size <= Math.floor(targetMB * 1_000_000);
+   }
+   private async dropStaleShareables(id: string): Promise<void> {
+      const host = this.host;
+      const stored = host.metadata().clips.find((clip) => clip.id === id);
+      if (!stored?.shareables.some((share) => share.stale)) return;
+      await host.changeFiles(async () => {
+         for (const share of stored.shareables.filter((entry) => entry.stale)) {
+            const path = await host.resolveFile(share);
+            if (path) await rm(path, { force: true });
+         }
+         stored.shareables = stored.shareables.filter((share) => !share.stale);
+      });
+   }
+   /** Removes untrimmed recordings and shareables nobody used for `days`, and untrimmed files no clip needs. */
+   async cleanUp(days: number | null, now = Date.now()): Promise<void> {
+      const host = this.host;
+      if (days === null || !host.idle()) return;
+      const cutoff = now - days * 86_400_000;
+      const directory = join(host.root(), ".acroclip", "untrimmed");
+      const visible = new Map(host.clips().map((clip) => [clip.id, clip]));
+      const expiredShare = (stored: StoredClip, share: StoredClip["shareables"][number]) => {
+         const clip = visible.get(stored.id);
+         return !!clip && !clip.originalMissing && !clip.availability && !share.stale && (share.usedAt ?? share.createdAt) < cutoff;
+      };
+      const orphans = async () =>
+         (await readdir(directory).catch(() => [] as string[])).filter((name) => {
+            const made = Number(/\((\d{13})\)\.[^.]+$/.exec(name)?.[1]);
+            return !this.inUse(name) && Number.isFinite(made) && made < cutoff;
+         });
+      const due =
+         host
+            .metadata()
+            .clips.some(
+               (stored) => (stored.untrimmed && stored.untrimmed.trimmedAt < cutoff) || stored.shareables.some((share) => expiredShare(stored, share))
+            ) || (await orphans()).length > 0;
+      if (!due) return;
+      await host.changeFiles(async () => {
+         for (const stored of host.metadata().clips) {
+            if (stored.untrimmed && stored.untrimmed.trimmedAt < cutoff) stored.untrimmed = undefined;
+            for (const share of stored.shareables.filter((entry) => expiredShare(stored, entry))) {
+               const path = await host.resolveFile(share);
+               if (path) await rm(path, { force: true });
+               stored.shareables = stored.shareables.filter((entry) => entry !== share);
+            }
+         }
+         for (const name of await orphans()) await rm(join(directory, name), { force: true });
+      });
+   }
+}

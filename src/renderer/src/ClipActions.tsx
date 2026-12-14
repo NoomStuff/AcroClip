@@ -59,7 +59,7 @@ export function ClipActions({
             {busy ? "Creating shareable…" : "Create shareable"}
          </MenuItem>
          {trim && (
-            <MenuItem disabled={busy || !!clip.originalMissing} onClick={trim}>
+            <MenuItem disabled={!!clip.originalMissing} onClick={trim}>
                <Scissors size={15} />
                Trim clip
             </MenuItem>

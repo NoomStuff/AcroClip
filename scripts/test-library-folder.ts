@@ -3,7 +3,8 @@ import { copyFile, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CollectionService, fileIdentity } from "../src/main/collection";
+import { CollectionService } from "../src/main/collection";
+import { fileIdentity } from "../src/main/file-ops";
 import { ffmpegBase, probe, runMedia } from "../src/main/media";
 
 // The supplied folder is read only, so the test works on copies.

@@ -1,3 +1,4 @@
+import type { TrimResult } from "../../shared/types";
 export interface TrimRange {
    start: number;
    end: number;
@@ -15,9 +16,15 @@ export function moveTrimEdge(range: TrimRange, edge: TrimEdge, value: number, du
    if (edge === "start") return { start: Math.min(Math.max(0, value), Math.max(0, range.end - gap)), end: range.end };
    return { start: range.start, end: Math.max(Math.min(duration, value), Math.min(duration, range.start + gap)) };
 }
-export function trims(range: TrimRange, duration: number, frameRate: number | undefined): boolean {
+/** Whether the handles moved off `base`, the range the clip has now. */
+export function trimChanged(range: TrimRange, base: TrimRange, frameRate: number | undefined): boolean {
    const tolerance = trimStep(frameRate) / 2;
-   return range.start > tolerance || range.end < duration - tolerance;
+   return Math.abs(range.start - base.start) > tolerance || Math.abs(range.end - base.end) > tolerance;
+}
+export function trimNotice(result: TrimResult, mode: "copy" | "replace"): string {
+   if (result.restored) return mode === "copy" ? "Saved a copy of the full recording." : "Restored the full clip.";
+   const extra = result.extended >= 0.05 ? ` It runs ${result.extended.toFixed(1)}s longer, since this video can only be cut at keyframes.` : "";
+   return `${mode === "copy" ? "Trimmed copy saved." : "Clip trimmed."}${extra}`;
 }
 export function lastKeptTime(range: TrimRange): number {
    return Math.max(range.start, range.end - 0.001);

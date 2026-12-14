@@ -33,6 +33,7 @@ export const defaultPreferences: Preferences = {
    audioSourcesVersion: 2,
    audioSources: defaultAudioSources(),
    shareSizeMB: 20,
+   cleanupDays: 30,
    autoShare: false,
    updateCheck: true,
    startWithOS: true,

@@ -83,7 +83,7 @@ export const settingCopy = {
    },
    shareSize: {
       label: "Default shareable size",
-      options: ["10 MB", "20 MB", "50 MB", "100 MB", "Custom"],
+      options: ["10 MB", "20 MB", "100 MB", "Custom"],
       detail: "Shareables are compressed to fit under this size. Each clip can still use its own.",
       keywords: "share limit megabytes discord upload",
    },
@@ -91,6 +91,12 @@ export const settingCopy = {
       label: "Automatically create shareables",
       detail: "Makes a shareable after every save. This uses CPU or GPU while you play.",
       keywords: "share discord upload",
+   },
+   cleanup: {
+      label: "Clean up after",
+      options: ["7 days", "30 days", "Never", "Custom"],
+      detail: "Removes untrimmed recordings kept after a trim and shareables you haven't sent in this long. Your clips stay.",
+      keywords: "delete storage space disk untrimmed original trim shareables expire retention old",
    },
    discord: {
       label: "Discord status",
@@ -173,6 +179,7 @@ export const settingGroups: readonly SettingGroup[] = [
    { id: "clips-clip", section: "clips", title: "Clip", items: ["clip", "overlap"], home: true },
    { id: "clips-saving", section: "clips", title: "Organisation", items: ["folder", "grouping", "filename"], home: true },
    { id: "clips-shareables", section: "clips", title: "Shareables", items: ["shareSize", "autoShare"], home: true },
+   { id: "clips-cleanup", section: "clips", title: "Cleanup", items: ["cleanup"], home: true },
    { id: "recording-sources", section: "recording", items: ["sources", "systemPicker"], home: true },
    { id: "recording-quality", section: "recording", title: "Quality", items: ["quality"], home: true },
    { id: "games", section: "games", items: ["games"], home: true },

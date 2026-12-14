@@ -7,7 +7,7 @@ import { promisify } from "node:util";
 import { defaultPreferences } from "../../src/shared/defaults";
 import { mediaTool } from "./media-tool";
 
-test("a clip trims from the library as a copy and from the player in place", async () => {
+test("a clip trims as a copy, in place, again from its untrimmed recording, and back to whole", async () => {
    const testInfo = test.info();
    test.setTimeout(120000);
    const profile = await mkdtemp(join(tmpdir(), "acroclip-trim-flow-"));
@@ -89,8 +89,7 @@ test("a clip trims from the library as a copy and from the player in place", asy
       await expect(start).toBeVisible();
       await expect(page.locator(".viewer-title h1")).toHaveText("Trim moment");
       await expect.poll(() => page.locator(".viewer-main video").evaluate((node: HTMLVideoElement) => node.readyState)).toBeGreaterThanOrEqual(2);
-      const save = page.getByRole("button", { name: "Save as copy", exact: true });
-      await expect(save).toBeDisabled();
+      await expect(page.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
       await start.focus();
       await page.keyboard.press("Shift+ArrowRight");
       await page.keyboard.press("Shift+ArrowRight");
@@ -124,7 +123,9 @@ test("a clip trims from the library as a copy and from the player in place", asy
       expect(stopped).toBeGreaterThan(6.95);
       expect(stopped).toBeLessThan(7.05);
 
-      await save.click();
+      await page.getByRole("combobox", { name: "Save options: Save", exact: true }).click();
+      await page.getByRole("option", { name: "Save as copy", exact: true }).click();
+      await page.getByRole("button", { name: "Save as copy", exact: true }).click();
       await expect.poll(async () => (await clips()).length, { timeout: 30000 }).toBe(2);
       await expect(page.locator(".viewer-title h1")).toHaveText("Trim moment (Trim)");
       await expect(start).toHaveCount(0);
@@ -148,8 +149,6 @@ test("a clip trims from the library as a copy and from the player in place", asy
       await trimButton.click();
       await end.focus();
       await page.keyboard.press("Shift+ArrowLeft");
-      await page.getByRole("combobox", { name: "Save options: Save as copy", exact: true }).click();
-      await page.getByRole("option", { name: "Save", exact: true }).click();
       await page.locator(".viewer-sidebar-bottom").screenshot({ path: testInfo.outputPath("trim-actions.png") });
       await page.getByRole("button", { name: "Save", exact: true }).click();
       await expect.poll(async () => (await clips()).find((clip) => clip.id === copy?.id)?.duration, { timeout: 30000 }).toBeLessThan(4.1);
@@ -157,6 +156,26 @@ test("a clip trims from the library as a copy and from the player in place", asy
       expect((await clips()).length).toBe(2);
       await expect.poll(() => page.locator(".viewer-main video").evaluate((node: HTMLVideoElement) => node.duration)).toBeLessThan(4.1);
       expect((await readdir(collection)).filter((name) => name.startsWith(".acroclip-trim-"))).toEqual([]);
+      const untrimmedFolder = join(collection, ".acroclip", "untrimmed");
+      expect(await readdir(untrimmedFolder)).toHaveLength(1);
+
+      // Trimming again shows the whole recording, with the handles where the trim sits.
+      await trimButton.click();
+      await expect(end).toHaveAttribute("aria-valuetext", "0:04.0");
+      await expect.poll(() => page.locator(".viewer-main video").evaluate((node: HTMLVideoElement) => node.duration)).toBeGreaterThan(4.9);
+      await expect(page.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
+      await page.keyboard.press("Escape");
+      await expect(start).toHaveCount(0);
+      await expect.poll(() => page.locator(".viewer-main video").evaluate((node: HTMLVideoElement) => node.duration)).toBeLessThan(4.1);
+
+      // Dragging the handles back out to the ends restores the clip.
+      await trimButton.click();
+      await end.focus();
+      await page.keyboard.press("End");
+      await page.getByRole("button", { name: "Save", exact: true }).click();
+      await expect.poll(async () => (await clips()).find((clip) => clip.id === copy?.id)?.duration, { timeout: 30000 }).toBeGreaterThan(4.9);
+      expect((await clips()).find((clip) => clip.id === copy?.id)?.untrimmed).toBeUndefined();
+      expect(await readdir(untrimmedFolder)).toEqual([]);
    } finally {
       await desktop.close();
    }

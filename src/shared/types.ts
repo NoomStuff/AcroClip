@@ -128,6 +128,8 @@ export interface Preferences {
    audioSourcesVersion: 2;
    audioSources: AdditionalAudioSource[];
    shareSizeMB: number;
+   /** Days before untrimmed recordings and unused shareables are removed. Null keeps them. */
+   cleanupDays: number | null;
    autoShare: boolean;
    updateCheck: boolean;
    startWithOS: boolean;
@@ -188,6 +190,21 @@ export interface Clip {
    mergedFrom?: number;
    watched?: boolean;
    capture?: CaptureDetails;
+   untrimmed?: UntrimmedClip;
+}
+/** The full recording a trimmed clip came from, kept so the trim can be widened or undone. Times are in its timeline. */
+export interface UntrimmedClip {
+   path: string;
+   duration: number;
+   start: number;
+   end: number;
+}
+export interface TrimResult {
+   clipId: string;
+   /** The trim brought the clip back to its full recording. */
+   restored: boolean;
+   /** Seconds kept beyond the chosen range, when the cuts had to move out to keyframes. */
+   extended: number;
 }
 /** How a clip was captured: from the tag in its file, or a guess for AcroClip's clips saved before tags held it. */
 export interface CaptureDetails {
@@ -206,6 +223,8 @@ export interface Job {
    id: string;
    clipId: string;
    kind: "shareable" | "save" | "trim";
+   /** A shareable job that brings existing shareables up to a new trim. */
+   update?: boolean;
    state: "queued" | "running" | "complete" | "failed" | "cancelled";
    progress: number;
    message: string;
@@ -371,7 +390,7 @@ export interface DesktopAPI {
    reportError(error: RendererError): Promise<void>;
    exportLogs(): Promise<string | null>;
    reportBug(): Promise<string>;
-   trimClip(clipId: string, start: number, end: number, mode: "copy" | "replace"): Promise<string | null>;
+   trimClip(clipId: string, start: number, end: number, mode: "copy" | "replace"): Promise<TrimResult | null>;
    openFile(path: string): Promise<void>;
    openWithApps(path: string): Promise<OpenWithList>;
    openWith(path: string, appId: string): Promise<void>;

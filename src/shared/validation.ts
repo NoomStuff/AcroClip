@@ -141,6 +141,7 @@ export const preferencesSchema = z
          .refine((items) => new Set(items.map((item) => item.id)).size === items.length, "Audio source IDs must be unique")
          .default([]),
       shareSizeMB: z.number().min(1).max(2000),
+      cleanupDays: z.number().int().min(1).max(3650).nullable(),
       autoShare: z.boolean(),
       updateCheck: z.boolean().default(true),
       startWithOS: z.boolean(),

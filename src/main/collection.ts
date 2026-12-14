@@ -1,8 +1,8 @@
-import { constants, existsSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { defaultTagColor } from "../shared/palette";
 import { spawn } from "node:child_process";
 import type { BigIntStats } from "node:fs";
-import { copyFile, link, lstat, mkdir, open, readFile, readdir, realpath, rename, rm, stat, statfs, writeFile } from "node:fs/promises";
+import { copyFile, lstat, mkdir, open, readFile, readdir, realpath, rename, rm, stat, statfs, writeFile } from "node:fs/promises";
 import { createHash, randomUUID } from "node:crypto";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -10,7 +10,7 @@ import { z } from "zod";
 import { storeApplicationArtwork, readApplicationArtwork } from "./application-icons";
 import type { ApplicationArtwork, CaptureDetails } from "../shared/types";
 import { saveTriggers } from "../shared/stats";
-import type { Category, Clip, FolderContents, Job, Shareable } from "../shared/types";
+import type { Category, Clip, FolderContents, Job, Shareable, TrimResult } from "../shared/types";
 import { collectionFolder, folderContents, folderName } from "./collection-folders";
 import { normalizeApplicationLabel } from "./application-identity";
 import { safeFileStem } from "../shared/filename";
@@ -21,7 +21,9 @@ import { PlaybackCache } from "./playback";
 import { mapConcurrent } from "./concurrent";
 import { mergeClips } from "./clip-merge";
 import type { MergeResult } from "./clip-merge";
-import { packetsAround, planTrim, probeTrimSource, writeTrim } from "./trim";
+import { ClipTrims, swapSchema, untrimmedSchema } from "./clip-trims";
+import type { JobControl, JobLane, JobSpec } from "./clip-trims";
+import { errorMessage as message, fileIdentity, normal, publishWithoutOverwrite, safeRelative } from "./file-ops";
 
 const categorySchema = z.object({ id: z.string(), name: z.string(), color: z.string(), icon: z.string().max(80).optional() });
 export type KeyframeStrip = { url: string; frames: number; columns: number };
@@ -48,6 +50,9 @@ const shareSchema = fileSchema.extend({
    createdAt: z.number(),
    stamp: z.string().optional(),
    automatic: z.boolean().optional(),
+   usedAt: z.number().optional(),
+   // Still the previous trim's footage while a trim brings it up to date. Hidden until then.
+   stale: z.boolean().optional(),
 });
 const previewSchema = z.object({
    stamp: z.string(),
@@ -75,6 +80,7 @@ const clipSchema = fileSchema.extend({
    editedAt: z.number().optional(),
    sharedAt: z.number().optional(),
    mergedFrom: z.number().int().min(2).optional(),
+   untrimmed: untrimmedSchema.optional().catch(undefined),
    // A copy of the capture details in the file's tag, which wins whenever the file has them.
    capture: z
       .object({ mode: z.enum(["screen", "app", "auto"]), screen: z.string().max(256).optional(), trigger: z.enum(saveTriggers).optional() })
@@ -89,6 +95,7 @@ const metadataSchema = z
       clips: z.array(clipSchema),
       viewsTrackedSince: z.number().optional(),
       applicationFolders: z.record(z.string().max(512), z.string().max(255)).optional(),
+      swaps: z.array(swapSchema).optional(),
    })
    .superRefine((metadata, context) => {
       const unique = (ids: string[], path: (string | number)[]) => {
@@ -108,22 +115,20 @@ const metadataSchema = z
             ["clips", index, "shareables"]
          );
    });
-type Metadata = z.infer<typeof metadataSchema>;
-type StoredClip = Metadata["clips"][number];
-type StoredFile = z.infer<typeof fileSchema>;
+export type Metadata = z.infer<typeof metadataSchema>;
+export type StoredClip = Metadata["clips"][number];
+export type StoredFile = z.infer<typeof fileSchema>;
 type ThumbnailIndex = { directory: string; files: Set<string> } | undefined;
 type ThumbnailJob = { identity: string; source: string; duration: number; order: number };
 const supported = new Set([".mp4", ".mkv", ".mov", ".webm", ".avi", ".m4v", ".ts", ".flv", ".m2ts", ".mts", ".3gp", ".mpg", ".mpeg", ".wmv", ".ogv"]);
-const normal = (path: string) => (process.platform === "win32" ? path.toLowerCase() : path);
 export function withinRoot(root: string, path: string): boolean {
    const rel = relative(normal(resolve(root)), normal(resolve(path)));
    return rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
 }
-const safeRelative = (path: string) => !isAbsolute(path) && !path.split(/[\\/]/).includes("..");
-const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 function clipRecord(
    stored: StoredClip,
-   files: Pick<Clip, "path" | "relativePath" | "size" | "thumbnail" | "playbackUrl" | "shareables"> & Partial<Pick<Clip, "availability" | "originalMissing">>,
+   files: Pick<Clip, "path" | "relativePath" | "size" | "thumbnail" | "playbackUrl" | "shareables"> &
+      Partial<Pick<Clip, "availability" | "originalMissing" | "untrimmed">>,
    info: Pick<MediaInfo, "duration" | "width" | "height" | "frameRate" | "tracks"> | undefined,
    viewsTrackedSince: number | undefined
 ): Clip {
@@ -163,34 +168,6 @@ export type MergeOutcome = { merged: true; duration: number; size: number; previ
 const outputTemporary = /^\.acroclip-(merge|trim)-[\da-f-]{36}\.(mp4|mkv|mov|m4v|webm)$/i;
 const fileStamp = (value: BigIntStats) => `${value.dev}:${value.ino}:${value.size}:${value.mtimeNs}:${value.ctimeNs}:${value.birthtimeNs}`;
 
-async function publishWithoutOverwrite(source: string, destination: string): Promise<void> {
-   try {
-      await link(source, destination);
-   } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
-      if (!["ENOTSUP", "ENOSYS", "EPERM", "EXDEV"].includes(code ?? "")) throw error;
-      // Removable drives may lack hard links, so the exclusive copy still protects existing files.
-      await copyFile(source, destination, constants.COPYFILE_EXCL);
-   }
-}
-
-/** Sampled identity is for recovery, not security or duplicate deletion. */
-export async function fileIdentity(path: string): Promise<string> {
-   const handle = await open(path, "r");
-   try {
-      const size = (await handle.stat()).size;
-      const hash = createHash("sha256").update(String(size));
-      for (const position of new Set([0, Math.max(0, size - 65536)])) {
-         const buffer = Buffer.alloc(Math.min(size, 65536));
-         const result = await handle.read(buffer, 0, buffer.length, position);
-         hash.update(buffer.subarray(0, result.bytesRead));
-      }
-      return hash.digest("hex");
-   } finally {
-      await handle.close();
-   }
-}
-
 export interface CollectionOptions {
    applications?: () => ApplicationArtwork[];
    beforeFolderChange?: () => void;
@@ -223,7 +200,8 @@ export class CollectionService {
    private options: CollectionOptions;
    private metadata: Metadata = { version: 1, collectionId: randomUUID(), categories: [], clips: [] };
    private controllers = new Map<string, AbortController>();
-   private queue: Promise<void> = Promise.resolve();
+   private lanes: Record<JobLane, Promise<void>> = { encode: Promise.resolve(), trim: Promise.resolve() };
+   private clipJobs = new Map<string, Promise<void>>();
    private writes: Promise<void> = Promise.resolve();
    private scanRunning: Promise<Clip[]> | undefined;
    private refreshRunning: Promise<Clip[]> | undefined;
@@ -257,8 +235,30 @@ export class CollectionService {
    private loudnessFill: ReturnType<typeof setTimeout> | undefined;
    private loudnessFilling = false;
    private loudnessFailed = new Set<string>();
+   private readonly trims: ClipTrims;
    constructor(options: CollectionOptions = {}) {
       this.options = options;
+      this.trims = new ClipTrims({
+         root: () => this.root,
+         metadata: () => this.metadata,
+         clips: () => this.clips,
+         metadataWritable: () => this.metadataWritable,
+         idle: () => !!this.root && this.scanned && !this.opening && this.metadataWritable && !this.pendingJobs.length,
+         stored: (id) => this.stored(id),
+         visible: (id) => this.visible(id),
+         resolveFile: (file) => this.resolveFile(file),
+         changeFiles: (action) => this.changeFiles(action),
+         writeMetadata: () => this.writeMetadata(),
+         safeDirectory: (path) => this.safeDirectory(path),
+         warn: (text, level) => this.warn(text, level),
+         runJob: (spec, work) => this.runJob(spec, work),
+         encodeShareable: (...args) => this.encodeShareableFile(...args),
+         claimOutput: (path) => {
+            const key = normal(path);
+            this.activeOutputs.add(key);
+            return () => this.activeOutputs.delete(key);
+         },
+      });
    }
    get categories(): Category[] {
       return this.metadata.categories;
@@ -330,7 +330,7 @@ export class CollectionService {
       return this.fileChanges;
    }
    async jobsSettled(): Promise<void> {
-      while (this.pendingJobs.length) await this.queue.catch(() => undefined);
+      while (this.pendingJobs.length) await this.allJobs();
    }
    private notify() {
       this.options.onChange?.();
@@ -608,6 +608,7 @@ export class CollectionService {
          this.warn("Collection info is damaged. Your videos still play, but tags and shareables are locked so the backup stays intact.", "error");
       }
       if (this.metadataWritable && this.metadata.viewsTrackedSince === undefined) this.metadata.viewsTrackedSince = Date.now();
+      await this.trims.recover().catch((error: unknown) => this.warn(`Couldn't check for interrupted trims: ${message(error)}`, "log"));
       this.seedIdentities();
       this.thumbnailFiles = await this.thumbnailIndex();
       this.clips = this.thumbnailFiles
@@ -679,7 +680,7 @@ export class CollectionService {
       const path = resolve(this.root, stored.relativePath);
       if (!withinRoot(this.root, path)) return;
       const shares: Shareable[] = stored.shareables
-         .filter((share) => safeRelative(share.relativePath) && withinRoot(this.root, resolve(this.root, share.relativePath)))
+         .filter((share) => !share.stale && safeRelative(share.relativePath) && withinRoot(this.root, resolve(this.root, share.relativePath)))
          .map((share) => ({
             id: share.id,
             path: resolve(this.root, share.relativePath),
@@ -699,6 +700,7 @@ export class CollectionService {
             playbackUrl: this.url(path),
             shareables: shares,
             availability: "unverified",
+            ...this.trims.record(stored),
          },
          stored.preview?.info,
          this.metadata.viewsTrackedSince
@@ -708,6 +710,7 @@ export class CollectionService {
    private async verifiedShareables(stored: StoredClip, retained: Set<string>): Promise<Shareable[]> {
       const shares: Shareable[] = [];
       for (const share of stored.shareables) {
+         if (share.stale) continue;
          const located = await this.resolveFile(share, true);
          if (!located) continue;
          retained.add(located);
@@ -1206,6 +1209,7 @@ export class CollectionService {
                }
                stored.previewUnavailable = undefined;
                stored.preview = { stamp: fileStamp(fileStat), size: Number(fileStat.size), info };
+               await this.trims.check(stored);
                const recordingSource = this.registeringSources.get(normal(actual));
                if (recordingSource !== undefined) stored.source = recordingSource;
                // The tag is the record of how a clip was captured, so it wins. AcroClip's own older clips,
@@ -1225,6 +1229,7 @@ export class CollectionService {
                         thumbnail: this.wantThumbnail(stored.id, identity, actual, info.duration, stored.createdAt),
                         playbackUrl: this.url(actual),
                         shareables: await this.verifiedShareables(stored, retainedPaths),
+                        ...this.trims.record(stored),
                      },
                      cached.info,
                      this.metadata.viewsTrackedSince
@@ -1635,6 +1640,9 @@ export class CollectionService {
          const path = await this.resolveFile(file);
          if (path && withinRoot(this.root, path)) result.push(path);
       }
+      // The untrimmed recording goes last, so it is only removed once the clip itself is gone.
+      const untrimmed = !shareableId && scope !== "shareables" ? await this.trims.releasedBy(stored) : undefined;
+      if (untrimmed) result.push(untrimmed);
       return [...new Set(result)];
    }
    async removeDeleted(id: string, paths: string[]): Promise<void> {
@@ -1647,6 +1655,41 @@ export class CollectionService {
       await this.scan();
    }
 
+   private allJobs(): Promise<unknown> {
+      return Promise.all([...Object.values(this.lanes), ...this.clipJobs.values()]);
+   }
+   /**
+    * Runs `work` once the clip's earlier jobs are done and its lane is free. Trims and encodes use separate lanes,
+    * so a quick trim never waits behind another clip's shareable, while one clip's jobs still run in the order they came in.
+    */
+   private runJob(spec: JobSpec, work: (job: JobControl) => Promise<void>, id: string = randomUUID()): Promise<void> {
+      const job: Job = {
+         id,
+         clipId: spec.clipId,
+         kind: spec.kind,
+         ...(spec.update ? { update: true } : {}),
+         state: "queued",
+         progress: 0,
+         message: spec.message,
+      };
+      const controller = new AbortController();
+      this.controllers.set(job.id, controller);
+      this.jobs.push(job);
+      this.jobUpdate(job, {});
+      const operation = (this.clipJobs.get(spec.clipId) ?? Promise.resolve())
+         .then(() => {
+            const turn = this.lanes[spec.lane].then(() => work({ id: job.id, signal: controller.signal, update: (change) => this.jobUpdate(job, change) }));
+            this.lanes[spec.lane] = turn.catch(() => undefined);
+            return turn;
+         })
+         .finally(() => this.controllers.delete(job.id));
+      const settled = operation.catch(() => undefined);
+      this.clipJobs.set(spec.clipId, settled);
+      void settled.then(() => {
+         if (this.clipJobs.get(spec.clipId) === settled) this.clipJobs.delete(spec.clipId);
+      });
+      return operation;
+   }
    private jobUpdate(job: Job, change: Partial<Job>) {
       Object.assign(job, change);
       this.options.onJob?.({ ...job });
@@ -1657,24 +1700,19 @@ export class CollectionService {
       if (!this.metadataWritable) throw new Error("Creating shareables is locked while collection info is damaged.");
       const clip = this.visible(id);
       if (clip.originalMissing) throw new Error("The original is missing. Existing shareables are still available.");
-      if (this.pendingJobs.some((job) => job.clipId === id && job.kind === "trim")) throw new Error("Wait for the trim to finish before creating a shareable.");
-      const job: Job = { id: randomUUID(), clipId: id, kind: "shareable", state: "queued", progress: 0, message: "Waiting to create shareable" };
-      if (automatic) this.automaticJobs.add(job.id);
+      const jobId = randomUUID();
+      if (automatic) this.automaticJobs.add(jobId);
       else {
          this.stored(id).editedAt ??= Date.now();
          await this.writeMetadata();
       }
-      const controller = new AbortController();
-      this.controllers.set(job.id, controller);
-      this.jobs.push(job);
-      this.jobUpdate(job, {});
-      const operation = this.queue
-         .catch(() => undefined)
-         .then(async () => {
+      await this.runJob(
+         { clipId: id, kind: "shareable", lane: "encode", message: "Waiting to create shareable" },
+         async (job) => {
             const temporaryFiles: string[] = [];
             try {
-               if (controller.signal.aborted) throw new Error("Cancelled");
-               this.jobUpdate(job, { state: "running", message: "Creating shareable" });
+               job.signal.throwIfAborted();
+               job.update({ state: "running", message: "Creating shareable" });
                const original = await this.resolveFile(this.stored(id));
                if (!original) throw new Error("The original video moved or changed. Try again after the library updates.");
                const sharesRoot = join(this.root, "shareables");
@@ -1696,28 +1734,11 @@ export class CollectionService {
                await this.safeDirectory(folder);
                const final = join(folder, `${basename(original, extname(original))}-${targetMB}MB-${job.id.slice(0, 8)}.mp4`);
                const temporary = join(folder, `.acroclip-${job.id}.mp4`);
-               const passLog = join(this.root, ".acroclip", `pass-${job.id}`);
-               temporaryFiles.push(temporary, `${passLog}-0.log`, `${passLog}-0.log.mbtree`);
-               const info = await probe(original);
-               let verified = false;
-               for (let attempt = 0; attempt < 3; attempt++) {
-                  await encodeShareable(original, temporary, passLog, info, targetMB * Math.pow(0.9, attempt), {
-                     signal: controller.signal,
-                     threads: this.options.shareableThreads?.() ?? 2,
-                     onProgress: (progress) => this.jobUpdate(job, { progress, message: attempt ? "Adjusting to fit size limit" : "Creating shareable" }),
-                  });
-                  const size = (await stat(temporary)).size;
-                  const outputInfo = await probe(temporary);
-                  if (Math.abs(outputInfo.duration - info.duration) > Math.max(0.25, 2 / info.frameRate))
-                     throw new Error("The shareable came out a different length than the clip.");
-                  if (outputInfo.tracks.length !== Math.min(1, info.tracks.length)) throw new Error("Couldn't verify the shareable's audio.");
-                  if (size <= Math.floor(targetMB * 1_000_000)) {
-                     verified = true;
-                     break;
-                  }
-               }
-               if (!verified) throw new Error("The shareable couldn't fit the size limit. Choose a larger limit.");
-               if (controller.signal.aborted) throw new Error("Cancelled");
+               temporaryFiles.push(temporary);
+               await this.encodeShareableFile(original, temporary, targetMB, job.id, job.signal, (progress, adjusting) =>
+                  job.update({ progress, message: adjusting ? "Adjusting to fit size limit" : "Creating shareable" })
+               );
+               job.signal.throwIfAborted();
                if ((await fileIdentity(original)) !== this.stored(id).identity)
                   throw new Error("The original changed during export. Try creating the shareable again.");
                // Hard-link publication is atomic and cannot overwrite a pre-existing file.
@@ -1736,156 +1757,58 @@ export class CollectionService {
                });
                await this.writeMetadata();
                await this.scan();
-               this.jobUpdate(job, { state: "complete", progress: 1, message: "Shareable ready" });
+               job.update({ state: "complete", progress: 1, message: "Shareable ready" });
             } catch (error) {
-               this.jobUpdate(job, {
-                  state: controller.signal.aborted ? "cancelled" : "failed",
-                  message: controller.signal.aborted ? "Shareable canceled" : message(error),
+               job.update({
+                  state: job.signal.aborted ? "cancelled" : "failed",
+                  message: job.signal.aborted ? "Shareable canceled" : message(error),
                });
             } finally {
                await Promise.all(temporaryFiles.map((path) => rm(path, { force: true }).catch(() => undefined)));
-               this.controllers.delete(job.id);
                this.automaticJobs.delete(job.id);
             }
-         });
-      this.queue = operation;
-      await operation;
+         },
+         jobId
+      );
    }
-   async trimClip(id: string, start: number, end: number, mode: "copy" | "replace", trash: (path: string) => Promise<void>): Promise<string | null> {
-      if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start) throw new Error("Choose a part of the clip to keep.");
-      if (!this.metadataWritable) throw new Error("Trimming is locked while collection info is damaged.");
-      const clip = this.visible(id);
-      if (clip.originalMissing) throw new Error("The original is missing. Existing shareables are still available.");
-      if (this.pendingJobs.some((job) => job.clipId === id)) throw new Error("Wait for the shareable to finish, or cancel it, before trimming this clip.");
-      const job: Job = { id: randomUUID(), clipId: id, kind: "trim", state: "queued", progress: 0, message: "Waiting to trim" };
-      this.stored(id).editedAt ??= Date.now();
-      await this.writeMetadata();
-      const controller = new AbortController();
-      this.controllers.set(job.id, controller);
-      this.jobs.push(job);
-      this.jobUpdate(job, {});
-      let trimmed: string | null = null;
-      const operation = this.queue
-         .catch(() => undefined)
-         .then(async () => {
-            const work = join(this.root, ".acroclip", `trim-${job.id}`);
-            let temporary: string | undefined;
-            const { signal } = controller;
-            try {
-               signal.throwIfAborted();
-               this.jobUpdate(job, { state: "running", message: "Trimming clip" });
-               const stored = this.stored(id);
-               const original = await this.resolveFile(stored);
-               if (!original) throw new Error("The clip moved or changed. Try again after the library updates.");
-               const identity = stored.identity;
-               const source = await probeTrimSource(original, signal);
-               const [startPackets, endPackets] = await Promise.all([packetsAround(source, start, signal), packetsAround(source, end, signal)]);
-               const plan = planTrim(source, start, end, startPackets, endPackets);
-               if (plan.kind === "unsupported") throw new Error(plan.reason);
-               const needed = BigInt(Math.ceil((clip.size * (plan.end - plan.start)) / Math.max(source.duration, 0.001))) + 128n * 1024n * 1024n;
-               const space = await statfs(dirname(original), { bigint: true })
-                  .then((value) => value.bavail * value.bsize)
-                  .catch(() => undefined);
-               if (space !== undefined && space < needed) throw new Error("Not enough free storage to trim this clip.");
-               await this.safeDirectory(join(this.root, ".acroclip"));
-               await mkdir(work, { recursive: true });
-               temporary = join(dirname(original), `.acroclip-trim-${job.id}${extname(original)}`);
-               this.activeOutputs.add(normal(temporary));
-               await writeTrim(source, plan, temporary, work, {
-                  signal,
-                  onProgress: (progress) => this.jobUpdate(job, { progress, message: progress >= 0.92 ? "Checking trim" : "Trimming clip" }),
-               });
-               signal.throwIfAborted();
-               const output = temporary;
-               trimmed = await this.changeFiles(async () => {
-                  const current = await this.resolveFile(this.stored(id));
-                  if (!current || normal(current) !== normal(original) || this.stored(id).identity !== identity)
-                     throw new Error("The clip changed while trimming. It was kept as it is.");
-                  return mode === "replace" ? this.replaceWithTrim(id, original, output, trash) : this.publishTrimCopy(id, original, output);
-               });
-               this.jobUpdate(job, { state: "complete", progress: 1, message: mode === "replace" ? "Clip trimmed" : "Trimmed copy saved" });
-            } catch (error) {
-               this.jobUpdate(job, {
-                  state: signal.aborted ? "cancelled" : "failed",
-                  message: signal.aborted ? "Trim canceled. The clip is unchanged." : message(error),
-               });
-            } finally {
-               if (temporary) {
-                  await rm(temporary, { force: true }).catch(() => undefined);
-                  this.activeOutputs.delete(normal(temporary));
-               }
-               await rm(work, { recursive: true, force: true }).catch(() => undefined);
-               this.controllers.delete(job.id);
-            }
-         });
-      this.queue = operation;
-      await operation;
-      return trimmed;
-   }
-   private async publishTrimBeside(original: string, output: string): Promise<{ destination: string; name: string }> {
-      const stem = basename(original, extname(original));
-      for (let attempt = 1; attempt <= 99; attempt++) {
-         const name = `${stem} (Trim${attempt > 1 ? ` ${attempt}` : ""})`;
-         const destination = join(dirname(original), `${name}${extname(original)}`);
-         try {
-            await publishWithoutOverwrite(output, destination);
-            return { destination, name };
-         } catch (error) {
-            if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-         }
-      }
-      throw new Error("Too many trimmed copies of this clip share a name. Rename one and try again.");
-   }
-   private async publishTrimCopy(id: string, original: string, output: string): Promise<string> {
-      const stored = this.stored(id);
-      const { destination, name } = await this.publishTrimBeside(original, output);
-      const now = Date.now();
-      const copy: StoredClip = {
-         id: randomUUID(),
-         relativePath: relative(this.root, destination),
-         absolutePath: destination,
-         identity: await fileIdentity(destination),
-         name,
-         source: stored.source,
-         ...(stored.application ? { application: { ...stored.application } } : {}),
-         createdAt: stored.createdAt,
-         categories: [...stored.categories],
-         shareables: [],
-         viewedAt: now,
-         editedAt: now,
-      };
-      this.metadata.clips.push(copy);
-      return copy.id;
-   }
-   private async replaceWithTrim(id: string, original: string, output: string, trash: (path: string) => Promise<void>): Promise<string> {
-      const stored = this.stored(id);
+   private async encodeShareableFile(
+      original: string,
+      temporary: string,
+      targetMB: number,
+      name: string,
+      signal: AbortSignal,
+      onProgress: (progress: number, adjusting: boolean) => void
+   ): Promise<void> {
+      const passLog = join(this.root, ".acroclip", `pass-${name}`);
       try {
-         await trash(original);
-      } catch (error) {
-         throw new Error("The original couldn't be moved to the trash, so it was kept. Save the trim as a copy instead.", { cause: error });
-      }
-      let destination = original;
-      for (let attempt = 0; ; attempt++) {
-         try {
-            await rename(output, original);
-            break;
-         } catch (error) {
-            const code = (error as NodeJS.ErrnoException).code ?? "";
-            if (attempt >= 4 || !["EPERM", "EBUSY", "EACCES"].includes(code)) {
-               const published = await this.publishTrimBeside(original, output);
-               destination = published.destination;
-               stored.name = published.name;
-               break;
-            }
-            await new Promise((resolve) => setTimeout(resolve, 250));
+         const info = await probe(original);
+         for (let attempt = 0; attempt < 3; attempt++) {
+            await encodeShareable(original, temporary, passLog, info, targetMB * Math.pow(0.9, attempt), {
+               signal,
+               threads: this.options.shareableThreads?.() ?? 2,
+               onProgress: (progress) => onProgress(progress, attempt > 0),
+            });
+            const size = (await stat(temporary)).size;
+            const outputInfo = await probe(temporary);
+            if (Math.abs(outputInfo.duration - info.duration) > Math.max(0.25, 2 / info.frameRate))
+               throw new Error("The shareable came out a different length than the clip.");
+            if (outputInfo.tracks.length !== Math.min(1, info.tracks.length)) throw new Error("Couldn't verify the shareable's audio.");
+            if (size <= Math.floor(targetMB * 1_000_000)) return;
          }
+         throw new Error("The shareable couldn't fit the size limit. Choose a larger limit.");
+      } finally {
+         await Promise.all([`${passLog}-0.log`, `${passLog}-0.log.mbtree`].map((path) => rm(path, { force: true }).catch(() => undefined)));
       }
-      stored.relativePath = relative(this.root, destination);
-      stored.absolutePath = destination;
-      stored.identity = await fileIdentity(destination);
-      stored.preview = undefined;
-      stored.previewUnavailable = undefined;
-      return id;
+   }
+   trimClip(id: string, start: number, end: number, mode: "copy" | "replace"): Promise<TrimResult | null> {
+      return this.trims.trim(id, start, end, mode);
+   }
+   /** The clip whose untrimmed recording is at `path`, so the viewer may play it while trimming. */
+   untrimmedOwner(path: string): string | undefined {
+      return this.trims.owner(path);
+   }
+   cleanUp(days: number | null, now = Date.now()): Promise<void> {
+      return this.trims.cleanUp(days, now);
    }
    automaticJob(jobId: string): boolean {
       return this.automaticJobs.has(jobId);
@@ -1900,7 +1823,7 @@ export class CollectionService {
       const pending = () => this.pendingJobs.filter((job) => job.clipId === clipId && this.automaticJobs.has(job.id));
       const cancelled = pending().length > 0;
       for (const job of pending()) this.cancelJob(job.id);
-      while (pending().length) await this.queue.catch(() => undefined);
+      while (pending().length) await this.allJobs();
       return cancelled;
    }
 
@@ -1920,6 +1843,13 @@ export class CollectionService {
    }
    async markShared(path: string): Promise<void> {
       const target = normal(resolve(path));
+      const share = this.metadata.clips
+         .flatMap((clip) => clip.shareables)
+         .find((entry) => safeRelative(entry.relativePath) && normal(resolve(this.root, entry.relativePath)) === target);
+      if (share && this.metadataWritable) {
+         share.usedAt = Date.now();
+         await this.writeMetadata();
+      }
       const clip = this.clips.find((entry) => normal(entry.path) === target || entry.shareables.some((share) => normal(share.path) === target));
       if (clip) await this.mark(clip.id, "sharedAt");
    }
@@ -2054,7 +1984,12 @@ export class CollectionService {
       const actual = await realpath(path);
       if (root !== this.root || !withinRoot(root, actual)) throw new Error("The video is outside the current collection.");
       const key = normal(actual);
-      const allowed = this.clips.some((clip) => normal(clip.path) === key || clip.shareables.some((share) => normal(share.path) === key));
+      const allowed = this.clips.some(
+         (clip) =>
+            normal(clip.path) === key ||
+            clip.shareables.some((share) => normal(share.path) === key) ||
+            (!!clip.untrimmed && normal(resolve(clip.untrimmed.path)) === key)
+      );
       if (!allowed) throw new Error("That video isn't part of this collection.");
       const scanned = this.cache.get(actual);
       const info = scanned && scanned.stamp === fileStamp(await stat(actual, { bigint: true })) ? scanned.info : undefined;

@@ -230,7 +230,9 @@ export const ClipCard = memo(function ClipCard({
                   {job ? (
                      <>
                         <LoaderCircle size={12} className="spin" />
-                        <span>{job.state === "queued" ? "Queued" : job.kind === "trim" ? "Trimming" : "Creating shareable"}</span>
+                        <span>
+                           {job.state === "queued" ? "Queued" : job.kind === "trim" ? "Trimming" : job.update ? "Updating shareable" : "Creating shareable"}
+                        </span>
                         <span className="tabular">{Math.round(job.progress * 100)}%</span>
                      </>
                   ) : (
