@@ -9,7 +9,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { fileIdentity } from "../src/main/collection";
+import { fileIdentity } from "../src/main/file-ops";
 import { defaultPreferences } from "../src/shared/defaults";
 import type { ClipTag } from "../src/shared/clip-tag";
 import { statsFileName, statsVersion, watchedBuckets } from "../src/shared/stats";

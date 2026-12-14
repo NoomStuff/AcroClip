@@ -6,7 +6,8 @@ import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import sharp from "sharp";
-import { CollectionService, fileIdentity, withinRoot } from "../src/main/collection";
+import { CollectionService, withinRoot } from "../src/main/collection";
+import { fileIdentity } from "../src/main/file-ops";
 import { PlaybackCache } from "../src/main/playback";
 import {
    createKeyframeStrip,
@@ -1033,6 +1034,27 @@ try {
    assert.deepEqual(await readdir(untrimmedFolder), [], "a restore lets go of the untrimmed recording");
    assert.equal(trimming.clips.find((entry) => entry.id === importedId)?.untrimmed, undefined);
    await trimming.jobsSettled();
+
+   // A trim waits for its own clip's shareable instead of refusing, and never waits behind another clip's.
+   const sharesBefore = new Set(trimming.clips.find((entry) => entry.id === importedId)?.shareables.map((share) => share.id));
+   const encoding = trimming.createShareable(importedId, 2);
+   const queuedTrim = trimming.trimClip(importedId, 1, 9, "replace");
+   const otherTrim = await trimming.trimClip(secondCopy!, 0.5, 4, "replace");
+   assert.equal(otherTrim?.clipId, secondCopy, `another clip trims while a shareable encodes: ${trimming.jobs.at(-1)?.message}`);
+   const encodeJob = trimming.jobs.findLast((job) => job.clipId === importedId && job.kind === "shareable" && !job.update);
+   assert.ok(encodeJob && ["queued", "running"].includes(encodeJob.state), "the other clip's trim did not wait for the shareable");
+   await encoding;
+   assert.equal((await queuedTrim)?.clipId, importedId, `a trim queued behind the clip's shareable still runs: ${trimming.jobs.at(-1)?.message}`);
+   await trimming.jobsSettled();
+   const followed = trimming.clips.find((entry) => entry.id === importedId)?.shareables ?? [];
+   const made = followed.find((share) => !sharesBefore.has(share.id));
+   assert.ok(made && followed.length === sharesBefore.size + 1, `the new shareable is kept: ${trimming.jobs.at(-1)?.message}`);
+   assert.ok(Math.abs((await probe(made.path)).duration - 8) < 0.1, "the shareable made before the queued trim follows it");
+   await trimming.trimClip(importedId, 0, 10, "replace");
+   await trimming.trimClip(secondCopy!, 0, 5, "replace");
+   await trimming.jobsSettled();
+   await rm(made.path, { force: true });
+   await trimming.removeDeleted(importedId, [made.path]);
 
    const twice = await trimming.trimClip(importedId, 2, 4, "replace");
    await trimming.jobsSettled();

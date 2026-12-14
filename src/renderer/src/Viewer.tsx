@@ -518,7 +518,7 @@ export function Viewer({
    }, [trim, playing, url]);
    const clipDuration = duration || untrimmed?.duration || clip?.duration || 0;
    const trimBase = untrimmed ? { start: untrimmed.start, end: untrimmed.end } : { start: 0, end: clipDuration };
-   const trimAvailable = !!clip && !clip.originalMissing && clipDuration > 0 && !trimJob && !job;
+   const trimAvailable = !!clip && !clip.originalMissing && clipDuration > 0 && !trimJob;
    const trimLayer = !!trim || !!trimJob;
    const bottomLayer = useRef<HTMLDivElement>(null);
    const shownLayer = useRef({ trimLayer, clip: clip?.id });
@@ -537,7 +537,7 @@ export function Viewer({
       return () => animation.cancel();
    }, [trimLayer, clip?.id, visible]);
    const startTrim = useCallback(() => {
-      if (!clip || clip.originalMissing) return;
+      if (!clip || clip.originalMissing || trimJob) return;
       rememberPlayback();
       setVersion("original");
       setTrimMode("replace");
@@ -552,7 +552,7 @@ export function Viewer({
       setTrim({ start: 0, end: video.current && version === "original" && Number.isFinite(video.current.duration) ? video.current.duration : clip.duration });
       // rememberPlayback reads refs only.
       // eslint-disable-next-line react-hooks/exhaustive-deps
-   }, [clip, version]);
+   }, [clip, version, trimJob]);
    const stopTrim = useCallback(() => {
       const kept = trimRef.current ? clip?.untrimmed : undefined;
       if (kept) {
