@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, open, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { extname, join } from "node:path";
@@ -64,13 +65,13 @@ async function setSampleEntrySize(path: string, types: readonly string[], width:
    await writeFile(path, file);
 }
 
-const videos = [
+const allVideos = [
    { name: "h264", size: "322x182", rate: "30000/1001", encode: ["-c:v", "libx264", "-preset", "ultrafast", "-bf", "2"] },
    { name: "h264-high", size: "640x360", rate: "60", encode: ["-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv444p"] },
    { name: "hevc", size: "322x182", rate: "30", encode: ["-c:v", "libx265", "-preset", "ultrafast", "-x265-params", "log-level=none"] },
    { name: "av1", size: "320x180", rate: "60", encode: ["-c:v", "libsvtav1", "-preset", "12", "-svtav1-params", "log-level=0"] },
 ] as const;
-const audios = [
+const allAudios = [
    { name: "silent", codec: "", titles: [] },
    { name: "aac", codec: "aac", titles: ["Master"] },
    { name: "aac3", codec: "aac", titles: ["Master", "", "Microphone"] },
@@ -87,6 +88,13 @@ const containers = [
 ] as const;
 
 export async function checkMediaHeaders(workspace: string): Promise<void> {
+   // Controlled ffmpeg builds differ per platform, so each codec is covered wherever its encoder exists.
+   const listed = await runMedia("ffmpeg", [...ffmpegBase, "-encoders"]);
+   const encodes = (encoder: string) => new RegExp(`^\\s*\\S+\\s+${encoder}\\s`, "m").test(listed);
+   const videos = allVideos.filter((video) => encodes(video.encode[1]));
+   const audios = allAudios.filter((audio) => !audio.codec || encodes(audio.codec));
+   assert.ok(videos.some((video) => video.name === "h264") && audios.some((audio) => audio.codec === "aac"), "ffmpeg must encode H.264 and AAC");
+   const covered = new Set<string>(videos.map((video) => video.name));
    const root = join(workspace, "media-headers");
    await mkdir(root, { recursive: true });
    const sources = join(root, "sources");
@@ -105,7 +113,7 @@ export async function checkMediaHeaders(workspace: string): Promise<void> {
          ...video.encode,
          join(sources, `${video.name}.mkv`),
       ]);
-   for (const codec of ["aac", "libopus"])
+   for (const codec of [...new Set(audios.flatMap((audio) => (audio.codec ? [audio.codec] : [])))])
       for (const [index, tone] of tones.entries())
          await runMedia("ffmpeg", [
             ...ffmpegBase,
@@ -170,6 +178,7 @@ export async function checkMediaHeaders(workspace: string): Promise<void> {
       ["hevc", ["hvc1", "hev1"]],
       ["av1", ["av01"]],
    ] as const) {
+      if (!covered.has(video)) continue;
       for (const [width, height] of [
          [320, 180],
          [324, 184],
@@ -199,7 +208,9 @@ export async function checkMediaHeaders(workspace: string): Promise<void> {
    }
    let random = 0x2545f491;
    const next = () => (random = (random * 1103515245 + 12345) >>> 0);
-   for (const sample of ["h264-aac3-mp4.mp4", "h264-aac3-faststart.mp4", "hevc-opus3-mkv.mkv", "av1-opus-webm.webm", "h264-aac-mp4-tagged.mp4"]) {
+   for (const sample of ["h264-aac3-mp4.mp4", "h264-aac3-faststart.mp4", "hevc-opus3-mkv.mkv", "av1-opus-webm.webm", "h264-aac-mp4-tagged.mp4"].filter((name) =>
+      existsSync(join(root, name))
+   )) {
       const original = await readFile(join(root, sample));
       for (const fraction of [0.02, 0.3, 0.97, 0.999]) {
          const cut = join(root, `cut-${fraction}-${sample}`);
