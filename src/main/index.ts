@@ -216,7 +216,7 @@ const collections = new CollectionService({
    },
    onChange: () => emitState(),
    onJob: (job) => {
-      if (job.state === "failed") notice(job.message, true, "info", collections.automaticJob(job.id) ? "background" : "action");
+      if (job.state === "failed") notice(job.message, true, "info", job.automatic ? "background" : "action");
       if (job.state === "running" && !jobStarts.has(job.id)) jobStarts.set(job.id, Date.now());
       if (["complete", "failed", "cancelled"].includes(job.state)) {
          const started = jobStarts.get(job.id);
@@ -236,6 +236,7 @@ const collections = new CollectionService({
       }
    },
    onWarning: (message, level) => (level === "log" ? log(message, "warn") : notice(message, level === "error", "info", "app", { tone: level })),
+   onLog: (message) => log(message),
    mediaUrl,
 });
 const stats = new StatsLog({

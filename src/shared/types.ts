@@ -207,6 +207,8 @@ export interface TrimResult {
    restored: boolean;
    /** Seconds kept beyond the chosen range, when the cuts had to move out to keyframes. */
    extended: number;
+   /** Where the result begins in the recording the trim was made on, in seconds. */
+   start: number;
 }
 /** How a clip was captured: from the tag in its file, or a guess for AcroClip's clips saved before tags held it. */
 export interface CaptureDetails {
@@ -227,9 +229,15 @@ export interface Job {
    kind: "shareable" | "save" | "trim";
    /** A shareable job that brings existing shareables up to a new trim. */
    update?: boolean;
+   /** Started by AcroClip rather than by the person, so buttons don't show it. */
+   automatic?: boolean;
    state: "queued" | "running" | "complete" | "failed" | "cancelled";
    progress: number;
    message: string;
+   /** What activity chips show while the job runs, such as "Creating shareable". */
+   label: string;
+   /** What they show once it completes, such as "Shareable created". */
+   outcome: string;
 }
 export interface RecorderState {
    state: "stopped" | "starting" | "recording" | "waiting" | "error";

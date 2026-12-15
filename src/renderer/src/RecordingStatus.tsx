@@ -19,8 +19,10 @@ import {
    type NotificationEntry,
    type NotificationTone,
 } from "./notifications";
-import { closePinned, glide, pillTargets, popIn, sweepOut } from "./notification-motion";
+import { closePinned, glide, chipTargets, popIn, sweepOut } from "./notification-motion";
 import { NotificationIcon } from "./NotificationToast";
+import { JobChips, slideChildren, useJobChips } from "./job-chips";
+import type { JobChipItem } from "./job-chips";
 
 const ringArc = 0.92;
 
@@ -91,7 +93,17 @@ export function RecordingStatus({ state, audioMessage = "" }: { state: AppState 
    useCondition("history", active && recorder?.historyWarning ? { message: recorder.historyWarning, tone: "warning" } : null);
    useCondition("storage", state?.storageWarning ? { message: state.storageWarning, tone: "warning" } : null);
    const pendingSaves = recorder?.pendingSaves ?? 0;
-   const hasShareableJob = !!state?.jobs.some((job) => job.kind === "shareable" && ["running", "queued"].includes(job.state));
+   const jobs = useJobChips(state?.jobs);
+   // Job chips grow and shrink beside the notification chips, so those slide over instead of jumping.
+   const right = useRef<HTMLDivElement>(null);
+   const rightPlaces = useRef(new Map<string, number>());
+   const slideRight = useCallback(() => {
+      if (right.current) slideChildren(right.current, rightPlaces.current, (child) => child.dataset["slot"]);
+   }, []);
+   const chips: JobChipItem[] = [
+      ...(pendingSaves > 0 ? [{ key: "saving", label: `Saving ${pendingSaves > 1 ? `${pendingSaves} clips` : "clip"}`, state: "active" as const }] : []),
+      ...jobs,
+   ];
    return (
       <footer className={`status-strip ${recorder?.state === "error" ? "has-error" : ""}`}>
          <div key={`${status}|${pauseReason}`} className="status-primary">
@@ -158,24 +170,9 @@ export function RecordingStatus({ state, audioMessage = "" }: { state: AppState 
                </>
             )}
          </div>
-         <div className="status-right">
-            <NotificationChips />
-            {(pendingSaves > 0 || hasShareableJob) && (
-               <div className="status-chips" role="list" aria-label="Activity">
-                  {pendingSaves > 0 && (
-                     <span className="status-chip progress" role="listitem">
-                        <LoaderCircle size={12} className="spin" />
-                        <span>Saving {pendingSaves > 1 ? `${pendingSaves} clips` : "clip"}</span>
-                     </span>
-                  )}
-                  {hasShareableJob && (
-                     <span className="status-chip progress" role="listitem">
-                        <LoaderCircle size={12} className="spin" />
-                        <span>Creating shareable</span>
-                     </span>
-                  )}
-               </div>
-            )}
+         <div className="status-right" ref={right}>
+            <NotificationChips onLayout={slideRight} />
+            <JobChips chips={chips} onLayout={slideRight} />
          </div>
       </footer>
    );
@@ -188,7 +185,7 @@ const toneNames: Record<NotificationTone, [string, string]> = {
 };
 const countLabel = (tone: NotificationTone, count: number) => `${count} ${toneNames[tone][count === 1 ? 0 : 1]}`;
 
-function NotificationChips() {
+function NotificationChips({ onLayout }: { onLayout: () => void }) {
    const { entries, open } = useNotifications();
    const groups = chipGroups(entries);
    const [logOpen, setLogOpen] = useState(false);
@@ -197,18 +194,19 @@ function NotificationChips() {
    const places = useRef(new Map<string, { x: number; y: number }>());
    const total = groups.reduce((sum, group) => sum + group.entries.length, 0);
    useLayoutEffect(() => {
-      pillTargets.clear();
+      chipTargets.clear();
       const element = area.current;
       if (!element) return;
       const origin = element.getBoundingClientRect();
-      for (const pill of Array.from(element.querySelectorAll<HTMLElement>(".notification-pill"))) {
-         const tone = pill.dataset["tone"] as NotificationTone | undefined;
-         if (tone) pillTargets.set(tone, new DOMRect(origin.left + pill.offsetLeft, origin.top + pill.offsetTop, pill.offsetWidth, pill.offsetHeight));
+      for (const chip of Array.from(element.querySelectorAll<HTMLElement>(".notification-chip"))) {
+         const tone = chip.dataset["tone"] as NotificationTone | undefined;
+         if (tone) chipTargets.set(tone, new DOMRect(origin.left + chip.offsetLeft, origin.top + chip.offsetTop, chip.offsetWidth, chip.offsetHeight));
       }
-      for (const pill of Array.from(element.querySelectorAll<HTMLElement>(".notification-pill")))
-         if (!places.current.has(pill.dataset["tone"] ?? "") && !pill.classList.contains("awaiting")) popIn(pill);
+      for (const chip of Array.from(element.querySelectorAll<HTMLElement>(".notification-chip")))
+         if (!places.current.has(chip.dataset["tone"] ?? "") && !chip.classList.contains("awaiting")) popIn(chip);
       glide(element, places.current, (child) => child.dataset["tone"]);
    });
+   useLayoutEffect(onLayout);
    useEffect(() => {
       if (total < 2) setLogOpen(false);
    }, [total]);
@@ -222,23 +220,23 @@ function NotificationChips() {
    const [primary, ...others] = groups;
    const newest = primary!.entries[0]!;
    return (
-      <div className="notification-area" ref={area}>
+      <div className="notification-area" ref={area} data-slot="notifications">
          {[...others].reverse().map(({ tone, entries: group }) => (
-            <div key={tone} className="notification-pill" data-tone={tone} data-notification-chip={group.map((entry) => entry.id).join(" ")}>
+            <div key={tone} className="notification-chip" data-tone={tone} data-notification-chip={group.map((entry) => entry.id).join(" ")}>
                {group.length === 1 ? (
                   <button
-                     className={`notification-pill-main${open === group[0]!.id ? " holding" : ""}`}
+                     className={`notification-chip-main${open === group[0]!.id ? " holding" : ""}`}
                      aria-label={`Notification: ${group[0]!.title}`}
                      aria-expanded={open === group[0]!.id}
                      data-tooltip={group[0]!.title}
                      onClick={() => toggle(group[0]!)}
                   >
                      <NotificationIcon tone={tone} size={12} />
-                     <ChevronDown className="notification-pill-collapse" size={13} aria-hidden="true" />
+                     <ChevronDown className="notification-chip-collapse" size={13} aria-hidden="true" />
                   </button>
                ) : (
                   <button
-                     className="notification-pill-main notification-log-toggle"
+                     className="notification-chip-main notification-log-toggle"
                      aria-label={`${countLabel(tone, group.length)}, show all`}
                      aria-expanded={logOpen}
                      onClick={() => setLogOpen((value) => !value)}
@@ -251,12 +249,12 @@ function NotificationChips() {
          ))}
          <div
             key={primary!.tone}
-            className="notification-pill primary"
+            className="notification-chip primary"
             data-tone={primary!.tone}
             data-notification-chip={primary!.entries.map((entry) => entry.id).join(" ")}
          >
             <button
-               className={`notification-pill-main${open === newest.id ? " holding" : ""}`}
+               className={`notification-chip-main${open === newest.id ? " holding" : ""}`}
                data-tooltip={newest.detail ? `${newest.title}. ${newest.detail}` : newest.title}
                aria-label={`Notification: ${newest.title}`}
                aria-expanded={open === newest.id}
@@ -264,11 +262,11 @@ function NotificationChips() {
             >
                <NotificationIcon tone={newest.tone} size={12} />
                <span>{newest.title}</span>
-               <ChevronDown className="notification-pill-collapse" size={13} aria-hidden="true" />
+               <ChevronDown className="notification-chip-collapse" size={13} aria-hidden="true" />
             </button>
             {primary!.entries.length > 1 && (
                <button
-                  className="notification-pill-count notification-log-toggle"
+                  className="notification-chip-count notification-log-toggle"
                   aria-label={`${countLabel(primary!.tone, primary!.entries.length)}, show all`}
                   aria-expanded={logOpen}
                   onClick={() => setLogOpen((value) => !value)}

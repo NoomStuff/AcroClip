@@ -1,7 +1,7 @@
 import { constants } from "node:fs";
 import { copyFile, link, lstat, open, rename, rm } from "node:fs/promises";
-import { createHash } from "node:crypto";
-import { isAbsolute } from "node:path";
+import { createHash, randomUUID } from "node:crypto";
+import { dirname, extname, isAbsolute, join } from "node:path";
 
 export const normal = (path: string) => (process.platform === "win32" ? path.toLowerCase() : path);
 export const safeRelative = (path: string) => !isAbsolute(path) && !path.split(/[\\/]/).includes("..");
@@ -47,17 +47,34 @@ export async function keepOriginal(path: string, destination: string): Promise<v
    }
 }
 
-/** Windows refuses to replace a file another program briefly holds open, so a busy file gets a few more tries. */
-export async function replaceFile(source: string, destination: string): Promise<void> {
+/** A hidden name beside `path` for the file a replace moves out of the way. */
+export const asideName = (path: string) => join(dirname(path), `.acroclip-old-${randomUUID()}${extname(path)}`);
+
+/**
+ * Windows refuses to rename over a file anything has open, AcroClip's own player included, but lets an open file move.
+ * So the old file moves to `aside` first and is deleted once the new one is in place. A file another program
+ * holds without sharing gets a few more tries before the replace gives up.
+ */
+export async function replaceFile(source: string, destination: string, aside = asideName(destination)): Promise<void> {
+   let moved = false;
    for (let attempt = 0; ; attempt++) {
       try {
-         await rename(source, destination);
-         return;
+         await rename(destination, aside);
+         moved = true;
+         break;
       } catch (error) {
+         if (["ENOENT", "ENOTDIR"].includes(errorCode(error))) break;
          if (attempt >= 4 || !["EPERM", "EBUSY", "EACCES"].includes(errorCode(error))) throw error;
          await new Promise((resolve) => setTimeout(resolve, 250));
       }
    }
+   try {
+      await rename(source, destination);
+   } catch (error) {
+      if (moved) await rename(aside, destination).catch(() => undefined);
+      throw error;
+   }
+   if (moved) await rm(aside, { force: true }).catch(() => undefined);
 }
 
 /** Sampled identity is for recovery, not security or duplicate deletion. */

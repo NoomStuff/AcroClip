@@ -21,10 +21,10 @@ export function trimChanged(range: TrimRange, base: TrimRange, frameRate: number
    const tolerance = trimStep(frameRate) / 2;
    return Math.abs(range.start - base.start) > tolerance || Math.abs(range.end - base.end) > tolerance;
 }
-export function trimNotice(result: TrimResult, mode: "copy" | "replace"): string {
-   if (result.restored) return mode === "copy" ? "Saved a copy of the full recording." : "Restored the full clip.";
-   const extra = result.extended >= 0.05 ? ` It runs ${result.extended.toFixed(1)}s longer, since this video can only be cut at keyframes.` : "";
-   return `${mode === "copy" ? "Trimmed copy saved." : "Clip trimmed."}${extra}`;
+/** Success shows on the job's activity chip, so only a trim that kept more than was chosen needs a notice. */
+export function trimNotice(result: TrimResult): string | undefined {
+   if (result.restored || result.extended < 0.05) return undefined;
+   return `The trim runs ${result.extended.toFixed(1)}s longer, since this video can only be cut at keyframes.`;
 }
 export function lastKeptTime(range: TrimRange): number {
    return Math.max(range.start, range.end - 0.001);

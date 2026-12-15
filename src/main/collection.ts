@@ -174,6 +174,7 @@ export interface CollectionOptions {
    onChange?: () => void;
    onJob?: (job: Job) => void;
    onWarning?: (message: string, level: "log" | "warning" | "error") => void;
+   onLog?: (message: string) => void;
    mediaUrl?: (path: string) => string;
    scanConcurrency?: () => number;
    thumbnailConcurrency?: () => number;
@@ -224,6 +225,7 @@ export class CollectionService {
    private identities = new Map<string, { stamp: string; identity: string }>();
    private writtenMetadata: { snapshot: string; stamp: string } | undefined;
    private automaticJobs = new Set<string>();
+   private trimming = new Set<string>();
    private stripJobs = new Map<string, StripJob>();
    private stripOrder = 0;
    private stripWorking = false;
@@ -251,6 +253,7 @@ export class CollectionService {
          writeMetadata: () => this.writeMetadata(),
          safeDirectory: (path) => this.safeDirectory(path),
          warn: (text, level) => this.warn(text, level),
+         log: (text) => this.options.onLog?.(text),
          runJob: (spec, work) => this.runJob(spec, work),
          encodeShareable: (...args) => this.encodeShareableFile(...args),
          claimOutput: (path) => {
@@ -1668,10 +1671,15 @@ export class CollectionService {
          clipId: spec.clipId,
          kind: spec.kind,
          ...(spec.update ? { update: true } : {}),
+         ...(spec.automatic ? { automatic: true } : {}),
          state: "queued",
          progress: 0,
          message: spec.message,
+         label: spec.label,
+         outcome: spec.outcome,
       };
+      const finished = this.jobs.filter((entry) => !["queued", "running"].includes(entry.state));
+      if (finished.length > 20) this.jobs = this.jobs.filter((entry) => !finished.slice(0, -20).includes(entry));
       const controller = new AbortController();
       this.controllers.set(job.id, controller);
       this.jobs.push(job);
@@ -1707,7 +1715,15 @@ export class CollectionService {
          await this.writeMetadata();
       }
       await this.runJob(
-         { clipId: id, kind: "shareable", lane: "encode", message: "Waiting to create shareable" },
+         {
+            clipId: id,
+            kind: "shareable",
+            lane: "encode",
+            message: "Waiting to create shareable",
+            label: "Creating shareable",
+            outcome: "Shareable created",
+            automatic,
+         },
          async (job) => {
             const temporaryFiles: string[] = [];
             try {
@@ -1800,8 +1816,15 @@ export class CollectionService {
          await Promise.all([`${passLog}-0.log`, `${passLog}-0.log.mbtree`].map((path) => rm(path, { force: true }).catch(() => undefined)));
       }
    }
-   trimClip(id: string, start: number, end: number, mode: "copy" | "replace"): Promise<TrimResult | null> {
-      return this.trims.trim(id, start, end, mode);
+   async trimClip(id: string, start: number, end: number, mode: "copy" | "replace"): Promise<TrimResult | null> {
+      // Each trim is planned on the files as they were when it was asked for, so a second one can't queue behind it.
+      if (this.trimming.has(id)) throw new Error("This clip is already being trimmed.");
+      this.trimming.add(id);
+      try {
+         return await this.trims.trim(id, start, end, mode);
+      } finally {
+         this.trimming.delete(id);
+      }
    }
    /** The clip whose untrimmed recording is at `path`, so the viewer may play it while trimming. */
    untrimmedOwner(path: string): string | undefined {
@@ -1809,9 +1832,6 @@ export class CollectionService {
    }
    cleanUp(days: number | null, now = Date.now()): Promise<void> {
       return this.trims.cleanUp(days, now);
-   }
-   automaticJob(jobId: string): boolean {
-      return this.automaticJobs.has(jobId);
    }
    automaticShareable(clipId: string, shareableId: string): boolean {
       return !!this.metadata.clips.find((clip) => clip.id === clipId)?.shareables.find((share) => share.id === shareableId)?.automatic;

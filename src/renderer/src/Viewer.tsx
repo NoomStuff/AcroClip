@@ -148,6 +148,10 @@ export function Viewer({
    }
    const [trim, setTrim] = useState<TrimRange | null>(null);
    const [trimMode, setTrimMode] = useState<"copy" | "replace">("replace");
+   // Keeps playing what was on screen while a trim saves, since the collection can report the new files before the trim returns.
+   const [savingTrim, setSavingTrim] = useState<{ clipId: string; path: string } | null>(null);
+   // Clicks can land before the state above renders, so a ref stops the second one.
+   const savingRef = useRef(false);
    const trimRef = useRef(trim);
    useLayoutEffect(() => {
       trimRef.current = trim;
@@ -253,7 +257,8 @@ export function Viewer({
    // A trimmed clip is trimmed again on its untrimmed recording, with the handles where the current trim sits.
    const untrimmed = trim ? clip?.untrimmed : undefined;
    const filePath = version === "shareable" ? shareable?.path : clip?.path;
-   const path = untrimmed?.path ?? filePath;
+   const savingPath = savingTrim && savingTrim.clipId === clip?.id ? savingTrim.path : undefined;
+   const path = savingPath ?? untrimmed?.path ?? filePath;
    const [compatiblePaths, setCompatiblePaths] = useState<ReadonlySet<string>>(() => new Set());
    const [trackCopyPaths, setTrackCopyPaths] = useState<ReadonlySet<string>>(() => new Set());
    const compatible = !!path && compatiblePaths.has(path);
@@ -283,7 +288,7 @@ export function Viewer({
    const ownsMedia = (media: HTMLVideoElement) =>
       visible && urlOwner === currentPlayback.current.identity && urlGeneration === currentPlayback.current.generation && media.currentSrc === url;
    const [loudness, setLoudness] = useState<{ path: string; revision: number; levels: number[] } | null>(null);
-   const clipPath = clip?.originalMissing ? undefined : (untrimmed?.path ?? clip?.path);
+   const clipPath = clip?.originalMissing ? undefined : (savingPath ?? untrimmed?.path ?? clip?.path);
    const loudnessCurrent = !!loudness && loudness.path === clipPath && loudness.revision === revision;
    useEffect(() => {
       if (!clipPath || !visible || loudnessCurrent) return;
@@ -299,7 +304,9 @@ export function Viewer({
    const fade = usePlaybackFade(video, playbackIdentity, url, urlOwner === playbackIdentity, visible, urlGeneration);
    const shareTarget = override ? target : state.preferences.shareSizeMB;
    const targetAllowed = shareableTargetAllowed(clip?.size ?? 0, shareTarget);
-   const job = state.jobs.find((item) => item.clipId === clip?.id && item.kind === "shareable" && ["queued", "running"].includes(item.state));
+   const shareableJobs = state.jobs.filter((item) => item.clipId === clip?.id && item.kind === "shareable" && ["queued", "running"].includes(item.state));
+   // Buttons show only what the person started. Background updates still keep risky file actions locked.
+   const job = shareableJobs.find((item) => !item.automatic);
    const trimJob = state.jobs.find((item) => item.clipId === clip?.id && item.kind === "trim" && ["queued", "running"].includes(item.state));
    useEffect(() => {
       if (previousClip.current !== clip?.id) {
@@ -510,12 +517,15 @@ export function Viewer({
          if (media.currentTime >= trim.end - 0.001) {
             media.pause();
             reachedEnd.current = true;
-            media.currentTime = lastKeptTime(trim);
+            const last = lastKeptTime(trim);
+            seeker.seekNow(last);
+            seek.current = last;
+            setTime(last);
          } else frame = requestAnimationFrame(watch);
       };
       frame = requestAnimationFrame(watch);
       return () => cancelAnimationFrame(frame);
-   }, [trim, playing, url]);
+   }, [trim, playing, url, seeker]);
    const clipDuration = duration || untrimmed?.duration || clip?.duration || 0;
    const trimBase = untrimmed ? { start: untrimmed.start, end: untrimmed.end } : { start: 0, end: clipDuration };
    const trimAvailable = !!clip && !clip.originalMissing && clipDuration > 0 && !trimJob;
@@ -536,20 +546,22 @@ export function Viewer({
       );
       return () => animation.cancel();
    }, [trimLayer, clip?.id, visible]);
-   const startTrim = useCallback(() => {
+   const startTrim = useCallback((): TrimRange | undefined => {
       if (!clip || clip.originalMissing || trimJob) return;
       rememberPlayback();
       setVersion("original");
       setTrimMode("replace");
       const kept = clip.untrimmed;
+      const range = kept
+         ? { start: kept.start, end: kept.end }
+         : { start: 0, end: video.current && version === "original" && Number.isFinite(video.current.duration) ? video.current.duration : clip.duration };
       if (kept) {
          seek.current = Math.min(kept.end, kept.start + seek.current);
          setTime(seek.current);
          setDuration(kept.duration);
-         setTrim({ start: kept.start, end: kept.end });
-         return;
       }
-      setTrim({ start: 0, end: video.current && version === "original" && Number.isFinite(video.current.duration) ? video.current.duration : clip.duration });
+      setTrim(range);
+      return range;
       // rememberPlayback reads refs only.
       // eslint-disable-next-line react-hooks/exhaustive-deps
    }, [clip, version, trimJob]);
@@ -571,6 +583,20 @@ export function Viewer({
       handledTrimRequest.current = trimRequest.at;
       startTrim();
    }, [visible, trimRequest, clip?.id, startTrim]);
+   // Like AttaCut's A and D: cut off everything before or after the playhead, opening the trim first when needed.
+   const trimAtPlayhead = useCallback(
+      (edge: TrimEdge) => {
+         if (trimJob || savingTrim) return;
+         const media = video.current;
+         const open = trimRef.current;
+         const range = open ?? startTrim();
+         if (!range) return;
+         const position = open && media ? (seeker.pendingTime() ?? media.currentTime) : seek.current;
+         if (position <= range.start || position >= range.end) return;
+         setTrim(edge === "start" ? { start: position, end: range.end } : { start: range.start, end: position });
+      },
+      [trimJob, savingTrim, startTrim, seeker]
+   );
    const changeTrimRange = (next: TrimRange, edge: TrimEdge) => {
       setTrim(next);
       const media = video.current;
@@ -587,19 +613,28 @@ export function Viewer({
       currentClip.current = clip?.id;
    }, [clip?.id]);
    const saveTrim = () => {
-      if (!clip || !trim || trimJob || !trimChanged(trim, trimBase, clip.frameRate)) return;
+      if (!clip || !trim || trimJob || savingRef.current || !path || !trimChanged(trim, trimBase, clip.frameRate)) return;
       const clipId = clip.id,
-         range = trim,
          mode = trimMode;
+      savingRef.current = true;
+      setSavingTrim({ clipId, path });
       void run(async () => {
-         const result = await api.trimClip(clipId, range.start, range.end, mode);
+         const result = await api
+            .trimClip(clipId, trim.start, trim.end, mode)
+            .catch((error: unknown) => {
+               setSavingTrim(null);
+               throw error;
+            })
+            .finally(() => (savingRef.current = false));
+         // Cleared with the rest of the trim's state, so the player switches files once.
+         setSavingTrim(null);
          if (!result || currentClip.current !== clipId) return;
          const media = video.current;
          const position = media?.currentTime ?? seek.current;
-         const at = result.restored ? position : Math.min(range.end - range.start, Math.max(0, position - range.start));
+         const at = result.restored ? position : Math.max(0, position - result.start);
          const playing = !!media && !media.paused;
          setTrim(null);
-         const notice = trimNotice(result, mode);
+         const notice = trimNotice(result);
          if (notice) reportFeedback({ kind: "notice", message: notice, error: false });
          if (mode === "copy") showClip(result.clipId, { time: at, play: playing });
          else {
@@ -769,6 +804,7 @@ export function Viewer({
          else if (id === "mutePlayback") toggleMute();
          else if (id === "previousClip") stepBack();
          else if (id === "nextClip") stepForward();
+         else if (id === "trimLeft" || id === "trimRight") trimAtPlayhead(id === "trimLeft" ? "start" : "end");
          else if (id === "fullscreen" && player.current)
             void run(() => (document.fullscreenElement ? document.exitFullscreen() : player.current!.requestFullscreen()));
          else if (id === "createShareable" && targetAllowed && !clip.originalMissing && !job && !trimJob && !trimRef.current)
@@ -798,6 +834,7 @@ export function Viewer({
       showSkip,
       changeVolume,
       holdKey,
+      trimAtPlayhead,
    ]);
    // A clip counts as viewed once it is on screen, which keeps a later save from merging it away.
    const clipId = clip?.id;
@@ -991,7 +1028,8 @@ export function Viewer({
                            createTag={() => setCreatingTagFor(clip.id)}
                            clip={clip}
                            categories={state.categories}
-                           busy={!!job || !!trimJob}
+                           busy={shareableJobs.length > 0 || !!trimJob}
+                           creating={!!job}
                            canCreate={targetAllowed && !trim}
                            ask={ask}
                            run={run}
@@ -1105,6 +1143,7 @@ export function Viewer({
                         mode={trimMode}
                         onMode={setTrimMode}
                         job={trimJob}
+                        saving={!!savingPath}
                         onSave={saveTrim}
                         onCancel={stopTrim}
                         onCancelJob={(id) => void run(() => api.cancelJob(id))}
@@ -1143,7 +1182,7 @@ export function Viewer({
                                  {...(job ? { progress: job.progress } : {})}
                                  aria-label={
                                     job
-                                       ? `${job.state === "queued" ? `Waiting to ${job.update ? "update" : "create"}` : job.update ? "Updating" : "Creating"} shareable, ${Math.round(job.progress * 100)} percent`
+                                       ? `${job.state === "queued" ? "Waiting to create shareable" : "Creating shareable"}, ${Math.round(job.progress * 100)} percent`
                                        : undefined
                                  }
                               >
@@ -1567,6 +1606,7 @@ function TrimActions({
    mode,
    onMode,
    job,
+   saving,
    onSave,
    onCancel,
    onCancelJob,
@@ -1575,6 +1615,8 @@ function TrimActions({
    mode: "copy" | "replace";
    onMode: (mode: "copy" | "replace") => void;
    job: AppState["jobs"][number] | undefined;
+   /** Asked for, before the job is listed. */
+   saving: boolean;
    onSave: () => void;
    onCancel: () => void;
    onCancelJob: (id: string) => void;
@@ -1594,12 +1636,12 @@ function TrimActions({
                   className="primary wide"
                   onClick={onSave}
                   disabled={!trimmed}
-                  busy={!!job}
+                  busy={!!job || saving}
                   busyIndicator="content"
                   {...(job ? { progress: job.progress } : {})}
                   aria-label={job ? `${job.state === "queued" ? "Waiting to trim" : "Trimming"}, ${percent} percent` : undefined}
                >
-                  {job ? (
+                  {job || saving ? (
                      <>
                         <LoaderCircle size={17} className="spin" />
                         <span role="status">{percent}%</span>
