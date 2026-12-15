@@ -132,6 +132,9 @@ interface Mp4Track {
    edits?: Array<{ duration: bigint; time: bigint; rate: number }>;
    /** The first sample's composition offset. mov.c adds back its DTS shift, so the first PTS is this offset. */
    firstOffset?: bigint;
+   sampleCount?: number;
+   chunkCount?: number;
+   chunkRuns?: Array<{ first: number; samples: number }>;
    tags: Metadata;
    seen: Set<string>;
 }
@@ -308,6 +311,39 @@ async function readTrackUserData(source: Source, track: Mp4Track, udta: Box) {
    }
 }
 
+// Sizes and offsets past the end of the file are damage that ffmpeg indexes its own way, so only intact tables take the fast path.
+async function readTable(source: Source, box: Box, entrySize: 0 | 4 | 8, countAt: number): Promise<number> {
+   check(box.end - box.payload >= countAt + 4);
+   const count = (await source.bytes(box.payload + countAt, 4)).readUInt32BE(0);
+   if (!entrySize) return count;
+   check(box.end - box.payload >= countAt + 4 + count * entrySize);
+   const table = await source.bytes(box.payload + countAt + 4, count * entrySize);
+   for (let index = 0; index < count; index++)
+      check((entrySize === 8 ? Number(table.readBigUInt64BE(index * 8)) : table.readUInt32BE(index * 4)) < source.size);
+   return count;
+}
+
+function readStsc(track: Mp4Track, data: Buffer) {
+   check(data.length >= 8);
+   const entries = data.readUInt32BE(4);
+   check(entries <= (data.length - 8) / 12);
+   track.chunkRuns = Array.from({ length: entries }, (_, index) => ({ first: data.readUInt32BE(8 + index * 12), samples: data.readUInt32BE(12 + index * 12) }));
+}
+
+// ffmpeg indexes samples through the chunk tables, so a damaged table changes what it reports even when the timing boxes are intact.
+function checkSampleTables(track: Mp4Track) {
+   const { sampleCount, chunkCount, chunkRuns } = track;
+   check(sampleCount !== undefined && chunkCount !== undefined && chunkRuns !== undefined);
+   check(track.frames === BigInt(sampleCount));
+   let total = 0;
+   for (const [index, run] of chunkRuns.entries()) {
+      const end = chunkRuns[index + 1]?.first ?? chunkCount + 1;
+      check(run.first >= 1 && run.samples > 0 && end > run.first && end <= chunkCount + 1 && (index > 0 || run.first === 1));
+      total += (end - run.first) * run.samples;
+   }
+   check(total === sampleCount);
+}
+
 async function readTrack(context: Mp4Context, source: Source, trak: Box): Promise<Mp4Track> {
    const track: Mp4Track = { tags: new Metadata(), seen: new Set() };
    const walk = async (parent: Box, path: string): Promise<void> => {
@@ -357,17 +393,56 @@ async function readTrack(context: Mp4Context, source: Source, trak: Box): Promis
                once(track, at);
                readStts(track, await payloadOf(source, box));
                break;
+            case "trak/mdia/minf/stbl/stsz":
+            case "trak/mdia/minf/stbl/stz2": {
+               once(track, "sample sizes");
+               const uniform = box.type === "stsz" && box.end - box.payload >= 8 && (await source.bytes(box.payload + 4, 4)).readUInt32BE(0) !== 0;
+               track.sampleCount = await readTable(source, box, uniform || box.type === "stz2" ? 0 : 4, 8);
+               break;
+            }
+            case "trak/mdia/minf/stbl/stco":
+            case "trak/mdia/minf/stbl/co64":
+               once(track, "chunk offsets");
+               track.chunkCount = await readTable(source, box, box.type === "co64" ? 8 : 4, 4);
+               break;
+            case "trak/mdia/minf/stbl/stsc":
+               once(track, at);
+               readStsc(track, await payloadOf(source, box));
+               break;
             case "trak/udta":
                once(track, at);
                await readTrackUserData(source, track, box);
                break;
             default:
-               check(!["hdlr", "meta", "udta", "mdhd", "stsd", "stts", "ctts", "elst", "edts", "mvex", "moof", "trak", "ilst", "keys"].includes(box.type));
+               check(
+                  ![
+                     "hdlr",
+                     "meta",
+                     "udta",
+                     "mdhd",
+                     "stsd",
+                     "stts",
+                     "ctts",
+                     "stsz",
+                     "stz2",
+                     "stco",
+                     "co64",
+                     "stsc",
+                     "elst",
+                     "edts",
+                     "mvex",
+                     "moof",
+                     "trak",
+                     "ilst",
+                     "keys",
+                  ].includes(box.type)
+               );
          }
       }
    };
    await walk(trak, "trak");
    check(track.codecType !== undefined);
+   checkSampleTables(track);
    return track;
 }
 

@@ -216,8 +216,12 @@ function av1SequenceSize(data: Buffer): VideoSize {
 
 /** The video size ffprobe reports once the decoder has read the codec configuration. */
 export function codedSize(codec: string, config: Buffer, container: VideoSize): VideoSize {
-   if (codec === "h264") return h264Size(config, container);
-   if (codec === "hevc") return hevcSize(config);
+   if (codec === "h264" || codec === "hevc") {
+      const size = codec === "h264" ? h264Size(config, container) : hevcSize(config);
+      // Encoders crop at most one coding block, so a bigger disagreement means a damaged configuration ffmpeg may not trust.
+      check(Math.abs(size.width - container.width) < 64 && Math.abs(size.height - container.height) < 64);
+      return size;
+   }
    check(codec === "av1");
    const size = av1Size(config);
    // Frame headers may override the sequence size, so only a matching container size is trusted.

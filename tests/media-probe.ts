@@ -206,12 +206,25 @@ export async function checkMediaHeaders(workspace: string): Promise<void> {
       assert.equal(await readMediaHeader(output), undefined, `${name} needs ffprobe`);
       await assertSameAsFfprobe(output, name);
    }
+   // Sample tables ffmpeg would index differently: a size past the file's end, and chunk runs that don't add up.
+   for (const [name, box, at, value] of [
+      ["oversized-sample.mp4", "stsz", 16, 0x40],
+      ["broken-chunk-runs.mp4", "stsc", 15, 2],
+   ] as const) {
+      const damaged = await readFile(base);
+      damaged[damaged.indexOf(box, 0, "latin1") + at] = value;
+      const output = join(root, name);
+      await writeFile(output, damaged);
+      assert.equal(await readMediaHeader(output), undefined, `${name} needs ffprobe`);
+      await assertSameAsFfprobe(output, name);
+   }
    let random = 0x2545f491;
    const next = () => (random = (random * 1103515245 + 12345) >>> 0);
    for (const sample of ["h264-aac3-mp4.mp4", "h264-aac3-faststart.mp4", "hevc-opus3-mkv.mkv", "av1-opus-webm.webm", "h264-aac-mp4-tagged.mp4"].filter((name) =>
       existsSync(join(root, name))
    )) {
       const original = await readFile(join(root, sample));
+      random = [...sample].reduce((seed, character) => (seed * 31 + character.charCodeAt(0)) >>> 0, 0x2545f491);
       for (const fraction of [0.02, 0.3, 0.97, 0.999]) {
          const cut = join(root, `cut-${fraction}-${sample}`);
          await writeFile(cut, original.subarray(0, Math.floor(original.length * fraction)));
