@@ -19,6 +19,7 @@ import {
    probe,
    runMedia,
 } from "../src/main/media";
+import { checkMediaHeaders } from "./media-probe";
 
 const workspace = await realpath(await mkdtemp(join(tmpdir(), "acroclip-media-")));
 const root = join(workspace, "collection");
@@ -27,6 +28,7 @@ await mkdir(join(root, "Existing game"), { recursive: true });
 await mkdir(external);
 let original = join(root, "Existing game", "moment.mp4");
 try {
+   await checkMediaHeaders(workspace);
    const thumbnailRoot = join(workspace, "thumbnail-proof");
    await mkdir(thumbnailRoot);
    const colored = join(thumbnailRoot, "colored.mp4");
@@ -1133,7 +1135,7 @@ try {
    assert.equal((await readdir(join(trimRoot, ".acroclip"))).filter((name) => name.startsWith("trim-")).length, 0, "no trim work remains");
    assert.equal(trimming.clips.filter((entry) => entry.path.includes("(Trim")).length, 3);
    console.log(
-      "Media verification passed: thumbnails that skip flat endings and cache migration, keyframe hover strips, loudness envelopes, real multi-track video, full-duration size-target export, playback decode, categories, cancellation, folder conflicts, relative moves, metadata recovery, deletion boundaries, lossless merging of overlapping saves, and trimming as a copy or in place with untrimmed recordings, shareable sync, crash recovery and cleanup."
+      "Media verification passed: in-process header reads matching ffprobe, thumbnails that skip flat endings and cache migration, keyframe hover strips, loudness envelopes, real multi-track video, full-duration size-target export, playback decode, categories, cancellation, folder conflicts, relative moves, metadata recovery, deletion boundaries, lossless merging of overlapping saves, and trimming as a copy or in place with untrimmed recordings, shareable sync, crash recovery and cleanup."
    );
 } finally {
    assert.ok(withinRoot(await realpath(tmpdir()), workspace), "test cleanup stays within isolated temporary workspace");

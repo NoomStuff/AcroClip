@@ -6,6 +6,8 @@ import { mkdir, readFile, readdir, rename, rm, stat } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import os from "node:os";
 import type { AudioTrack } from "../shared/types";
+import { readMediaHeader } from "./media-header";
+import type { ProbeResult, ProbeStream } from "./media-header";
 
 function binaryPath(name: "ffmpeg" | "ffprobe"): string {
    const suffix = process.platform === "win32" ? ".exe" : "";
@@ -109,19 +111,6 @@ export function mediaFailure(stderr: string): string {
    return [...new Set(lines)].slice(-2).join(" ").slice(0, 500);
 }
 
-interface ProbeStream {
-   index?: number;
-   codec_type?: string;
-   codec_name?: string;
-   width?: number;
-   height?: number;
-   avg_frame_rate?: string;
-   tags?: { title?: string; name?: string; handler_name?: string };
-}
-interface ProbeResult {
-   format?: { duration?: string; tags?: Record<string, string> };
-   streams?: ProbeStream[];
-}
 export function audioTrackTitle(tags: ProbeStream["tags"], ordinal: number): string {
    // MP4 stores a track's title as its user-data "name".
    const title = tags?.title?.trim() || tags?.name?.trim();
@@ -280,10 +269,22 @@ export async function createThumbnail(source: string, output: string, duration: 
       if (candidates) await rm(earlier, { recursive: true, force: true }).catch(() => undefined);
    }
 }
-export async function probe(path: string, options: Pick<MediaOptions, "signal" | "belowNormal"> = {}): Promise<MediaInfo> {
+async function ffprobeResult(path: string, options: Pick<MediaOptions, "signal" | "belowNormal">): Promise<ProbeResult> {
    const value: unknown = JSON.parse(await runMedia("ffprobe", ["-v", "error", "-show_format", "-show_streams", "-of", "json", path], options));
    if (!value || typeof value !== "object") throw new Error("Couldn't read the video's metadata.");
-   const result = value as ProbeResult;
+   return value as ProbeResult;
+}
+export async function probe(path: string, options: Pick<MediaOptions, "signal" | "belowNormal"> = {}): Promise<MediaInfo> {
+   if (options.signal?.aborted) throw new Error("Cancelled");
+   const header = await readMediaHeader(path);
+   if (options.signal?.aborted) throw new Error("Cancelled");
+   return mediaInfo(path, header ?? (await ffprobeResult(path, options)), options);
+}
+/** Skips the in-process header reader, so tests can hold it to ffprobe's answer. */
+export async function probeWithFfprobe(path: string, options: Pick<MediaOptions, "signal" | "belowNormal"> = {}): Promise<MediaInfo> {
+   return mediaInfo(path, await ffprobeResult(path, options), options);
+}
+async function mediaInfo(path: string, result: ProbeResult, options: Pick<MediaOptions, "signal" | "belowNormal">): Promise<MediaInfo> {
    if (!Array.isArray(result.streams)) throw new Error("The file contains no readable media streams.");
    const video = result.streams.find((stream) => stream.codec_type === "video");
    let duration = Number(result.format?.duration);
