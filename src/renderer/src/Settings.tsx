@@ -37,7 +37,7 @@ import { filenameFields, filenamePatterns, filenameTemplateError, filenameTempla
 import { preferenceResetCopy, resetPartCopy, resetParts } from "../../shared/maintenance";
 import type { ShortcutAction } from "../../shared/shortcuts";
 import { bindingFor, extraClipClashes, formatBinding, shortcutClashes, shortcutConflict, shortcutRegistry } from "../../shared/shortcuts";
-import type { AppState, DiscordPresenceLevel, OverlapClips, Preferences } from "../../shared/types";
+import type { AppState, DiscordPresenceLevel, OverlapClips, Preferences, RecorderState } from "../../shared/types";
 import type { Run } from "./desktop";
 import { api, reportFeedback } from "./desktop";
 import type { Ask, DialogRequest } from "./Dialog";
@@ -176,7 +176,7 @@ export function Settings({
    showShortcuts,
    openCapture,
 }: {
-   state: Pick<AppState, "preferences" | "pendingPreferences" | "recorder" | "jobs" | "update" | "version" | "platform">;
+   state: Pick<AppState, "preferences" | "pendingPreferences" | "update" | "version" | "platform"> & { captureState: RecorderState["state"] };
    run: Run;
    ask: Ask;
    target: SettingsTarget | null;
@@ -240,7 +240,7 @@ export function Settings({
    useDirectionalContent(content, section, sectionOrder.indexOf(section), true, "", "y");
    const { draft, write: autosave, status, error: saveError, retrying, flush } = useSettingsAutosave(state.preferences, state.pendingPreferences);
    const write = (next: Preferences) => {
-      const restarts = captureRunning(state.recorder.state) && (requiresCaptureRestart(draft, next) || next.collection !== draft.collection);
+      const restarts = captureRunning(state.captureState) && (requiresCaptureRestart(draft, next) || next.collection !== draft.collection);
       if (!restarts) return autosave(next);
       void confirmCaptureRestart(ask).then((agreed) => {
          if (agreed) autosave(next);

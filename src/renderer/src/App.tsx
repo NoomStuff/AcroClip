@@ -4,7 +4,7 @@ import type { StartRequest } from "./Viewer";
 import { ChartNoAxesColumn, Clapperboard, LibraryBig, Play, Minus, Settings as Gear, Square, Video, X } from "lucide-react";
 import { PageBoundary } from "./PageBoundary";
 import { AppLogo } from "./AppLogo";
-import type { AppEvent, AppState, BannerOpen, Clip, NoticeOptions, SavingClip } from "../../shared/types";
+import type { AppEvent, AppState, BannerOpen, Clip, NoticeOptions, RecorderState, SavingClip } from "../../shared/types";
 import { landedClip } from "./saving-clips";
 import { applyStatePatch } from "../../shared/state-patch";
 import { SelectionIndicator } from "./SelectionIndicator";
@@ -48,6 +48,15 @@ const statsUnlock = { clips: 10, saves: 10, days: 3 };
 const statsUnlockedKey = "acroclip.statsUnlocked";
 const Onboarding = onboarding.Page;
 const RecordingPage = memo(Recording);
+// The recorder reports its buffer length every second. Only the status chip shows it, so Capture keeps one recorder object
+// until anything else changes, including whether there is a second of footage to save.
+const captureKey = (recorder: RecorderState) => JSON.stringify({ ...recorder, availableSeconds: recorder.availableSeconds >= 1 });
+function useCaptureRecorder(recorder: RecorderState | undefined): RecorderState | undefined {
+   const [kept, setKept] = useState(recorder);
+   const same = recorder === kept || (!!recorder && !!kept && captureKey(recorder) === captureKey(kept));
+   if (!same) setKept(recorder);
+   return same ? kept : recorder;
+}
 function noticeInput({ message, error, tone, ...options }: { message: string; error: boolean } & NoticeOptions): NotificationInput {
    return { ...options, message, tone: tone ?? (error ? "error" : "success") };
 }
@@ -325,7 +334,8 @@ export function App() {
       jobs = state?.jobs,
       preferences = state?.preferences,
       pendingPreferences = state?.pendingPreferences,
-      recorder = state?.recorder,
+      recorder = useCaptureRecorder(state?.recorder),
+      captureState = state?.recorder.state,
       platform = state?.platform,
       update = state?.update,
       version = state?.version;
@@ -343,10 +353,10 @@ export function App() {
    );
    const settingsState = useMemo(
       () =>
-         preferences && pendingPreferences && recorder && jobs && update && version
-            ? { preferences, pendingPreferences, recorder, jobs, update, version, platform: state?.platform ?? "" }
+         preferences && pendingPreferences && captureState && update && version && platform !== undefined
+            ? { preferences, pendingPreferences, captureState, update, version, platform }
             : null,
-      [preferences, pendingPreferences, recorder, jobs, update, version, state?.platform]
+      [preferences, pendingPreferences, captureState, update, version, platform]
    );
    const [hasStats, setHasStats] = useState(() => localStorage.getItem(statsUnlockedKey) === "1");
    const clipCount = clips?.length;
@@ -379,6 +389,9 @@ export function App() {
       () => (clips && applicationIcons && categories ? { clips, applicationIcons, categories } : null),
       [clips, applicationIcons, categories]
    );
+   const openLibrary = useCallback(() => setPage("library"), [setPage]);
+   const openCapture = useCallback(() => setPage("recording"), [setPage]);
+   const showShortcuts = useCallback(() => setShortcutSheet(true), []);
    const pages = [
       { id: "recording", title: "Capture", icon: Video },
       { id: "library", title: "Library", icon: LibraryBig },
@@ -506,7 +519,7 @@ export function App() {
                                  startRequest={startRequest}
                                  showClip={showClip}
                                  left={leftViewer}
-                                 openLibrary={() => setPage("library")}
+                                 openLibrary={openLibrary}
                               />
                            </Suspense>
                         </PageBoundary>
@@ -530,8 +543,8 @@ export function App() {
                                  run={run}
                                  ask={ask}
                                  target={settingsTarget}
-                                 showShortcuts={() => setShortcutSheet(true)}
-                                 openCapture={() => setPage("recording")}
+                                 showShortcuts={showShortcuts}
+                                 openCapture={openCapture}
                               />
                            </Suspense>
                         </PageBoundary>
