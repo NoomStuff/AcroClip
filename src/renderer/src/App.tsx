@@ -1,10 +1,12 @@
 import { memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { readStored, writeStored } from "./stored-state";
 import type { JustWatched, LibraryTarget } from "./Library";
 import type { StartRequest } from "./Viewer";
 import { ChartNoAxesColumn, Clapperboard, LibraryBig, Play, Minus, Settings as Gear, Square, Video, X } from "lucide-react";
 import { PageBoundary } from "./PageBoundary";
 import { AppLogo } from "./AppLogo";
-import type { AppEvent, AppState, BannerOpen, Clip, NoticeOptions, RecorderState, SavingClip } from "../../shared/types";
+import type { AppEvent, AppState, BannerOpen, Clip, Job, NoticeOptions, RecorderState, SavingClip } from "../../shared/types";
+import { useSettled } from "./useSettled";
 import { landedClip } from "./saving-clips";
 import { applyStatePatch } from "../../shared/state-patch";
 import { SelectionIndicator } from "./SelectionIndicator";
@@ -50,13 +52,8 @@ const Onboarding = onboarding.Page;
 const RecordingPage = memo(Recording);
 // The recorder reports its buffer length every second. Only the status chip shows it, so Capture keeps one recorder object
 // until anything else changes, including whether there is a second of footage to save.
-const captureKey = (recorder: RecorderState) => JSON.stringify({ ...recorder, availableSeconds: recorder.availableSeconds >= 1 });
-function useCaptureRecorder(recorder: RecorderState | undefined): RecorderState | undefined {
-   const [kept, setKept] = useState(recorder);
-   const same = recorder === kept || (!!recorder && !!kept && captureKey(recorder) === captureKey(kept));
-   if (!same) setKept(recorder);
-   return same ? kept : recorder;
-}
+const captureKey = (recorder: RecorderState | undefined) => (recorder ? JSON.stringify({ ...recorder, availableSeconds: recorder.availableSeconds >= 1 }) : "");
+const jobsKey = (jobs: Job[] | undefined) => (jobs ? JSON.stringify(jobs) : "");
 function noticeInput({ message, error, tone, ...options }: { message: string; error: boolean } & NoticeOptions): NotificationInput {
    return { ...options, message, tone: tone ?? (error ? "error" : "success") };
 }
@@ -334,7 +331,7 @@ export function App() {
       jobs = state?.jobs,
       preferences = state?.preferences,
       pendingPreferences = state?.pendingPreferences,
-      recorder = useCaptureRecorder(state?.recorder),
+      recorder = useSettled(state?.recorder, captureKey),
       captureState = state?.recorder.state,
       platform = state?.platform,
       update = state?.update,
@@ -347,9 +344,13 @@ export function App() {
       [clips, folders, applicationIcons, categories, collectionStatus, jobs, preferences, savingClips, state?.platform]
    );
    const recordingState = useMemo(() => (preferences && recorder && platform ? { preferences, recorder, platform } : null), [preferences, recorder, platform]);
+   const clipJobs = useSettled(
+      useMemo(() => jobs?.filter((job) => job.clipId === clip?.id), [jobs, clip?.id]),
+      jobsKey
+   );
    const viewerState = useMemo(
-      () => (applicationIcons && jobs && preferences && categories ? { applicationIcons, jobs, preferences, categories } : null),
-      [applicationIcons, jobs, preferences, categories]
+      () => (applicationIcons && clipJobs && preferences && categories ? { applicationIcons, jobs: clipJobs, preferences, categories } : null),
+      [applicationIcons, clipJobs, preferences, categories]
    );
    const settingsState = useMemo(
       () =>
@@ -358,14 +359,14 @@ export function App() {
             : null,
       [preferences, pendingPreferences, captureState, update, version, platform]
    );
-   const [hasStats, setHasStats] = useState(() => localStorage.getItem(statsUnlockedKey) === "1");
+   const [hasStats, setHasStats] = useState(() => readStored(statsUnlockedKey, (raw) => raw === "1"));
    const clipCount = clips?.length;
    useEffect(() => {
       if (hasStats || clipCount === undefined) return;
       let current = true;
       const unlock = () => {
          if (!current) return;
-         localStorage.setItem(statsUnlockedKey, "1");
+         writeStored(statsUnlockedKey, "1");
          setHasStats(true);
       };
       if (clipCount >= statsUnlock.clips) queueMicrotask(unlock);

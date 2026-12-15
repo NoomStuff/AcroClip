@@ -1,75 +1,60 @@
 import { capturedApplicationName } from "../../shared/application-label";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { CSSProperties, DragEvent } from "react";
+import type { CSSProperties } from "react";
 import {
    AlertCircle,
    AppWindow,
-   ArrowDown,
-   ArrowUp,
    ChevronRight,
-   ChevronsDownUp,
-   ChevronsUpDown,
    Clapperboard,
-   Folder,
-   FolderInput,
    FolderOpen,
-   FolderPlus,
    FolderX,
    Grid2X2,
    List,
    LoaderCircle,
-   MoreHorizontal,
-   Pencil,
-   Plus,
    SearchX,
    Tag,
-   Trash2,
    ZoomIn,
    ZoomOut,
 } from "lucide-react";
 import type { AppState, Category, Clip, SavingClip } from "../../shared/types";
 import type { Ask } from "./Dialog";
-import { clipDragType, readCollectionDrag } from "./clip-drag";
 import { useThumbnailSize } from "./useThumbnailSize";
 import { gridZoomRange, gridZoomTarget } from "./thumbnail-scale";
 import { Slider } from "./Slider";
 import { SelectionIndicator } from "./SelectionIndicator";
-import { SidebarTab } from "./SidebarTab";
-import { MotionList } from "./MotionList";
-import { ContextHeader, Button, Empty, IconButton, Menu, MenuItem, SearchInput } from "./ui";
+import { Button, Empty, IconButton, SearchInput } from "./ui";
 import { api, reportFeedback } from "./desktop";
 import { copiedMessage, defaultClipFile } from "./clip-files";
-import { MoveDialog } from "./MoveDialog";
 import { loadOpenWith } from "./open-with";
 import { initialLocation, reportLocation } from "./navigation-history";
 import type { NavigationLocation } from "./navigation-history";
 
 function readThumbnailSize(view: "grid" | "list"): number {
    const fallback = view === "grid" ? 300 : 128;
-   try {
-      const stored = localStorage.getItem(`acroclip.library.scale.${view}`);
-      const value = stored === null ? fallback : Number(stored);
-      return Number.isFinite(value) ? Math.max(view === "grid" ? 220 : 80, Math.min(view === "grid" ? 440 : 192, value)) : fallback;
-   } catch {
-      return fallback;
-   }
+   const value = readStored(`acroclip.library.scale.${view}`, (raw) => (raw === null ? fallback : Number(raw)));
+   return Number.isFinite(value) ? Math.max(view === "grid" ? 220 : 80, Math.min(view === "grid" ? 440 : 192, value)) : fallback;
 }
+const parseView = (raw: string | null): "grid" | "list" => (raw === "list" ? "list" : "grid");
+const parseSectionOrder = parseStrings([]);
+const parseCollapsedSections = parseStrings(["folders"]);
+const identity = (value: string) => value;
 import { age, folderName, formatSize } from "./format";
 import { bindingFor, formatBinding } from "../../shared/shortcuts";
 import { dailyLine, emptyTitles, noMatchTitle } from "./empty-flavor";
 import type { Run } from "./desktop";
-import { ApplicationIcon } from "./ApplicationIcon";
 import { ClipCard, ClipPlaceholder, SavingCard } from "./ClipCard";
 import { pendingSaves, useArrivals } from "./saving-clips";
 import { useDirectionalContent } from "./useDirectionalContent";
 import { FolderCard } from "./FolderCard";
-import { FolderTree } from "./FolderTree";
-import { categoryColors, categoryStyle } from "./category-color";
-import { CategoryEditor, CategoryMark } from "./CategoryEditor";
+import { categoryColors } from "./category-color";
+import { CategoryEditor } from "./CategoryEditor";
 import { useGridMotion } from "./useGridMotion";
-import { PaneDivider, usePaneSize } from "./layout";
+import { PaneDivider, useHeightVariable, usePaneSize } from "./layout";
 import { useApplicationColors } from "./useApplicationColors";
 import type { ContextMenuRequest } from "./ui";
+import { LibrarySidebar } from "./LibrarySidebar";
+import { useFolderActions } from "./useFolderActions";
+import { parseStrings, readStored, useStoredState, writeStored } from "./stored-state";
 import {
    groupFolders,
    storedSize,
@@ -81,14 +66,13 @@ import {
    selectLibraryClips,
    searchHits,
 } from "./library-index";
-import type { LibrarySectionId, LibrarySort } from "./library-index";
+import type { LibrarySort } from "./library-index";
 import { groupClips } from "./library-groups";
 import type { ClipGroup, LibraryGrouping } from "./library-groups";
 import { LibraryGrid } from "./LibraryGrid";
 import type { GridItemKind } from "./grid-window";
 import { readFoldedGroups, readLibraryView, storeFoldedGroups, storeLibraryView } from "./library-view";
 import { LibraryViewMenu } from "./LibraryViewMenu";
-import { LibrarySection } from "./LibrarySection";
 import type { PlayQueue } from "./play-queue";
 
 type LibraryItem =
@@ -151,39 +135,10 @@ export function Library({
    const searchInput = useRef<HTMLInputElement>(null);
    const scrollArea = useRef<HTMLDivElement>(null);
    const headingElement = useRef<HTMLElement>(null);
-   const collectionHeaderElement = useRef<HTMLDivElement>(null);
-   useLayoutEffect(() => {
-      const heading = headingElement.current;
-      if (!heading) return;
-      const measure = () => {
-         const height = heading.getBoundingClientRect().height;
-         if (height) heading.parentElement?.style.setProperty("--library-heading-height", `${height}px`);
-      };
-      measure();
-      const observer = new ResizeObserver(measure);
-      observer.observe(heading);
-      return () => observer.disconnect();
-   }, []);
-   useLayoutEffect(() => {
-      const header = collectionHeaderElement.current;
-      if (!header) return;
-      const measure = () => {
-         const height = header.getBoundingClientRect().height;
-         if (height) header.parentElement?.style.setProperty("--collection-header-height", `${height}px`);
-      };
-      measure();
-      const observer = new ResizeObserver(measure);
-      observer.observe(header);
-      return () => observer.disconnect();
-   }, []);
+   useHeightVariable(headingElement, "--library-heading-height");
+
    const [placeholderFit, setPlaceholderFit] = useState(8);
-   const [view, setView] = useState<"grid" | "list">(() => {
-      try {
-         return localStorage.getItem("acroclip.library.view") === "list" ? "list" : "grid";
-      } catch {
-         return "grid";
-      }
-   });
+   const [view, setView] = useStoredState("acroclip.library.view", parseView, identity);
    const [gridMetrics, setGridMetrics] = useState({ width: 0, gap: 18 });
    const [thumbnailSizes, setThumbnailSizes] = useState(() => ({ grid: readThumbnailSize("grid"), list: readThumbnailSize("list") }));
    const gridScale = gridZoomRange(gridMetrics.width, gridMetrics.gap, thumbnailSizes.grid);
@@ -191,11 +146,7 @@ export function Library({
    const resizeThumbnails = (size: number) => {
       const next = Math.max(view === "grid" ? 220 : 80, Math.min(view === "grid" ? 440 : 192, size));
       setThumbnailSizes((current) => ({ ...current, [view]: next }));
-      try {
-         localStorage.setItem(`acroclip.library.scale.${view}`, String(next));
-      } catch {
-         /* Scaling still works without storage. */
-      }
+      writeStored(`acroclip.library.scale.${view}`, String(next));
    };
    const smallerGridSize = gridZoomTarget(gridMetrics.width, gridMetrics.gap, thumbnailSizes.grid, -1);
    const largerGridSize = gridZoomTarget(gridMetrics.width, gridMetrics.gap, thumbnailSizes.grid, 1);
@@ -208,13 +159,6 @@ export function Library({
       const position = (thumbnailSizes.list - 80) / 16;
       resizeThumbnails(80 + (direction > 0 ? Math.floor(position) + 1 : Math.ceil(position) - 1) * 16);
    };
-   useEffect(() => {
-      try {
-         localStorage.setItem("acroclip.library.view", view);
-      } catch {
-         /* The view still works when storage is unavailable. */
-      }
-   }, [view]);
    useLayoutEffect(() => {
       const node = scrollArea.current;
       if (!node || !visible) return;
@@ -278,9 +222,6 @@ export function Library({
       window.addEventListener("acroclip-restore-location", restore);
       return () => window.removeEventListener("acroclip-restore-location", restore);
    }, []);
-   const [moveRequest, setMoveRequest] = useState<{ kind: "clip"; id: string } | { kind: "folder"; path: string } | null>(null);
-   const [folderContext, setFolderContext] = useState<(ContextMenuRequest & { path: string; origin: "tree" | "tile" }) | null>(null);
-   const moveClip = useCallback((id: string) => setMoveRequest({ kind: "clip", id }), []);
    const [libraryView] = useState(readLibraryView);
    const [sort, setSort] = useState<LibrarySort>(libraryView.sort);
    const [grouping, setGrouping] = useState<LibraryGrouping>(libraryView.grouping);
@@ -290,7 +231,6 @@ export function Library({
    const applicationColors = useApplicationColors(state.applicationIcons, visible);
    const selectedApplicationColor = filter.startsWith("source:") ? applicationColors[filter.slice(7)] : undefined;
    const [contextMenu, setContextMenu] = useState<(ContextMenuRequest & { clipId: string }) | null>(null);
-   const [categoryContextMenu, setCategoryContextMenu] = useState<(ContextMenuRequest & { categoryId: string }) | null>(null);
    const requestMenu = useCallback((clipId: string, element: HTMLElement, left: number, top: number) => {
       setContextMenu({ clipId, left, top, restoreFocus: element.querySelector("button") ?? element });
    }, []);
@@ -359,25 +299,11 @@ export function Library({
       reportLocation("library", `folder:${parent}`, true);
       setFilter(`folder:${parent}`);
    }, [folderPath, folders, state.collectionStatus.phase]);
-   const [sectionOrder, setSectionOrder] = useState<string[]>(() => {
-      try {
-         const stored: unknown = JSON.parse(localStorage.getItem("acroclip.library.sections") ?? "null");
-         return Array.isArray(stored) && stored.every((id): id is string => typeof id === "string") ? stored : [];
-      } catch {
-         return [];
-      }
-   });
+   const [sectionOrder, setSectionOrder] = useStoredState("acroclip.library.sections", parseSectionOrder, JSON.stringify);
    const populatedSections = useMemo(
       () => ({ tags: state.categories.length > 0, applications: sources.length > 0, folders: folders.length > 0 }),
       [state.categories.length, sources.length, folders.length]
    );
-   useEffect(() => {
-      try {
-         localStorage.setItem("acroclip.library.sections", JSON.stringify(sectionOrder));
-      } catch {
-         /* Ordering still works for this session. */
-      }
-   }, [sectionOrder]);
    const sections = useMemo(() => orderLibrarySections(populatedSections, sectionOrder), [populatedSections, sectionOrder]);
    const pageOrder = useMemo(
       () => [
@@ -395,59 +321,32 @@ export function Library({
    const headingText = useRef<HTMLDivElement>(null);
    useDirectionalContent(headingText, filter, pageOrder.indexOf(filter), visible, collectionRoot, "y");
    useDirectionalContent(scrollArea, filter, pageOrder.indexOf(filter), visible, collectionRoot, "y");
-   const [collapsedSections, setCollapsedSections] = useState<string[]>(() => {
-      try {
-         const saved = localStorage.getItem("acroclip.library.collapsed-sections");
-         if (saved === null) return ["folders"];
-         const stored: unknown = JSON.parse(saved);
-         return Array.isArray(stored) && stored.every((id): id is string => typeof id === "string") ? stored : ["folders"];
-      } catch {
-         return ["folders"];
-      }
-   });
-   useEffect(() => {
-      try {
-         localStorage.setItem("acroclip.library.collapsed-sections", JSON.stringify(collapsedSections));
-      } catch {
-         /* Folding still works for this session. */
-      }
-   }, [collapsedSections]);
-   const sectionOpen = (id: LibrarySectionId) => !populatedSections[id] || !collapsedSections.includes(id);
-   const reorderSection = (id: string, beforeId: string | null) => {
-      const section = sections.find((item) => item.id === id);
-      if (!section) return;
-      const next = sections.map((item) => item.id).filter((value) => value !== section.id);
-      const at = beforeId === null ? next.length : next.findIndex((value) => value === beforeId);
-      next.splice(at < 0 ? next.length : at, 0, section.id);
-      setSectionOrder(next);
-   };
-   const folderDropProps = (destination: string) => ({
-      onDragOver: (event: DragEvent<HTMLElement>) => {
-         if (!event.dataTransfer.types.includes(clipDragType)) return;
-         event.preventDefault();
-         event.stopPropagation();
-         event.dataTransfer.dropEffect = "move";
-         event.currentTarget.classList.add("clip-drop-active");
+   const [collapsedSections, setCollapsedSections] = useStoredState("acroclip.library.collapsed-sections", parseCollapsedSections, JSON.stringify);
+   const reorderSection = useCallback(
+      (id: string, beforeId: string | null) => {
+         const section = sections.find((item) => item.id === id);
+         if (!section) return;
+         const next = sections.map((item) => item.id).filter((value) => value !== section.id);
+         const at = beforeId === null ? next.length : next.findIndex((value) => value === beforeId);
+         next.splice(at < 0 ? next.length : at, 0, section.id);
+         setSectionOrder(next);
       },
-      onDragLeave: (event: DragEvent<HTMLElement>) => {
-         if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget))
-            event.currentTarget.classList.remove("clip-drop-active");
-      },
-      onDrop: (event: DragEvent<HTMLElement>) => {
-         event.currentTarget.classList.remove("clip-drop-active");
-         if (!event.dataTransfer.types.includes(clipDragType)) return;
-         event.preventDefault();
-         event.stopPropagation();
-         const id = readCollectionDrag(event.dataTransfer.getData(clipDragType), collectionRoot);
-         if (!id || !state.clips.some((clip) => clip.id === id && !clip.originalMissing)) return;
-         void run(async () => {
-            const moved = await api.moveClip(id, destination);
-            reportFeedback({ kind: "notice", message: moved ? "Clip moved" : "Clip is already in this folder", error: false });
-         });
-      },
+      [sections, setSectionOrder]
+   );
+   const {
+      actions: folderActions,
+      moveClip,
+      dialog: moveDialog,
+   } = useFolderActions({
+      ask,
+      run,
+      clips: state.clips,
+      folders,
+      collectionRoot,
+      folderPath,
+      setFilter,
    });
    const hits = useMemo(() => (search ? searchHits(state.clips, search, appKeys, folders) : null), [state.clips, search, appKeys, folders]);
-   const missed = (key: string) => (hits && !hits.has(key)) || undefined;
    const childFolders = useMemo(
       () => (folderPath === null ? [] : selectChildFolders(children.get(folderPath) ?? [], search, folderStats, sort)),
       [children, folderPath, search, folderStats, sort]
@@ -571,10 +470,10 @@ export function Library({
             key={item.key}
             path={item.path}
             count={folderStats.get(item.path)?.count ?? 0}
-            dropProps={folderDropProps(item.path)}
-            actions={folderMenu(item.path, "tile")}
+            dropProps={folderActions.dropProps(item.path)}
+            actions={folderActions.menu(item.path, "tile")}
             onOpen={(path) => setFilter(`folder:${path}`)}
-            requestMenu={(path, element, left, top) => requestFolderMenu(path, "tile", element, left, top)}
+            requestMenu={(path, element, left, top) => folderActions.requestMenu(path, "tile", element, left, top)}
          />
       ) : item.type === "group" ? (
          <h2 key={item.key} className="clip-group-header" data-layout-key={item.key}>
@@ -632,42 +531,19 @@ export function Library({
       scrollArea.current?.querySelector(`[data-clip-id="${CSS.escape(justWatched.clipId)}"]`)?.scrollIntoView({ block: "nearest" });
    }, [visible, justWatched]);
    const [editingCategory, setEditingCategory] = useState<Category | { clipId: string | undefined } | null>(null);
-   const createCategory = useCallback((clipId?: string) => {
-      setCollapsedSections((current) => current.filter((id) => id !== "tags"));
-      setEditingCategory({ clipId });
-   }, []);
-   const removeCategory = async (id: string, name: string) => {
-      if (
-         !summary.categories.get(id) ||
-         (await ask({
-            title: `Delete ${name}?`,
-            detail: "Deletes the tag. Clips and shareables are kept.",
-            confirm: "Delete tag",
-            danger: true,
-         }))
-      ) {
-         if (await run(() => api.category("delete", { id }))) setFilter("all");
-      }
-   };
-   const followFolder = (previous: string, next: string) => {
-      if (folderPath === previous || folderPath?.startsWith(`${previous}/`)) setFilter(`folder:${next}${folderPath.slice(previous.length)}`);
-   };
-   const createFolder = useCallback(
-      async (parent: string) => {
-         const name = await ask({ title: "New folder", initial: "", confirm: "Create" });
-         if (typeof name !== "string" || !name) return;
-         await run(async () => {
-            setFilter(`folder:${await api.createFolder(parent, name)}`);
-         });
+   const createCategory = useCallback(
+      (clipId?: string) => {
+         setCollapsedSections((current) => current.filter((id) => id !== "tags"));
+         setEditingCategory({ clipId });
       },
-      [ask, run]
+      [setCollapsedSections]
    );
    useLayoutEffect(() => {
       const command = (event: Event) => {
          const id = (event as CustomEvent<string>).detail;
          if (id === "search") searchInput.current?.focus();
          else if (id === "newCategory") setEditingCategory({ clipId: undefined });
-         else if (id === "newFolder") void createFolder(folderPath ?? "");
+         else if (id === "newFolder") void folderActions.create(folderPath ?? "");
          else if (id === "openClip" && shownClips[0]) openFromView(shownClips[0]);
          else if (id === "copyClipFile") {
             if (window.getSelection()?.toString()) return;
@@ -683,273 +559,54 @@ export function Library({
       };
       window.addEventListener("acroclip-shortcut", command);
       return () => window.removeEventListener("acroclip-shortcut", command);
-   }, [clips, shownClips, openFromView, createFolder, folderPath, run]);
-   const renameFolder = async (path: string) => {
-      const name = await ask({ title: "Rename folder", initial: path.split("/").at(-1)!, confirm: "Rename" });
-      if (typeof name !== "string" || !name) return;
-      await run(async () => followFolder(path, await api.renameFolder(path, name)));
-   };
-   const deleteFolder = (path: string) =>
-      run(async () => {
-         if (await api.deleteFolder(path)) {
-            if (folderPath === path || folderPath?.startsWith(`${path}/`)) setFilter(`folder:${path.split("/").slice(0, -1).join("/")}`);
-         }
-      });
-   const requestFolderMenu = (path: string, origin: "tree" | "tile", element: HTMLElement, left: number, top: number) =>
-      setFolderContext({ path, origin, left, top, restoreFocus: element });
-   const folderMenu = (path: string, origin: "tree" | "tile" | "heading") => (
-      <Menu
-         label={origin === "heading" ? "Folder actions" : `Actions for folder ${path}`}
-         trigger={<MoreHorizontal size={16} />}
-         contextRequest={folderContext?.path === path && folderContext.origin === origin ? folderContext : undefined}
-         onContextClose={() => setFolderContext((current) => (current?.path === path && current.origin === origin ? null : current))}
-      >
-         <MenuItem onClick={() => void createFolder(path)}>
-            <FolderPlus size={15} />
-            New folder
-         </MenuItem>
-         {path && (
-            <>
-               <MenuItem onClick={() => void renameFolder(path)}>
-                  <Pencil size={15} />
-                  Rename folder
-               </MenuItem>
-               <MenuItem onClick={() => setMoveRequest({ kind: "folder", path })}>
-                  <FolderInput size={15} />
-                  Move to folder
-               </MenuItem>
-               <MenuItem danger onClick={() => void deleteFolder(path)}>
-                  <Trash2 size={15} />
-                  Delete folder
-               </MenuItem>
-            </>
-         )}
-      </Menu>
-   );
+   }, [clips, shownClips, openFromView, folderActions, folderPath, run]);
+   const editCategory = useCallback((category: Category) => setEditingCategory(category), []);
+   const newCategory = useCallback(() => createCategory(), [createCategory]);
    return (
       <div className="library-page" ref={layout}>
-         <aside
-            className="library-sidebar"
-            style={{
-               width: sidebar.size,
-               ...(selectedCategory
-                  ? { "--selection-background": categoryColors(selectedCategory.color).tint }
+         <LibrarySidebar
+            width={sidebar.size}
+            selectionBackground={
+               selectedCategory
+                  ? categoryColors(selectedCategory.color).tint
                   : selectedApplicationColor
-                    ? { "--selection-background": `color-mix(in srgb, ${selectedApplicationColor} 18%, transparent)` }
-                    : {}),
-            }}
-         >
-            <div className="collection-drop" ref={collectionHeaderElement} {...folderDropProps("")}>
-               <ContextHeader
-                  className="collection-home"
-                  label="Collection"
-                  title={folderName(collectionRoot)}
-                  icon={<Folder size={17} />}
-                  hint={collectionRoot}
-                  onTitleClick={() => setFilter("folder:")}
-                  actions={
-                     <Menu label="Collection actions" trigger={<MoreHorizontal size={17} />}>
-                        <MenuItem onClick={() => void run(() => api.reveal(collectionRoot))}>
-                           <FolderOpen size={15} />
-                           Show in file manager
-                        </MenuItem>
-                        <MenuItem onClick={openSettings}>
-                           <Folder size={15} />
-                           Change folder
-                        </MenuItem>
-                     </Menu>
-                  }
-               />
-            </div>
-            <div className="sidebar-scroll moving-selection">
-               <SelectionIndicator value={filter} />
-               <SidebarTab
-                  icon={<Grid2X2 size={17} />}
-                  label="All clips"
-                  rowAttributes={{ "data-search-miss": missed("all") }}
-                  selected={filter === "all"}
-                  onSelect={() => setFilter("all")}
-                  count={initial ? "" : state.clips.length}
-               />
-               <MotionList items={sections} identity={collectionRoot} onReorder={reorderSection} followContentSize>
-                  {(section) => {
-                     const addLabel = section.id === "tags" ? "New tag" : section.id === "applications" ? "Add game" : "New collection folder";
-                     const add = () => {
-                        setCollapsedSections((current) => current.filter((id) => id !== section.id));
-                        if (section.id === "tags") createCategory();
-                        else if (section.id === "applications") openGames();
-                        else void createFolder("");
-                     };
-                     const toggle = () =>
-                        setCollapsedSections((current) =>
-                           current.includes(section.id) ? current.filter((id) => id !== section.id) : [...current, section.id]
-                        );
-                     const index = sections.findIndex((item) => item.id === section.id);
-                     return (
-                        <LibrarySection
-                           label={section.label}
-                           empty={section.empty}
-                           open={sectionOpen(section.id)}
-                           toggle={toggle}
-                           action={
-                              <IconButton label={addLabel} onClick={add}>
-                                 <Plus size={16} />
-                              </IconButton>
-                           }
-                           menu={
-                              <>
-                                 <MenuItem onClick={add}>
-                                    <Plus size={15} />
-                                    {addLabel}
-                                 </MenuItem>
-                                 {!section.empty && (
-                                    <MenuItem onClick={toggle}>
-                                       {sectionOpen(section.id) ? <ChevronsDownUp size={15} /> : <ChevronsUpDown size={15} />}
-                                       {sectionOpen(section.id) ? "Collapse" : "Expand"}
-                                    </MenuItem>
-                                 )}
-                                 <div className="menu-separator" role="separator" />
-                                 <MenuItem disabled={index <= 0} onClick={() => reorderSection(section.id, sections[index - 1]?.id ?? null)}>
-                                    <ArrowUp size={15} />
-                                    Move up
-                                 </MenuItem>
-                                 <MenuItem
-                                    disabled={index < 0 || index >= sections.length - 1}
-                                    onClick={() => reorderSection(section.id, sections[index + 2]?.id ?? null)}
-                                 >
-                                    <ArrowDown size={15} />
-                                    Move down
-                                 </MenuItem>
-                              </>
-                           }
-                        >
-                           {section.id === "tags" ? (
-                              <>
-                                 <MotionList
-                                    items={state.categories}
-                                    visible={sectionOpen("tags")}
-                                    identity={collectionRoot}
-                                    onReorder={(id, beforeId) => run(() => api.reorderCategory(id, beforeId))}
-                                 >
-                                    {(item) => (
-                                       <SidebarTab
-                                          key={item.id}
-                                          className="category-item"
-                                          rowAttributes={{
-                                             "data-empty": !summary.categories.get(item.id) || undefined,
-                                             "data-search-miss": missed(`category:${item.id}`),
-                                             onContextMenu: (event) => {
-                                                event.preventDefault();
-                                                setCategoryContextMenu({
-                                                   categoryId: item.id,
-                                                   left: event.clientX,
-                                                   top: event.clientY,
-                                                   restoreFocus: event.currentTarget.querySelector("button") ?? event.currentTarget,
-                                                });
-                                             },
-                                          }}
-                                          icon={<CategoryMark category={item} />}
-                                          label={item.name}
-                                          selected={filter === `category:${item.id}`}
-                                          tabStyle={categoryStyle(item.color)}
-                                          onSelect={() => setFilter(`category:${item.id}`)}
-                                          count={summary.categories.get(item.id) ?? 0}
-                                          actions={
-                                             <Menu
-                                                label={`Actions for ${item.name}`}
-                                                trigger={<MoreHorizontal size={14} />}
-                                                contextRequest={categoryContextMenu?.categoryId === item.id ? categoryContextMenu : undefined}
-                                                onContextClose={() => setCategoryContextMenu((current) => (current?.categoryId === item.id ? null : current))}
-                                             >
-                                                <MenuItem onClick={() => setEditingCategory(item)}>
-                                                   <Pencil size={14} />
-                                                   Edit tag
-                                                </MenuItem>
-                                                <div className="menu-separator" role="separator" />
-                                                <MenuItem
-                                                   disabled={state.categories.indexOf(item) <= 0}
-                                                   onClick={() =>
-                                                      void run(() =>
-                                                         api.reorderCategory(item.id, state.categories[state.categories.indexOf(item) - 1]?.id ?? null)
-                                                      )
-                                                   }
-                                                >
-                                                   <ArrowUp size={14} />
-                                                   Move up
-                                                </MenuItem>
-                                                <MenuItem
-                                                   disabled={state.categories.indexOf(item) >= state.categories.length - 1}
-                                                   onClick={() =>
-                                                      void run(() =>
-                                                         api.reorderCategory(item.id, state.categories[state.categories.indexOf(item) + 2]?.id ?? null)
-                                                      )
-                                                   }
-                                                >
-                                                   <ArrowDown size={14} />
-                                                   Move down
-                                                </MenuItem>
-                                                <MenuItem danger onClick={() => void removeCategory(item.id, item.name)}>
-                                                   <Trash2 size={14} />
-                                                   Delete tag
-                                                </MenuItem>
-                                             </Menu>
-                                          }
-                                       />
-                                    )}
-                                 </MotionList>
-                              </>
-                           ) : section.id === "applications" ? (
-                              <>
-                                 <MotionList items={sources} identity={collectionRoot} visible={sectionOpen("applications")}>
-                                    {(source) => (
-                                       <SidebarTab
-                                          key={source.id}
-                                          className="application-row"
-                                          rowAttributes={{
-                                             "data-empty": !applicationCounts.get(source.id) || undefined,
-                                             "data-search-miss": missed(`source:${source.id}`),
-                                          }}
-                                          tabClassName="application-filter"
-                                          tabStyle={{ "--application-color": applicationColors[source.id] } as CSSProperties}
-                                          icon={<ApplicationIcon src={source.icon} size={16} />}
-                                          label={source.name}
-                                          selected={filter === `source:${source.id}`}
-                                          onSelect={() => setFilter(`source:${source.id}`)}
-                                          count={applicationCounts.get(source.id) ?? 0}
-                                       />
-                                    )}
-                                 </MotionList>
-                              </>
-                           ) : (
-                              <>
-                                 {folders.length > 0 && (
-                                    <FolderTree
-                                       visible={sectionOpen("folders")}
-                                       dropProps={folderDropProps}
-                                       childrenByParent={children}
-                                       counts={collectionFolders}
-                                       missed={(path) => !!missed(`folder:${path}`)}
-                                       selected={folderPath}
-                                       onSelect={(path) => setFilter(`folder:${path}`)}
-                                       renderActions={(path) => folderMenu(path, "tree")}
-                                       requestMenu={(path, element, left, top) => requestFolderMenu(path, "tree", element, left, top)}
-                                    />
-                                 )}
-                              </>
-                           )}
-                        </LibrarySection>
-                     );
-                  }}
-               </MotionList>
-            </div>
-         </aside>
+                    ? `color-mix(in srgb, ${selectedApplicationColor} 18%, transparent)`
+                    : undefined
+            }
+            collectionRoot={collectionRoot}
+            filter={filter}
+            setFilter={setFilter}
+            clipCount={state.clips.length}
+            initial={initial}
+            hits={hits}
+            sections={sections}
+            reorderSection={reorderSection}
+            collapsed={collapsedSections}
+            setCollapsed={setCollapsedSections}
+            categories={state.categories}
+            categoryCounts={summary.categories}
+            sources={sources}
+            applicationCounts={applicationCounts}
+            applicationColors={applicationColors}
+            folders={folders}
+            childrenByParent={children}
+            folderCounts={collectionFolders}
+            folderPath={folderPath}
+            folderActions={folderActions}
+            createCategory={newCategory}
+            editCategory={editCategory}
+            openGames={openGames}
+            openSettings={openSettings}
+            ask={ask}
+            run={run}
+         />
          <PaneDivider label="Library sidebar width" pane={sidebar} />
          <div className="library-content" style={{ "--grid-thumbnail-size": `${thumbnailSizes.grid}px` } as CSSProperties}>
             <header className="library-heading" ref={headingElement}>
                <div ref={headingText}>
                   <div className="library-title-line">
                      <h1>{heading}</h1>
-                     {folderPath !== null && folderMenu(folderPath, "heading")}
+                     {folderPath !== null && folderActions.menu(folderPath, "heading")}
                   </div>
                   <p className="library-count">
                      {pending && <LoaderCircle size={13} className="spin" aria-label="Loading clips" />}
@@ -1127,26 +784,7 @@ export function Library({
                </div>
             </div>
          </div>
-         {moveRequest && (
-            <MoveDialog
-               title={moveRequest.kind === "folder" ? `Move ${moveRequest.path.split("/").at(-1)}` : "Move clip"}
-               folders={folders}
-               initial={moveRequest.kind === "folder" ? moveRequest.path.split("/").slice(0, -1).join("/") : (folderPath ?? "")}
-               excluded={moveRequest.kind === "folder" ? moveRequest.path : undefined}
-               close={() => setMoveRequest(null)}
-               submit={async (destination) => {
-                  if (moveRequest.kind === "folder") {
-                     const next = await api.moveFolder(moveRequest.path, destination);
-                     if (next === null) return;
-                     followFolder(moveRequest.path, next);
-                     reportFeedback({ kind: "notice", message: "Folder moved", error: false });
-                  } else {
-                     const moved = await api.moveClip(moveRequest.id, destination);
-                     reportFeedback({ kind: "notice", message: moved ? "Clip moved" : "Clip is already in this folder", error: false });
-                  }
-               }}
-            />
-         )}
+         {moveDialog}
          {editingCategory && (
             <CategoryEditor
                {...("id" in editingCategory ? { category: editingCategory } : { clipId: editingCategory.clipId })}

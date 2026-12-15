@@ -34,24 +34,21 @@ import { useSourcePreview } from "./useSourcePreview";
 import { useVerticalMixer } from "./useVerticalMixer";
 import { savePreferencesConfirmed } from "./capture-restart";
 import type { Ask } from "./Dialog";
+import { readStored, writeStored } from "./stored-state";
 
 const sourceCountKey = "acroclip.capture.source-counts";
 const sourceSkeletonWidths = [64, 46, 72, 54, 60];
 function sourceSkeletonRows(kind: SourceKind): number {
-   try {
-      const counts: unknown = JSON.parse(localStorage.getItem(sourceCountKey) ?? "null");
+   return readStored(sourceCountKey, (raw) => {
+      const counts: unknown = raw === null ? null : JSON.parse(raw);
       const count = counts && typeof counts === "object" && kind in counts ? (counts as Record<string, unknown>)[kind] : undefined;
       return typeof count === "number" && Number.isFinite(count) ? Math.max(1, Math.min(8, Math.round(count))) : 2;
-   } catch {
-      return 2;
-   }
+   });
 }
 function rememberSourceCounts(sources: readonly CaptureSource[]): void {
    const counts = { screen: 0, app: 0 };
    for (const source of sources) counts[source.kind]++;
-   try {
-      localStorage.setItem(sourceCountKey, JSON.stringify(counts));
-   } catch {}
+   writeStored(sourceCountKey, JSON.stringify(counts));
 }
 
 export function Recording({

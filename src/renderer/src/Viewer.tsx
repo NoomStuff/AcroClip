@@ -1,4 +1,5 @@
 import { capturedApplicationName } from "../../shared/application-label";
+import { useStoredState } from "./stored-state";
 import { shareableTargetAllowed } from "../../shared/shareable-target";
 import { useExitValue } from "./useExitValue";
 import { markShortcut } from "./keyboard-mode";
@@ -69,13 +70,7 @@ const cueMs = 650;
 const wheelStep = 100;
 
 const autoAdvanceKey = "acroclip.player.autoAdvance";
-function readAutoAdvance(): boolean {
-   try {
-      return localStorage.getItem(autoAdvanceKey) === "true";
-   } catch {
-      return false;
-   }
-}
+const parseAutoAdvance = (raw: string | null) => raw === "true";
 
 export function Viewer({
    state,
@@ -176,15 +171,7 @@ export function Viewer({
    useLayoutEffect(() => {
       autoplayRef.current = autoplay;
    }, [autoplay]);
-   const [autoAdvance, setAutoAdvance] = useState(readAutoAdvance);
-   const changeAutoAdvance = useCallback((value: boolean) => {
-      setAutoAdvance(value);
-      try {
-         localStorage.setItem(autoAdvanceKey, String(value));
-      } catch {
-         /* The toggle still works for this session. */
-      }
-   }, []);
+   const [autoAdvance, setAutoAdvance] = useStoredState(autoAdvanceKey, parseAutoAdvance, String);
    const reachedEnd = useRef(false);
    const stepDirection = useRef<-1 | 0 | 1>(0);
    const stepBack = useCallback(() => {
@@ -1458,7 +1445,7 @@ export function Viewer({
                nextTitle={trim ? undefined : queue?.next?.name}
                queueLabel={queue && queue.total > 1 ? `${queue.label} · ${queue.index + 1} of ${queue.total}` : ""}
                autoAdvance={autoAdvance}
-               onAutoAdvance={changeAutoAdvance}
+               onAutoAdvance={setAutoAdvance}
                onPrevious={stepBack}
                onNext={stepForward}
                loudness={loudnessCurrent ? loudness.levels : undefined}
