@@ -65,6 +65,8 @@ interface SaveRequest {
 interface LandedCapture {
    previousFootage: boolean;
    secondsSinceCapture: number;
+   /** Time the recorder cut out because the source was away, which makes the clip shorter than the time it spans. */
+   gapSeconds: number;
    application?: ApplicationArtwork;
 }
 
@@ -209,11 +211,11 @@ export class SaveFlow {
       const request = match?.[1];
       const footage: SavedFootage = {
          clipId: clip.id,
-         session: capture.previousFootage ? "" : (request?.session ?? ""),
+         session: capture.previousFootage || capture.gapSeconds > 0 ? "" : (request?.session ?? ""),
          ...footageWindow(request?.requestedAt ?? Date.now(), capture.secondsSinceCapture, clip.duration),
       };
       log(
-         `save: ready after ${request ? Date.now() - request.requestedAt : "?"} ms, ${clip.duration.toFixed(1)} s ending ${capture.secondsSinceCapture.toFixed(2)} s before the request, ${clip.width}x${clip.height}, ${clip.tracks.length} audio tracks, ${Math.round(clip.size / 1024)} KiB${capture.previousFootage ? ", from previous footage" : ""}`
+         `save: ready after ${request ? Date.now() - request.requestedAt : "?"} ms, ${clip.duration.toFixed(1)} s ending ${capture.secondsSinceCapture.toFixed(2)} s before the request, ${clip.width}x${clip.height}, ${clip.tracks.length} audio tracks, ${Math.round(clip.size / 1024)} KiB${capture.previousFootage ? ", from previous footage" : ""}${capture.gapSeconds > 0 ? `, ${capture.gapSeconds.toFixed(1)} s cut while the source was away` : ""}`
       );
       const previous = this.chain.previous;
       const landedAt = Date.now();
