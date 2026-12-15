@@ -122,6 +122,8 @@ test("a clip trims as a copy, in place, again from its untrimmed recording, and 
       const stopped = await page.locator(".viewer-main video").evaluate((node: HTMLVideoElement) => node.currentTime);
       expect(stopped).toBeGreaterThan(6.95);
       expect(stopped).toBeLessThan(7.05);
+      // The bar stays at the end instead of jumping back to where playback began.
+      await expect.poll(async () => Number(await page.locator('input[aria-label="Playback position"]').inputValue())).toBeGreaterThan(6.9);
 
       await page.getByRole("combobox", { name: "Save options: Save", exact: true }).click();
       await page.getByRole("option", { name: "Save as copy", exact: true }).click();
@@ -145,6 +147,21 @@ test("a clip trims as a copy, in place, again from its untrimmed recording, and 
       await expect(start).toHaveCount(0);
       await trimButton.click();
       await page.getByRole("button", { name: "Cancel trim", exact: true }).click();
+      await expect(start).toHaveCount(0);
+      // A and D cut at the playhead, opening the trim when it isn't open yet.
+      const moveTo = (time: number) =>
+         page.locator(".viewer-main video").evaluate((node: HTMLVideoElement, at) => {
+            node.pause();
+            node.currentTime = at;
+         }, time);
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+      await moveTo(1);
+      await page.keyboard.press("a");
+      await expect(start).toHaveAttribute("aria-valuetext", "0:01.0");
+      await moveTo(3);
+      await page.keyboard.press("d");
+      await expect(end).toHaveAttribute("aria-valuetext", "0:03.0");
+      await page.keyboard.press("Escape");
       await expect(start).toHaveCount(0);
       await trimButton.click();
       await end.focus();

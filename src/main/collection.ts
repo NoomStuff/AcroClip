@@ -174,6 +174,7 @@ export interface CollectionOptions {
    onChange?: () => void;
    onJob?: (job: Job) => void;
    onWarning?: (message: string, level: "log" | "warning" | "error") => void;
+   onLog?: (message: string) => void;
    mediaUrl?: (path: string) => string;
    scanConcurrency?: () => number;
    thumbnailConcurrency?: () => number;
@@ -251,6 +252,7 @@ export class CollectionService {
          writeMetadata: () => this.writeMetadata(),
          safeDirectory: (path) => this.safeDirectory(path),
          warn: (text, level) => this.warn(text, level),
+         log: (text) => this.options.onLog?.(text),
          runJob: (spec, work) => this.runJob(spec, work),
          encodeShareable: (...args) => this.encodeShareableFile(...args),
          claimOutput: (path) => {

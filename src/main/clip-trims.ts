@@ -4,7 +4,7 @@ import { basename, dirname, extname, join, relative, resolve } from "node:path";
 import { z } from "zod";
 import type { Clip, Job, TrimResult } from "../shared/types";
 import type { Metadata, StoredClip, StoredFile } from "./collection";
-import { errorMessage, fileIdentity, keepOriginal, normal, pathExists, publishWithoutOverwrite, replaceFile, safeRelative } from "./file-ops";
+import { asideName, errorMessage, fileIdentity, keepOriginal, normal, pathExists, publishWithoutOverwrite, replaceFile, safeRelative } from "./file-ops";
 import { packetsAround, planTrim, probeTrimSource, writeTrim } from "./trim";
 
 const untrimmedName = z.string().regex(/^(?!\.\.?$)[^\\/]+$/);
@@ -22,6 +22,8 @@ export const swapSchema = z.object({
    clipId: z.string(),
    clip: z.string(),
    staged: z.string(),
+   /** Where the clip's previous file waits while the trim takes its place. */
+   aside: z.string().optional(),
    createdUntrimmed: untrimmedName.optional(),
    releasedUntrimmed: untrimmedName.optional(),
    after: untrimmedSchema.optional(),
@@ -60,6 +62,7 @@ export interface TrimHost {
    writeMetadata(): Promise<void>;
    safeDirectory(path: string): Promise<void>;
    warn(text: string, level?: "log" | "warning" | "error"): void;
+   log(text: string): void;
    runJob(spec: JobSpec, work: (job: JobControl) => Promise<void>): Promise<void>;
    encodeShareable(
       original: string,
@@ -97,6 +100,7 @@ export class ClipTrims {
          let staged: string | undefined;
          let release: (() => void) | undefined;
          const { signal } = job;
+         const began = performance.now();
          try {
             signal.throwIfAborted();
             job.update({ state: "running", message: "Trimming clip" });
@@ -137,6 +141,7 @@ export class ClipTrims {
                extended = plan.extended;
             }
             signal.throwIfAborted();
+            const cut = performance.now();
             const output = staged;
             const kept: Untrimmed | undefined = whole
                ? undefined
@@ -160,7 +165,11 @@ export class ClipTrims {
                await this.swap(host.stored(id), original, output, { after: kept, create: !untrimmed, release: whole ? before?.file : undefined });
                return id;
             });
-            result = { clipId, restored: whole && mode === "replace", extended };
+            result = { clipId, restored: whole && mode === "replace", extended, start: range.start };
+            const seconds = (from: number, to: number) => `${((to - from) / 1000).toFixed(1)} s`;
+            host.log(
+               `trim: ${mode} of ${source.duration.toFixed(1)} s took ${seconds(began, performance.now())} (cut ${seconds(began, cut)}, files and library ${seconds(cut, performance.now())})`
+            );
             if (mode === "replace")
                ranges = { before: untrimmed && before ? { start: before.start, end: before.end } : { start: 0, end: source.duration }, after: range };
             job.update({
@@ -282,10 +291,12 @@ export class ClipTrims {
          after.file = created;
       }
       const stale = stored.shareables.filter((share) => !share.stale).map((share) => share.id);
+      const aside = asideName(clipPath);
       const swap: Swap = {
          clipId: stored.id,
          clip: relative(host.root(), clipPath),
          staged: relative(host.root(), staged),
+         aside: relative(host.root(), aside),
          ...(created ? { createdUntrimmed: created } : {}),
          ...(change.release ? { releasedUntrimmed: change.release } : {}),
          ...(after ? { after } : {}),
@@ -296,7 +307,7 @@ export class ClipTrims {
       await host.writeMetadata();
       try {
          if (created) await keepOriginal(clipPath, this.path(created));
-         await replaceFile(staged, clipPath);
+         await replaceFile(staged, clipPath, aside);
       } catch (error) {
          await this.undoSwap(swap);
          await host.writeMetadata();
@@ -323,6 +334,7 @@ export class ClipTrims {
       const root = this.host.root();
       const metadata = this.host.metadata();
       const clipPath = resolve(root, swap.clip);
+      if (swap.aside && !(await pathExists(clipPath)) && (await pathExists(resolve(root, swap.aside)))) await rename(resolve(root, swap.aside), clipPath);
       if (swap.createdUntrimmed) {
          const kept = this.path(swap.createdUntrimmed);
          if (await pathExists(kept)) {
@@ -349,6 +361,7 @@ export class ClipTrims {
          stored.previewUnavailable = undefined;
       }
       metadata.swaps = metadata.swaps?.filter((entry) => entry !== swap);
+      if (swap.aside) await rm(resolve(root, swap.aside), { force: true }).catch(() => undefined);
       if (swap.releasedUntrimmed && !this.inUse(swap.releasedUntrimmed)) await rm(this.path(swap.releasedUntrimmed), { force: true });
    }
    /** Finishes or undoes swaps a crash interrupted, then drops shareables that were waiting for an update that can no longer happen. */
@@ -361,7 +374,8 @@ export class ClipTrims {
       if (!swaps.length && !stale) return;
       for (const swap of [...swaps]) {
          try {
-            if (!safeRelative(swap.clip) || !safeRelative(swap.staged)) metadata.swaps = metadata.swaps?.filter((entry) => entry !== swap);
+            if (!safeRelative(swap.clip) || !safeRelative(swap.staged) || (swap.aside !== undefined && !safeRelative(swap.aside)))
+               metadata.swaps = metadata.swaps?.filter((entry) => entry !== swap);
             else if (await pathExists(resolve(host.root(), swap.staged))) await this.undoSwap(swap);
             else await this.finishSwap(swap);
          } catch (error) {

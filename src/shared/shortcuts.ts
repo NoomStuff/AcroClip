@@ -23,6 +23,8 @@ export const shortcutRegistry = [
    { id: "frameForward", label: "Next frame", scope: "local", page: "viewer", binding: "." },
    { id: "previousClip", label: "Previous clip", scope: "local", page: "viewer", binding: "PageUp" },
    { id: "nextClip", label: "Next clip", scope: "local", page: "viewer", binding: "PageDown" },
+   { id: "trimLeft", label: "Trim left", scope: "local", page: "viewer", binding: "A" },
+   { id: "trimRight", label: "Trim right", scope: "local", page: "viewer", binding: "D" },
    { id: "volumeUp", label: "Volume up", scope: "local", page: "viewer", binding: "Up" },
    { id: "volumeDown", label: "Volume down", scope: "local", page: "viewer", binding: "Down" },
    { id: "mutePlayback", label: "Mute playback", scope: "local", page: "viewer", binding: "M" },

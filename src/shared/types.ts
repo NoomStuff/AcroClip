@@ -207,6 +207,8 @@ export interface TrimResult {
    restored: boolean;
    /** Seconds kept beyond the chosen range, when the cuts had to move out to keyframes. */
    extended: number;
+   /** Where the result begins in the recording the trim was made on, in seconds. */
+   start: number;
 }
 /** How a clip was captured: from the tag in its file, or a guess for AcroClip's clips saved before tags held it. */
 export interface CaptureDetails {

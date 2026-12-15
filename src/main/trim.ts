@@ -371,59 +371,65 @@ export async function writeTrim(
    const segmentType = video.codec === "h264" || video.codec === "hevc" ? ".ts" : ".mkv";
    const weight = (span: TrimSpan) => (span.end - span.start) * (span.encode ? 4 : 1);
    const total = plan.spans.reduce((sum, span) => sum + weight(span), duration) * 1.1;
-   let finished = 0;
-   const report = (current: number) => options.onProgress?.(Math.min(0.9, (finished + current) / total));
-   const segments: string[] = [];
-   for (const [index, span] of plan.spans.entries()) {
-      const path = join(work, `part-${index}${segmentType}`);
-      const absoluteStart = span.start + source.startOffset;
-      const absoluteEnd = span.end + source.startOffset;
-      const args = [
-         ...ffmpegBase,
-         "-copyts",
-         "-fflags",
-         "+genpts",
-         ...(span.readStart > 0 ? ["-ss", String(span.readStart)] : []),
-         "-t",
-         String(span.end - span.readStart + 2),
-         "-noautorotate",
-         "-i",
-         source.path,
-         "-map",
-         `0:${video.index}`,
-         "-an",
-      ];
-      if (span.encode)
-         args.push(
-            "-vf",
-            `trim=start=${absoluteStart - epsilon}:end=${absoluteEnd - epsilon},setpts=PTS-round(${absoluteStart}/TB)`,
-            ...encoderArguments(video, options.maxBitrate),
+   const done = plan.spans.map(() => 0);
+   const report = () => options.onProgress?.(Math.min(0.9, done.reduce((sum, value) => sum + value, 0) / total));
+   // The spans are independent, so the copied middle streams while the short encoded edges run beside it.
+   const segments = await together(
+      plan.spans.map((span, index) => async (signal) => {
+         const path = join(work, `part-${index}${segmentType}`);
+         const absoluteStart = span.start + source.startOffset;
+         const absoluteEnd = span.end + source.startOffset;
+         const args = [
+            ...ffmpegBase,
+            "-copyts",
+            "-fflags",
+            "+genpts",
+            ...(span.readStart > 0 ? ["-ss", String(span.readStart)] : []),
             "-t",
-            String(span.end - span.start)
-         );
-      else
-         args.push(
-            "-c:v",
-            "copy",
-            "-bsf:v",
-            `${dropOutside(absoluteStart - epsilon, absoluteEnd - epsilon)},setts=pts=PTS-${absoluteStart}/TB:dts=DTS-${absoluteStart}/TB`,
-            "-t",
-            String(absoluteEnd)
-         );
-      args.push("-avoid_negative_ts", segmentType === ".ts" ? "make_zero" : "disabled");
-      if (segmentType === ".ts") args.push("-mpegts_flags", "+resend_headers", "-f", "mpegts");
-      args.push("-progress", "pipe:1", path);
-      await runMedia("ffmpeg", args, {
-         ...options,
-         belowNormal: true,
-         duration: span.end - span.start,
-         onProgress: (fraction) => report(weight(span) * fraction),
-      });
-      // FFmpeg succeeds even when nothing passed the trim. Name the problem before the join hides it.
-      if (!((await stat(path).catch(() => null))?.size ?? 0)) throw new Error("No video was produced at a cut. Try moving the handle slightly.");
-      finished += weight(span);
-      segments.push(path);
-   }
+            String(span.end - span.readStart + 2),
+            "-noautorotate",
+            "-i",
+            source.path,
+            "-map",
+            `0:${video.index}`,
+            "-an",
+         ];
+         if (span.encode)
+            args.push(
+               "-vf",
+               `trim=start=${absoluteStart - epsilon}:end=${absoluteEnd - epsilon},setpts=PTS-round(${absoluteStart}/TB)`,
+               ...encoderArguments(video, options.maxBitrate),
+               "-t",
+               String(span.end - span.start)
+            );
+         else
+            args.push(
+               "-c:v",
+               "copy",
+               "-bsf:v",
+               `${dropOutside(absoluteStart - epsilon, absoluteEnd - epsilon)},setts=pts=PTS-${absoluteStart}/TB:dts=DTS-${absoluteStart}/TB`,
+               "-t",
+               String(absoluteEnd)
+            );
+         args.push("-avoid_negative_ts", segmentType === ".ts" ? "make_zero" : "disabled");
+         if (segmentType === ".ts") args.push("-mpegts_flags", "+resend_headers", "-f", "mpegts");
+         args.push("-progress", "pipe:1", path);
+         await runMedia("ffmpeg", args, {
+            signal,
+            belowNormal: true,
+            duration: span.end - span.start,
+            onProgress: (fraction) => {
+               done[index] = weight(span) * fraction;
+               report();
+            },
+         });
+         // FFmpeg succeeds even when nothing passed the trim. Name the problem before the join hides it.
+         if (!((await stat(path).catch(() => null))?.size ?? 0)) throw new Error("No video was produced at a cut. Try moving the handle slightly.");
+         done[index] = weight(span);
+         return path;
+      }),
+      options.signal
+   );
    options.signal?.throwIfAborted();
    const list = join(work, "parts.ffconcat");
    await writeFile(
@@ -474,12 +480,41 @@ export async function writeTrim(
       "pipe:1",
       output,
    ];
-   await runMedia("ffmpeg", args, { ...options, belowNormal: true, duration, onProgress: (fraction) => report(duration * fraction) });
+   const joined = done.reduce((sum, value) => sum + value, 0);
+   await runMedia("ffmpeg", args, {
+      ...options,
+      belowNormal: true,
+      duration,
+      onProgress: (fraction) => options.onProgress?.(Math.min(0.9, (joined + duration * fraction) / total)),
+   });
    options.signal?.throwIfAborted();
    options.onProgress?.(0.92);
    const result = await verifyStructure(source, output, plan, options.signal);
    await verifyFrames(source, result, plan, options.signal);
    options.onProgress?.(0.98);
+}
+/** Runs the tasks side by side. The first failure stops the rest, and is passed on once every task has exited. */
+async function together<T>(tasks: ((signal: AbortSignal) => Promise<T>)[], signal?: AbortSignal): Promise<T[]> {
+   const stop = new AbortController();
+   const relay = () => stop.abort();
+   signal?.addEventListener("abort", relay, { once: true });
+   if (signal?.aborted) relay();
+   let failure: { error: unknown } | undefined;
+   try {
+      const results = await Promise.allSettled(
+         tasks.map((task) =>
+            task(stop.signal).catch((error: unknown) => {
+               failure ??= { error };
+               stop.abort();
+               throw error;
+            })
+         )
+      );
+      if (failure) throw failure.error;
+      return results.map((result) => (result as PromiseFulfilledResult<T>).value);
+   } finally {
+      signal?.removeEventListener("abort", relay);
+   }
 }
 function aspectArguments(video: TrimStream): string[] {
    const match = /^(\d+):(\d+)$/.exec(video.sampleAspectRatio);
@@ -538,15 +573,16 @@ async function verifyFrames(source: TrimSource, output: TrimSource, plan: Extrac
       ...plan.copiedChecks.map((time) => ({ time, encoded: false })),
       ...plan.encodedChecks.filter((time) => !plan.copiedChecks.includes(time)).map((time) => ({ time, encoded: true })),
    ].sort((a, b) => a.time - b.time);
-   let group: typeof checks = [];
+   const groups: (typeof checks)[] = [];
    for (const check of checks) {
-      if (group.length && (group.length >= 8 || check.time - group[0]!.time > 10)) {
-         await verifyFrameGroup(source, output, plan.start, group, signal);
-         group = [];
-      }
-      group.push(check);
+      const group = groups.at(-1);
+      if (group && group.length < 8 && check.time - group[0]!.time <= 10) group.push(check);
+      else groups.push([check]);
    }
-   if (group.length) await verifyFrameGroup(source, output, plan.start, group, signal);
+   await together(
+      groups.map((group) => (stop) => verifyFrameGroup(source, output, plan.start, group, stop)),
+      signal
+   );
 }
 async function verifyFrameGroup(source: TrimSource, output: TrimSource, start: number, checks: { time: number; encoded: boolean }[], signal?: AbortSignal) {
    const failure = (encoded: boolean) =>

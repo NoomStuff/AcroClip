@@ -236,6 +236,7 @@ const collections = new CollectionService({
       }
    },
    onWarning: (message, level) => (level === "log" ? log(message, "warn") : notice(message, level === "error", "info", "app", { tone: level })),
+   onLog: (message) => log(message),
    mediaUrl,
 });
 const stats = new StatsLog({
