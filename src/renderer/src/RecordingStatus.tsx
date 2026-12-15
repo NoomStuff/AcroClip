@@ -21,6 +21,8 @@ import {
 } from "./notifications";
 import { closePinned, glide, pillTargets, popIn, sweepOut } from "./notification-motion";
 import { NotificationIcon } from "./NotificationToast";
+import { ActivityChip, useJobActivities } from "./activity-chips";
+import type { Activity } from "./activity-chips";
 
 const ringArc = 0.92;
 
@@ -91,7 +93,11 @@ export function RecordingStatus({ state, audioMessage = "" }: { state: AppState 
    useCondition("history", active && recorder?.historyWarning ? { message: recorder.historyWarning, tone: "warning" } : null);
    useCondition("storage", state?.storageWarning ? { message: state.storageWarning, tone: "warning" } : null);
    const pendingSaves = recorder?.pendingSaves ?? 0;
-   const hasShareableJob = !!state?.jobs.some((job) => job.kind === "shareable" && ["running", "queued"].includes(job.state));
+   const jobs = useJobActivities(state?.jobs);
+   const activities: Activity[] = [
+      ...(pendingSaves > 0 ? [{ key: "saving", label: `Saving ${pendingSaves > 1 ? `${pendingSaves} clips` : "clip"}`, state: "active" as const }] : []),
+      ...jobs,
+   ];
    return (
       <footer className={`status-strip ${recorder?.state === "error" ? "has-error" : ""}`}>
          <div key={`${status}|${pauseReason}`} className="status-primary">
@@ -160,20 +166,11 @@ export function RecordingStatus({ state, audioMessage = "" }: { state: AppState 
          </div>
          <div className="status-right">
             <NotificationChips />
-            {(pendingSaves > 0 || hasShareableJob) && (
+            {activities.length > 0 && (
                <div className="status-chips" role="list" aria-label="Activity">
-                  {pendingSaves > 0 && (
-                     <span className="status-chip progress" role="listitem">
-                        <LoaderCircle size={12} className="spin" />
-                        <span>Saving {pendingSaves > 1 ? `${pendingSaves} clips` : "clip"}</span>
-                     </span>
-                  )}
-                  {hasShareableJob && (
-                     <span className="status-chip progress" role="listitem">
-                        <LoaderCircle size={12} className="spin" />
-                        <span>Creating shareable</span>
-                     </span>
-                  )}
+                  {activities.map((activity) => (
+                     <ActivityChip key={activity.key} activity={activity} />
+                  ))}
                </div>
             )}
          </div>

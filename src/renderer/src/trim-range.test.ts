@@ -16,9 +16,9 @@ describe("trim range", () => {
       expect(trimChanged({ start: 0, end: 30 }, { start: 4, end: 12 }, 60)).toBe(true);
       expect(trimChanged({ start: 4.004, end: 12 }, { start: 4, end: 12 }, 60)).toBe(false);
    });
-   it("says when a trim restored the clip or had to keep extra footage", () => {
-      expect(trimNotice({ clipId: "a", restored: true, extended: 0, start: 0 }, "replace")).toBe("Restored the full clip.");
-      expect(trimNotice({ clipId: "a", restored: false, extended: 0.01, start: 0 }, "replace")).toBe("Clip trimmed.");
-      expect(trimNotice({ clipId: "a", restored: false, extended: 1.25, start: 0 }, "copy")).toMatch(/^Trimmed copy saved\. It runs 1\.3s longer/);
+   it("only speaks up when a trim kept extra footage", () => {
+      expect(trimNotice({ clipId: "a", restored: true, extended: 0, start: 0 })).toBeUndefined();
+      expect(trimNotice({ clipId: "a", restored: false, extended: 0.01, start: 0 })).toBeUndefined();
+      expect(trimNotice({ clipId: "a", restored: false, extended: 1.25, start: 0 })).toMatch(/^The trim runs 1\.3s longer/);
    });
 });

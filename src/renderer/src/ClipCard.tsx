@@ -230,9 +230,7 @@ export const ClipCard = memo(function ClipCard({
                   {job ? (
                      <>
                         <LoaderCircle size={12} className="spin" />
-                        <span>
-                           {job.state === "queued" ? "Queued" : job.kind === "trim" ? "Trimming" : job.update ? "Updating shareable" : "Creating shareable"}
-                        </span>
+                        <span>{job.state === "queued" ? "Queued" : job.label}</span>
                         <span className="tabular">{Math.round(job.progress * 100)}%</span>
                      </>
                   ) : (
@@ -287,6 +285,7 @@ export const ClipCard = memo(function ClipCard({
                   clip={clip}
                   categories={categories}
                   busy={!!job}
+                  creating={job?.kind === "shareable" && !job.automatic}
                   canCreate={shareableTargetAllowed(clip.size, shareSizeMB)}
                   ask={ask}
                   run={run}
@@ -299,7 +298,7 @@ export const ClipCard = memo(function ClipCard({
          {job && (
             <IconButton
                className="card-job-cancel"
-               label={job.kind === "trim" ? "Cancel trim" : "Cancel shareable"}
+               label={job.kind === "trim" ? "Cancel trim" : job.update ? "Cancel shareable trim" : "Cancel shareable"}
                onClick={() => void run(() => api.cancelJob(job.id))}
             >
                <X size={12} />

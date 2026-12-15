@@ -1670,10 +1670,14 @@ export class CollectionService {
          clipId: spec.clipId,
          kind: spec.kind,
          ...(spec.update ? { update: true } : {}),
+         ...(spec.automatic ? { automatic: true } : {}),
          state: "queued",
          progress: 0,
          message: spec.message,
+         label: spec.label,
       };
+      const finished = this.jobs.filter((entry) => !["queued", "running"].includes(entry.state));
+      if (finished.length > 20) this.jobs = this.jobs.filter((entry) => !finished.slice(0, -20).includes(entry));
       const controller = new AbortController();
       this.controllers.set(job.id, controller);
       this.jobs.push(job);
@@ -1709,7 +1713,7 @@ export class CollectionService {
          await this.writeMetadata();
       }
       await this.runJob(
-         { clipId: id, kind: "shareable", lane: "encode", message: "Waiting to create shareable" },
+         { clipId: id, kind: "shareable", lane: "encode", message: "Waiting to create shareable", label: "Creating shareable", automatic },
          async (job) => {
             const temporaryFiles: string[] = [];
             try {
@@ -1759,7 +1763,7 @@ export class CollectionService {
                });
                await this.writeMetadata();
                await this.scan();
-               job.update({ state: "complete", progress: 1, message: "Shareable ready" });
+               job.update({ state: "complete", progress: 1, message: "Shareable ready", label: "Shareable created" });
             } catch (error) {
                job.update({
                   state: job.signal.aborted ? "cancelled" : "failed",
@@ -1811,9 +1815,6 @@ export class CollectionService {
    }
    cleanUp(days: number | null, now = Date.now()): Promise<void> {
       return this.trims.cleanUp(days, now);
-   }
-   automaticJob(jobId: string): boolean {
-      return this.automaticJobs.has(jobId);
    }
    automaticShareable(clipId: string, shareableId: string): boolean {
       return !!this.metadata.clips.find((clip) => clip.id === clipId)?.shareables.find((share) => share.id === shareableId)?.automatic;

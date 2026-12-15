@@ -340,6 +340,55 @@
    color: var(--muted);
 }
 
+.status-chip-label {
+   overflow: hidden;
+   text-overflow: ellipsis;
+}
+
+/* Lasts as long as doneMs in activity-chips.tsx. */
+.status-chip.done {
+   justify-content: center;
+   color: var(--accent);
+   animation: chip-done 2400ms ease-out forwards;
+}
+
+@keyframes chip-done {
+   0%,
+   30%,
+   60% {
+      background: color-mix(in srgb, var(--accent) 30%, transparent);
+   }
+   15%,
+   45% {
+      background: color-mix(in srgb, var(--accent) 10%, transparent);
+   }
+   75% {
+      opacity: 1;
+      background: color-mix(in srgb, var(--accent) 14%, transparent);
+   }
+   100% {
+      opacity: 0;
+      background: color-mix(in srgb, var(--accent) 14%, transparent);
+   }
+}
+
+@media (prefers-reduced-motion: reduce) {
+   .status-chip.done {
+      animation: chip-done-still 2400ms linear forwards;
+   }
+   @keyframes chip-done-still {
+      0%,
+      80% {
+         opacity: 1;
+         background: color-mix(in srgb, var(--accent) 18%, transparent);
+      }
+      100% {
+         opacity: 0;
+         background: color-mix(in srgb, var(--accent) 18%, transparent);
+      }
+   }
+}
+
 .notification-area {
    position: relative;
    display: flex;

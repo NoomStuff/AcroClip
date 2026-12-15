@@ -302,7 +302,9 @@ export function Viewer({
    const fade = usePlaybackFade(video, playbackIdentity, url, urlOwner === playbackIdentity, visible, urlGeneration);
    const shareTarget = override ? target : state.preferences.shareSizeMB;
    const targetAllowed = shareableTargetAllowed(clip?.size ?? 0, shareTarget);
-   const job = state.jobs.find((item) => item.clipId === clip?.id && item.kind === "shareable" && ["queued", "running"].includes(item.state));
+   const shareableJobs = state.jobs.filter((item) => item.clipId === clip?.id && item.kind === "shareable" && ["queued", "running"].includes(item.state));
+   // Buttons show only what the person started. Background updates still keep risky file actions locked.
+   const job = shareableJobs.find((item) => !item.automatic);
    const trimJob = state.jobs.find((item) => item.clipId === clip?.id && item.kind === "trim" && ["queued", "running"].includes(item.state));
    useEffect(() => {
       if (previousClip.current !== clip?.id) {
@@ -626,7 +628,7 @@ export function Viewer({
          const at = result.restored ? position : Math.max(0, position - result.start);
          const playing = !!media && !media.paused;
          setTrim(null);
-         const notice = trimNotice(result, mode);
+         const notice = trimNotice(result);
          if (notice) reportFeedback({ kind: "notice", message: notice, error: false });
          if (mode === "copy") showClip(result.clipId, { time: at, play: playing });
          else {
@@ -1020,7 +1022,8 @@ export function Viewer({
                            createTag={() => setCreatingTagFor(clip.id)}
                            clip={clip}
                            categories={state.categories}
-                           busy={!!job || !!trimJob}
+                           busy={shareableJobs.length > 0 || !!trimJob}
+                           creating={!!job}
                            canCreate={targetAllowed && !trim}
                            ask={ask}
                            run={run}
@@ -1172,7 +1175,7 @@ export function Viewer({
                                  {...(job ? { progress: job.progress } : {})}
                                  aria-label={
                                     job
-                                       ? `${job.state === "queued" ? `Waiting to ${job.update ? "update" : "create"}` : job.update ? "Updating" : "Creating"} shareable, ${Math.round(job.progress * 100)} percent`
+                                       ? `${job.state === "queued" ? "Waiting to create shareable" : "Creating shareable"}, ${Math.round(job.progress * 100)} percent`
                                        : undefined
                                  }
                               >

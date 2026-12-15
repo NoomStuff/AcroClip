@@ -229,9 +229,13 @@ export interface Job {
    kind: "shareable" | "save" | "trim";
    /** A shareable job that brings existing shareables up to a new trim. */
    update?: boolean;
+   /** Started by AcroClip rather than by the person, so buttons don't show it. */
+   automatic?: boolean;
    state: "queued" | "running" | "complete" | "failed" | "cancelled";
    progress: number;
    message: string;
+   /** A short name for activity chips, such as "Creating shareable", that becomes the outcome once the job completes. */
+   label: string;
 }
 export interface RecorderState {
    state: "stopped" | "starting" | "recording" | "waiting" | "error";

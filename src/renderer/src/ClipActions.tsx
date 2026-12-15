@@ -16,6 +16,7 @@ export function ClipActions({
    clip,
    categories,
    busy,
+   creating,
    canCreate,
    ask,
    run,
@@ -30,6 +31,8 @@ export function ClipActions({
    clip: Clip;
    categories: Category[];
    busy: boolean;
+   /** A shareable the person asked for is being made. */
+   creating: boolean;
    canCreate: boolean;
    ask: Ask;
    run: Run;
@@ -56,7 +59,7 @@ export function ClipActions({
       <>
          <MenuItem disabled={busy || !!clip.originalMissing || !canCreate} onClick={create}>
             <Share2 size={15} />
-            {busy ? "Creating shareable…" : "Create shareable"}
+            {creating ? "Creating shareable…" : "Create shareable"}
          </MenuItem>
          {trim && (
             <MenuItem disabled={!!clip.originalMissing} onClick={trim}>
