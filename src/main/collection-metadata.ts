@@ -1,0 +1,241 @@
+import { copyFile, open, readFile, rename, rm, stat } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { dirname } from "node:path";
+import { z } from "zod";
+import { saveTriggers } from "../shared/stats";
+import { swapSchema, untrimmedSchema } from "./clip-trims";
+import { fileStamp, missingFile } from "./collection-files";
+
+const categorySchema = z.object({ id: z.string(), name: z.string(), color: z.string(), icon: z.string().max(80).optional() });
+const fileSchema = z.object({ relativePath: z.string(), absolutePath: z.string(), identity: z.string() });
+const shareSchema = fileSchema.extend({
+   id: z.string(),
+   size: z.number().nonnegative(),
+   targetMB: z.number().positive(),
+   createdAt: z.number(),
+   stamp: z.string().optional(),
+   automatic: z.boolean().optional(),
+   usedAt: z.number().optional(),
+   // Still the previous trim's footage while a trim brings it up to date. Hidden until then.
+   stale: z.boolean().optional(),
+});
+const previewSchema = z.object({
+   stamp: z.string(),
+   size: z.number().nonnegative(),
+   info: z.object({
+      duration: z.number().nonnegative(),
+      width: z.number().nonnegative(),
+      height: z.number().nonnegative(),
+      frameRate: z.number().positive(),
+      videoCodec: z.string(),
+      tracks: z.array(z.object({ index: z.number(), title: z.string(), codec: z.string() })),
+   }),
+});
+const clipSchema = fileSchema.extend({
+   preview: previewSchema.optional().catch(undefined),
+   previewUnavailable: z.boolean().optional(),
+   application: z.object({ id: z.string().max(512), name: z.string().max(256).optional(), iconFile: z.string().max(4096).optional() }).optional(),
+   id: z.string(),
+   name: z.string(),
+   source: z.string(),
+   createdAt: z.number(),
+   categories: z.array(z.string()),
+   shareables: z.array(shareSchema),
+   viewedAt: z.number().optional(),
+   editedAt: z.number().optional(),
+   sharedAt: z.number().optional(),
+   mergedFrom: z.number().int().min(2).optional(),
+   untrimmed: untrimmedSchema.optional().catch(undefined),
+   // A copy of the capture details in the file's tag, which wins whenever the file has them.
+   capture: z
+      .object({ mode: z.enum(["screen", "app", "auto"]), screen: z.string().max(256).optional(), trigger: z.enum(saveTriggers).optional() })
+      .optional()
+      .catch(undefined),
+});
+const metadataSchema = z
+   .object({
+      version: z.literal(1),
+      collectionId: z.string(),
+      categories: z.array(categorySchema),
+      clips: z.array(clipSchema),
+      viewsTrackedSince: z.number().optional(),
+      applicationFolders: z.record(z.string().max(512), z.string().max(255)).optional(),
+      swaps: z.array(swapSchema).optional(),
+   })
+   .superRefine((metadata, context) => {
+      const unique = (ids: string[], path: (string | number)[]) => {
+         if (new Set(ids).size !== ids.length) context.addIssue({ code: "custom", path, message: "Collection action identities must be unique." });
+      };
+      unique(
+         metadata.clips.map((clip) => clip.id),
+         ["clips"]
+      );
+      unique(
+         metadata.categories.map((category) => category.id),
+         ["categories"]
+      );
+      for (const [index, clip] of metadata.clips.entries())
+         unique(
+            clip.shareables.map((share) => share.id),
+            ["clips", index, "shareables"]
+         );
+   });
+export type Metadata = z.infer<typeof metadataSchema>;
+export type StoredClip = Metadata["clips"][number];
+export type StoredFile = z.infer<typeof fileSchema>;
+export type StoredPreview = z.infer<typeof previewSchema>;
+
+const emptyMetadata = (): Metadata => ({ version: 1, collectionId: randomUUID(), categories: [], clips: [] });
+
+/**
+ * collection.json, written whole through a synced temporary file and renamed into place, with the previous good copy kept as `.bak`.
+ * A file that can't be read and has no good backup locks changes, so nothing overwrites what might still be recovered by hand.
+ */
+export class MetadataStore {
+   data: Metadata = emptyMetadata();
+   writable = true;
+   private path = "";
+   private written: { snapshot: string; stamp: string } | undefined;
+   private writes: Promise<void> = Promise.resolve();
+   private readonly prepare: (directory: string) => Promise<void>;
+   constructor(prepare: (directory: string) => Promise<void>) {
+      this.prepare = prepare;
+   }
+
+   reset(): void {
+      this.data = emptyMetadata();
+      this.writable = true;
+      this.written = undefined;
+   }
+   /** Reads `path`, or its backup when it's damaged. */
+   async load(path: string): Promise<"loaded" | "restored" | "damaged"> {
+      this.reset();
+      this.path = path;
+      let broken = false;
+      for (const candidate of [path, `${path}.bak`]) {
+         try {
+            this.data = metadataSchema.parse(JSON.parse(await readFile(candidate, "utf8")));
+            if (candidate === path) this.written = { snapshot: JSON.stringify(this.data, null, 2), stamp: fileStamp(await stat(path, { bigint: true })) };
+            this.data.viewsTrackedSince ??= Date.now();
+            return broken ? "restored" : "loaded";
+         } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== "ENOENT") broken = true;
+         }
+      }
+      if (!broken) {
+         this.data.viewsTrackedSince = Date.now();
+         return "loaded";
+      }
+      this.writable = false;
+      return "damaged";
+   }
+   /** Every queued write has finished, whether or not it succeeded. */
+   settled(): Promise<void> {
+      return this.writes.then(
+         () => undefined,
+         () => undefined
+      );
+   }
+   /** Whether the file on disk is still the one this store last read or wrote. */
+   async current(): Promise<boolean> {
+      if (!this.writable) return true;
+      try {
+         return this.written?.stamp === fileStamp(await stat(this.path, { bigint: true }));
+      } catch (error) {
+         if (!missingFile(error)) throw error;
+         return false;
+      }
+   }
+   /** Writes the metadata as it is now, after the writes queued before it. */
+   async write(): Promise<void> {
+      if (!this.writable) throw new Error("Changes are locked while collection info is damaged.");
+      const snapshot = JSON.stringify(this.data, null, 2);
+      const path = this.path;
+      const write = this.settled().then(async () => {
+         const existing = await stat(path, { bigint: true }).catch(() => undefined);
+         const ours = !!existing && this.written?.stamp === fileStamp(existing);
+         if (ours && this.written?.snapshot === snapshot) return;
+         await this.prepare(dirname(path));
+         const temporary = `${path}.${randomUUID()}.tmp`;
+         try {
+            const handle = await open(temporary, "wx");
+            try {
+               await handle.writeFile(snapshot);
+               await handle.sync();
+            } finally {
+               await handle.close();
+            }
+            // Never rotate a damaged primary over the known-good recovery copy.
+            try {
+               if (!ours) metadataSchema.parse(JSON.parse(await readFile(path, "utf8")));
+               await copyFile(path, `${path}.bak`);
+            } catch (error) {
+               if ((error as NodeJS.ErrnoException).code !== "ENOENT" && !(error instanceof SyntaxError) && !(error instanceof z.ZodError)) throw error;
+            }
+            await rename(temporary, path);
+            if (this.path === path) this.written = { snapshot, stamp: fileStamp(await stat(path, { bigint: true })) };
+         } finally {
+            await rm(temporary, { force: true });
+         }
+      });
+      this.writes = write;
+      await write;
+   }
+
+   find(id: string): StoredClip | undefined {
+      return this.data.clips.find((clip) => clip.id === id);
+   }
+   stored(id: string): StoredClip {
+      const clip = this.find(id);
+      if (!clip) throw new Error("This clip is no longer in the collection.");
+      return clip;
+   }
+
+   /** Adds a tag, and gives it to `clip` when there is one. */
+   createCategory(name: string, color: string, icon: string, clip: StoredClip | undefined): string {
+      const cleaned = name.trim();
+      if (!cleaned || cleaned.length > 80) throw new Error("Choose a tag name between 1 and 80 characters.");
+      if (icon.length > 80) throw new Error("Choose a valid tag icon.");
+      if (!/^#[\da-f]{6}$/i.test(color)) throw new Error("Choose a valid tag color.");
+      this.uniqueName(cleaned);
+      const id = randomUUID();
+      this.data.categories.push({ id, name: cleaned, color, icon });
+      if (clip) this.assign(clip, [...clip.categories, id]);
+      return id;
+   }
+   updateCategory(id: string, name: string, color: string, icon: string): void {
+      const category = this.data.categories.find((item) => item.id === id);
+      if (!category) throw new Error("That tag no longer exists.");
+      const cleaned = name.trim();
+      if (!cleaned || cleaned.length > 80 || !/^#[\da-f]{6}$/i.test(color) || icon.length > 80) throw new Error("Choose a valid tag name, color and icon.");
+      this.uniqueName(cleaned, id);
+      Object.assign(category, { name: cleaned, color, icon });
+   }
+   /** Moves a tag before `beforeId`, or to the end. False when it's already there. */
+   reorderCategory(id: string, beforeId: string | null): boolean {
+      const categories = this.data.categories;
+      const category = categories.find((item) => item.id === id);
+      if (!category || (beforeId !== null && !categories.some((item) => item.id === beforeId))) throw new Error("That tag no longer exists.");
+      if (id === beforeId) return false;
+      const next = categories.filter((item) => item.id !== id);
+      next.splice(beforeId === null ? next.length : next.findIndex((item) => item.id === beforeId), 0, category);
+      this.data.categories = next;
+      return true;
+   }
+   deleteCategory(id: string): void {
+      this.data.categories = this.data.categories.filter((category) => category.id !== id);
+      for (const clip of this.data.clips) clip.categories = clip.categories.filter((category) => category !== id);
+   }
+   assignCategories(clip: StoredClip, ids: string[]): void {
+      if (ids.some((id) => !this.data.categories.some((category) => category.id === id))) throw new Error("That tag no longer exists.");
+      this.assign(clip, ids);
+   }
+   private assign(clip: StoredClip, ids: string[]): void {
+      clip.categories = [...new Set(ids)];
+      clip.editedAt ??= Date.now();
+   }
+   private uniqueName(name: string, except?: string): void {
+      if (this.data.categories.some((category) => category.id !== except && category.name.toLowerCase() === name.toLowerCase()))
+         throw new Error("A tag with that name already exists.");
+   }
+}

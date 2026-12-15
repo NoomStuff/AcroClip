@@ -14,6 +14,9 @@ const io = vi.hoisted(() => ({
    writes: 0,
    exported: [] as string[],
    beforeProbe: undefined as (() => Promise<void>) | undefined,
+   afterLink: undefined as (() => Promise<void>) | undefined,
+   /** Fails the next exclusive file creation, like a full disk. */
+   writeFailure: undefined as Error | undefined,
    /** The AcroClip tag each file name carries. */
    tags: new Map<string, ClipTag>(),
 }));
@@ -23,8 +26,17 @@ vi.mock("node:fs/promises", async (original) => {
       ...fs,
       open: async (...args: Parameters<typeof fs.open>) => {
          if (args[1] === "r") io.identities++;
-         if (args[1] === "wx") io.writes++;
+         if (args[1] === "wx") {
+            io.writes++;
+            const failure = io.writeFailure;
+            io.writeFailure = undefined;
+            if (failure) throw failure;
+         }
          return fs.open(...args);
+      },
+      link: async (...args: Parameters<typeof fs.link>) => {
+         await fs.link(...args);
+         await io.afterLink?.();
       },
    };
 });
@@ -525,6 +537,70 @@ describe("collection change polling", () => {
          expect((await stat(metadataPath)).size).toBeGreaterThan(0);
       } finally {
          await rm(root, { recursive: true, force: true });
+      }
+   });
+   it("skips a video deleted mid-scan without warning or keeping a record of it", async () => {
+      const root = await temporaryDirectory("acroclip-vanished-");
+      try {
+         const collection = new CollectionService();
+         await collection.open(root);
+         await writeFile(join(root, "Gone.mp4"), "deleted while scanning");
+         io.beforeProbe = async () => {
+            io.beforeProbe = undefined;
+            await rm(join(root, "Gone.mp4"));
+            throw new Error("No such file or directory");
+         };
+         await collection.refresh();
+         expect(collection.clips).toHaveLength(0);
+         expect(collection.warnings).toEqual([]);
+         const stored = JSON.parse(await readFile(join(root, ".acroclip", "collection.json"), "utf8")) as { clips: unknown[] };
+         expect(stored.clips).toHaveLength(0);
+      } finally {
+         io.beforeProbe = undefined;
+         await rm(root, { recursive: true, force: true });
+      }
+   });
+   it("keeps one clip when a scan runs while the clip is being renamed", async () => {
+      const root = await temporaryDirectory("acroclip-rename-race-");
+      try {
+         await writeFile(join(root, "Before.mp4"), "renamed clip");
+         const collection = new CollectionService();
+         await collection.open(root);
+         const id = collection.clips[0]!.id;
+         let scanning: Promise<unknown> | undefined;
+         io.afterLink = async () => {
+            io.afterLink = undefined;
+            // Both names exist now. A scan that lists them here would take the new one for a second clip.
+            scanning = collection.scan();
+            await new Promise((resolve) => setTimeout(resolve, 100));
+         };
+         await collection.rename(id, "After");
+         await scanning;
+         await collection.scan();
+         expect(collection.clips.map((clip) => [clip.id, clip.name])).toEqual([[id, "After"]]);
+         const reopened = new CollectionService();
+         await reopened.open(root);
+         expect(reopened.clips.map((clip) => clip.id)).toEqual([id]);
+      } finally {
+         io.afterLink = undefined;
+         await rm(root, { recursive: true, force: true });
+      }
+   });
+   it("opens another collection after a metadata write failed", async () => {
+      const first = await temporaryDirectory("acroclip-failed-write-");
+      const second = await temporaryDirectory("acroclip-after-failed-write-");
+      try {
+         const collection = new CollectionService();
+         await collection.open(first);
+         io.writeFailure = Object.assign(new Error("No space left on device"), { code: "ENOSPC" });
+         await expect(collection.createCategory("Full")).rejects.toThrow("No space left");
+         await writeFile(join(second, "Clip.mp4"), "clip");
+         await collection.open(second);
+         expect(collection.clips).toHaveLength(1);
+      } finally {
+         io.writeFailure = undefined;
+         await rm(first, { recursive: true, force: true });
+         await rm(second, { recursive: true, force: true });
       }
    });
    it("does not swallow additions arriving during a scan", async () => {
