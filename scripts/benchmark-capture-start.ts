@@ -12,7 +12,7 @@ if (process.platform !== "linux") throw new Error("The capture start benchmark d
 const rounds = Math.max(1, Number(process.argv[2] ?? 5));
 const root = await mkdtemp(join(tmpdir(), "acroclip-capture-start-"));
 const titles = ["AcroClip benchmark one", "AcroClip benchmark two"];
-const { LD_LIBRARY_PATH: _bundled, ...fixtureEnvironment } = process.env;
+const fixtureEnvironment = Object.fromEntries(Object.entries(process.env).filter(([key]) => key !== "LD_LIBRARY_PATH"));
 const fixtures = titles.map((title) =>
    spawn("ffplay", ["-v", "error", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=30", "-window_title", title, "-an"], {
       env: fixtureEnvironment,
