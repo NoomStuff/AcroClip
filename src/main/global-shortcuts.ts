@@ -1,0 +1,167 @@
+import { globalShortcut } from "electron";
+import type { Preferences } from "../shared/types";
+import { bindingFor, clipLengthLabel, globalShortcutProblem, shortcutRegistry, type ShortcutAction } from "../shared/shortcuts";
+import { helperPath } from "./app-paths";
+import type { AppNotices } from "./app-notices";
+import type { LogLevel } from "./diagnostics";
+import { HyprlandShortcuts } from "./hyprland-shortcuts";
+import { PortalShortcuts } from "./portal-shortcuts";
+import { functionKeyNames, x11Reachable } from "./x11-shortcuts";
+
+// Extra clip lengths share one desktop label, so changing a length doesn't ask the desktop about the key again.
+export type GlobalBinding = ShortcutAction | `clipLength:${number}`;
+
+interface GlobalKeys {
+   register: (accelerator: string, callback: () => void, label?: string) => boolean;
+   unregister: (accelerator: string) => void;
+   unregisterAll: () => void;
+}
+
+export interface GlobalShortcutsOptions {
+   /** Off on a copy of someone's data, so its shortcuts don't take the real app's keys. */
+   enabled: boolean;
+   /** Desktop portal shortcuts, the only global keys on Wayland desktops other than Hyprland. */
+   portal: boolean;
+   environment: NodeJS.ProcessEnv;
+   preferences: () => Preferences;
+   action: (id: ShortcutAction) => void;
+   saveLength: (seconds: number) => void;
+   notices: Pick<AppNotices, "notice">;
+   log: (message: string, level?: LogLevel) => void;
+}
+
+const shortcutLabel = (id: GlobalBinding): string =>
+   id.startsWith("clipLength:") ? "Save clip (other length)" : (shortcutRegistry.find((item) => item.id === id)?.label ?? id);
+
+function globalBindings(value: Preferences): Map<GlobalBinding, string> {
+   return new Map<GlobalBinding, string>(
+      [
+         ...shortcutRegistry.filter((item) => item.scope === "global").map((item) => [item.id, bindingFor(value, item.id)] as const),
+         ...value.extraClips.map((length, index) => [`clipLength:${index}`, length.shortcut] as const),
+      ].filter(([, key]) => key)
+   );
+}
+
+/** Global shortcuts through whatever the desktop offers: Hyprland binds, the desktop portal, or Electron's key grabs. */
+export class GlobalShortcuts {
+   private suspended = false;
+   private readonly installed = new Map<GlobalBinding, string>();
+   private readonly hyprland: HyprlandShortcuts | null;
+   private readonly portal: PortalShortcuts | null;
+   private readonly keys: GlobalKeys;
+   private readonly options: GlobalShortcutsOptions;
+
+   constructor(options: GlobalShortcutsOptions) {
+      this.options = options;
+      const { notices, log } = options;
+      this.hyprland = HyprlandShortcuts.detect(options.environment, (message) => log(message, "warn"));
+      this.portal = options.portal
+         ? new PortalShortcuts(() => PortalShortcuts.spawn(helperPath("acroclip-notifier")), {
+              asking: () =>
+                 notices.notice("Your desktop is asking about AcroClip's shortcuts. Allow them to save clips from any window.", false, "info", "action"),
+              refused: (labels) => {
+                 log(`shortcuts: the desktop set no key for ${labels.join(", ")}`, "warn");
+                 if (labels.includes(shortcutLabel("saveClip"))) notices.notice("Save clip has no key. Set one in your desktop's shortcut settings.", true);
+              },
+              missing: (labels) => {
+                 for (const label of labels)
+                    notices.notice(`${label}: your keyboard layout doesn't offer that key to apps. Choose another in Settings.`, true, "info", "action");
+              },
+              unavailable: (reason) => {
+                 log(`shortcuts: unavailable: ${reason}`, "error");
+                 notices.notice(
+                    `Your desktop doesn't offer apps global shortcuts. To save clips, set a key in its settings that runs ${options.environment["APPIMAGE"] ?? "acroclip"} --clip`,
+                    true
+                 );
+              },
+              warning: (message) => log(message, "warn"),
+           })
+         : null;
+      this.keys = !options.enabled
+         ? { register: () => true, unregister: () => undefined, unregisterAll: () => undefined }
+         : (this.hyprland ??
+           this.portal ?? {
+              register: (accelerator, callback) =>
+                 (process.platform !== "linux" || x11Reachable(accelerator, () => functionKeyNames(helperPath("acroclip-notifier")))) &&
+                 globalShortcut.register(accelerator, callback),
+              unregister: (accelerator) => globalShortcut.unregister(accelerator),
+              unregisterAll: () => globalShortcut.unregisterAll(),
+           });
+   }
+
+   /** Lets the window record a key combination without triggering the shortcut it replaces. */
+   suspend(enabled: boolean): void {
+      if (this.suspended === enabled) return;
+      this.suspended = enabled;
+      for (const [id, key] of this.installed) {
+         if (enabled) this.keys.unregister(key);
+         else if (!this.register(id, key))
+            this.options.notices.notice(`${shortcutLabel(id)} shortcut is unavailable. Choose another in Settings.`, true, "info", "action");
+      }
+   }
+
+   /** Installs the shortcuts of next and returns how to put the previous ones back. Throws when a changed key isn't available. */
+   install(next: Preferences, current: Preferences | null): () => void {
+      // Desktop shortcut prompts would open behind AcroClip's window before setup.
+      if (this.portal && !next.setupComplete) return () => {};
+      const desired = globalBindings(next);
+      if (JSON.stringify([...desired]) === JSON.stringify([...this.installed])) return () => {};
+      const previous = new Map(this.installed);
+      const clear = () => {
+         for (const key of this.installed.values()) this.keys.unregister(key);
+         this.installed.clear();
+      };
+      const restore = () => {
+         clear();
+         for (const [id, key] of previous) if (this.register(id, key)) this.installed.set(id, key);
+      };
+      clear();
+      for (const [id, key] of desired) {
+         if (this.register(id, key)) this.installed.set(id, key);
+         else if (!current) this.options.notices.notice(`${shortcutLabel(id)} shortcut is unavailable. Choose another in Settings.`, true);
+         else if (globalBindings(current).get(id) !== key) {
+            restore();
+            throw new Error(`${shortcutLabel(id)} shortcut isn't available. Choose another key combination.`);
+         }
+      }
+      return restore;
+   }
+
+   /** Installs the saved shortcuts at launch and names the ones the system can't offer. */
+   installSaved(preferences: Preferences): void {
+      this.install(preferences, null);
+      for (const item of shortcutRegistry.filter((entry) => entry.scope === "global")) {
+         const problem = globalShortcutProblem(bindingFor(preferences, item.id));
+         if (problem) this.options.notices.notice(`${item.label}: ${problem} Change it in Settings.`, true);
+      }
+      for (const length of preferences.extraClips) {
+         const problem = globalShortcutProblem(length.shortcut);
+         if (problem) this.options.notices.notice(`${clipLengthLabel(length.seconds)}: ${problem} Change it in Settings.`, true);
+      }
+   }
+
+   release(): void {
+      this.keys.unregisterAll();
+      this.hyprland?.close();
+   }
+
+   // Hyprland keeps runtime binds after AcroClip ends, for example on a signal from the session.
+   close(): void {
+      this.hyprland?.close();
+      this.portal?.close();
+   }
+
+   private register(id: GlobalBinding, key: string): boolean {
+      return this.keys.register(key, () => this.trigger(id), shortcutLabel(id));
+   }
+
+   private trigger(id: GlobalBinding): void {
+      if (id.startsWith("clipLength:")) {
+         const length = this.options.preferences().extraClips[Number(id.slice("clipLength:".length))];
+         if (length) this.options.saveLength(length.seconds);
+         return;
+      }
+      const action = shortcutRegistry.find((item) => item.id === id);
+      if (action) this.options.action(action.id);
+   }
+}
