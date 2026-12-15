@@ -150,6 +150,8 @@ export function Viewer({
    const [trimMode, setTrimMode] = useState<"copy" | "replace">("replace");
    // Keeps playing what was on screen while a trim saves, since the collection can report the new files before the trim returns.
    const [savingTrim, setSavingTrim] = useState<{ clipId: string; path: string } | null>(null);
+   // Clicks can land before the state above renders, so a ref stops the second one.
+   const savingRef = useRef(false);
    const trimRef = useRef(trim);
    useLayoutEffect(() => {
       trimRef.current = trim;
@@ -611,15 +613,19 @@ export function Viewer({
       currentClip.current = clip?.id;
    }, [clip?.id]);
    const saveTrim = () => {
-      if (!clip || !trim || trimJob || !path || !trimChanged(trim, trimBase, clip.frameRate)) return;
+      if (!clip || !trim || trimJob || savingRef.current || !path || !trimChanged(trim, trimBase, clip.frameRate)) return;
       const clipId = clip.id,
          mode = trimMode;
+      savingRef.current = true;
       setSavingTrim({ clipId, path });
       void run(async () => {
-         const result = await api.trimClip(clipId, trim.start, trim.end, mode).catch((error: unknown) => {
-            setSavingTrim(null);
-            throw error;
-         });
+         const result = await api
+            .trimClip(clipId, trim.start, trim.end, mode)
+            .catch((error: unknown) => {
+               setSavingTrim(null);
+               throw error;
+            })
+            .finally(() => (savingRef.current = false));
          // Cleared with the rest of the trim's state, so the player switches files once.
          setSavingTrim(null);
          if (!result || currentClip.current !== clipId) return;
@@ -1137,6 +1143,7 @@ export function Viewer({
                         mode={trimMode}
                         onMode={setTrimMode}
                         job={trimJob}
+                        saving={!!savingPath}
                         onSave={saveTrim}
                         onCancel={stopTrim}
                         onCancelJob={(id) => void run(() => api.cancelJob(id))}
@@ -1599,6 +1606,7 @@ function TrimActions({
    mode,
    onMode,
    job,
+   saving,
    onSave,
    onCancel,
    onCancelJob,
@@ -1607,6 +1615,8 @@ function TrimActions({
    mode: "copy" | "replace";
    onMode: (mode: "copy" | "replace") => void;
    job: AppState["jobs"][number] | undefined;
+   /** Asked for, before the job is listed. */
+   saving: boolean;
    onSave: () => void;
    onCancel: () => void;
    onCancelJob: (id: string) => void;
@@ -1626,12 +1636,12 @@ function TrimActions({
                   className="primary wide"
                   onClick={onSave}
                   disabled={!trimmed}
-                  busy={!!job}
+                  busy={!!job || saving}
                   busyIndicator="content"
                   {...(job ? { progress: job.progress } : {})}
                   aria-label={job ? `${job.state === "queued" ? "Waiting to trim" : "Trimming"}, ${percent} percent` : undefined}
                >
-                  {job ? (
+                  {job || saving ? (
                      <>
                         <LoaderCircle size={17} className="spin" />
                         <span role="status">{percent}%</span>

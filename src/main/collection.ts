@@ -225,6 +225,7 @@ export class CollectionService {
    private identities = new Map<string, { stamp: string; identity: string }>();
    private writtenMetadata: { snapshot: string; stamp: string } | undefined;
    private automaticJobs = new Set<string>();
+   private trimming = new Set<string>();
    private stripJobs = new Map<string, StripJob>();
    private stripOrder = 0;
    private stripWorking = false;
@@ -1806,8 +1807,15 @@ export class CollectionService {
          await Promise.all([`${passLog}-0.log`, `${passLog}-0.log.mbtree`].map((path) => rm(path, { force: true }).catch(() => undefined)));
       }
    }
-   trimClip(id: string, start: number, end: number, mode: "copy" | "replace"): Promise<TrimResult | null> {
-      return this.trims.trim(id, start, end, mode);
+   async trimClip(id: string, start: number, end: number, mode: "copy" | "replace"): Promise<TrimResult | null> {
+      // Each trim is planned on the files as they were when it was asked for, so a second one can't queue behind it.
+      if (this.trimming.has(id)) throw new Error("This clip is already being trimmed.");
+      this.trimming.add(id);
+      try {
+         return await this.trims.trim(id, start, end, mode);
+      } finally {
+         this.trimming.delete(id);
+      }
    }
    /** The clip whose untrimmed recording is at `path`, so the viewer may play it while trimming. */
    untrimmedOwner(path: string): string | undefined {
