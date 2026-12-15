@@ -321,10 +321,15 @@
 }
 
 .job-chips {
+   position: relative;
    display: flex;
    align-items: center;
    gap: 6px;
    min-width: 0;
+}
+
+.job-chips:empty {
+   display: none;
 }
 
 .job-chip {
@@ -342,6 +347,11 @@
    animation: status-rise 240ms var(--ease) both;
 }
 
+.job-chip[data-exiting] {
+   position: absolute;
+   pointer-events: none;
+}
+
 .job-chip-text {
    display: grid;
 }
@@ -355,13 +365,10 @@
    visibility: hidden;
 }
 
-/* Together these last doneMs in job-chips.tsx. */
 .job-chip.done {
    color: var(--accent);
    background: var(--accent-soft);
-   animation:
-      job-chip-flash 420ms ease-out,
-      job-chip-out 200ms ease-in 1800ms forwards;
+   animation: job-chip-flash 420ms ease-out;
 }
 
 @keyframes job-chip-flash {
@@ -371,19 +378,12 @@
    }
 }
 
-@keyframes job-chip-out {
-   to {
-      opacity: 0;
-      transform: translateY(4px);
-   }
-}
-
 @media (prefers-reduced-motion: reduce) {
    .job-chip {
       animation-name: status-fade;
    }
    .job-chip.done {
-      animation: job-chip-out 200ms ease-in 1800ms forwards;
+      animation: none;
    }
 }
 

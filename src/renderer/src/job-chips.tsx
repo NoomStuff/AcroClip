@@ -1,7 +1,6 @@
 import { Check, LoaderCircle } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Job } from "../../shared/types";
-import { glide } from "./notification-motion";
 
 export interface JobChipItem {
    key: string;
@@ -11,9 +10,11 @@ export interface JobChipItem {
    state: "active" | "done";
 }
 
-/** Matches the done animations on .job-chip.done in App.css. */
-const doneMs = 2000;
+/** How long a done chip shows its outcome before it leaves. */
+const holdMs = 1800;
+const ease = "cubic-bezier(0.22, 0.8, 0.3, 1)";
 const active = (job: Job) => job.state === "queued" || job.state === "running";
+const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /** Chips for running jobs, plus jobs seen running that just completed, held while their outcome shows. */
 export function useJobChips(jobs: readonly Job[] | undefined): JobChipItem[] {
@@ -23,7 +24,7 @@ export function useJobChips(jobs: readonly Job[] | undefined): JobChipItem[] {
    const list = jobs ?? [];
    for (const job of list) {
       if (active(job)) seen.current.add(job.id);
-      else if (seen.current.delete(job.id) && job.state === "complete") finished.current.set(job.id, Date.now() + doneMs);
+      else if (seen.current.delete(job.id) && job.state === "complete") finished.current.set(job.id, Date.now() + holdMs);
    }
    const next = Math.min(Infinity, ...finished.current.values());
    useEffect(() => {
@@ -39,27 +40,98 @@ export function useJobChips(jobs: readonly Job[] | undefined): JobChipItem[] {
    });
 }
 
-/** New chips rise in like the capture bar, done chips fade out, and the others glide to their new places. */
-export function JobChips({ chips }: { chips: readonly JobChipItem[] }) {
-   const list = useRef<HTMLDivElement>(null);
-   const places = useRef(new Map<string, { x: number; y: number }>());
+/**
+ * Slides each keyed child from where it last sat to where it sits now. Places are measured from the container's right
+ * edge, since the status bar grows leftward.
+ */
+export function slideChildren(container: HTMLElement, places: Map<string, number>, key: (child: HTMLElement) => string | undefined): void {
+   const next = new Map<string, number>();
+   for (const child of Array.from(container.children) as HTMLElement[]) {
+      const id = key(child);
+      // A hidden child has no place, so it can't slide in from one when it shows.
+      if (!id || child.dataset["exiting"] !== undefined || !child.offsetParent) continue;
+      // offsetLeft counts from the container only when it is the positioned ancestor.
+      const right = child.offsetParent === container ? container.offsetWidth : container.offsetLeft + container.offsetWidth;
+      const place = right - child.offsetLeft - child.offsetWidth;
+      next.set(id, place);
+      const before = places.get(id);
+      if (before === undefined || still() || Math.abs(place - before) < 0.5) continue;
+      child.animate([{ transform: `translateX(${place - before}px)` }, { transform: "none" }], { duration: 300, easing: ease, composite: "add" });
+   }
+   places.clear();
+   for (const [id, place] of next) places.set(id, place);
+}
+
+interface Row {
+   chip: JobChipItem;
+   exiting: boolean;
+}
+
+/**
+ * New chips rise in like the capture bar. A leaving chip lifts out where it was while the others slide into its place,
+ * like rows in a MotionList. `onLayout` runs after every change, so neighbours outside the list can follow.
+ */
+export function JobChips({ chips, onLayout }: { chips: readonly JobChipItem[]; onLayout?: () => void }) {
+   const root = useRef<HTMLDivElement>(null);
+   const places = useRef(new Map<string, number>());
+   const [snapshot, setSnapshot] = useState({ chips, rows: chips.map((chip): Row => ({ chip, exiting: false })) });
+   if (snapshot.chips !== chips) {
+      const present = new Set(chips.map((chip) => chip.key));
+      const rows = chips.map((chip): Row => ({ chip, exiting: false }));
+      snapshot.rows.forEach((row, index) => {
+         if (!present.has(row.chip.key)) rows.splice(Math.min(index, rows.length), 0, { ...row, exiting: true });
+      });
+      setSnapshot({ chips, rows });
+   }
    useLayoutEffect(() => {
-      if (list.current) glide(list.current, places.current, (child) => child.dataset["chip"]);
-   });
-   if (!chips.length) return null;
+      const list = root.current;
+      if (!list) return;
+      const edge = list.offsetWidth;
+      for (const element of Array.from(list.children) as HTMLElement[]) {
+         if (element.dataset["exiting"] === undefined || element.dataset["leaving"] !== undefined) continue;
+         const key = element.dataset["chip"]!;
+         element.dataset["leaving"] = "";
+         // Out of the flow at its last place, so the rest close the gap while it lifts away.
+         element.style.right = `${places.current.get(key) ?? edge - element.offsetLeft - element.offsetWidth}px`;
+         const remove = () => setSnapshot((current) => ({ ...current, rows: current.rows.filter((row) => row.chip.key !== key || !row.exiting) }));
+         if (still()) {
+            remove();
+            continue;
+         }
+         element.animate(
+            [
+               { opacity: 1, transform: "none" },
+               { opacity: 0, transform: "translateY(-8px)" },
+            ],
+            {
+               duration: 200,
+               easing: "ease-in",
+               fill: "forwards",
+            }
+         ).onfinish = remove;
+      }
+      slideChildren(list, places.current, (child) => child.dataset["chip"]);
+      onLayout?.();
+   }, [snapshot.rows, onLayout]);
    return (
-      <div className="job-chips" role="list" aria-label="Activity" ref={list}>
-         {chips.map((chip) => (
-            <JobChip key={chip.key} chip={chip} />
+      <div className="job-chips" role="list" aria-label="Activity" ref={root} data-slot="jobs">
+         {snapshot.rows.map(({ chip, exiting }) => (
+            <JobChip key={chip.key} chip={chip} exiting={exiting} />
          ))}
       </div>
    );
 }
 
-function JobChip({ chip }: { chip: JobChipItem }) {
+function JobChip({ chip, exiting }: { chip: JobChipItem; exiting: boolean }) {
    const done = chip.state === "done";
    return (
-      <span className={`job-chip${done ? " done" : ""}`} role="listitem" data-chip={chip.key}>
+      <span
+         className={`job-chip${done ? " done" : ""}`}
+         role={exiting ? undefined : "listitem"}
+         aria-hidden={exiting || undefined}
+         data-chip={chip.key}
+         data-exiting={exiting ? "" : undefined}
+      >
          {done ? <Check size={12} /> : <LoaderCircle size={12} className="spin" />}
          <span className="job-chip-text">
             <span aria-hidden={done}>{chip.label}</span>

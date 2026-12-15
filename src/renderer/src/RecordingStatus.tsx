@@ -21,7 +21,7 @@ import {
 } from "./notifications";
 import { closePinned, glide, chipTargets, popIn, sweepOut } from "./notification-motion";
 import { NotificationIcon } from "./NotificationToast";
-import { JobChips, useJobChips } from "./job-chips";
+import { JobChips, slideChildren, useJobChips } from "./job-chips";
 import type { JobChipItem } from "./job-chips";
 
 const ringArc = 0.92;
@@ -94,6 +94,12 @@ export function RecordingStatus({ state, audioMessage = "" }: { state: AppState 
    useCondition("storage", state?.storageWarning ? { message: state.storageWarning, tone: "warning" } : null);
    const pendingSaves = recorder?.pendingSaves ?? 0;
    const jobs = useJobChips(state?.jobs);
+   // Job chips grow and shrink beside the notification chips, so those slide over instead of jumping.
+   const right = useRef<HTMLDivElement>(null);
+   const rightPlaces = useRef(new Map<string, number>());
+   const slideRight = useCallback(() => {
+      if (right.current) slideChildren(right.current, rightPlaces.current, (child) => child.dataset["slot"]);
+   }, []);
    const chips: JobChipItem[] = [
       ...(pendingSaves > 0 ? [{ key: "saving", label: `Saving ${pendingSaves > 1 ? `${pendingSaves} clips` : "clip"}`, state: "active" as const }] : []),
       ...jobs,
@@ -164,9 +170,9 @@ export function RecordingStatus({ state, audioMessage = "" }: { state: AppState 
                </>
             )}
          </div>
-         <div className="status-right">
-            <NotificationChips />
-            <JobChips chips={chips} />
+         <div className="status-right" ref={right}>
+            <NotificationChips onLayout={slideRight} />
+            <JobChips chips={chips} onLayout={slideRight} />
          </div>
       </footer>
    );
@@ -179,7 +185,7 @@ const toneNames: Record<NotificationTone, [string, string]> = {
 };
 const countLabel = (tone: NotificationTone, count: number) => `${count} ${toneNames[tone][count === 1 ? 0 : 1]}`;
 
-function NotificationChips() {
+function NotificationChips({ onLayout }: { onLayout: () => void }) {
    const { entries, open } = useNotifications();
    const groups = chipGroups(entries);
    const [logOpen, setLogOpen] = useState(false);
@@ -200,6 +206,7 @@ function NotificationChips() {
          if (!places.current.has(chip.dataset["tone"] ?? "") && !chip.classList.contains("awaiting")) popIn(chip);
       glide(element, places.current, (child) => child.dataset["tone"]);
    });
+   useLayoutEffect(onLayout);
    useEffect(() => {
       if (total < 2) setLogOpen(false);
    }, [total]);
@@ -213,7 +220,7 @@ function NotificationChips() {
    const [primary, ...others] = groups;
    const newest = primary!.entries[0]!;
    return (
-      <div className="notification-area" ref={area}>
+      <div className="notification-area" ref={area} data-slot="notifications">
          {[...others].reverse().map(({ tone, entries: group }) => (
             <div key={tone} className="notification-chip" data-tone={tone} data-notification-chip={group.map((entry) => entry.id).join(" ")}>
                {group.length === 1 ? (
