@@ -47,6 +47,7 @@ export interface JobSpec {
    update?: boolean;
    automatic?: boolean;
    label: string;
+   outcome: string;
 }
 
 /** What trims need from the collection that owns the clips. */
@@ -97,7 +98,8 @@ export class ClipTrims {
       await host.writeMetadata();
       let result: TrimResult | null = null;
       let ranges: { before: TrimRange; after: TrimRange } | undefined;
-      await host.runJob({ clipId: id, kind: "trim", lane: "trim", message: "Waiting to trim", label: "Trimming clip" }, async (job) => {
+      const outcome = mode === "copy" ? "Trimmed copy saved" : "Clip trimmed";
+      await host.runJob({ clipId: id, kind: "trim", lane: "trim", message: "Waiting to trim", label: "Trimming clip", outcome }, async (job) => {
          const work = join(host.root(), ".acroclip", `trim-${job.id}`);
          let staged: string | undefined;
          let release: (() => void) | undefined;
@@ -174,8 +176,7 @@ export class ClipTrims {
             );
             if (mode === "replace")
                ranges = { before: untrimmed && before ? { start: before.start, end: before.end } : { start: 0, end: source.duration }, after: range };
-            const outcome = mode === "copy" ? "Trimmed copy saved" : result.restored ? "Full clip restored" : "Clip trimmed";
-            job.update({ state: "complete", progress: 1, message: outcome, label: outcome });
+            job.update({ state: "complete", progress: 1, message: outcome });
          } catch (error) {
             job.update({
                state: signal.aborted ? "cancelled" : "failed",
@@ -407,6 +408,7 @@ export class ClipTrims {
          lane: "encode",
          message: "Waiting to update shareables",
          label: `Trimming ${noun}`,
+         outcome: `${noun[0]!.toUpperCase()}${noun.slice(1)} trimmed`,
       };
       return host.runJob(spec, async (job) => {
          const { signal } = job;
@@ -461,7 +463,7 @@ export class ClipTrims {
                   current.stale = undefined;
                });
             }
-            job.update({ state: "complete", progress: 1, message: "Shareables updated", label: `${noun[0]!.toUpperCase()}${noun.slice(1)} trimmed` });
+            job.update({ state: "complete", progress: 1, message: "Shareables updated" });
          } catch (error) {
             await this.dropStaleShareables(id).catch((failure: unknown) => host.warn(`Couldn't remove outdated shareables: ${errorMessage(failure)}`, "log"));
             job.update({

@@ -234,8 +234,10 @@ export interface Job {
    state: "queued" | "running" | "complete" | "failed" | "cancelled";
    progress: number;
    message: string;
-   /** A short name for activity chips, such as "Creating shareable", that becomes the outcome once the job completes. */
+   /** What activity chips show while the job runs, such as "Creating shareable". */
    label: string;
+   /** What they show once it completes, such as "Shareable created". */
+   outcome: string;
 }
 export interface RecorderState {
    state: "stopped" | "starting" | "recording" | "waiting" | "error";

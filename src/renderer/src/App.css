@@ -338,58 +338,67 @@
    white-space: nowrap;
    font-size: 11px;
    color: var(--muted);
+   flex-shrink: 0;
 }
 
-.status-chip-label {
-   overflow: hidden;
-   text-overflow: ellipsis;
+.status-chip-text {
+   display: grid;
+}
+
+.status-chip-text > span {
+   grid-area: 1 / 1;
+   transition: opacity 180ms ease;
+}
+
+.status-chip.progress .status-chip-text > span + span,
+.status-chip.done .status-chip-text > span:first-child {
+   opacity: 0;
 }
 
 /* Lasts as long as doneMs in activity-chips.tsx. */
 .status-chip.done {
-   justify-content: center;
+   overflow: hidden;
    color: var(--accent);
-   animation: chip-done 2400ms ease-out forwards;
+   background: var(--accent-soft);
+   transition:
+      color 180ms ease,
+      background-color 180ms ease;
+   animation: chip-leave 2200ms ease forwards;
 }
 
-@keyframes chip-done {
-   0% {
-      background: color-mix(in srgb, var(--accent) 12%, transparent);
-      box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 0%, transparent);
-   }
-   12% {
-      background: color-mix(in srgb, var(--accent) 34%, transparent);
-      box-shadow: 0 0 12px 1px color-mix(in srgb, var(--accent) 35%, transparent);
-   }
-   45% {
+@keyframes chip-leave {
+   0%,
+   70% {
       opacity: 1;
-      background: color-mix(in srgb, var(--accent) 14%, transparent);
-      box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 0%, transparent);
+      width: var(--chip-width);
    }
-   80% {
-      opacity: 1;
-      background: color-mix(in srgb, var(--accent) 14%, transparent);
+   82% {
+      opacity: 0;
+      width: var(--chip-width);
+      margin-left: 0;
+      padding-inline: 7px 9px;
    }
    100% {
       opacity: 0;
-      background: color-mix(in srgb, var(--accent) 14%, transparent);
+      width: 0;
+      margin-left: -6px;
+      padding-inline: 0;
+   }
+}
+
+@keyframes chip-fade {
+   0%,
+   70% {
+      opacity: 1;
+   }
+   100% {
+      opacity: 0;
    }
 }
 
 @media (prefers-reduced-motion: reduce) {
    .status-chip.done {
-      animation: chip-done-still 2400ms linear forwards;
-   }
-   @keyframes chip-done-still {
-      0%,
-      80% {
-         opacity: 1;
-         background: color-mix(in srgb, var(--accent) 18%, transparent);
-      }
-      100% {
-         opacity: 0;
-         background: color-mix(in srgb, var(--accent) 18%, transparent);
-      }
+      animation-name: chip-fade;
    }
 }
 

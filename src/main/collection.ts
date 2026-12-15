@@ -1676,6 +1676,7 @@ export class CollectionService {
          progress: 0,
          message: spec.message,
          label: spec.label,
+         outcome: spec.outcome,
       };
       const finished = this.jobs.filter((entry) => !["queued", "running"].includes(entry.state));
       if (finished.length > 20) this.jobs = this.jobs.filter((entry) => !finished.slice(0, -20).includes(entry));
@@ -1714,7 +1715,15 @@ export class CollectionService {
          await this.writeMetadata();
       }
       await this.runJob(
-         { clipId: id, kind: "shareable", lane: "encode", message: "Waiting to create shareable", label: "Creating shareable", automatic },
+         {
+            clipId: id,
+            kind: "shareable",
+            lane: "encode",
+            message: "Waiting to create shareable",
+            label: "Creating shareable",
+            outcome: "Shareable created",
+            automatic,
+         },
          async (job) => {
             const temporaryFiles: string[] = [];
             try {
@@ -1764,7 +1773,7 @@ export class CollectionService {
                });
                await this.writeMetadata();
                await this.scan();
-               job.update({ state: "complete", progress: 1, message: "Shareable ready", label: "Shareable created" });
+               job.update({ state: "complete", progress: 1, message: "Shareable ready" });
             } catch (error) {
                job.update({
                   state: job.signal.aborted ? "cancelled" : "failed",
