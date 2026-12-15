@@ -1,61 +1,40 @@
 import { capturedApplicationName } from "../../shared/application-label";
-import { useStoredState } from "./stored-state";
 import { shareableTargetAllowed } from "../../shared/shareable-target";
-import { useExitValue } from "./useExitValue";
-import { markShortcut } from "./keyboard-mode";
-import { useDirectionalContent } from "./useDirectionalContent";
+import type { AppState, Clip, SavingClip } from "../../shared/types";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import {
-   Check,
-   ChevronDown,
-   Copy,
-   CopyPlus,
-   FileWarning,
-   Film,
-   FolderOpen,
-   LoaderCircle,
-   MoreHorizontal,
-   Pause,
-   Play,
-   Save,
-   Scissors,
-   Share2,
-   Volume1,
-   Volume2,
-   VolumeX,
-   X,
-} from "lucide-react";
-import { dailyLine, emptyTitles } from "./empty-flavor";
-import type { ReactNode, RefObject, WheelEvent } from "react";
-import type { AppState, Category, Clip, SavingClip } from "../../shared/types";
-import { api, describeError, fileDragProps, reportFeedback } from "./desktop";
-import { clipFiles, copiedMessage } from "./clip-files";
-import { Button, Empty, HeaderActions, IconButton, Menu, NumberInput, Segmented, Select } from "./ui";
-import type { ContextMenuRequest } from "./ui";
-import { formatSize, formatTime } from "./format";
-import type { Run } from "./desktop";
-import { DropdownSelect } from "./DropdownSelect";
-import { Popover } from "./Popover";
-import { ApplicationIcon } from "./ApplicationIcon";
-import { ViewerTransport } from "./ViewerTransport";
-import { PaneDivider, usePaneSize } from "./layout";
-import type { Ask } from "./Dialog";
-import { ClipActions } from "./ClipActions";
-import { CategoryEditor, CategoryMark } from "./CategoryEditor";
-import { categoryStyle } from "./category-color";
-import { TagArrival, useNewTags } from "./tag-arrival";
-import type { JustWatched } from "./Library";
-import { usePlaybackFade } from "./usePlaybackFade";
+import type { WheelEvent } from "react";
+import { Film, MoreHorizontal, Share2 } from "lucide-react";
 import { mediaAudioTracks, nativeAudioTracks, selectAudioTracks } from "./audio-tracks";
+import { CategoryEditor } from "./CategoryEditor";
+import { ClipActions } from "./ClipActions";
+import { clipFiles, copiedMessage } from "./clip-files";
+import { api, describeError, fileDragProps, reportFeedback } from "./desktop";
+import type { Run } from "./desktop";
+import type { Ask } from "./Dialog";
+import { dailyLine, emptyTitles } from "./empty-flavor";
+import { markShortcut } from "./keyboard-mode";
+import { ApplicationIcon } from "./ApplicationIcon";
+import { PaneDivider, usePaneSize } from "./layout";
+import type { JustWatched } from "./Library";
+import { loadOpenWith } from "./open-with";
 import { restartThreshold } from "./play-queue";
 import type { QueuePosition } from "./play-queue";
-import { startWatch, watchEvent, watchSeek, watchTick } from "./view-stats";
-import type { WatchSession } from "./view-stats";
-import { lastKeptTime, trimChanged, trimNotice } from "./trim-range";
+import { PlayerCues, usePlayerCues } from "./PlayerCues";
 import { SeekQueue } from "./seek-queue";
-import { loadOpenWith } from "./open-with";
-import { useKeyframeScrub } from "./useKeyframeScrub";
+import { useStoredState } from "./stored-state";
+import { lastKeptTime, trimChanged, trimNotice } from "./trim-range";
 import type { TrimEdge, TrimRange } from "./trim-range";
+import { Empty, HeaderActions, Menu, Segmented } from "./ui";
+import type { ContextMenuRequest } from "./ui";
+import { useDirectionalContent } from "./useDirectionalContent";
+import { useExitValue } from "./useExitValue";
+import { useKeyframeScrub } from "./useKeyframeScrub";
+import { usePlaybackFade } from "./usePlaybackFade";
+import { usePlayerFullscreen } from "./usePlayerFullscreen";
+import { useViewTracking } from "./useViewTracking";
+import { watchSeek, watchTick } from "./view-stats";
+import { TrimActions, ViewerFileActions, ViewerFileInfo, ViewerSaving } from "./ViewerPanels";
+import { ViewerTransport } from "./ViewerTransport";
 
 export interface StartRequest {
    clipId: string;
@@ -65,8 +44,6 @@ export interface StartRequest {
 }
 
 const holdMs = 350;
-const skipStreakMs = 800;
-const cueMs = 650;
 const wheelStep = 100;
 
 const autoAdvanceKey = "acroclip.player.autoAdvance";
@@ -125,7 +102,6 @@ export function Viewer({
    const [volume, setVolume] = useState(1);
    const [muted, setMuted] = useState(false);
    const toggleMute = useCallback(() => setMuted((current) => !current), []);
-   const [fullscreen, setFullscreen] = useState(false);
    const [controlsShown, setControlsShown] = useState(true);
    const controlsTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
    const [track, setTrack] = useState<number[] | undefined>(undefined);
@@ -154,11 +130,11 @@ export function Viewer({
    const [revision, setRevision] = useState(0);
    const [target, setTarget] = useState(state.preferences.shareSizeMB);
    const [override, setOverride] = useState(false);
-   const createRow = useRef<HTMLDivElement>(null);
    const [mediaError, setMediaError] = useState("");
    const video = useRef<HTMLVideoElement>(null);
    const [seeker] = useState(() => new SeekQueue());
    const player = useRef<HTMLDivElement>(null);
+   const fullscreen = usePlayerFullscreen(player);
    const stage = useRef<HTMLDivElement>(null);
    const frame = useRef<HTMLDivElement>(null);
    const sidebarContent = useRef<HTMLDivElement>(null);
@@ -209,37 +185,7 @@ export function Viewer({
          session.setActionHandler("nexttrack", null);
       };
    }, [visible, stepBack, stepForward, queue?.next, trimming]);
-   const watch = useRef<WatchSession | null>(null);
-   const watchedClip = clip?.id;
-   const watchedDuration = clip?.duration ?? 0;
-   useEffect(() => {
-      if (!visible || !watchedClip) return;
-      const finish = () => {
-         const event = watch.current && watchEvent(watch.current);
-         watch.current = null;
-         if (event) void api.recordView(event).catch(() => undefined);
-      };
-      watch.current = startWatch(watchedClip, watchedDuration);
-      const hidden = () => {
-         if (document.visibilityState !== "hidden") return;
-         finish();
-         watch.current = startWatch(watchedClip, watchedDuration);
-      };
-      document.addEventListener("visibilitychange", hidden);
-      return () => {
-         document.removeEventListener("visibilitychange", hidden);
-         finish();
-      };
-   }, [visible, watchedClip, watchedDuration]);
-   // Read when the player is left, since the video element can mount after this clip starts showing.
-   const playedFraction = useCallback(() => {
-      const media = video.current;
-      return media && media.duration > 0 ? Math.min(1, media.currentTime / media.duration) : 0;
-   }, []);
-   useEffect(() => {
-      if (!visible || !watchedClip) return;
-      return () => left({ clipId: watchedClip, position: playedFraction() });
-   }, [visible, watchedClip, left, playedFraction]);
+   const watch = useViewTracking(visible, clip?.id, clip?.duration ?? 0, video, left);
    const shareable = clip?.shareables.find((item) => item.id === shareId) ?? clip?.shareables.at(-1);
    // A trimmed clip is trimmed again on its untrimmed recording, with the handles where the current trim sits.
    const untrimmed = trim ? clip?.untrimmed : undefined;
@@ -646,48 +592,31 @@ export function Viewer({
       },
       [clip, version, shareable, run]
    );
-   const [flash, setFlash] = useState<{ id: number; playing: boolean } | null>(null);
-   const [skip, setSkip] = useState<{ streak: number; pulse: number; seconds: number } | null>(null);
-   const skipPresence = useExitValue(skip, 320);
-   const skipStreak = useRef({ id: 0, seconds: 0, at: 0 });
-   const skipTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-   useEffect(() => () => clearTimeout(skipTimer.current), []);
-   const showSkip = useCallback((seconds: number) => {
-      const now = performance.now();
-      const streak = skipStreak.current;
-      const continues = now - streak.at < skipStreakMs && Math.sign(streak.seconds) === Math.sign(seconds);
-      skipStreak.current = continues ? { id: streak.id, seconds: streak.seconds + seconds, at: now } : { id: now, seconds, at: now };
-      setSkip({ streak: skipStreak.current.id, pulse: now, seconds: skipStreak.current.seconds });
-      clearTimeout(skipTimer.current);
-      skipTimer.current = setTimeout(() => setSkip(null), cueMs);
-   }, []);
+   const cues = usePlayerCues();
+   const { showFlash, showSkip, showLevel } = cues;
    const toggleWithFlash = () => {
       const media = video.current;
       if (!media) return;
-      setFlash({ id: performance.now(), playing: media.paused });
+      showFlash(media.paused);
       toggle();
    };
-   const [level, setLevel] = useState<{ streak: number; percent: number } | null>(null);
-   const levelPresence = useExitValue(level, 200);
-   const levelTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-   useEffect(() => () => clearTimeout(levelTimer.current), []);
    // Read from a ref so fast key repeats each build on the last step.
    const audio = useRef({ volume, muted });
    useLayoutEffect(() => {
       audio.current = { volume, muted };
    }, [volume, muted]);
-   const changeVolume = useCallback((step: number) => {
-      const current = audio.current;
-      const next = current.muted ? (step > 0 ? current.volume : 0) : Math.round(Math.min(1, Math.max(0, current.volume + step)) * 100) / 100;
-      audio.current = next <= 0 ? { ...current, muted: true } : { volume: next, muted: false };
-      if (audio.current.volume === current.volume && audio.current.muted === current.muted) return;
-      setVolume(audio.current.volume);
-      setMuted(audio.current.muted);
-      const now = performance.now();
-      setLevel((shown) => ({ streak: shown?.streak ?? now, percent: Math.round(next * 100) }));
-      clearTimeout(levelTimer.current);
-      levelTimer.current = setTimeout(() => setLevel(null), cueMs);
-   }, []);
+   const changeVolume = useCallback(
+      (step: number) => {
+         const current = audio.current;
+         const next = current.muted ? (step > 0 ? current.volume : 0) : Math.round(Math.min(1, Math.max(0, current.volume + step)) * 100) / 100;
+         audio.current = next <= 0 ? { ...current, muted: true } : { volume: next, muted: false };
+         if (audio.current.volume === current.volume && audio.current.muted === current.muted) return;
+         setVolume(audio.current.volume);
+         setMuted(audio.current.muted);
+         showLevel(Math.round(next * 100));
+      },
+      [showLevel]
+   );
    const wheel = useRef(0);
    const wheelVolume = (event: WheelEvent<HTMLDivElement>) => {
       if (event.ctrlKey || !url || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
@@ -742,14 +671,14 @@ export function Viewer({
             window.removeEventListener("keyup", release);
             window.removeEventListener("blur", release as unknown as EventListener);
             if (endHold() || event.type === "blur") return;
-            setFlash({ id: performance.now(), playing: node.paused });
+            showFlash(node.paused);
             if (node.paused) void run(() => play(node));
             else node.pause();
          };
          window.addEventListener("keyup", release);
          window.addEventListener("blur", release as unknown as EventListener);
       },
-      [speed, endHold, run, play]
+      [speed, endHold, run, play, showFlash]
    );
    // The second click of a double-click that opened this clip from the library lands on the video. It isn't meant for it.
    const press = useRef({ at: 0, paired: false });
@@ -775,7 +704,7 @@ export function Viewer({
                holdKey(key.code, node);
                return;
             }
-            setFlash({ id: performance.now(), playing: node.paused });
+            showFlash(node.paused);
             if (node.paused) void run(() => play(node));
             else node.pause();
          } else if (id === "frameBack" || id === "frameForward") {
@@ -818,46 +747,12 @@ export function Viewer({
       seekTo,
       copyShown,
       seeker,
+      showFlash,
       showSkip,
       changeVolume,
       holdKey,
       trimAtPlayhead,
    ]);
-   // A clip counts as viewed once it is on screen, which keeps a later save from merging it away.
-   const clipId = clip?.id;
-   useEffect(() => {
-      if (!visible || !clipId) return;
-      const viewed = () => {
-         if (document.visibilityState === "visible") void api.clipViewed(clipId).catch(() => undefined);
-      };
-      viewed();
-      document.addEventListener("visibilitychange", viewed);
-      return () => document.removeEventListener("visibilitychange", viewed);
-   }, [visible, clipId]);
-   useEffect(() => {
-      const zoom = (from: number, opacity: number, duration: number) => {
-         if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-         player.current?.animate(
-            [
-               { opacity, transform: `scale(${from})` },
-               { opacity: 1, transform: "none" },
-            ],
-            {
-               duration,
-               easing: "cubic-bezier(0.2, 0.9, 0.3, 1)",
-            }
-         );
-      };
-      let wasFullscreen = false;
-      const changed = () => {
-         const now = document.fullscreenElement === player.current;
-         if (now !== wasFullscreen) zoom(now ? 0.97 : 1.02, now ? 0 : 0.72, now ? 200 : 160);
-         wasFullscreen = now;
-         setFullscreen(now);
-      };
-      document.addEventListener("fullscreenchange", changed);
-      return () => document.removeEventListener("fullscreenchange", changed);
-   }, []);
    useEffect(() => {
       if (video.current) {
          video.current.volume = volume;
@@ -939,58 +834,7 @@ export function Viewer({
          if (!latest.clips.find((item) => item.id === clip.id)?.shareables.some((item) => item.id === shareable?.id)) setVersion("original");
       });
    };
-   if (!clip && saving)
-      return (
-         <div className="viewer-page viewer-saving" ref={layout}>
-            <aside className="viewer-sidebar" style={{ width: sidebar.size }} aria-busy={!saving.lost}>
-               <div className="viewer-sidebar-scroll">
-                  <header className="viewer-title">
-                     <h1>{saving.saving.name || "New clip"}</h1>
-                     <div className="viewer-metadata">
-                        {saving.saving.icon && <ApplicationIcon src={saving.saving.icon} size={14} />}
-                        <time dateTime={new Date(saving.saving.requestedAt).toISOString()}>
-                           {new Date(saving.saving.requestedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
-                        </time>
-                     </div>
-                  </header>
-                  {!saving.lost && (
-                     <div className="version-info" aria-hidden="true">
-                        {["File size", "Resolution", "Duration", "Audio tracks"].map((label) => (
-                           <div key={label}>
-                              <span>{label}</span>
-                              <span className="viewer-saving-value skeleton" />
-                           </div>
-                        ))}
-                     </div>
-                  )}
-               </div>
-            </aside>
-            <PaneDivider label="Player sidebar width" pane={sidebar} />
-            <div className="viewer-main">
-               <div className="video-stage">
-                  {saving.saving.thumbnail && !saving.lost && <img className="viewer-saving-picture" src={saving.saving.thumbnail} alt="" />}
-                  {saving.lost ? (
-                     <Empty
-                        icon={<FileWarning size={36} />}
-                        title="This clip didn't save"
-                        detail="The notification says why. Anything still in replay memory can be saved again."
-                     >
-                        <Button onClick={openLibrary}>Back to library</Button>
-                     </Empty>
-                  ) : (
-                     <div className="viewer-saving-status" role="status">
-                        <LoaderCircle size={28} className="spin" aria-hidden="true" />
-                        <span>Saving your clip</span>
-                        <small>It plays here as soon as it's ready.</small>
-                     </div>
-                  )}
-               </div>
-               <div className="viewer-saving-controls" aria-hidden="true">
-                  <span className="skeleton" />
-               </div>
-            </div>
-         </div>
-      );
+   if (!clip && saving) return <ViewerSaving layout={layout} sidebar={sidebar} saving={saving} openLibrary={openLibrary} />;
    if (!clip)
       return (
          <div className="viewer-page" ref={layout}>
@@ -1057,68 +901,16 @@ export function Viewer({
                      </p>
                   )}
                   <div ref={versionContent}>
-                     <div className="version-info">
-                        {version === "original" ? (
-                           <>
-                              <div>
-                                 <span>File size</span>
-                                 <strong>{clip.availability && !clip.size ? "Checking" : formatSize(clip.size)}</strong>
-                              </div>
-                              <div>
-                                 <span>Resolution</span>
-                                 <strong>
-                                    {clip.width} × {clip.height}
-                                 </strong>
-                              </div>
-                              <div>
-                                 <span>Duration</span>
-                                 <strong>{clip.availability && !clip.duration ? "Checking" : formatTime(clip.duration)}</strong>
-                              </div>
-                              <div>
-                                 <span>Audio tracks</span>
-                                 <strong>{clip.availability && !clip.tracks.length ? "Checking" : clip.tracks.length || "None"}</strong>
-                              </div>
-                              {clip.mergedFrom && (
-                                 <div>
-                                    <span>Extended from</span>
-                                    <strong>{clip.mergedFrom} saves</strong>
-                                 </div>
-                              )}
-                           </>
-                        ) : shareable ? (
-                           <>
-                              {clip.shareables.length > 1 && (
-                                 <div className="select-wrap version-select">
-                                    <Select
-                                       label="Choose shareable"
-                                       value={shareable.id}
-                                       onChange={(value) => {
-                                          rememberPlayback();
-                                          setShareId(value);
-                                       }}
-                                    >
-                                       {clip.shareables.map((item) => (
-                                          <option key={item.id} value={item.id}>
-                                             Shareable {clip.shareables.indexOf(item) + 1} · {formatSize(item.size)}
-                                          </option>
-                                       ))}
-                                    </Select>
-                                 </div>
-                              )}
-                              <div>
-                                 <span>File size</span>
-                                 <strong>{formatSize(shareable.size)}</strong>
-                              </div>
-                              <div>
-                                 <span>Size target</span>
-                                 <strong>{shareable.targetMB} MB</strong>
-                              </div>
-                           </>
-                        ) : (
-                           <p className="muted">No shareables.</p>
-                        )}
-                     </div>
-                     <ViewerTags key={clip.id} tags={state.categories.filter((category) => clip.categories.includes(category.id))} />
+                     <ViewerFileInfo
+                        clip={clip}
+                        version={version}
+                        shareable={shareable}
+                        categories={state.categories}
+                        chooseShareable={(value) => {
+                           rememberPlayback();
+                           setShareId(value);
+                        }}
+                     />
                   </div>
                </section>
             </div>
@@ -1136,73 +928,23 @@ export function Viewer({
                         onCancelJob={(id) => void run(() => api.cancelJob(id))}
                      />
                   ) : (
-                     <>
-                        <div className="reveal-row">
-                           <ConfirmButton
-                              label={version === "shareable" ? "Show shareable in folder" : "Show clip in folder"}
-                              icon={<FolderOpen size={16} />}
-                              disabled={!path}
-                              action={() => (path ? run(() => api.reveal(path)) : Promise.resolve(false))}
-                           />
-                           <ConfirmButton
-                              label={version === "shareable" ? "Copy shareable" : "Copy clip"}
-                              icon={<Copy size={16} />}
-                              disabled={!path}
-                              action={() => copyShown(false)}
-                           />
-                        </div>
-                        <div className="reveal-row">
-                           <Button className="wide" onClick={startTrim} disabled={!trimAvailable}>
-                              <Scissors size={16} />
-                              Trim clip
-                           </Button>
-                        </div>
-                        <div className="viewer-create-row" ref={createRow}>
-                           <div className="viewer-create-main">
-                              <Button
-                                 className="primary wide"
-                                 onClick={create}
-                                 disabled={!!clip.originalMissing || !targetAllowed}
-                                 data-tooltip={!targetAllowed ? "Choose a size target no larger than the clip" : undefined}
-                                 busy={!!job}
-                                 busyIndicator="content"
-                                 {...(job ? { progress: job.progress } : {})}
-                                 aria-label={
-                                    job
-                                       ? `${job.state === "queued" ? "Waiting to create shareable" : "Creating shareable"}, ${Math.round(job.progress * 100)} percent`
-                                       : undefined
-                                 }
-                              >
-                                 {job ? (
-                                    <>
-                                       <LoaderCircle size={17} className="spin" />
-                                       <span role="status">{Math.round(job.progress * 100)}%</span>
-                                    </>
-                                 ) : (
-                                    <>
-                                       <Share2 size={17} />
-                                       Create shareable
-                                       {override && <span className="viewer-create-size">({target} MB)</span>}
-                                    </>
-                                 )}
-                              </Button>
-                              {job && (
-                                 <IconButton className="viewer-cancel-export" label="Cancel shareable" onClick={() => void run(() => api.cancelJob(job.id))}>
-                                    <X size={15} />
-                                 </IconButton>
-                              )}
-                           </div>
-                           <ShareSizePicker
-                              defaultTarget={state.preferences.shareSizeMB}
-                              target={target}
-                              override={override}
-                              disabled={!!clip.originalMissing || !!job}
-                              onOverride={setOverride}
-                              onTarget={setTarget}
-                              anchor={createRow}
-                           />
-                        </div>
-                     </>
+                     <ViewerFileActions
+                        clip={clip}
+                        version={version}
+                        path={path}
+                        run={run}
+                        copyShown={copyShown}
+                        trimAvailable={trimAvailable}
+                        startTrim={startTrim}
+                        job={job}
+                        targetAllowed={targetAllowed}
+                        defaultTarget={state.preferences.shareSizeMB}
+                        target={target}
+                        override={override}
+                        setTarget={setTarget}
+                        setOverride={setOverride}
+                        create={create}
+                     />
                   )}
                </div>
             </div>
@@ -1365,60 +1107,7 @@ export function Viewer({
                      )
                   )}
                </div>
-               {flash && (
-                  <span key={flash.id} className="player-flash" aria-hidden="true" onAnimationEnd={() => setFlash(null)}>
-                     {flash.playing ? <Play size={30} fill="currentColor" /> : <Pause size={30} fill="currentColor" />}
-                  </span>
-               )}
-               {skipPresence.value && (
-                  <span
-                     key={skipPresence.value.streak}
-                     className={`player-skip${skipPresence.closing ? " closing" : ""}`}
-                     data-side={skipPresence.value.seconds < 0 ? "back" : "forward"}
-                     aria-hidden="true"
-                  >
-                     <span key={`arrows-${skipPresence.value.pulse}`} className="player-skip-arrows">
-                        <Play size={11} fill="currentColor" />
-                        <Play size={11} fill="currentColor" />
-                        <Play size={11} fill="currentColor" />
-                     </span>
-                     <span key={`amount-${skipPresence.value.pulse}`} className="player-skip-amount tabular">
-                        {skipPresence.value.seconds < 0 ? "−" : "+"}
-                        {Math.max(1, Math.round(Math.abs(skipPresence.value.seconds)))}s
-                     </span>
-                  </span>
-               )}
-               {levelPresence.value && !boostPresence.value && (
-                  <span key={levelPresence.value.streak} className={`player-badge player-level${levelPresence.closing ? " closing" : ""}`} aria-hidden="true">
-                     {levelPresence.value.percent === 0 ? (
-                        <VolumeX size={15} />
-                     ) : levelPresence.value.percent < 50 ? (
-                        <Volume1 size={15} />
-                     ) : (
-                        <Volume2 size={15} />
-                     )}
-                     <span className="player-level-track">
-                        <i style={{ width: `${levelPresence.value.percent}%` }} />
-                     </span>
-                     <span className="player-level-value tabular">
-                        <span>{levelPresence.value.percent}%</span>
-                        <span aria-hidden="true">100%</span>
-                     </span>
-                  </span>
-               )}
-               {boostPresence.value && (
-                  <span
-                     className={`player-badge player-boost${boostPresence.closing ? " closing" : ""}`}
-                     role="status"
-                     aria-label={`Playing at ${boostPresence.value}× speed`}
-                  >
-                     <span className="player-boost-arrows" aria-hidden="true">
-                        <Play size={10} fill="currentColor" />
-                        <Play size={10} fill="currentColor" />
-                     </span>
-                     {boostPresence.value}×
-                  </span>
-               )}
+               <PlayerCues cues={cues} boost={boostPresence} />
                {mediaError && url && (
                   <div className="playback-error" role="alert">
                      {mediaError}
@@ -1465,260 +1154,6 @@ export function Viewer({
             />
          </div>
          {creatingTagFor !== null && <CategoryEditor clipId={creatingTagFor} close={() => setCreatingTagFor(null)} run={run} />}
-      </div>
-   );
-}
-
-function ShareSizePicker({
-   defaultTarget,
-   target,
-   override,
-   disabled,
-   onOverride,
-   onTarget,
-   anchor,
-}: {
-   defaultTarget: number;
-   target: number;
-   override: boolean;
-   disabled: boolean;
-   onOverride: (value: boolean) => void;
-   onTarget: (value: number) => void;
-   anchor: RefObject<HTMLDivElement | null>;
-}) {
-   const [custom, setCustom] = useState(false);
-   const [editing, setEditing] = useState(false);
-   const [draft, setDraft] = useState("");
-   const trigger = useRef<HTMLButtonElement>(null);
-   const input = useRef<HTMLInputElement>(null);
-   const popover = useRef<HTMLDivElement>(null);
-   const valid = draft.trim() !== "" && Number.isInteger(Number(draft)) && Number(draft) >= 1 && Number(draft) <= 2000;
-   const commit = () => {
-      if (!valid) return false;
-      onTarget(Number(draft));
-      onOverride(true);
-      setCustom(true);
-      return true;
-   };
-   const close = () => {
-      setEditing(false);
-      trigger.current?.focus();
-   };
-   useEffect(() => {
-      if (!editing) return;
-      input.current?.focus();
-      input.current?.select();
-   }, [editing]);
-   return (
-      <div
-         className="viewer-size-picker"
-         onPointerDown={(event) => {
-            if (event.target instanceof Element && event.target.closest(".select-trigger")) setEditing(false);
-         }}
-         onBlur={(event) => {
-            // The popover is portaled, so focus moving into it is not leaving the picker.
-            if (editing && !event.currentTarget.contains(event.relatedTarget) && !popover.current?.contains(event.relatedTarget as Node | null)) {
-               commit();
-               setEditing(false);
-            }
-         }}
-         onKeyDown={(event) => {
-            if (!editing || !["Escape", "Enter"].includes(event.key)) return;
-            event.preventDefault();
-            event.stopPropagation();
-            if (event.key === "Escape" || commit()) close();
-         }}
-      >
-         <DropdownSelect
-            triggerRef={trigger}
-            label={`Shareable size: ${override ? target : defaultTarget} MB${override ? "" : " (default)"}`}
-            disabled={disabled}
-            iconOnly
-            placement="up"
-            className="viewer-size-select"
-            triggerContent={<ChevronDown size={16} />}
-            value={custom && override ? "custom" : String(override ? target : defaultTarget)}
-            options={[
-               ...Array.from(new Set([10, 20, 50, 100, defaultTarget]))
-                  .sort((a, b) => a - b)
-                  .map((size) => ({ value: String(size), label: `${size} MB${size === defaultTarget ? " (default)" : ""}` })),
-               { value: "custom", label: "Custom" },
-            ]}
-            onChange={(value) => {
-               if (value === "custom") {
-                  setDraft(String(override ? target : defaultTarget));
-                  setEditing(true);
-               } else {
-                  setCustom(false);
-                  setEditing(false);
-                  onOverride(Number(value) !== defaultTarget);
-                  onTarget(Number(value));
-               }
-            }}
-         />
-         <Popover
-            open={editing}
-            anchor={anchor}
-            onClose={() => setEditing(false)}
-            label="Custom shareable size"
-            panelRef={popover}
-            className="viewer-size-popover"
-         >
-            <label className="popover-title" htmlFor="viewer-custom-size">
-               Custom size
-            </label>
-            <NumberInput
-               inputRef={input}
-               id="viewer-custom-size"
-               min={1}
-               max={2000}
-               step={1}
-               value={draft.trim() === "" ? NaN : Number(draft)}
-               unit="MB"
-               aria-label="Shareable size target in MB"
-               aria-describedby="viewer-size-range"
-               aria-invalid={!valid}
-               onValueChange={(next) => setDraft(Number.isNaN(next) ? "" : String(next))}
-            />
-            <p id="viewer-size-range" hidden={valid} className="popover-note" data-tone="error">
-               Enter a whole number, 1 to 2000 MB.
-            </p>
-         </Popover>
-      </div>
-   );
-}
-
-function TrimActions({
-   trimmed,
-   mode,
-   onMode,
-   job,
-   saving,
-   onSave,
-   onCancel,
-   onCancelJob,
-}: {
-   trimmed: boolean;
-   mode: "copy" | "replace";
-   onMode: (mode: "copy" | "replace") => void;
-   job: AppState["jobs"][number] | undefined;
-   /** Asked for, before the job is listed. */
-   saving: boolean;
-   onSave: () => void;
-   onCancel: () => void;
-   onCancelJob: (id: string) => void;
-}) {
-   const percent = job ? Math.round(job.progress * 100) : 0;
-   return (
-      <>
-         <div className="reveal-row">
-            <Button className="wide" onClick={onCancel} disabled={!!job}>
-               <X size={16} />
-               Cancel trim
-            </Button>
-         </div>
-         <div className="viewer-create-row">
-            <div className="viewer-create-main">
-               <Button
-                  className="primary wide"
-                  onClick={onSave}
-                  disabled={!trimmed}
-                  busy={!!job || saving}
-                  busyIndicator="content"
-                  {...(job ? { progress: job.progress } : {})}
-                  aria-label={job ? `${job.state === "queued" ? "Waiting to trim" : "Trimming"}, ${percent} percent` : undefined}
-               >
-                  {job || saving ? (
-                     <>
-                        <LoaderCircle size={17} className="spin" />
-                        <span role="status">{percent}%</span>
-                     </>
-                  ) : mode === "copy" ? (
-                     <>
-                        <CopyPlus size={17} />
-                        Save as copy
-                     </>
-                  ) : (
-                     <>
-                        <Save size={17} />
-                        Save
-                     </>
-                  )}
-               </Button>
-               {job && (
-                  <IconButton className="viewer-cancel-export" label="Cancel trim" onClick={() => onCancelJob(job.id)}>
-                     <X size={15} />
-                  </IconButton>
-               )}
-            </div>
-            <div className="viewer-size-picker">
-               <DropdownSelect
-                  label={mode === "copy" ? "Save options: Save as copy" : "Save options: Save"}
-                  disabled={!!job}
-                  iconOnly
-                  placement="up"
-                  className="viewer-size-select"
-                  triggerContent={<ChevronDown size={16} />}
-                  value={mode}
-                  options={[
-                     { value: "replace", label: "Save" },
-                     { value: "copy", label: "Save as copy" },
-                  ]}
-                  onChange={(value) => onMode(value === "replace" ? "replace" : "copy")}
-               />
-            </div>
-         </div>
-      </>
-   );
-}
-
-function ConfirmButton({ label, icon, disabled, action }: { label: string; icon: ReactNode; disabled: boolean; action: () => Promise<boolean> }) {
-   const [phase, setPhase] = useState<"rest" | "working" | "done" | "back">("rest");
-   const timer = useRef<number | undefined>(undefined);
-   const pending = useRef(false);
-   useEffect(() => () => window.clearTimeout(timer.current), []);
-   return (
-      <Button
-         className="wide confirm-button"
-         aria-label={label}
-         aria-busy={phase === "working" || undefined}
-         data-tooltip={label}
-         disabled={disabled}
-         onClick={() => {
-            if (pending.current) return;
-            pending.current = true;
-            window.clearTimeout(timer.current);
-            timer.current = window.setTimeout(() => setPhase("working"), 150);
-            void action().then((done) => {
-               pending.current = false;
-               window.clearTimeout(timer.current);
-               if (!done) {
-                  setPhase((current) => (current === "working" ? "back" : current));
-                  return;
-               }
-               setPhase("done");
-               timer.current = window.setTimeout(() => setPhase("back"), 1100);
-            });
-         }}
-      >
-         <span key={phase} className="confirm-icon" data-bounce={phase === "rest" || phase === "working" ? undefined : true} aria-hidden="true">
-            {phase === "done" ? <Check size={16} /> : phase === "working" ? <LoaderCircle size={16} className="spin" /> : icon}
-         </span>
-      </Button>
-   );
-}
-
-function ViewerTags({ tags }: { tags: Category[] }) {
-   const fresh = useNewTags(tags.map((category) => category.id));
-   if (!tags.length) return null;
-   return (
-      <div className="viewer-categories" aria-label="Tags">
-         {tags.map((category) => (
-            <TagArrival key={category.id} className="viewer-category" style={categoryStyle(category.color)} fresh={fresh.has(category.id)}>
-               <CategoryMark category={category} size={13} />
-               <span>{category.name}</span>
-            </TagArrival>
-         ))}
       </div>
    );
 }
