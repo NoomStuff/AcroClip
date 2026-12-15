@@ -1,0 +1,314 @@
+import { mkdirSync, realpathSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { basename, dirname } from "node:path";
+import type { ApplicationArtwork, CaptureSource, Clip, Preferences, SavingClip, SourceKind } from "../shared/types";
+import { bufferedCaptureSource } from "../shared/capture-policy";
+import { shareableTargetAllowed } from "../shared/shareable-target";
+import { saveOutcomeNotice, savingNotice, type SaveOutcome } from "../shared/save-outcome";
+import type { SaveTrigger } from "../shared/stats";
+import { normalizeApplicationLabel } from "./application-identity";
+import { bannerArtwork, type AppNotices } from "./app-notices";
+import type { CapturePresence } from "./capture-presence";
+import type { CaptureSession } from "./capture-session";
+import { withinRoot, type CollectionService, type MergeOutcome } from "./collection";
+import type { LogLevel } from "./diagnostics";
+import { errorMessage } from "./error-message";
+import type { FeedbackDetails } from "./feedback";
+import { footageWindow, mergeCandidate, type SavedFootage } from "./merge-policy";
+import type { Recorder } from "./recorder";
+import { recordingDestination, recordingSourceLabel, samePath } from "./safety";
+import { SaveChain, type ChainSettled } from "./save-chain";
+import { SaveFailure } from "./save-failure";
+import type { StatsLog } from "./stats";
+import type { UsageTracking } from "./usage-tracking";
+
+type Collections = Pick<
+   CollectionService,
+   | "root"
+   | "clips"
+   | "finishFileChanges"
+   | "applicationFolder"
+   | "registerRecording"
+   | "untouched"
+   | "cancelAutomaticShareables"
+   | "mergeRecordings"
+   | "createShareable"
+>;
+
+export interface SaveFlowOptions {
+   session: Pick<CaptureSession, "saveCheck" | "closing">;
+   recorder: Pick<Recorder, "status" | "save" | "pendingSavePaths">;
+   collections: Collections;
+   sources: () => CaptureSource[];
+   preferences: () => Preferences;
+   presence: Pick<CapturePresence, "gameInFront" | "savedApplication" | "countClip">;
+   usage: Pick<UsageTracking, "nextSessionClip" | "footageScreen">;
+   checkStorage: (root: string) => void;
+   stats: Pick<StatsLog, "record">;
+   notices: Pick<AppNotices, "notice" | "send">;
+   /** Whether the person looks at the window, which then reports merges itself. */
+   attended: () => boolean;
+   thumbnail: (url: string) => string;
+   trash: (path: string) => Promise<void>;
+   changed: () => void;
+   log: (message: string, level?: LogLevel) => void;
+}
+
+interface SaveRequest {
+   requestedAt: number;
+   session: string;
+   trigger: SaveTrigger;
+   seconds: number;
+   capture: { mode?: SourceKind; screen?: string; sessionClip?: number };
+}
+
+interface LandedCapture {
+   previousFootage: boolean;
+   secondsSinceCapture: number;
+   application?: ApplicationArtwork;
+}
+
+/** Takes a save from its request to the clip in the collection, including merging it into the clip before. */
+export class SaveFlow {
+   private savingClips: SavingClip[] = [];
+   private readonly requests = new Map<string, SaveRequest>();
+   private readonly chain: SaveChain<MergeOutcome & { sharesCancelled: boolean }>;
+   private readonly options: SaveFlowOptions;
+
+   constructor(options: SaveFlowOptions) {
+      this.options = options;
+      this.chain = new SaveChain(async (olderId, newerId) => {
+         const sharesCancelled = await options.collections.cancelAutomaticShareables(olderId);
+         const outcome = await options.collections.mergeRecordings(olderId, newerId, options.trash);
+         options.changed();
+         return { ...outcome, sharesCancelled };
+      });
+   }
+
+   get saving(): SavingClip[] {
+      return this.savingClips;
+   }
+
+   get merging(): boolean {
+      return this.chain.busy;
+   }
+
+   mergesSettled(): Promise<void> {
+      return this.chain.idle();
+   }
+
+   /** Drops saving placeholders whose saves the recorder no longer has. */
+   recorderChanged(): void {
+      const pending = this.options.recorder.pendingSavePaths;
+      const saving = this.savingClips.filter(({ path }) => !path || pending.some((pendingPath) => samePath(pendingPath, path)));
+      if (saving.length === this.savingClips.length) return;
+      this.savingClips = saving;
+      this.options.changed();
+   }
+
+   async save(trigger: SaveTrigger, requested?: number): Promise<void> {
+      const { preferences: current, recorder, collections, log } = this.options;
+      const preferences = current();
+      const seconds = Math.min(requested ?? preferences.clipSeconds, preferences.clipSeconds);
+      const requestedAt = Date.now();
+      const check = this.options.session.saveCheck();
+      if (check.kind === "refused") throw new Error(check.message);
+      if (check.kind === "off") {
+         log(`save: ignored from ${trigger} because capture is off`);
+         return;
+      }
+      if (!collections.root) throw new Error("The collection folder is still opening. Try saving again when it is available.");
+      const saving = randomUUID();
+      const footage = bufferedCaptureSource(recorder.status);
+      const sources = this.options.sources();
+      const picture = sources.find((source) => source.id === footage.id)?.thumbnail;
+      this.savingClips = [...this.savingClips, { id: saving, requestedAt, name: "", ...(picture && picture.length > 64 ? { thumbnail: picture } : {}) }];
+      try {
+         this.options.notices.send({ type: "clip-action" });
+         this.options.changed();
+         const inFront = this.options.presence.gameInFront(footage);
+         // Saves wait for file changes, since each second of waiting is lost from the clip's start.
+         await collections.finishFileChanges();
+         const application = await this.options.presence.savedApplication(
+            footage,
+            inFront,
+            footageWindow(requestedAt, 0, Math.min(seconds, recorder.status.availableSeconds))
+         );
+         const captureLabel = normalizeApplicationLabel(
+            footage.name || (preferences.sourceKind === "auto" ? "Game" : recordingSourceLabel(preferences, sources))
+         );
+         const applicationName = application?.name ?? captureLabel;
+         const destination = recordingDestination(
+            { ...preferences, collection: collections.root },
+            footage.kind === "screen" ? captureLabel : applicationName,
+            new Date(requestedAt),
+            recorder.pendingSavePaths,
+            collections.applicationFolder(application?.id, applicationName)
+         );
+         this.update(saving, { name: applicationName, ...(application?.icon ? { icon: application.icon } : {}) });
+         mkdirSync(dirname(destination), { recursive: true });
+         if (!withinRoot(collections.root, realpathSync(dirname(destination))))
+            throw new Error("The capture folder points outside this collection. Choose another folder.");
+         this.options.checkStorage(collections.root);
+         const status = recorder.status;
+         const session = status.startedAt ? `${status.startedAt}:${status.bufferedSourceId || status.sourceId || ""}` : "";
+         for (const path of this.requests.keys()) if (!recorder.pendingSavePaths.some((pending) => samePath(pending, path))) this.requests.delete(path);
+         const sessionClip = this.options.usage.nextSessionClip();
+         const screen = this.options.usage.footageScreen(footage);
+         const capture = { mode: preferences.sourceKind, ...(screen ? { screen } : {}), ...(sessionClip ? { sessionClip } : {}) };
+         this.requests.set(destination, { requestedAt, session, trigger, seconds, capture });
+         const waited = Date.now() - requestedAt;
+         log(
+            `save: requested by ${trigger}, ${seconds} s, ${status.availableSeconds.toFixed(1)} s available from ${footage.kind ?? "unknown"}${waited > 500 ? `, ${waited} ms after the shortcut` : ""}`
+         );
+         try {
+            await recorder.save(destination, requestedAt, application, seconds, { mode: capture.mode, ...(screen ? { screen } : {}), trigger });
+         } catch (error) {
+            this.requests.delete(destination);
+            throw error;
+         }
+         // Only now does the recorder list it, which is what keeps it from being pruned.
+         this.update(saving, { path: destination });
+         const previous = this.chain.previous;
+         const extending =
+            this.requests.size === 1
+               ? mergeCandidate(
+                    previous,
+                    { clipId: "", session, ...footageWindow(requestedAt, 0, Math.min(seconds, status.availableSeconds)) },
+                    { mode: preferences.overlapClips, clipSeconds: seconds, previousUntouched: !!previous && collections.untouched(previous.clipId) }
+                 )
+               : { merge: false as const };
+         this.options.notices.notice(
+            savingNotice(extending.merge ? extending.seconds : undefined, seconds === preferences.clipSeconds ? undefined : seconds),
+            false,
+            "saving",
+            "native",
+            { detail: applicationName },
+            { open: { saving }, ...bannerArtwork(sources.find((source) => source.id === footage.id)?.thumbnail, application?.icon) }
+         );
+      } catch (error) {
+         this.update(saving, null);
+         log(`save: refused: ${errorMessage(error)}`, "error");
+         throw new SaveFailure(errorMessage(error), { cause: error });
+      }
+   }
+
+   /** A save the recorder finished: register the clip, then keep it or extend the clip before with it. */
+   async landed(path: string, source: string, capture: LandedCapture): Promise<void> {
+      const { collections, preferences: current, log } = this.options;
+      const preferences = current();
+      let clip: Clip;
+      try {
+         clip = await collections.registerRecording(path, source, capture.application, preferences.folderLayout === "application");
+      } finally {
+         this.savingClips = this.savingClips.filter((item) => !item.path || !samePath(item.path, path));
+      }
+      this.options.changed();
+      const match = [...this.requests].find(([requested]) => samePath(requested, path));
+      if (match) this.requests.delete(match[0]);
+      const request = match?.[1];
+      const footage: SavedFootage = {
+         clipId: clip.id,
+         session: capture.previousFootage ? "" : (request?.session ?? ""),
+         ...footageWindow(request?.requestedAt ?? Date.now(), capture.secondsSinceCapture, clip.duration),
+      };
+      log(
+         `save: ready after ${request ? Date.now() - request.requestedAt : "?"} ms, ${clip.duration.toFixed(1)} s ending ${capture.secondsSinceCapture.toFixed(2)} s before the request, ${clip.width}x${clip.height}, ${clip.tracks.length} audio tracks, ${Math.round(clip.size / 1024)} KiB${capture.previousFootage ? ", from previous footage" : ""}`
+      );
+      const previous = this.chain.previous;
+      const landedAt = Date.now();
+      const record = (outcome: "saved" | "extended", into?: string) =>
+         this.options.stats.record(
+            {
+               type: "save",
+               clipId: clip.id,
+               ...(request ? { latencyMs: Math.max(0, landedAt - request.requestedAt) } : {}),
+               seconds: clip.duration,
+               outcome,
+               ...(into ? { into } : {}),
+               ...(capture.application?.id ? { application: capture.application.id } : {}),
+               ...(clip.source ? { source: clip.source } : {}),
+               ...(request ? { trigger: request.trigger, ...request.capture } : {}),
+               bufferSeconds: preferences.clipSeconds,
+            },
+            landedAt
+         );
+      const candidate = mergeCandidate(previous, footage, {
+         mode: preferences.overlapClips,
+         clipSeconds: request?.seconds ?? preferences.clipSeconds,
+         previousUntouched: !!previous && collections.untouched(previous.clipId),
+      });
+      const banner: FeedbackDetails = {
+         detail: basename(path),
+         open: { clip: clip.id, path },
+         ...bannerArtwork(this.options.thumbnail(clip.thumbnail), capture.application?.icon),
+      };
+      if (!candidate.merge || !previous) {
+         if (!candidate.merge && previous && preferences.overlapClips === "merge") log(`save: kept as its own clip, ${candidate.reason}`);
+         this.chain.saved(footage);
+         record("saved");
+         if (!capture.previousFootage) this.options.presence.countClip();
+         this.report({ kind: "saved", previousFootage: capture.previousFootage, secondsSinceCapture: capture.secondsSinceCapture }, banner);
+         this.autoShare(clip.id);
+         return;
+      }
+      this.report({ kind: "extended", seconds: candidate.seconds, added: candidate.added }, banner);
+      const olderName = basename(collections.clips.find((item) => item.id === previous.clipId)?.path ?? previous.clipId);
+      log(`merge: extending "${olderName}" with "${basename(path)}"${this.chain.busy ? " after the merges before it" : ""}`);
+      this.chain.extend(footage, (result) => {
+         const merged = !(result.outcome instanceof Error) && result.outcome.merged;
+         record(merged ? "extended" : "saved", merged ? previous.clipId : undefined);
+         this.reportMerge(result, olderName, basename(path));
+         if (!merged) this.options.presence.countClip();
+         for (const id of result.share) this.autoShare(id);
+      });
+   }
+
+   private update(id: string, patch: Partial<SavingClip> | null): void {
+      this.savingClips = patch
+         ? this.savingClips.map((item) => (item.id === id ? { ...item, ...patch } : item))
+         : this.savingClips.filter((item) => item.id !== id);
+      this.options.changed();
+   }
+
+   private report(outcome: SaveOutcome, details: FeedbackDetails = {}): void {
+      const correction = outcome.kind === "kept-both" || outcome.kind === "extended-previous-kept";
+      if (!correction) this.options.notices.send({ type: "notice-clear", key: "save" });
+      const { message, detail } = saveOutcomeNotice(outcome);
+      const keptBoth = outcome.kind === "kept-both";
+      this.options.notices.notice(
+         message,
+         false,
+         correction ? "save-note" : "saved",
+         keptBoth ? "background" : "native",
+         { ...(detail ? { detail } : {}), ...(keptBoth ? { tone: "warning" as const } : {}) },
+         details
+      );
+   }
+
+   private reportMerge(result: ChainSettled<MergeOutcome & { sharesCancelled: boolean }>, older: string, newer: string): void {
+      const took = `${(result.milliseconds / 1000).toFixed(1)} s`;
+      const { outcome } = result;
+      if (outcome instanceof Error || !outcome.merged) {
+         const reason = outcome instanceof Error ? `${outcome.message} (unexpected)` : outcome.reason;
+         this.options.log(`merge: kept "${older}" and "${newer}" apart after ${took}: ${reason}`, outcome instanceof Error ? "error" : "warn");
+         this.report({ kind: "kept-both" });
+         return;
+      }
+      this.options.log(
+         `merge: extended "${older}" into "${newer}" in ${took}, now ${outcome.duration.toFixed(1)} s and ${Math.round(outcome.size / 1024)} KiB${outcome.previousKept ? ", but the older clip couldn't go to the trash" : ""}`
+      );
+      if (outcome.previousKept) this.report({ kind: "extended-previous-kept" });
+      else if (this.options.attended()) this.options.notices.notice("Extended the previous clip. The shorter version is in the trash.", false, "info", "app");
+   }
+
+   private autoShare(clipId: string): void {
+      if (this.options.session.closing) return;
+      const preferences = this.options.preferences();
+      const clip = this.options.collections.clips.find((item) => item.id === clipId);
+      if (!clip || !preferences.autoShare || !shareableTargetAllowed(clip.size, preferences.shareSizeMB)) return;
+      void this.options.collections
+         .createShareable(clip.id, preferences.shareSizeMB, true)
+         .catch((error: unknown) => this.options.notices.notice(errorMessage(error), true));
+   }
+}
