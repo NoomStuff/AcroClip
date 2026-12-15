@@ -1,16 +1,16 @@
 import { isWaylandSession } from "./linux-session";
 import { app, desktopCapturer, nativeImage, screen } from "electron";
-import type { DesktopCapturerSource, Display } from "electron";
+import type { DesktopCapturerSource } from "electron";
 import { createHash, randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { CaptureSource, GameCandidate, RecordingCapabilities } from "../shared/types";
-import { screenModel, waylandSources } from "../shared/capture-policy";
+import { waylandSources, windowsScreenNames } from "../shared/capture-policy";
 import { DesktopEntries, type RasterizeIcon } from "./desktop-entries";
 import type { Recorder } from "./recorder";
 import { applicationId as stableApplicationId, applicationLabel, executableLabel, previousApplicationIds } from "./application-identity";
 type SourceRecorder = Pick<Recorder, "capabilities" | "applicationCandidates" | "capturableApplications"> &
-   Partial<Pick<Recorder, "identifyGames" | "waylandScreens" | "portalPicks">>;
+   Partial<Pick<Recorder, "identifyGames" | "screens" | "portalPicks">>;
 
 export class CaptureSources {
    private sources: CaptureSource[] = [];
@@ -92,6 +92,7 @@ export class CaptureSources {
          ? this.recorder.capturableApplications()
          : this.recorder.applicationCandidates().catch(() => []);
       const identified = discovered.then((items) => this.recorder.identifyGames?.(items).catch(() => items) ?? items);
+      const monitors = process.platform === "win32" && this.recorder.screens ? this.recorder.screens().catch(() => []) : Promise.resolve([]);
       const [nativeWindows, list] = await this.enumerate(identified);
       const previous = new Map(this.cached.map((source) => [source.id, source]));
       const windowsByHandle = new Map(nativeWindows.map((item) => [item.id.split(":")[1], item]));
@@ -167,7 +168,7 @@ export class CaptureSources {
                ...(s.display_id ? { displayId: s.display_id } : {}),
             };
          });
-      this.cached = this.nameScreens(sources, displays);
+      this.cached = windowsScreenNames(sources, await monitors);
       for (const id of this.thumbnailAt.keys())
          if (!this.cached.some((source) => source.id === id) || Date.now() - this.thumbnailAt.get(id)! >= 60_000) this.thumbnailAt.delete(id);
       if (this.cached.some((source) => source.appIcon && source.appIcon !== previous.get(source.id)?.appIcon)) this.onChange(this.cached);
@@ -175,23 +176,9 @@ export class CaptureSources {
       this.hydrateNames(nativeWindows);
       return this.cached;
    }
-   // Chromium numbers screens by enumeration order, which can change after a restart, so name them after the monitor where possible.
-   private nameScreens(sources: CaptureSource[], displays: Map<string, Display>): CaptureSource[] {
-      const screens = sources.filter((source) => source.kind === "screen");
-      if (screens.length < 2) return sources;
-      const model = (source: CaptureSource) => {
-         const display = source.displayId ? displays.get(source.displayId) : undefined;
-         return display?.internal ? "Built-in screen" : screenModel(display?.label ?? "");
-      };
-      const models = screens.map(model);
-      return sources.map((source) => {
-         const name = source.kind === "screen" ? model(source) : "";
-         return name && models.filter((other) => other === name).length === 1 ? { ...source, name } : source;
-      });
-   }
    private async loadWayland(capabilities: RecordingCapabilities): Promise<CaptureSource[]> {
       const [screens, listed] = await Promise.all([
-         capabilities.captureBackend === "wayland-direct" ? (this.recorder.waylandScreens?.() ?? []) : [],
+         capabilities.captureBackend === "wayland-direct" ? (this.recorder.screens?.() ?? []) : [],
          capabilities.applicationBackend ? this.recorder.applicationCandidates() : [],
       ]);
       const candidates = (await this.recorder.identifyGames?.(listed).catch(() => listed)) ?? listed;

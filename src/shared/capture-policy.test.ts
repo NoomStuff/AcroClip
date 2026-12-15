@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
    bufferedCaptureSource,
+   windowsScreenNames,
    captureSourceFor,
    portalScreenId,
    screenPlacement,
@@ -62,6 +63,26 @@ describe("the desktop's own screens and windows", () => {
       for (const id of ["eDP-1", "HDMI-A-1", "DVI-I-1", "HEADLESS-1", "Virtual-1", "WL-1"]) expect(choose(numbered, `screen:${id}`)).toBe("screen:5:0");
       expect(choose(numbered, "screen:gone")).toBeUndefined();
       expect(choose(named, "screen:HDMI-A-1")).toBeUndefined();
+   });
+});
+
+describe("Windows screen names", () => {
+   const left = { x: 0, y: 0, width: 1920, height: 1080 },
+      right = { x: 1920, y: 0, width: 2560, height: 1440 };
+   const sources = [
+      { id: "screen:1:0", kind: "screen" as const, name: "Screen 1", thumbnail: "", bounds: left },
+      { id: "screen:2:0", kind: "screen" as const, name: "Screen 2", thumbnail: "", bounds: right },
+      { id: "window:3:0", kind: "app" as const, name: "Game", thumbnail: "" },
+   ];
+   const monitor = (id: string, bounds: typeof left) => ({ id, name: "", ...bounds });
+   it("uses the Windows display number instead of Chromium's enumeration order", () => {
+      const named = windowsScreenNames(sources, [monitor("\\\\.\\DISPLAY2", left), monitor("\\\\.\\DISPLAY1", { ...right, x: 1921 })]);
+      expect(named.map((source) => source.name)).toEqual(["Screen 2", "Screen 1", "Game"]);
+   });
+   it("keeps Chromium's names when a screen has no unique display number", () => {
+      expect(windowsScreenNames(sources, [monitor("\\\\.\\DISPLAY1", left)])).toBe(sources);
+      expect(windowsScreenNames(sources, [monitor("\\\\.\\DISPLAY1", left), monitor("\\\\.\\DISPLAY1", right)])).toBe(sources);
+      expect(windowsScreenNames(sources.slice(0, 1), [monitor("\\\\.\\DISPLAY2", left)])).toEqual(sources.slice(0, 1));
    });
 });
 

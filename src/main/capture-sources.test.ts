@@ -10,8 +10,6 @@ const electron = vi.hoisted(() => {
       size: { width: 1920, height: 1080 },
       scaleFactor: 1,
       nativeOrigin: { x: 0, y: 0 },
-      label: "",
-      internal: false,
    };
    interface Frame {
       id: string;
@@ -153,32 +151,6 @@ describe.skipIf(process.platform !== "linux")("Linux scaled display coordinates"
       const screen = (await new CaptureSources(recorder(), () => "999").list())[0]!;
       expect(screen.bounds).toEqual({ x: 1920, y: 0, width: 1366, height: 768 });
       expect(screen.pixelSize).toEqual({ width: 1366, height: 768 });
-   });
-});
-
-describe.skipIf(process.platform === "darwin")("screen names", () => {
-   it("names screens after their monitor, since Chromium numbers them by enumeration order", async () => {
-      const second = { ...electron.display, id: 8, bounds: { x: 1920, y: 0, width: 1920, height: 1080 }, nativeOrigin: { x: 1920, y: 0 } };
-      const frames = (labels: [string, string]) => {
-         electron.queue([
-            { id: "screen:1:0", name: "Screen 1", display_id: "7", thumbnail: { toDataURL: () => "" } },
-            { id: "screen:2:0", name: "Screen 2", display_id: "8", thumbnail: { toDataURL: () => "" } },
-         ]);
-         electron.getAllDisplays.mockReturnValue([
-            { ...electron.display, label: labels[0] },
-            { ...second, label: labels[1] },
-         ]);
-      };
-      frames(["LG Electronics LG ULTRAGEAR", "DELL P2419H"]);
-      expect((await new CaptureSources(recorder(), () => "999").list()).filter((source) => source.kind === "screen").map((source) => source.name)).toEqual([
-         "LG ULTRAGEAR",
-         "DELL P2419H",
-      ]);
-      frames(["DELL P2419H", "DELL P2419H"]);
-      expect((await new CaptureSources(recorder(), () => "999").list()).filter((source) => source.kind === "screen").map((source) => source.name)).toEqual([
-         "Screen 1",
-         "Screen 2",
-      ]);
    });
 });
 

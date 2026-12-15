@@ -1,5 +1,5 @@
 import { glibcProblem, linuxRecorderEnvironment } from "./linux-runtime";
-import { captureSourceFor, portalScreenId, portalWindowId, type PortalPicks, type PickerState, type WaylandScreen } from "../shared/capture-policy";
+import { captureSourceFor, portalScreenId, portalWindowId, type PortalPicks, type PickerState, type NativeScreen } from "../shared/capture-policy";
 import { applicationId } from "./application-identity";
 import { promisify } from "node:util";
 import { execFile, spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
@@ -189,8 +189,8 @@ export class Recorder {
    private portalSize: { width: number; height: number } | null = null;
    private readonly lostTokens = new Set<string>();
    private portalRelease: NodeJS.Timeout | null = null;
-   private screensResolve: ((screens: WaylandScreen[]) => void) | null = null;
-   private screensPending: Promise<WaylandScreen[]> | null = null;
+   private screensResolve: ((screens: NativeScreen[]) => void) | null = null;
+   private screensPending: Promise<NativeScreen[]> | null = null;
    private nativePreview = false;
    private audioMonitor = false;
    private audioListen = false;
@@ -409,9 +409,9 @@ export class Recorder {
       this.previewTargetSent = target;
       this.send({ action: "preview", shown: wanted, ...(target ? { target: this.previewTarget } : {}) });
    }
-   async waylandScreens(): Promise<WaylandScreen[]> {
+   async screens(): Promise<NativeScreen[]> {
       await this.initialize();
-      this.screensPending ??= new Promise<WaylandScreen[]>((resolve, reject) => {
+      this.screensPending ??= new Promise<NativeScreen[]>((resolve, reject) => {
          const timeout = setTimeout(() => {
             this.screensResolve = null;
             reject(new Error("Finding screens took too long. Refresh the source list."));

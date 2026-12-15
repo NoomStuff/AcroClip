@@ -3705,13 +3705,28 @@ int main(int argc, char **argv) {
             std::fflush(stderr);
             std::_Exit(0);
           }
-#ifdef __linux__
+#if defined(__linux__) || defined(_WIN32)
           else if (action == "screens") {
             json screens = json::array();
+#ifdef __linux__
             if (direct)
               for (const auto &screen : direct->screens())
                 screens.push_back({{"id", screen.id}, {"name", screen.name}, {"x", screen.x}, {"y", screen.y},
                                    {"width", screen.width}, {"height", screen.height}});
+#else
+            EnumDisplayMonitors(
+                nullptr, nullptr,
+                [](HMONITOR monitor, HDC, LPRECT, LPARAM data) -> BOOL {
+                  MONITORINFOEXA info{};
+                  info.cbSize = sizeof(info);
+                  if (!GetMonitorInfoA(monitor, &info)) return TRUE;
+                  const auto &r = info.rcMonitor;
+                  reinterpret_cast<json *>(data)->push_back({{"id", std::string(info.szDevice)}, {"name", ""}, {"x", r.left}, {"y", r.top},
+                                                             {"width", r.right - r.left}, {"height", r.bottom - r.top}});
+                  return TRUE;
+                },
+                reinterpret_cast<LPARAM>(&screens));
+#endif
             emit({{"event", "screens"}, {"screens", screens}});
           }
 #endif

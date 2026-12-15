@@ -9,7 +9,7 @@ export function bufferedCaptureSource(recorder: RecorderState) {
 
 export const portalScreenId = "portal:screen";
 export const portalWindowId = "portal:window";
-export interface WaylandScreen {
+export interface NativeScreen {
    id: string;
    name: string;
    x: number;
@@ -23,27 +23,42 @@ export interface PortalPicks {
    app: PickerState;
    size?: { width: number; height: number };
 }
-export function screenModel(label: string): string {
-   const words = label.trim().split(/\s+/);
-   const company = words.findLastIndex((word) => /^(inc|corp|corporation|co|company|ltd|llc|gmbh|electronics|technologies|computer)[.,]*$/i.test(word));
-   const name = company > 0 && company < words.length - 1 ? words.slice(company + 1) : words;
-   const brand = words[0]!;
-   if (name !== words && name[0]!.toLowerCase() !== brand.toLowerCase()) name.unshift(brand);
-   const model = name.join(" ");
-   // Virtual and unidentified screens report placeholders such as "0x0000".
-   return /[a-z]/i.test(model) && !/^(0x|unknown)/i.test(name.at(-1)!) && !/^(0x|unknown)/i.test(model) ? model : "";
-}
-export function screenNames(screens: WaylandScreen[]): string[] {
-   const builtIn = (screen: WaylandScreen) => /^(eDP|LVDS|DSI)/i.test(screen.id);
-   const model = (screen: WaylandScreen) => screenModel(screen.name);
+export function screenNames(screens: NativeScreen[]): string[] {
+   const builtIn = (screen: NativeScreen) => /^(eDP|LVDS|DSI)/i.test(screen.id);
+   const model = (screen: NativeScreen) => {
+      const words = screen.name.trim().split(/\s+/);
+      const company = words.findLastIndex((word) => /^(inc|corp|corporation|co|company|ltd|llc|gmbh|electronics|technologies|computer)[.,]*$/i.test(word));
+      const name = company > 0 && company < words.length - 1 ? words.slice(company + 1) : words;
+      const brand = words[0]!;
+      if (name !== words && name[0]!.toLowerCase() !== brand.toLowerCase()) name.unshift(brand);
+      const label = name.join(" ");
+      // Virtual and unidentified screens report placeholders such as "0x0000".
+      return /[a-z]/i.test(label) && !/^(0x|unknown)/i.test(name.at(-1)!) && !/^(0x|unknown)/i.test(label) ? label : "";
+   };
    if (screens.length === 1) return [builtIn(screens[0]!) ? "Built-in screen" : model(screens[0]!) || "Desktop"];
    const plain = screens.map((screen, index) => (builtIn(screen) ? "Built-in screen" : model(screen) || `Screen ${index + 1}`));
    return plain.map((name, index) => (plain.filter((other) => other === name).length > 1 ? `${name} (${screens[index]!.id})` : name));
 }
+// Chromium numbers screens by enumeration order, which can change after a restart, while \\.\DISPLAYn usually matches the number in Windows display settings.
+export function windowsScreenNames(sources: CaptureSource[], monitors: NativeScreen[]): CaptureSource[] {
+   const screens = sources.filter((source) => source.kind === "screen");
+   if (screens.length < 2) return sources;
+   const near = (a: number, b: number) => Math.abs(a - b) <= 2;
+   const numbers = new Map(
+      screens.map((source) => {
+         const b = source.bounds;
+         const monitor = b && monitors.find((m) => near(m.x, b.x) && near(m.y, b.y) && near(m.width, b.width) && near(m.height, b.height));
+         return [source.id, monitor && /DISPLAY(\d+)$/i.exec(monitor.id)?.[1]];
+      })
+   );
+   const found = [...numbers.values()];
+   if (found.some((number) => !number) || new Set(found).size !== found.length) return sources;
+   return sources.map((source) => (source.kind === "screen" ? { ...source, name: `Screen ${numbers.get(source.id)}` } : source));
+}
 export function waylandSources(
    capabilities: RecordingCapabilities,
    candidates: GameCandidate[] = [],
-   screens: WaylandScreen[] = [],
+   screens: NativeScreen[] = [],
    picked: PortalPicks = { screen: "choose", app: "choose" }
 ): CaptureSource[] | null {
    if (!capabilities.captureBackend) return null;

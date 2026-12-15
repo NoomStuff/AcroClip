@@ -99,7 +99,7 @@ describe.skipIf(process.platform !== "linux")("direct Wayland capture", () => {
    it("lists the desktop's screens and previews one before capture starts", async () => {
       const { child, capabilities, commands } = await fixture(direct);
       expect(capabilities).toMatchObject({ captureBackend: "wayland-direct", applicationBackend: "wayland", portalPicker: false });
-      expect(await child.waylandScreens()).toEqual([{ id: "DP-1", name: "LG", x: 0, y: 0, width: 2560, height: 1440 }]);
+      expect(await child.screens()).toEqual([{ id: "DP-1", name: "LG", x: 0, y: 0, width: 2560, height: 1440 }]);
       const target = { sourceKind: "screen" as const, sourceId: "screen:DP-1" };
       child.setPreview(true, target);
       child.setPreview(true, target);
