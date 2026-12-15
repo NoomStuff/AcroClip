@@ -2,14 +2,14 @@ import { memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import { readStored, writeStored } from "./stored-state";
 import type { JustWatched, LibraryTarget } from "./Library";
 import type { StartRequest } from "./Viewer";
-import { ChartNoAxesColumn, Clapperboard, LibraryBig, Play, Minus, Settings as Gear, Square, Video, X } from "lucide-react";
+import { Clapperboard, Minus, Square, X } from "lucide-react";
 import { PageBoundary } from "./PageBoundary";
 import { AppLogo } from "./AppLogo";
 import type { AppEvent, AppState, BannerOpen, Clip, Job, NoticeOptions, RecorderState, SavingClip } from "../../shared/types";
 import { useSettled } from "./useSettled";
 import { landedClip } from "./saving-clips";
 import { applyStatePatch } from "../../shared/state-patch";
-import { SelectionIndicator } from "./SelectionIndicator";
+import { AppRail, pageTitle } from "./AppRail";
 import { api, describeError } from "./desktop";
 import { Dialog } from "./Dialog";
 import { RecordingStatus } from "./RecordingStatus";
@@ -393,15 +393,13 @@ export function App() {
    const openLibrary = useCallback(() => setPage("library"), [setPage]);
    const openCapture = useCallback(() => setPage("recording"), [setPage]);
    const showShortcuts = useCallback(() => setShortcutSheet(true), []);
-   const pages = [
-      { id: "recording", title: "Capture", icon: Video },
-      { id: "library", title: "Library", icon: LibraryBig },
-      { id: "viewer", title: "Player", icon: Play },
-   ] as const;
-   const utilityPages = [
-      ...(hasStats ? [{ id: "stats", title: "Stats", icon: ChartNoAxesColumn } as const] : []),
-      { id: "settings", title: "Settings", icon: Gear } as const,
-   ];
+   const choosePage = useCallback(
+      (next: Page) => {
+         if (next === "viewer" && selected === null && clip) setSelected(clip.id);
+         setPage(next);
+      },
+      [selected, clip, setPage]
+   );
    return (
       <div className="app-shell">
          <header className={`titlebar${state?.platform === "linux" ? " native-titlebar" : ""}`}>
@@ -409,7 +407,7 @@ export function App() {
                <Clapperboard size={17} aria-hidden="true" />
                <span>AcroClip</span>
             </div>
-            <span className="window-page">{[...pages, ...utilityPages].find((item) => item.id === page)?.title}</span>
+            <span className="window-page">{pageTitle(page)}</span>
             <div className="titlebar-drag" />
             {state?.update.version && state.update.mode && !["idle", "checking"].includes(state.update.state) && <UpdateChip state={state.update} run={run} />}
             {state?.platform === "win32" && (
@@ -426,46 +424,7 @@ export function App() {
                </div>
             )}
          </header>
-         <nav className="moving-selection rail" aria-label="Main navigation" inert={!state || !state.preferences.setupComplete}>
-            <SelectionIndicator value={page} />
-            <div className="rail-main">
-               {pages.map((item) => (
-                  <button
-                     key={item.id}
-                     data-tooltip={item.title}
-                     data-tooltip-side="right"
-                     aria-label={item.title}
-                     aria-current={page === item.id ? "page" : undefined}
-                     className={`rail-button ${page === item.id ? "selected" : ""}`}
-                     onClick={() => {
-                        if (item.id === "viewer" && selected === null && clip) setSelected(clip.id);
-                        setPage(item.id);
-                     }}
-                  >
-                     <span className="rail-marker" aria-hidden="true" />
-                     <item.icon size={23} strokeWidth={1.65} />
-                     <span>{item.title}</span>
-                  </button>
-               ))}
-            </div>
-            <div className="rail-main">
-               {utilityPages.map((item) => (
-                  <button
-                     key={item.id}
-                     data-tooltip={item.title}
-                     data-tooltip-side="right"
-                     aria-label={item.title}
-                     aria-current={page === item.id ? "page" : undefined}
-                     className={`rail-button ${page === item.id ? "selected" : ""}`}
-                     onClick={() => setPage(item.id)}
-                  >
-                     <span className="rail-marker" aria-hidden="true" />
-                     <item.icon size={23} strokeWidth={1.65} />
-                     <span>{item.title}</span>
-                  </button>
-               ))}
-            </div>
-         </nav>
+         <AppRail page={page} hasStats={hasStats} inert={!state || !state.preferences.setupComplete} select={choosePage} />
          <main className="workspace" data-direction={direction} inert={!!state && !state.preferences.setupComplete}>
             {state && libraryState && recordingState && viewerState && settingsState && statsState ? (
                <>
