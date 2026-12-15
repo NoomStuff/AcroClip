@@ -16,6 +16,8 @@ namespace acroclip {
 
 struct Packet {
   encoder_packet p{};
+  // Video frames cut from the timeline before this packet, so footage on both sides of a lost source plays back to back.
+  int64_t gapFrames = 0;
   explicit Packet(const encoder_packet &value);
   Packet(Packet &&value) noexcept;
   Packet(const Packet &value);
@@ -45,7 +47,7 @@ struct ClipJob {
 struct ClipResult {
   ClipRequest request;
   bool saved = false;
-  double secondsSinceCapture = 0, overlapSeconds = 0;
+  double secondsSinceCapture = 0, overlapSeconds = 0, gapSeconds = 0;
   std::string error;
 };
 

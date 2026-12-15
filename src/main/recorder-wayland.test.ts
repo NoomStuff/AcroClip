@@ -1,3 +1,4 @@
+import { fakeRecorderEmit } from "./recorder-fake";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { copyFile, link, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -33,7 +34,7 @@ async function fixture(ready: Record<string, unknown>, answer: "share" | "declin
       join(root, "index.js"),
       `
 const fs = require('node:fs');
-const emit = x => process.stdout.write(JSON.stringify(x)+'\\n');
+${fakeRecorderEmit}
 let active = false, source = '', asked = null, closed = null;
 process.on('SIGUSR2',()=>{ closed = source; });
 emit(${JSON.stringify({ event: "ready", encoders: [], preview: true, ...ready })});

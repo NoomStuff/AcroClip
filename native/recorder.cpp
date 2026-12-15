@@ -503,6 +503,9 @@ private:
   std::vector<std::vector<uint8_t>> streamHeaders;
   std::unique_ptr<acroclip::ClipWriter> clipWriter;
   bool captureInterrupted = false;
+  // Footage survives a source that went away and came back; a switch or a frozen process starts the history again.
+  bool retainAcrossGap = false;
+  int64_t gapFrames = 0;
   bool deliveryInterrupted = false;
   uint64_t lastVideoClock = 0;
   int64_t recoveryBoundary = 0;
@@ -750,7 +753,8 @@ public:
                   {"secondsSinceCapture", result.secondsSinceCapture},
                   {"source", result.request.source},
                   {"sourceId", result.request.sourceId},
-                  {"overlapSeconds", result.overlapSeconds}});
+                  {"overlapSeconds", result.overlapSeconds},
+                  {"gapSeconds", result.gapSeconds}});
           else
             emit({{"event", "error"},
                   {"requestId", result.request.id},
@@ -907,6 +911,7 @@ public:
       encoderFailed = false;
       encoderBehind = false;
       captureInterrupted = false;
+      retainAcrossGap = false;
       deliveryInterrupted = false;
       lastVideoClock = 0;
       recoveryBoundary = 0;
@@ -1009,6 +1014,7 @@ private:
       historyLimitedAt = 0;
       streamHeaders.clear();
       captureInterrupted = false;
+      retainAcrossGap = false;
       deliveryInterrupted = false;
       lastVideoClock = 0;
       recoveryBoundary = 0;
@@ -2207,6 +2213,8 @@ public:
       std::lock_guard<std::mutex> lock(mutex);
       if (!active)
         return;
+      if (!captureInterrupted)
+        retainAcrossGap = true;
       captureInterrupted = true;
       for (auto &r : requests)
         snapshot(r);
@@ -2235,13 +2243,19 @@ public:
       if (p->type != OBS_ENCODER_VIDEO || !p->keyframe ||
           p->sys_dts_usec < recoveryBoundary)
         return;
-      ring.clear();
-      bytes = 0;
+      const int64_t cut = retainAcrossGap ? framesSinceLastVideo(*p) : -1;
+      if (cut >= 0)
+        gapFrames += cut;
+      else {
+        ring.clear();
+        bytes = 0;
+        bufferedSourceName.clear();
+        bufferedSourceId.clear();
+      }
       captureInterrupted = false;
+      retainAcrossGap = false;
       deliveryInterrupted = false;
       recoveryBoundary = 0;
-      bufferedSourceName.clear();
-      bufferedSourceId.clear();
     }
     if (p->type == OBS_ENCODER_VIDEO && bufferedSourceName.empty()) {
       bufferedSourceName = sourceName;
@@ -2249,6 +2263,7 @@ public:
       bufferedScreen = screenCapture && !portalWindow;
     }
     ring.emplace_back(*p);
+    ring.back().gapFrames = gapFrames;
     bytes += p->size;
     int64_t cutoff = p->sys_dts_usec - int64_t(seconds) * 1000000;
     size_t boundary = 0;
@@ -2300,6 +2315,16 @@ private:
            uint64_t(value.tv_nsec);
 #endif
   }
+  // Caller holds mutex. Video ticks are frames and the encoder keeps running while the source is away, so the cut is exact.
+  int64_t framesSinceLastVideo(const encoder_packet &resumed) const {
+    for (auto i = ring.rbegin(); i != ring.rend(); ++i)
+      if (i->p.type == OBS_ENCODER_VIDEO) {
+        if (i->p.timebase_den != resumed.timebase_den || i->p.timebase_num != resumed.timebase_num || resumed.dts <= i->p.dts)
+          return -1;
+        return resumed.dts - i->p.dts - 1;
+      }
+    return -1;
+  }
   static bool deliveryGap(uint64_t last, uint64_t now, uint64_t threshold) {
     return last && now >= last && now - last > threshold;
   }
@@ -2312,6 +2337,7 @@ private:
     if (!deliveryGap(lastVideoClock, deliveryClock(), threshold))
       return;
     captureInterrupted = true;
+    retainAcrossGap = false;
     deliveryInterrupted = true;
     recoveryBoundary = int64_t(os_gettime_ns() / 1000);
     for (auto &request : requests)
@@ -2325,6 +2351,7 @@ private:
     for (auto &request : requests) snapshot(request);
     requests.clear();
     captureInterrupted = true;
+    retainAcrossGap = false;
     recoveryBoundary = int64_t(os_gettime_ns() / 1000);
   }
   void readStreamHeaders() {
@@ -3200,20 +3227,20 @@ public:
     }
     std::lock_guard<std::mutex> lock(mutex);
     checkDeliveryGap();
-    int64_t firstVideo = 0, lastVideo = 0;
-    bool hasVideo = false;
-    for (const auto &packet : ring) {
-      if (packet.p.type != OBS_ENCODER_VIDEO)
-        continue;
-      if (!hasVideo) {
-        if (!packet.p.keyframe)
-          continue;
-        firstVideo = packet.p.sys_dts_usec;
-        hasVideo = true;
-      }
-      lastVideo = packet.p.sys_dts_usec;
-    }
-    double available = hasVideo ? (lastVideo - firstVideo) / 1000000. : 0;
+    // The history starts at its first keyframe and ends at its newest frame, so both ends are found without walking it all.
+    const auto first = std::find_if(ring.begin(), ring.end(), [](const Packet &packet) {
+      return packet.p.type == OBS_ENCODER_VIDEO && packet.p.keyframe;
+    });
+    const auto last = std::find_if(ring.rbegin(), ring.rend(), [](const Packet &packet) {
+      return packet.p.type == OBS_ENCODER_VIDEO;
+    });
+    const bool hasVideo = first != ring.end() && last != ring.rend();
+    const int64_t firstVideo = hasVideo ? first->p.sys_dts_usec : 0;
+    const int64_t lastVideo = hasVideo ? last->p.sys_dts_usec : 0;
+    const double cutSeconds = hasVideo && first->p.timebase_den
+                                  ? double(last->gapFrames - first->gapFrames) * (first->p.timebase_num ? first->p.timebase_num : 1) / first->p.timebase_den
+                                  : 0.;
+    double available = hasVideo ? std::max(0., (lastVideo - firstVideo) / 1000000. - cutSeconds) : 0;
     std::string historyWarning;
     if (active && historyLimitedAt &&
         os_gettime_ns() - historyLimitedAt < 5000000000ULL &&
@@ -3705,7 +3732,6 @@ int main(int argc, char **argv) {
             std::fflush(stderr);
             std::_Exit(0);
           }
-#if defined(__linux__) || defined(_WIN32)
           else if (action == "screens") {
             json screens = json::array();
 #ifdef __linux__
@@ -3713,7 +3739,7 @@ int main(int argc, char **argv) {
               for (const auto &screen : direct->screens())
                 screens.push_back({{"id", screen.id}, {"name", screen.name}, {"x", screen.x}, {"y", screen.y},
                                    {"width", screen.width}, {"height", screen.height}});
-#else
+#elif defined(_WIN32)
             EnumDisplayMonitors(
                 nullptr, nullptr,
                 [](HMONITOR monitor, HDC, LPRECT, LPARAM data) -> BOOL {
@@ -3729,7 +3755,6 @@ int main(int argc, char **argv) {
 #endif
             emit({{"event", "screens"}, {"screens", screens}});
           }
-#endif
           else if (action == "candidates") {
 #if defined(_WIN32) || defined(__linux__)
             emit({{"event", "candidates"}, {"windows", captureCandidates()}});
@@ -3803,7 +3828,8 @@ int main(int argc, char **argv) {
 #endif
           else if (action == "status") {
             emit(r.status());
-          }
+          } else
+            throw std::runtime_error("The recorder doesn't know the action \"" + action + "\"");
           emit({{"event", "response"}, {"id", c.value("id", "")}});
         } catch (const std::exception &e) {
           emit({{"event", "error"},
