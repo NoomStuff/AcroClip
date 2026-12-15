@@ -137,10 +137,6 @@
    color: var(--muted);
    margin: 6px 0;
 }
-.setup-validation {
-   font-size: 11px;
-   color: var(--red);
-}
 .onboarding-actions {
    display: flex;
    align-items: center;

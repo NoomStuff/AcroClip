@@ -34,6 +34,7 @@
 }
 .select-trigger[aria-expanded="true"] .select-chevron {
    color: var(--accent);
+   transform: rotate(180deg);
 }
 .select-trigger.icon-button > span {
    display: grid;
@@ -48,9 +49,6 @@
 .select-chevron {
    color: var(--muted);
    transition: transform 140ms var(--ease);
-}
-.select-trigger[aria-expanded="true"] .select-chevron {
-   transform: rotate(180deg);
 }
 .select-menu {
    position: fixed;
