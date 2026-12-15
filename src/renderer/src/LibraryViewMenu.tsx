@@ -2,7 +2,8 @@ import { ArrowDownWideNarrow, ArrowUpNarrowWide } from "lucide-react";
 import type { LibrarySort } from "./library-index";
 import type { LibraryGrouping } from "./library-groups";
 import { groupingOptions, sortFields, viewSummary } from "./library-view";
-import { Menu, MenuRadioGroup, MenuRadioItem } from "./ui";
+import { MenuRadioGroup, MenuRadioItem } from "./MenuSubmenu";
+import { Menu } from "./Menu";
 
 export function LibraryViewMenu({
    sort,

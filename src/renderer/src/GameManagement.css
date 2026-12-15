@@ -29,6 +29,8 @@
    gap: 12px;
    min-height: 58px;
    padding: 10px 0;
+   content-visibility: auto;
+   contain-intrinsic-size: auto 58px;
 }
 .game-list .game-entry > :is(svg, .application-icon) {
    flex-shrink: 0;
@@ -113,11 +115,6 @@
 .game-error {
    color: var(--red) !important;
    font-size: 12px;
-}
-
-.game-list .game-entry {
-   content-visibility: auto;
-   contain-intrinsic-size: auto 58px;
 }
 .game-category {
    margin: 0 0 8px;

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AlertCircle, Check, TriangleAlert, X } from "lucide-react";
 import { dismiss, expire, useNotifications, type NotificationEntry, type NotificationTone } from "./notifications";
 import { flyFromChip, flyToChip, glide, leave } from "./notification-motion";
@@ -14,7 +14,7 @@ export function NotificationIcon({ tone, size }: { tone: NotificationTone; size:
    return <Check size={size} />;
 }
 
-export function NotificationToast() {
+export const NotificationToast = memo(function NotificationToast() {
    const { entries, open } = useNotifications();
    const stack = useRef<HTMLDivElement>(null);
    const places = useRef(new Map<string, { x: number; y: number }>());
@@ -31,7 +31,7 @@ export function NotificationToast() {
          ))}
       </div>
    );
-}
+});
 
 function Toast({ entry, pinned }: { entry: NotificationEntry; pinned: boolean }) {
    const element = useRef<HTMLDivElement>(null);

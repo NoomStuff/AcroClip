@@ -1,0 +1,156 @@
+import { useCallback, useMemo, useState } from "react";
+import type { DragEvent, ReactNode } from "react";
+import { FolderInput, FolderPlus, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
+import type { Clip } from "../../shared/types";
+import { clipDragType, readCollectionDrag } from "./clip-drag";
+import type { Ask } from "./Dialog";
+import { api, reportFeedback } from "./desktop";
+import type { Run } from "./desktop";
+import { MoveDialog } from "./MoveDialog";
+import { Menu, MenuItem } from "./Menu";
+import type { ContextMenuRequest } from "./Menu";
+
+type MenuOrigin = "tree" | "tile" | "heading";
+type MoveRequest = { kind: "clip"; id: string } | { kind: "folder"; path: string };
+
+export interface FolderActions {
+   menu: (path: string, origin: MenuOrigin) => ReactNode;
+   requestMenu: (path: string, origin: Exclude<MenuOrigin, "heading">, element: HTMLElement, left: number, top: number) => void;
+   dropProps: (destination: string) => {
+      onDragOver: (event: DragEvent<HTMLElement>) => void;
+      onDragLeave: (event: DragEvent<HTMLElement>) => void;
+      onDrop: (event: DragEvent<HTMLElement>) => void;
+   };
+   create: (parent: string) => Promise<void>;
+}
+
+/** Folder menus, drops and moves, shared by the sidebar tree, folder tiles and the folder heading. */
+export function useFolderActions({
+   ask,
+   run,
+   clips,
+   folders,
+   collectionRoot,
+   folderPath,
+   setFilter,
+}: {
+   ask: Ask;
+   run: Run;
+   clips: readonly Clip[];
+   folders: string[];
+   collectionRoot: string;
+   folderPath: string | null;
+   setFilter: (filter: string) => void;
+}): { actions: FolderActions; moveClip: (id: string) => void; dialog: ReactNode } {
+   const [moveRequest, setMoveRequest] = useState<MoveRequest | null>(null);
+   const [context, setContext] = useState<(ContextMenuRequest & { path: string; origin: MenuOrigin }) | null>(null);
+   const followFolder = useCallback(
+      (previous: string, next: string) => {
+         if (folderPath === previous || folderPath?.startsWith(`${previous}/`)) setFilter(`folder:${next}${folderPath.slice(previous.length)}`);
+      },
+      [folderPath, setFilter]
+   );
+   const create = useCallback(
+      async (parent: string) => {
+         const name = await ask({ title: "New folder", initial: "", confirm: "Create" });
+         if (typeof name !== "string" || !name) return;
+         await run(async () => {
+            setFilter(`folder:${await api.createFolder(parent, name)}`);
+         });
+      },
+      [ask, run, setFilter]
+   );
+   const actions = useMemo((): FolderActions => {
+      const rename = async (path: string) => {
+         const name = await ask({ title: "Rename folder", initial: path.split("/").at(-1)!, confirm: "Rename" });
+         if (typeof name !== "string" || !name) return;
+         await run(async () => followFolder(path, await api.renameFolder(path, name)));
+      };
+      const remove = (path: string) =>
+         run(async () => {
+            if (await api.deleteFolder(path)) {
+               if (folderPath === path || folderPath?.startsWith(`${path}/`)) setFilter(`folder:${path.split("/").slice(0, -1).join("/")}`);
+            }
+         });
+      return {
+         create,
+         requestMenu: (path, origin, element, left, top) => setContext({ path, origin, left, top, restoreFocus: element }),
+         menu: (path, origin) => (
+            <Menu
+               label={origin === "heading" ? "Folder actions" : `Actions for folder ${path}`}
+               trigger={<MoreHorizontal size={16} />}
+               contextRequest={context?.path === path && context.origin === origin ? context : undefined}
+               onContextClose={() => setContext((current) => (current?.path === path && current.origin === origin ? null : current))}
+            >
+               <MenuItem onClick={() => void create(path)}>
+                  <FolderPlus size={15} />
+                  New folder
+               </MenuItem>
+               {path && (
+                  <>
+                     <MenuItem onClick={() => void rename(path)}>
+                        <Pencil size={15} />
+                        Rename folder
+                     </MenuItem>
+                     <MenuItem onClick={() => setMoveRequest({ kind: "folder", path })}>
+                        <FolderInput size={15} />
+                        Move to folder
+                     </MenuItem>
+                     <MenuItem danger onClick={() => void remove(path)}>
+                        <Trash2 size={15} />
+                        Delete folder
+                     </MenuItem>
+                  </>
+               )}
+            </Menu>
+         ),
+         dropProps: (destination) => ({
+            onDragOver: (event) => {
+               if (!event.dataTransfer.types.includes(clipDragType)) return;
+               event.preventDefault();
+               event.stopPropagation();
+               event.dataTransfer.dropEffect = "move";
+               event.currentTarget.classList.add("clip-drop-active");
+            },
+            onDragLeave: (event) => {
+               if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget))
+                  event.currentTarget.classList.remove("clip-drop-active");
+            },
+            onDrop: (event) => {
+               event.currentTarget.classList.remove("clip-drop-active");
+               if (!event.dataTransfer.types.includes(clipDragType)) return;
+               event.preventDefault();
+               event.stopPropagation();
+               const id = readCollectionDrag(event.dataTransfer.getData(clipDragType), collectionRoot);
+               if (!id || !clips.some((clip) => clip.id === id && !clip.originalMissing)) return;
+               void run(async () => {
+                  const moved = await api.moveClip(id, destination);
+                  reportFeedback({ kind: "notice", message: moved ? "Clip moved" : "Clip is already in this folder", error: false });
+               });
+            },
+         }),
+      };
+   }, [ask, run, clips, collectionRoot, folderPath, setFilter, followFolder, create, context]);
+   const moveClip = useCallback((id: string) => setMoveRequest({ kind: "clip", id }), []);
+   const dialog = moveRequest && (
+      <MoveDialog
+         title={moveRequest.kind === "folder" ? `Move ${moveRequest.path.split("/").at(-1)}` : "Move clip"}
+         folders={folders}
+         initial={moveRequest.kind === "folder" ? moveRequest.path.split("/").slice(0, -1).join("/") : (folderPath ?? "")}
+         excluded={moveRequest.kind === "folder" ? moveRequest.path : undefined}
+         close={() => setMoveRequest(null)}
+         submit={async (destination) => {
+            if (moveRequest.kind === "folder") {
+               const next = await api.moveFolder(moveRequest.path, destination);
+               if (next === null) return;
+               followFolder(moveRequest.path, next);
+               reportFeedback({ kind: "notice", message: "Folder moved", error: false });
+            } else {
+               const moved = await api.moveClip(moveRequest.id, destination);
+               reportFeedback({ kind: "notice", message: moved ? "Clip moved" : "Clip is already in this folder", error: false });
+            }
+         }}
+      />
+   );
+   return { actions, moveClip, dialog };
+}

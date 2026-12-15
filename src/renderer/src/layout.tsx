@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { readStored, writeStored } from "./stored-state";
 import type { RefObject } from "react";
 
 type Axis = "x" | "y";
@@ -12,13 +13,8 @@ interface PaneOptions {
    fromEnd?: boolean;
 }
 function readSize(key: string, initial: number): number {
-   try {
-      const raw = localStorage.getItem(`acroclip.layout.${key}`);
-      const value = raw === null ? initial : Number(raw);
-      return Number.isFinite(value) ? value : initial;
-   } catch {
-      return initial;
-   }
+   const value = readStored(`acroclip.layout.${key}`, (raw) => (raw === null ? initial : Number(raw)));
+   return Number.isFinite(value) ? value : initial;
 }
 export function usePaneSize(container: RefObject<HTMLElement | null>, options: PaneOptions) {
    const { key, initial, min, max = Infinity, reserve, axis, fromEnd = false } = options;
@@ -41,13 +37,7 @@ export function usePaneSize(container: RefObject<HTMLElement | null>, options: P
    const update = (value: number, persist = false) => {
       const next = clamp(value);
       setDesired(next);
-      if (persist) {
-         try {
-            localStorage.setItem(`acroclip.layout.${key}`, String(next));
-         } catch {
-            /* The layout still works without storage. */
-         }
-      }
+      if (persist) writeStored(`acroclip.layout.${key}`, String(next));
    };
    return { size, min, max: limit, initial, axis, fromEnd, update };
 }
@@ -113,4 +103,20 @@ export function PaneDivider({ label, pane, className = "" }: { label: string; pa
          }}
       />
    );
+}
+
+/** Publishes an element's height on its parent as a CSS variable, for the siblings laid out around it. */
+export function useHeightVariable(element: RefObject<HTMLElement | null>, name: string): void {
+   useLayoutEffect(() => {
+      const node = element.current;
+      if (!node) return;
+      const measure = () => {
+         const height = node.getBoundingClientRect().height;
+         if (height) node.parentElement?.style.setProperty(name, `${height}px`);
+      };
+      measure();
+      const observer = new ResizeObserver(measure);
+      observer.observe(node);
+      return () => observer.disconnect();
+   }, [element, name]);
 }
