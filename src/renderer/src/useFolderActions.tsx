@@ -7,8 +7,8 @@ import type { Ask } from "./Dialog";
 import { api, reportFeedback } from "./desktop";
 import type { Run } from "./desktop";
 import { MoveDialog } from "./MoveDialog";
-import { Menu, MenuItem } from "./ui";
-import type { ContextMenuRequest } from "./ui";
+import { Menu, MenuItem } from "./Menu";
+import type { ContextMenuRequest } from "./Menu";
 
 type MenuOrigin = "tree" | "tile" | "heading";
 type MoveRequest = { kind: "clip"; id: string } | { kind: "folder"; path: string };

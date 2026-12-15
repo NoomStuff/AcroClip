@@ -51,7 +51,7 @@ import { CategoryEditor } from "./CategoryEditor";
 import { useGridMotion } from "./useGridMotion";
 import { PaneDivider, useHeightVariable, usePaneSize } from "./layout";
 import { useApplicationColors } from "./useApplicationColors";
-import type { ContextMenuRequest } from "./ui";
+import type { ContextMenuRequest } from "./Menu";
 import { LibrarySidebar } from "./LibrarySidebar";
 import { useFolderActions } from "./useFolderActions";
 import { parseStrings, readStored, useStoredState, writeStored } from "./stored-state";

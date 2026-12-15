@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { CircleOff, WandSparkles, GripVertical, MoreHorizontal, TriangleAlert, Volume, Volume1, Volume2, VolumeX } from "lucide-react";
-import { IconButton, Menu } from "./ui";
+import { IconButton } from "./ui";
+import { Menu } from "./Menu";
 import { MixerFader } from "./MixerFader";
 import { ListenButton, useIsListening } from "./AudioListening";
 import { AudioMeter } from "./AudioMeter";

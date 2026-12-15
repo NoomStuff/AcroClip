@@ -16,8 +16,9 @@ import { LibrarySection } from "./LibrarySection";
 import { MotionList } from "./MotionList";
 import { SelectionIndicator } from "./SelectionIndicator";
 import { SidebarTab } from "./SidebarTab";
-import { ContextHeader, IconButton, Menu, MenuItem } from "./ui";
-import type { ContextMenuRequest } from "./ui";
+import { ContextHeader, IconButton } from "./ui";
+import { Menu, MenuItem } from "./Menu";
+import type { ContextMenuRequest } from "./Menu";
 import type { FolderActions } from "./useFolderActions";
 
 export interface LibrarySource {

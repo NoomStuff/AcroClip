@@ -11,7 +11,7 @@ import { api, describeError, reportFeedback } from "./desktop";
 import { panelMinimum } from "./dock-layout";
 import { DockGrip, DockOverlay, useDock } from "./DockLayout";
 import { CapturePreview, CaptureSourcePanel, rememberSourceCounts } from "./CapturePanels";
-import { Menu, MenuItem } from "./ui";
+import { Menu, MenuItem } from "./Menu";
 import { useApplicationColors } from "./useApplicationColors";
 import { useDirectionalContent } from "./useDirectionalContent";
 import { useSourcePreview } from "./useSourcePreview";

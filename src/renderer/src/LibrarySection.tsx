@@ -1,8 +1,8 @@
 import { useId, useRef, useState } from "react";
 import type { ReactNode, TransitionEvent } from "react";
 import { ChevronRight } from "lucide-react";
-import { Menu } from "./ui";
-import type { ContextMenuRequest } from "./ui";
+import { Menu } from "./Menu";
+import type { ContextMenuRequest } from "./Menu";
 
 export function LibrarySection({
    label,
