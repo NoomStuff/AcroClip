@@ -12,7 +12,6 @@ import {
    Download,
    Eraser,
    FileArchive,
-   FileText,
    FolderOpen,
    FolderTree,
    History,
@@ -33,16 +32,15 @@ import { captureRunning, confirmCaptureRestart } from "./capture-restart";
 import { ClipLengths } from "./ClipLengths";
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { filenameFields, filenamePatterns, filenameTemplateError, filenameTemplateWarning, previewFilename } from "../../shared/filename";
-import { preferenceResetCopy, resetPartCopy, resetParts } from "../../shared/maintenance";
+import { filenamePatterns, filenameTemplateError, previewFilename } from "../../shared/filename";
 import type { ShortcutAction } from "../../shared/shortcuts";
 import { bindingFor, extraClipClashes, formatBinding, shortcutClashes, shortcutConflict, shortcutRegistry } from "../../shared/shortcuts";
 import type { AppState, DiscordPresenceLevel, OverlapClips, Preferences, RecorderState } from "../../shared/types";
 import type { Run } from "./desktop";
 import { api, reportFeedback } from "./desktop";
-import type { Ask, DialogRequest } from "./Dialog";
+import type { Ask } from "./Dialog";
 import { FolderPicker } from "./FolderPicker";
-import { formatTime, timeAgo } from "./format";
+import { formatTime } from "./format";
 import { GameManagement } from "./GameManagement";
 import { PaneDivider, usePaneSize } from "./layout";
 import { MotionList } from "./MotionList";
@@ -55,18 +53,10 @@ import { QualityPresets, RecordingPresets } from "./RecordingPresets";
 import { clipLengthWarning, useInstalledMemory } from "./replay-estimate";
 import { SelectionIndicator } from "./SelectionIndicator";
 import type { SettingGroup, SettingId, SettingSection } from "./settings-catalog";
-import {
-   searchableText,
-   searchSettings,
-   searchWords,
-   sectionLabel,
-   settingCopy,
-   settingAvailable,
-   settingGroups,
-   settingSections,
-   startWithOSDetail,
-} from "./settings-catalog";
-import { Field, Toggle } from "./SettingsControls";
+import { searchSettings, sectionLabel, settingCopy, settingAvailable, settingGroups, settingSections, startWithOSDetail } from "./settings-catalog";
+import { Field, FilenameEditor, LastChecked, Toggle } from "./SettingsControls";
+import { useSearchHighlight } from "./settings-search-highlight";
+import { useSettingsMaintenance } from "./useSettingsMaintenance";
 import { ShortcutInput } from "./ShortcutInput";
 import { SidebarTab } from "./SidebarTab";
 import { Button, Empty, SearchInput, Select } from "./ui";
@@ -74,7 +64,6 @@ import { noMatchTitle } from "./empty-flavor";
 import { updateAction, updateDownloading, updateDownloadLabel } from "./update-action";
 import { useSettingsAutosave } from "./useSettingsAutosave";
 import { useDirectionalContent } from "./useDirectionalContent";
-import { WarningIcon } from "./WarningIcon";
 
 const shareSizes = [10, 20, 100];
 // 0 stands for Never, since the custom field only takes whole days.
@@ -84,85 +73,6 @@ const discordPresenceDetail: Record<DiscordPresenceLevel, string> = {
    minimal: "Adds AcroClip rich presence to the game you're capturing.",
    full: "Oh wow! you wanna do free advertising for me? Thanks :)",
 };
-function LastChecked({ timestamp }: { timestamp: number }) {
-   const [now, setNow] = useState(Date.now);
-   useEffect(() => {
-      const timer = window.setInterval(() => setNow(Date.now()), 30_000);
-      return () => window.clearInterval(timer);
-   }, []);
-   return <>Last checked {timeAgo(timestamp, now)}</>;
-}
-function FilenameEditor({
-   value,
-   preset,
-   onChange,
-   onPreset,
-}: {
-   value: string;
-   preset: Preferences["filenamePreset"];
-   onChange: (value: string) => void;
-   onPreset: (value: Preferences["filenamePreset"]) => void;
-}) {
-   const input = useRef<HTMLInputElement>(null);
-   const error = filenameTemplateError(value);
-   const warning = filenameTemplateWarning(value);
-   const message = error || warning;
-   useEffect(() => {
-      if (input.current && document.activeElement !== input.current && input.current.value !== value) input.current.value = value;
-   }, [value]);
-   const insert = (token: string) => {
-      const element = input.current;
-      if (!element) return;
-      element.focus();
-      const start = element.selectionStart ?? element.value.length;
-      const end = element.selectionEnd ?? start;
-      if (!document.execCommand("insertText", false, token)) {
-         element.setRangeText(token, start, end, "end");
-         onChange(element.value);
-      }
-   };
-   return (
-      <div className="filename-editor">
-         <div className="filename-heading">
-            <FileText className="settings-row-icon" size={21} aria-hidden="true" />
-            <label htmlFor="filename-pattern">File name</label>
-            <Select label="Filename preset" value={preset} onChange={(next) => onPreset(next as Preferences["filenamePreset"])}>
-               <option value="source-date">App + date</option>
-               <option value="date-source">Date + app</option>
-               <option value="replay">Replay + date</option>
-               <option value="compact">Compact</option>
-               <option value="custom">Custom</option>
-            </Select>
-         </div>
-         <div className="filename-pattern-input" data-invalid={!!error || undefined}>
-            <input
-               id="filename-pattern"
-               aria-invalid={!!error || undefined}
-               aria-describedby={message ? "filename-pattern-message" : undefined}
-               aria-label="Name pattern"
-               ref={input}
-               defaultValue={value}
-               onInput={(event) => onChange(event.currentTarget.value)}
-               onBlur={(event) => {
-                  const trimmed = event.currentTarget.value.trim();
-                  if (trimmed !== event.currentTarget.value) onChange(trimmed);
-               }}
-               maxLength={160}
-               spellCheck={false}
-            />
-            <WarningIcon message={message} error={!!error} id="filename-pattern-message" />
-         </div>
-         <div className="filename-tokens">
-            {filenameFields.map((item) => (
-               <button key={item.token} data-tooltip={item.token} onMouseDown={(event) => event.preventDefault()} onClick={() => insert(item.token)}>
-                  {item.name}
-                  <span>{item.token}</span>
-               </button>
-            ))}
-         </div>
-      </div>
-   );
-}
 export interface SettingsTarget {
    section: "clips" | "games" | "shortcuts";
    request: number;
@@ -294,98 +204,7 @@ export function Settings({
          if (path) change("collection", path);
       });
    };
-   const [exporting, setExporting] = useState<"report" | "export" | null>(null);
-   const exportLogs = (kind: "report" | "export") =>
-      void run(async () => {
-         setExporting(kind);
-         try {
-            if (kind === "report") {
-               await api.reportBug();
-               reportFeedback({ kind: "notice", message: "Logs saved to Downloads. Attach the zip to your report.", error: false, tone: "success" });
-            } else if (await api.exportLogs()) reportFeedback({ kind: "notice", message: "Logs exported", error: false, tone: "success" });
-         } finally {
-            setExporting(null);
-         }
-      });
-   const [maintaining, setMaintaining] = useState<"settings" | "cache" | "history" | "factory" | null>(null);
-   const maintain = (task: NonNullable<typeof maintaining>, request: Omit<DialogRequest, "resolve" | "danger">, act: (ticked: string[]) => Promise<void>) =>
-      void run(async () => {
-         const answer = await ask({ ...request, danger: true });
-         if (!answer) return;
-         setMaintaining(task);
-         try {
-            await act(Array.isArray(answer) ? answer : []);
-         } finally {
-            setMaintaining(null);
-         }
-      });
-   const resetSettings = () =>
-      maintain(
-         "settings",
-         {
-            title: "Reset settings?",
-            detail: "Your collection folder, clips, tags and stats stay. This can't be undone.",
-            confirm: "Reset",
-            choices: [
-               { id: "settings", ...preferenceResetCopy.settings, checked: true },
-               { id: "setup", ...preferenceResetCopy.setup, checked: false },
-            ],
-         },
-         async (ticked) => {
-            const parts = { settings: ticked.includes("settings"), setup: ticked.includes("setup") };
-            // A change still waiting to save would land on top of the defaults.
-            await flush();
-            await api.resetPreferences(parts);
-            const reset = parts.settings && parts.setup ? "Settings and capture setup" : parts.settings ? "Settings" : "Capture setup";
-            reportFeedback({ kind: "notice", message: `${reset} reset`, error: false, tone: "success" });
-         }
-      );
-   const clearCache = () =>
-      maintain(
-         "cache",
-         {
-            title: "Clear the cache?",
-            detail: "Thumbnails, hover previews and playback copies rebuild in the background. On a big library that takes a while.",
-            confirm: "Clear cache",
-         },
-         async () => {
-            await api.clearCache();
-            reportFeedback({ kind: "notice", message: "Cache cleared. Thumbnails are rebuilding.", error: false, tone: "success" });
-         }
-      );
-   const clearHistory = () =>
-      maintain(
-         "history",
-         {
-            title: "Clear usage history?",
-            detail: "This can't be undone.",
-            confirm: "Clear",
-            choices: [
-               { id: "logs", ...resetPartCopy.logs, checked: true },
-               { id: "stats", ...resetPartCopy.stats, checked: false },
-            ],
-         },
-         async (ticked) => {
-            const parts = { logs: ticked.includes("logs"), stats: ticked.includes("stats") };
-            await api.clearHistory(parts);
-            const cleared = parts.logs && parts.stats ? "Logs and usage stats" : parts.logs ? "Logs" : "Usage stats";
-            reportFeedback({ kind: "notice", message: `${cleared} cleared`, error: false, tone: "success" });
-         }
-      );
-   const factoryReset = () =>
-      maintain(
-         "factory",
-         {
-            title: "Factory reset",
-            detail: "AcroClip restarts afterwards. Your clips, tags and shareables aren't touched.",
-            confirm: "Factory reset",
-            choices: resetParts.map((id) => ({ id, ...resetPartCopy[id], checked: true })),
-         },
-         async (ticked) => {
-            await flush();
-            await api.factoryReset(resetParts.filter((part) => ticked.includes(part)));
-         }
-      );
+   const { exporting, exportLogs, maintaining, resetSettings, clearCache, clearHistory, factoryReset } = useSettingsMaintenance(run, ask, flush);
    const update = updateAction(state.update);
    const downloading = updateDownloading(state.update);
    const shortcutRow = (id: ShortcutAction) => {
@@ -735,41 +554,7 @@ export function Settings({
          </section>
       );
    };
-   // Highlights edit DOM text directly, without touching nodes React owns.
-   useLayoutEffect(() => {
-      const body = content.current?.querySelector(".settings-body");
-      const words = searchWords(query);
-      if (!words.length || !body) {
-         CSS.highlights.delete("settings-search");
-         return;
-      }
-      const ranges: Range[] = [];
-      for (const item of body.querySelectorAll<HTMLElement>('.settings-item:not([data-unmatched]):not([aria-hidden="true"] *)')) {
-         const id = item.dataset["setting"] as SettingId | undefined;
-         if (!id) continue;
-         const known = new Set(searchableText(id).map((text) => text.toLowerCase()));
-         const walker = document.createTreeWalker(item, NodeFilter.SHOW_TEXT);
-         for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-            const text = (node.textContent ?? "").toLowerCase();
-            if (!known.has(text.trim())) continue;
-            for (const word of words)
-               for (let index = text.indexOf(word); index >= 0; index = text.indexOf(word, index + word.length)) {
-                  if (index > 0 && /[\p{L}\p{N}]/u.test(text[index - 1]!)) continue;
-                  const range = new Range();
-                  range.setStart(node, index);
-                  range.setEnd(node, index + word.length);
-                  ranges.push(range);
-               }
-         }
-      }
-      CSS.highlights.set("settings-search", new Highlight(...ranges));
-   });
-   useEffect(
-      () => () => {
-         CSS.highlights.delete("settings-search");
-      },
-      []
-   );
+   useSearchHighlight(content, query);
    const title = searching ? "Search" : sectionLabel(section);
    return (
       <div className="settings-page" ref={layout}>
