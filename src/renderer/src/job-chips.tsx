@@ -68,16 +68,24 @@ interface Row {
 }
 
 /**
- * New chips rise in like the capture bar. A leaving chip lifts out where it was while the others slide into its place,
+ * New chips rise in on the left like the capture bar, so the newest job sits furthest from the edge. A leaving chip lifts out where it was while the others slide into its place,
  * like rows in a MotionList. `onLayout` runs after every change, so neighbours outside the list can follow.
  */
 export function JobChips({ chips, onLayout }: { chips: readonly JobChipItem[]; onLayout?: () => void }) {
    const root = useRef<HTMLDivElement>(null);
    const places = useRef(new Map<string, number>());
-   const [snapshot, setSnapshot] = useState({ chips, rows: chips.map((chip): Row => ({ chip, exiting: false })) });
+   const arrivals = useRef({ next: 0, order: new Map<string, number>() });
+   const newestFirst = (list: readonly JobChipItem[]) => {
+      const { order } = arrivals.current;
+      const present = new Set(list.map((chip) => chip.key));
+      for (const key of order.keys()) if (!present.has(key)) order.delete(key);
+      for (const chip of list) if (!order.has(chip.key)) order.set(chip.key, arrivals.current.next++);
+      return [...list].sort((a, b) => order.get(b.key)! - order.get(a.key)!);
+   };
+   const [snapshot, setSnapshot] = useState(() => ({ chips, rows: newestFirst(chips).map((chip): Row => ({ chip, exiting: false })) }));
    if (snapshot.chips !== chips) {
       const present = new Set(chips.map((chip) => chip.key));
-      const rows = chips.map((chip): Row => ({ chip, exiting: false }));
+      const rows = newestFirst(chips).map((chip): Row => ({ chip, exiting: false }));
       snapshot.rows.forEach((row, index) => {
          if (!present.has(row.chip.key)) rows.splice(Math.min(index, rows.length), 0, { ...row, exiting: true });
       });
