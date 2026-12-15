@@ -46,7 +46,7 @@ elseif(WIN32)
     configure_file("${CMAKE_SOURCE_DIR}/windows/product.rc.in" "${CMAKE_CURRENT_BINARY_DIR}/${target}.rc" @ONLY)
     target_sources(${target} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/${target}.rc")
   endfunction()
-  target_sources(acroclip-recorder PRIVATE windows/desktop-audio.cpp)
+  target_sources(acroclip-recorder PRIVATE windows/desktop-audio.cpp windows/candidates.cpp)
   acroclip_brand_windows_target(acroclip-recorder "AcroClip recorder")
   add_subdirectory(notifications)
   add_executable(acroclip-audio-health-test windows/audio-health-test.cpp)
@@ -69,7 +69,7 @@ else()
   pkg_check_modules(PULSE REQUIRED IMPORTED_TARGET libpulse)
   pkg_check_modules(WAYLAND REQUIRED IMPORTED_TARGET wayland-client)
   pkg_check_modules(GIO REQUIRED IMPORTED_TARGET gio-2.0)
-  target_sources(acroclip-recorder PRIVATE x11-compat.cpp linux-app-audio.cpp linux-device-audio.cpp linux-process.cpp linux-preview.cpp wayland/platform.cpp
+  target_sources(acroclip-recorder PRIVATE x11-compat.cpp linux-windows.cpp linux-app-audio.cpp linux-device-audio.cpp linux-process.cpp linux-preview.cpp wayland/platform.cpp
     wayland/direct.cpp wayland/image-copy.cpp wayland/compositor-windows.cpp wayland/plasma.cpp)
   # Vendored protocol XML keeps every build host generating the same code. KWin's drops deprecated-since, which wayland-scanner 1.22 warns about.
   find_program(WAYLAND_SCANNER wayland-scanner REQUIRED)
