@@ -290,11 +290,11 @@
    z-index: 119;
 }
 
-.notification-pill.awaiting {
+.notification-chip.awaiting {
    opacity: 0;
 }
 
-.notification-pill.receiving > * {
+.notification-chip.receiving > * {
    opacity: 0;
 }
 
@@ -320,15 +320,16 @@
    font-size: 12px;
 }
 
-.status-chips {
+.job-chips {
    display: flex;
    align-items: center;
    gap: 6px;
    min-width: 0;
 }
 
-.status-chip {
+.job-chip {
    display: inline-flex;
+   flex-shrink: 0;
    align-items: center;
    gap: 5px;
    height: 22px;
@@ -338,67 +339,51 @@
    white-space: nowrap;
    font-size: 11px;
    color: var(--muted);
-   flex-shrink: 0;
+   animation: status-rise 240ms var(--ease) both;
 }
 
-.status-chip-text {
+.job-chip-text {
    display: grid;
 }
 
-.status-chip-text > span {
+.job-chip-text > span {
    grid-area: 1 / 1;
-   transition: opacity 180ms ease;
 }
 
-.status-chip.progress .status-chip-text > span + span,
-.status-chip.done .status-chip-text > span:first-child {
-   opacity: 0;
+.job-chip:not(.done) .job-chip-text > span + span,
+.job-chip.done .job-chip-text > span:first-child {
+   visibility: hidden;
 }
 
-/* Lasts as long as doneMs in activity-chips.tsx. */
-.status-chip.done {
-   overflow: hidden;
+/* Together these last doneMs in job-chips.tsx. */
+.job-chip.done {
    color: var(--accent);
    background: var(--accent-soft);
-   transition:
-      color 180ms ease,
-      background-color 180ms ease;
-   animation: chip-leave 2200ms ease forwards;
+   animation:
+      job-chip-flash 420ms ease-out,
+      job-chip-out 200ms ease-in 1800ms forwards;
 }
 
-@keyframes chip-leave {
-   0%,
-   70% {
-      opacity: 1;
-      width: var(--chip-width);
-   }
-   82% {
-      opacity: 0;
-      width: var(--chip-width);
-      margin-left: 0;
-      padding-inline: 7px 9px;
-   }
-   100% {
-      opacity: 0;
-      width: 0;
-      margin-left: -6px;
-      padding-inline: 0;
+@keyframes job-chip-flash {
+   from {
+      color: #fff;
+      background: color-mix(in srgb, var(--accent) 55%, transparent);
    }
 }
 
-@keyframes chip-fade {
-   0%,
-   70% {
-      opacity: 1;
-   }
-   100% {
+@keyframes job-chip-out {
+   to {
       opacity: 0;
+      transform: translateY(4px);
    }
 }
 
 @media (prefers-reduced-motion: reduce) {
-   .status-chip.done {
-      animation-name: chip-fade;
+   .job-chip {
+      animation-name: status-fade;
+   }
+   .job-chip.done {
+      animation: job-chip-out 200ms ease-in 1800ms forwards;
    }
 }
 
@@ -410,7 +395,7 @@
    min-width: 0;
 }
 
-.notification-pill {
+.notification-chip {
    --tone: var(--muted);
    --tone-surface: var(--raised);
    --tone-border: var(--border-control);
@@ -427,66 +412,66 @@
    white-space: nowrap;
 }
 
-.notification-pill[data-tone="error"] {
+.notification-chip[data-tone="error"] {
    --tone: var(--red);
    --tone-surface: #2b1d23;
    --tone-border: #d65f7042;
 }
 
-.notification-pill[data-tone="success"] {
+.notification-chip[data-tone="success"] {
    --tone: var(--accent);
    --tone-surface: color-mix(in srgb, var(--accent) 9%, var(--raised));
    --tone-border: color-mix(in srgb, var(--accent) 26%, transparent);
 }
 
-.notification-pill[data-tone="warning"] {
+.notification-chip[data-tone="warning"] {
    --tone: #e3be78;
    --tone-surface: #29251b;
    --tone-border: #e3be783d;
 }
 
-.notification-pill button {
+.notification-chip button {
    display: flex;
    align-items: center;
    color: inherit;
    transition: background 140ms var(--ease);
 }
 
-.notification-pill button:hover,
-.notification-pill button[aria-expanded="true"] {
+.notification-chip button:hover,
+.notification-chip button[aria-expanded="true"] {
    background: color-mix(in srgb, var(--tone) 14%, transparent);
 }
 
-.notification-pill-main {
+.notification-chip-main {
    gap: 5px;
    min-width: 0;
    padding: 0 9px 0 7px;
 }
 
-.notification-pill-main > svg {
+.notification-chip-main > svg {
    flex-shrink: 0;
 }
 
-.notification-pill:not(.primary) .notification-pill-main {
+.notification-chip:not(.primary) .notification-chip-main {
    gap: 4px;
    padding: 0 7px;
 }
 
-.notification-pill-main {
+.notification-chip-main {
    position: relative;
 }
 
-.notification-pill-main > * {
+.notification-chip-main > * {
    transition:
       opacity 160ms var(--ease),
       transform 220ms var(--spring);
 }
 
-.notification-pill-main.holding > :not(.notification-pill-collapse) {
+.notification-chip-main.holding > :not(.notification-chip-collapse) {
    opacity: 0;
 }
 
-.notification-pill-collapse {
+.notification-chip-collapse {
    position: absolute;
    inset: 0;
    margin: auto;
@@ -494,24 +479,24 @@
    transform: translateY(-3px);
 }
 
-.notification-pill-main.holding > .notification-pill-collapse {
+.notification-chip-main.holding > .notification-chip-collapse {
    opacity: 1;
    transform: none;
 }
 
-.notification-pill-main > span {
+.notification-chip-main > span {
    overflow: hidden;
    text-overflow: ellipsis;
 }
 
-.notification-pill-count {
+.notification-chip-count {
    flex-shrink: 0;
    padding: 0 8px 0 7px;
    border-left: 1px solid var(--tone-border);
    font-variant-numeric: tabular-nums;
 }
 
-.notification-pill-count > span {
+.notification-chip-count > span {
    animation: count-bump 280ms var(--spring);
 }
 
@@ -618,7 +603,7 @@
 
 @media (prefers-reduced-motion: reduce) {
    .toast,
-   .notification-pill-count > span {
+   .notification-chip-count > span {
       animation: none;
    }
    .toast-timer {

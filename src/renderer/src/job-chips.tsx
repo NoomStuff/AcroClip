@@ -1,9 +1,9 @@
 import { Check, LoaderCircle } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { CSSProperties } from "react";
 import type { Job } from "../../shared/types";
+import { glide } from "./notification-motion";
 
-export interface Activity {
+export interface JobChipItem {
    key: string;
    label: string;
    /** Shown once done. The chip reserves room for whichever text is longer, so it never changes width. */
@@ -11,12 +11,12 @@ export interface Activity {
    state: "active" | "done";
 }
 
-/** Matches the chip-leave animation in App.css. */
-const doneMs = 2200;
+/** Matches the done animations on .job-chip.done in App.css. */
+const doneMs = 2000;
 const active = (job: Job) => job.state === "queued" || job.state === "running";
 
 /** Chips for running jobs, plus jobs seen running that just completed, held while their outcome shows. */
-export function useJobActivities(jobs: readonly Job[] | undefined): Activity[] {
+export function useJobChips(jobs: readonly Job[] | undefined): JobChipItem[] {
    const seen = useRef(new Set<string>());
    const finished = useRef(new Map<string, number>());
    const [now, setNow] = useState(() => Date.now());
@@ -32,32 +32,38 @@ export function useJobActivities(jobs: readonly Job[] | undefined): Activity[] {
       return () => clearTimeout(timer);
    }, [next, now]);
    for (const [id, until] of finished.current) if (until <= now) finished.current.delete(id);
-   return list.flatMap((job): Activity[] => {
+   return list.flatMap((job): JobChipItem[] => {
       const shown = { key: job.id, label: job.label, outcome: job.outcome };
       if (active(job)) return [{ ...shown, state: "active" }];
       return finished.current.has(job.id) ? [{ ...shown, state: "done" }] : [];
    });
 }
 
-export function ActivityChip({ activity }: { activity: Activity }) {
-   const chip = useRef<HTMLSpanElement>(null);
-   const [width, setWidth] = useState<number | undefined>(undefined);
-   const done = activity.state === "done";
-   // The leave animation collapses from the chip's own width, so the chips after it slide over.
+/** New chips rise in like the capture bar, done chips fade out, and the others glide to their new places. */
+export function JobChips({ chips }: { chips: readonly JobChipItem[] }) {
+   const list = useRef<HTMLDivElement>(null);
+   const places = useRef(new Map<string, { x: number; y: number }>());
    useLayoutEffect(() => {
-      if (done && chip.current) setWidth(chip.current.offsetWidth);
-   }, [done]);
+      if (list.current) glide(list.current, places.current, (child) => child.dataset["chip"]);
+   });
+   if (!chips.length) return null;
    return (
-      <span
-         ref={chip}
-         className={`status-chip ${done ? "done" : "progress"}`}
-         role="listitem"
-         style={width ? ({ "--chip-width": `${width}px` } as CSSProperties) : undefined}
-      >
+      <div className="job-chips" role="list" aria-label="Activity" ref={list}>
+         {chips.map((chip) => (
+            <JobChip key={chip.key} chip={chip} />
+         ))}
+      </div>
+   );
+}
+
+function JobChip({ chip }: { chip: JobChipItem }) {
+   const done = chip.state === "done";
+   return (
+      <span className={`job-chip${done ? " done" : ""}`} role="listitem" data-chip={chip.key}>
          {done ? <Check size={12} /> : <LoaderCircle size={12} className="spin" />}
-         <span className="status-chip-text">
-            <span aria-hidden={done}>{activity.label}</span>
-            {activity.outcome && <span aria-hidden={!done}>{activity.outcome}</span>}
+         <span className="job-chip-text">
+            <span aria-hidden={done}>{chip.label}</span>
+            {chip.outcome && <span aria-hidden={!done}>{chip.outcome}</span>}
          </span>
       </span>
    );

@@ -1,23 +1,23 @@
 import { flushSync } from "react-dom";
 import type { NotificationTone } from "./notifications";
 
-// The store changes at once, so the real toast and pills always match its state. Motion runs on a ghost: a fixed, aria-hidden box that resizes between the two shapes with a copy of each inside. Resizing, not scaling, keeps text at its real size.
+// The store changes at once, so the real toast and chips always match its state. Motion runs on a ghost: a fixed, aria-hidden box that resizes between the two shapes with a copy of each inside. Resizing, not scaling, keeps text at its real size.
 // Each notification has at most one flight. A new one reverses from where the ghost is, so ghosts never stack.
 
 const SPRING = "cubic-bezier(0.34, 1.36, 0.64, 1)";
-// No overshoot: a box that shrinks past its pill and bounces back looks like a glitch.
+// No overshoot: a box that shrinks past its chip and bounces back looks like a glitch.
 const SETTLE = "cubic-bezier(0.2, 0.8, 0.2, 1)";
 const FLIGHT_MS = 340;
 const LEAVE_MS = 160;
 
 const chipSelector = (id: number) => `[data-notification-chip~="${id}"]`;
 const toastSelector = (id: number) => `[data-toast-id="${id}"]`;
-const pillSelector = (tone: NotificationTone) => `.notification-area > .notification-pill[data-tone="${tone}"]`;
+const toneChipSelector = (tone: NotificationTone) => `.notification-area > .notification-chip[data-tone="${tone}"]`;
 
 const still = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-// Flights aim at where each pill will land, not where it is mid-glide.
-export const pillTargets = new Map<NotificationTone, DOMRect>();
+// Flights aim at where each chip will land, not where it is mid-glide.
+export const chipTargets = new Map<NotificationTone, DOMRect>();
 
 interface Look {
    rect: DOMRect;
@@ -75,11 +75,11 @@ function ghost(...layers: HTMLElement[]): HTMLDivElement {
    return element;
 }
 
-const pillLook = (pill: HTMLElement, rect = pill.getBoundingClientRect()) => look(pill, rect, `${rect.height / 2}px`);
+const chipLook = (chip: HTMLElement, rect = chip.getBoundingClientRect()) => look(chip, rect, `${rect.height / 2}px`);
 
 interface Flight {
    ghost: HTMLDivElement;
-   pill: HTMLElement;
+   chip: HTMLElement;
    toast: HTMLElement;
    release: () => void;
 }
@@ -87,7 +87,7 @@ const flights = new Map<number, Flight>();
 
 interface Midway {
    look: Look;
-   pill: number;
+   chip: number;
    toast: number;
 }
 
@@ -97,10 +97,10 @@ function interrupt(id: number): Midway | null {
    flights.delete(id);
    const midway = {
       look: look(flight.ghost),
-      pill: Number(getComputedStyle(flight.pill).opacity),
+      chip: Number(getComputedStyle(flight.chip).opacity),
       toast: Number(getComputedStyle(flight.toast).opacity),
    };
-   for (const animation of [...flight.ghost.getAnimations(), ...flight.pill.getAnimations(), ...flight.toast.getAnimations()]) animation.cancel();
+   for (const animation of [...flight.ghost.getAnimations(), ...flight.chip.getAnimations(), ...flight.toast.getAnimations()]) animation.cancel();
    flight.ghost.remove();
    flight.release();
    return midway;
@@ -108,17 +108,17 @@ function interrupt(id: number): Midway | null {
 
 function fly(
    id: number,
-   route: { from: Look; to: Look; towards: "pill" | "toast" },
-   copies: { pill: HTMLElement; toast: HTMLElement },
+   route: { from: Look; to: Look; towards: "chip" | "toast" },
+   copies: { chip: HTMLElement; toast: HTMLElement },
    midway: Midway | null,
    release: () => void
 ): void {
-   const element = ghost(copies.pill, copies.toast);
-   const pillward = route.towards === "pill";
-   const [leaving, arriving] = pillward ? [copies.toast, copies.pill] : [copies.pill, copies.toast];
+   const element = ghost(copies.chip, copies.toast);
+   const chipward = route.towards === "chip";
+   const [leaving, arriving] = chipward ? [copies.toast, copies.chip] : [copies.chip, copies.toast];
    const fade = { duration: FLIGHT_MS, easing: "linear", fill: "both" as const };
    if (midway) {
-      const [out, into] = pillward ? [midway.toast, midway.pill] : [midway.pill, midway.toast];
+      const [out, into] = chipward ? [midway.toast, midway.chip] : [midway.chip, midway.toast];
       leaving.animate([{ opacity: out }, { opacity: 0, offset: 0.4 }, { opacity: 0 }], fade);
       arriving.animate([{ opacity: into }, { opacity: 1, offset: 0.5 }, { opacity: 1 }], fade);
    } else {
@@ -133,36 +133,36 @@ function fly(
       element.remove();
       release();
    };
-   element.animate([box(route.from), box(route.to)], { duration: FLIGHT_MS, easing: pillward ? SETTLE : SPRING, fill: "both" }).finished.then(done, done);
+   element.animate([box(route.from), box(route.to)], { duration: FLIGHT_MS, easing: chipward ? SETTLE : SPRING, fill: "both" }).finished.then(done, done);
 }
 
-// commit runs synchronously so the target pill is in place before the flight aims at it.
+// commit runs synchronously so the target chip is in place before the flight aims at it.
 export function flyToChip(toast: HTMLElement | null, id: number, tone: NotificationTone, commit: () => void): void {
    const midway = interrupt(id);
    if (!toast || still()) return commit();
    const from = midway?.look ?? look(toast);
    const leaving = layer(toast, toast.getBoundingClientRect());
-   const existed = !!document.querySelector(pillSelector(tone));
+   const existed = !!document.querySelector(toneChipSelector(tone));
    flushSync(commit);
-   const pill = document.querySelector<HTMLElement>(chipSelector(id));
-   if (!pill) return;
-   const to = pillLook(pill, pillTargets.get(tone) ?? pill.getBoundingClientRect());
-   const arriving = layer(pill, to.rect);
+   const chip = document.querySelector<HTMLElement>(chipSelector(id));
+   if (!chip) return;
+   const to = chipLook(chip, chipTargets.get(tone) ?? chip.getBoundingClientRect());
+   const arriving = layer(chip, to.rect);
    const waiting = existed ? "receiving" : "awaiting";
-   pill.classList.add(waiting);
-   if (!existed) for (const animation of pill.getAnimations()) animation.cancel();
-   fly(id, { from, to, towards: "pill" }, { pill: arriving, toast: leaving }, midway, () => pill.classList.remove(waiting));
+   chip.classList.add(waiting);
+   if (!existed) for (const animation of chip.getAnimations()) animation.cancel();
+   fly(id, { from, to, towards: "chip" }, { chip: arriving, toast: leaving }, midway, () => chip.classList.remove(waiting));
 }
 
 export function flyFromChip(toast: HTMLElement, id: number): void {
    const midway = interrupt(id);
-   const pill = document.querySelector<HTMLElement>(chipSelector(id));
-   if (!pill || still()) return;
-   const from = midway?.look ?? pillLook(pill);
+   const chip = document.querySelector<HTMLElement>(chipSelector(id));
+   if (!chip || still()) return;
+   const from = midway?.look ?? chipLook(chip);
    const to = look(toast);
    // Opacity, not visibility, so its buttons work while the copy is still growing.
    toast.style.opacity = "0";
-   fly(id, { from, to, towards: "toast" }, { pill: layer(pill, pill.getBoundingClientRect()), toast: layer(toast, to.rect) }, midway, () => {
+   fly(id, { from, to, towards: "toast" }, { chip: layer(chip, chip.getBoundingClientRect()), toast: layer(toast, to.rect) }, midway, () => {
       toast.style.opacity = "";
    });
 }
@@ -194,10 +194,10 @@ export function leave(toast: HTMLElement | null, commit: () => void): void {
 }
 
 export function sweepOut(commit: () => void): void {
-   const pills = Array.from(document.querySelectorAll<HTMLElement>(".notification-area > .notification-pill")).reverse();
-   if (!pills.length || still()) return commit();
-   const animations = pills.map((pill, index) =>
-      pill.animate(
+   const chips = Array.from(document.querySelectorAll<HTMLElement>(".notification-area > .notification-chip")).reverse();
+   if (!chips.length || still()) return commit();
+   const animations = chips.map((chip, index) =>
+      chip.animate(
          [
             { transform: "none", opacity: 1 },
             { transform: "scale(0.6)", opacity: 0 },
