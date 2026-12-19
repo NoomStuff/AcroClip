@@ -2118,6 +2118,17 @@ private:
           start = i;
           break;
         }
+    // A keyframe before the window can sit on the far side of a cut gap, with footage from any time before the source went away.
+    for (size_t i = start + 1, last = start; start < ring.size() && i < ring.size(); i++) {
+      if (ring[i].p.type != OBS_ENCODER_VIDEO)
+        continue;
+      if (ring[i].gapFrames != ring[start].gapFrames) {
+        if (ring[last].p.sys_dts_usec >= begin)
+          break;
+        start = i;
+      }
+      last = i;
+    }
     Job j;
     j.request = r;
     j.request.source = bufferedSourceName;

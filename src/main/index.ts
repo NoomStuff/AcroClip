@@ -581,7 +581,7 @@ function registerIpc(): void {
       thumbnails: launch.privateDesktop,
       log,
    });
-   registerLibraryIpc(router, { collections, stats, preferences, assertFolderChangesAllowed });
+   registerLibraryIpc(router, { collections, stats, preferences, assertFolderChangesAllowed, window: mainWindow });
    playback = registerFilesIpc(router, { collections, stats, notice: (message) => notice(message, true, "info", "action") });
    registerMaintenanceIpc(router, {
       collections,
