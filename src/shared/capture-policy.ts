@@ -48,12 +48,15 @@ export function windowsScreenNames(sources: CaptureSource[], monitors: NativeScr
       screens.map((source) => {
          const b = source.bounds;
          const monitor = b && monitors.find((m) => near(m.x, b.x) && near(m.y, b.y) && near(m.width, b.width) && near(m.height, b.height));
-         return [source.id, monitor && /DISPLAY(\d+)$/i.exec(monitor.id)?.[1]];
+         const number = monitor && /DISPLAY(\d+)$/i.exec(monitor.id)?.[1];
+         return [source.id, number ? Number(number) : 0];
       })
    );
    const found = [...numbers.values()];
-   if (found.some((number) => !number) || new Set(found).size !== found.length) return sources;
-   return sources.map((source) => (source.kind === "screen" ? { ...source, name: `Screen ${numbers.get(source.id)}` } : source));
+   if (found.includes(0) || new Set(found).size !== found.length) return sources;
+   // Settings numbers displays 1 to N in \\.\DISPLAYn order, but those device numbers can skip, so rank them.
+   const ranked = found.toSorted((a, b) => a - b);
+   return sources.map((source) => (source.kind === "screen" ? { ...source, name: `Screen ${ranked.indexOf(numbers.get(source.id)!) + 1}` } : source));
 }
 export function waylandSources(
    capabilities: RecordingCapabilities,

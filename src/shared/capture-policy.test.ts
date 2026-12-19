@@ -79,6 +79,14 @@ describe("Windows screen names", () => {
       const named = windowsScreenNames(sources, [monitor("\\\\.\\DISPLAY2", left), monitor("\\\\.\\DISPLAY1", { ...right, x: 1921 })]);
       expect(named.map((source) => source.name)).toEqual(["Screen 2", "Screen 1", "Game"]);
    });
+   it("numbers screens 1 to N when display numbers have gaps", () => {
+      const third = { id: "screen:3:0", kind: "screen" as const, name: "Screen 3", thumbnail: "", bounds: { x: -1080, y: 0, width: 1080, height: 1920 } };
+      const named = windowsScreenNames(
+         [...sources, third],
+         [monitor("\\\\.\\DISPLAY1", left), monitor("\\\\.\\DISPLAY5", right), monitor("\\\\.\\DISPLAY2", third.bounds)]
+      );
+      expect(named.map((source) => source.name)).toEqual(["Screen 1", "Screen 3", "Game", "Screen 2"]);
+   });
    it("keeps Chromium's names when a screen has no unique display number", () => {
       expect(windowsScreenNames(sources, [monitor("\\\\.\\DISPLAY1", left)])).toBe(sources);
       expect(windowsScreenNames(sources, [monitor("\\\\.\\DISPLAY1", left), monitor("\\\\.\\DISPLAY1", right)])).toBe(sources);
