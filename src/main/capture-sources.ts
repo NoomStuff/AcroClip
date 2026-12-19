@@ -107,16 +107,13 @@ export class CaptureSources {
                  ...listed,
                  ...nativeWindows
                     .filter((item) => item.id.startsWith("window:") && !listedHandles.has(item.id.split(":")[1]))
-                    .map(
-                       (item) =>
-                          ({
-                             id: item.id,
-                             name: item.name,
-                             display_id: "",
-                             thumbnail: nativeImage.createEmpty(),
-                             appIcon: null,
-                          }) as unknown as DesktopCapturerSource
-                    ),
+                    .map((item) => ({
+                       id: item.id,
+                       name: item.name,
+                       display_id: "",
+                       thumbnail: nativeImage.createEmpty(),
+                       appIcon: nativeImage.createEmpty(),
+                    })),
               ]
             : listed;
       this.previewPids = new Map(nativeWindows.map((source) => [source.id.split(":")[1]!, source.pid]));

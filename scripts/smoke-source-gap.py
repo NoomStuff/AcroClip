@@ -116,7 +116,13 @@ try:
         if not status()["waiting"]:
             break
         time.sleep(.1)
-    time.sleep(2)
+    time.sleep(.5)
+    command(dict(action="save", path=str(folder / "after-gap.mkv"), requestId="after-gap", seconds=3, requestedAt=int(time.time() * 1000)))
+    short = wait(lambda event: event.get("requestId") == "after-gap" and event["event"] in ("saved", "error"))
+    assert short["event"] == "saved", short
+    shortDuration = float(json.loads(subprocess.check_output(["ffprobe", "-v", "error", "-show_format", "-of", "json", str(folder / "after-gap.mkv")]))["format"]["duration"])
+    assert short["gapSeconds"] == 0 and shortDuration < 3, ("A short clip after the gap opened on footage from before it", short, shortDuration)
+    time.sleep(1.5)
     state = status()
     assert not state["waiting"], state
     buffered = state["availableSeconds"]
@@ -137,7 +143,7 @@ try:
     helper.stdin.write('{"action":"exit"}\n')
     helper.stdin.flush()
     assert helper.wait(timeout=10) == 0
-    result = dict(bufferedBefore=before, bufferedAfter=buffered, gapSeconds=saved["gapSeconds"], duration=duration, maximumFrameInterval=interval)
+    result = dict(shortClipDuration=shortDuration, bufferedBefore=before, bufferedAfter=buffered, gapSeconds=saved["gapSeconds"], duration=duration, maximumFrameInterval=interval)
     (folder / "source-gap-proof.json").write_text(json.dumps(result, indent=2))
     print("A window that went away and came back kept the footage before the gap and cut the gap itself", result, folder)
 finally:

@@ -214,7 +214,8 @@ export function Viewer({
    const selectedTracks = track ?? clip?.tracks.slice(0, 1).map((item) => item.index) ?? [];
    const nativeTracks = singleTrack ? selectedTracks : selectedTracks.slice(0, 1);
    const playbackIdentity = JSON.stringify([clip?.id, path, version, compatible, revision]);
-   const loaded = useRef({ identity: "", url: "" });
+   const clipVersion = JSON.stringify([clip?.id, version, revision]);
+   const loaded = useRef({ identity: "", url: "", clipVersion: "", path: "" });
    const currentPlayback = useRef({ identity: playbackIdentity, generation: urlGeneration });
    useLayoutEffect(() => {
       currentPlayback.current = { identity: playbackIdentity, generation: urlGeneration };
@@ -291,7 +292,7 @@ export function Viewer({
    }, [clip?.originalMissing]);
    useEffect(() => {
       if (!visible) {
-         loaded.current = { identity: "", url: "" };
+         loaded.current = { identity: "", url: "", clipVersion: "", path: "" };
          setPlaying(false);
          setUrlOwner("");
          video.current?.pause();
@@ -300,7 +301,7 @@ export function Viewer({
          return;
       }
       if (!path) {
-         loaded.current = { identity: "", url: "" };
+         loaded.current = { identity: "", url: "", clipVersion: "", path: "" };
          setUrl("");
          setUrlOwner("");
          setLoading(false);
@@ -313,8 +314,7 @@ export function Viewer({
       if (swap) setMixing(true);
       else {
          // A rename or move gives the clip on screen a new path. Keep its place and whether it was playing.
-         const before = loaded.current.url ? (JSON.parse(loaded.current.identity) as unknown[]) : [];
-         if (before[0] === clip?.id && before[1] !== path && before[2] === version && before[4] === revision) rememberPlayback();
+         if (loaded.current.url && loaded.current.clipVersion === clipVersion && loaded.current.path !== path) rememberPlayback();
          switching.current = true;
          setPlaying(false);
          video.current?.pause();
@@ -347,7 +347,7 @@ export function Viewer({
                switching.current = true;
             }
             currentUrl.current = result;
-            loaded.current = { identity: playbackIdentity, url: result };
+            loaded.current = { identity: playbackIdentity, url: result, clipVersion, path };
             if (requestedTrack) audible.current = requestedTrack;
             setLoadedTracks(requestedTrack);
             setUrl(result);
@@ -360,7 +360,7 @@ export function Viewer({
                setTrack(audible.current);
                return;
             }
-            loaded.current = { identity: "", url: "" };
+            loaded.current = { identity: "", url: "", clipVersion: "", path: "" };
             setUrl("");
             setUrlOwner("");
             setMediaError(describeError(error));
