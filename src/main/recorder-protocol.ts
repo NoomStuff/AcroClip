@@ -62,6 +62,7 @@ export const recorderEventSchema = z.discriminatedUnion("event", [
       portalPicker: z.boolean().optional(),
       portalWindows: z.boolean().optional(),
       preview: z.boolean().optional(),
+      nvidiaAudio: z.boolean().optional(),
    }),
    z.object({ event: z.literal("screens"), screens: listOf(screenSchema) }),
    z.object({ event: z.literal("candidates"), windows: listOf(candidateSchema) }),
@@ -81,6 +82,7 @@ export const recorderEventSchema = z.discriminatedUnion("event", [
       microphone: level.optional(),
       additional: z.record(z.string().max(200), level).optional(),
    }),
+   z.object({ event: z.literal("filter-levels"), filter: z.string().max(200), peak: z.number().min(-60).max(0), rms: z.number().min(-60).max(0) }),
    z.object({ event: z.literal("recording"), encoder: z.string() }),
    z.object({ event: z.literal("stopped") }),
    z.object({ event: z.literal("fatal"), message: text }),
@@ -201,6 +203,7 @@ export type RecorderCommand =
    | { action: "screens" }
    | { action: "audio-devices"; kind: "input" | "output" }
    | { action: "meters"; shown: boolean }
+   | { action: "filter-meters"; filters: string[] }
    | { action: "preview"; shown: boolean; target?: { sourceKind: "screen" | "app"; sourceId: string; pid?: number } }
    | { action: "portal-choose"; window: boolean; restoreToken?: string; silent?: boolean }
    | { action: "portal-release" }

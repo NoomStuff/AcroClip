@@ -67,6 +67,8 @@ export interface RecordingCapabilities {
    // Wayland sessions use these preview frames in place of a second screen share.
    nativePreview?: boolean;
    memoryBytes?: number;
+   // Windows only: whether NVIDIA's Audio Effects runtime is installed.
+   nvidiaAudio?: boolean;
 }
 export interface PreviewFrame {
    width: number;
@@ -345,6 +347,7 @@ export type AppEvent =
    | { type: "clip-action" }
    | { type: "open"; open: BannerOpen }
    | { type: "audio-levels"; levels: AudioLevels }
+   | { type: "filter-levels"; filter: string; peak: number; rms: number }
    | { type: "audio-monitor"; monitorError: string; listeningError?: string }
    | { type: "visibility"; visible: boolean };
 export interface FolderContents {
@@ -407,6 +410,8 @@ export interface DesktopAPI {
    chooseOpenWith(path: string): Promise<void>;
    dragFile(path: string): void;
    showMeters(shown: boolean): void;
+   // The filters whose input levels the recorder reports, in dB from -60 to 0.
+   watchFilterLevels(filters: string[]): void;
    pageVisibility(hidden: boolean): void;
    reorderCategory(id: string, beforeId: string | null): Promise<void>;
    playback(path: string, track?: number | number[], requestId?: undefined, options?: { compatible?: boolean }): Promise<string>;

@@ -26,6 +26,8 @@ interface Event {
    requestId?: string;
    message?: string;
    additional?: Record<string, number>;
+   filter?: string;
+   peak?: number;
 }
 const events: Event[] = [],
    logs: string[] = [];
@@ -158,10 +160,19 @@ try {
       extraAudio([{ id: "eq", kind: "equalizer", enabled: true, settings: { low: -20, mid: -20, high: -20 } }])
    );
    near(equalized[2]!["577"]! - cleared[2]!["577"]!, -20, 1.5, measured);
+   // A tone sits an octave above the highest cutoff, and zero strength returns the aligned dry signal.
+   const passed = await capture(
+      "extra-passthrough",
+      extraAudio([
+         { id: "high-pass", kind: "high-pass", enabled: true, settings: { cutoff: 300, slope: "24" } },
+         { id: "dry", kind: "noise-suppression", enabled: true, settings: { strength: 0 } },
+      ])
+   );
+   near(passed[2]!["577"]! - cleared[2]!["577"]!, 0, 1, measured);
    await capture(
       "every-filter",
       extraAudio(
-         ["noise-suppression", "noise-gate", "compressor", "limiter", "expander", "upward-compressor", "equalizer", "invert-polarity"].map((kind) => ({
+         ["high-pass", "nvidia-noise-removal", "noise-suppression", "noise-gate", "compressor", "limiter", "expander", "upward-compressor"].map((kind) => ({
             id: `all-${kind}`,
             kind,
             enabled: true,
@@ -169,6 +180,7 @@ try {
          }))
       )
    );
+   await capture("every-filter-rest", extraAudio(["equalizer", "invert-polarity"].map((kind) => ({ id: `rest-${kind}`, kind, enabled: true, settings: {} }))));
    const restored = await capture("extra-cleared", extraAudio([]));
    near(restored[2]!["577"]! - cleared[2]!["577"]!, 0, 1, measured);
    for (const filters of [[{ id: "bad", kind: "vst", enabled: true, settings: {} }], [gain("bad", 90)], [gain("same", 0), gain("same", 0)]]) {
@@ -187,6 +199,21 @@ try {
    await command({ action: "audio", ...extraAudio([]) });
    const loud = await peak();
    assert(loud - quiet > 0.3, `Monitor meters ignored the filter: ${quiet} then ${loud}`);
+   // The tap before a filter reports the level reaching it, before the filter's own -30 dB.
+   await command({ action: "audio", ...extraAudio([gain("meter", -30)]) });
+   await command({ action: "filter-meters", filters: ["meter"] });
+   const tapped = events.length;
+   await delay(1500);
+   const reaching = events.slice(tapped).filter((event) => event.event === "filter-levels" && event.filter === "meter");
+   assert(
+      reaching.length >= 10 && Math.max(...reaching.map((event) => event.peak ?? -60)) > -40,
+      `Filter levels missing: ${JSON.stringify(reaching.slice(-3))}`
+   );
+   await command({ action: "filter-meters", filters: [] });
+   await delay(300);
+   const stopped = events.length;
+   await delay(600);
+   assert(!events.slice(stopped).some((event) => event.event === "filter-levels"), "Filter levels kept arriving after the dialog closed");
    await command({ action: "monitor-audio", enabled: false });
    if (statusTimer) clearInterval(statusTimer);
    helper.stdin.write('{"action":"exit"}\n');

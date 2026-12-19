@@ -160,3 +160,66 @@
       grid-template-columns: minmax(0, 1fr);
    }
 }
+
+.filter-level {
+   display: flex;
+   align-items: center;
+   gap: 2px;
+   min-width: 0;
+}
+
+.filter-level-meter {
+   position: relative;
+   flex: 1;
+   min-width: 60px;
+   height: 10px;
+}
+
+.filter-level-track {
+   position: absolute;
+   inset: 0;
+   border-radius: 999px;
+   background: var(--slot);
+   overflow: hidden;
+}
+
+.filter-level-fill {
+   position: absolute;
+   inset: 0 auto 0 0;
+   width: var(--filter-level, 0%);
+   background: color-mix(in srgb, var(--accent) 55%, transparent);
+   transition: width 60ms linear;
+}
+
+.filter-level-peak {
+   position: absolute;
+   top: 0;
+   bottom: 0;
+   left: var(--filter-peak, 0%);
+   width: 3px;
+   margin-left: -3px;
+   background: var(--accent);
+   transition: left 60ms linear;
+}
+
+.filter-level-meter[data-silent="true"] .filter-level-peak {
+   opacity: 0;
+}
+
+.filter-level-threshold {
+   position: absolute;
+   top: -5px;
+   bottom: -5px;
+   width: 2px;
+   margin-left: -1px;
+   border-radius: 1px;
+   background: var(--text);
+}
+
+.filter-level-value {
+   width: 64px;
+   min-width: 64px;
+   text-align: center;
+   color: var(--muted);
+   font-variant-numeric: tabular-nums;
+}

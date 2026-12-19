@@ -46,6 +46,7 @@ const commands: RecorderCommand[] = [
    { action: "screens" },
    { action: "audio-devices", kind: "input" },
    { action: "meters", shown: true },
+   { action: "filter-meters", filters: ["f"] },
    { action: "preview", shown: true, target: { sourceKind: "app", sourceId: "window:1:0", pid: 1 } },
    { action: "portal-choose", window: true, restoreToken: "t", silent: true },
    { action: "portal-release" },

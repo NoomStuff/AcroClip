@@ -242,6 +242,8 @@ private:
   std::atomic<bool> active{false};
   std::atomic<bool> monitoring{false};
   std::atomic<bool> metersWanted{true};
+  std::mutex filterMetersMutex;
+  std::set<std::string> filterMeters;
   std::string listeningSource, listeningDevice, listeningRequestedDevice, listeningFailure;
   json sessionConfiguration = json::object();
   std::atomic<bool> waitingForPresetSize{false};
@@ -3131,6 +3133,18 @@ public:
   }
   void endEncodedOutput() { obs_output_end_data_capture(output); }
   void showMeters(bool shown) { metersWanted = shown; }
+  bool levelsWanted(const std::string &filter) {
+    if (!(active || monitoring) || !metersWanted) return false;
+    std::lock_guard<std::mutex> lock(filterMetersMutex);
+    return filterMeters.count(filter) > 0;
+  }
+  void watchFilterLevels(const json &c) {
+    std::set<std::string> filters;
+    for (const auto &filter : c.at("filters"))
+      if (filter.is_string()) filters.insert(filter.get<std::string>());
+    std::lock_guard<std::mutex> lock(filterMetersMutex);
+    filterMeters = std::move(filters);
+  }
 #ifdef _WIN32
   json desktopActivity(const std::string &id) {
     const auto activity = acroclip::windows::desktopAudioActivity(desktop);
@@ -3204,6 +3218,8 @@ public:
 
 };
 Recorder *recorder = nullptr;
+// Filter level taps run on audio threads, which can outlive the recorder they report to.
+std::atomic<Recorder *> levelRecorder{nullptr};
 int main(int argc, char **argv) {
   try {
     std::filesystem::path root =
@@ -3358,7 +3374,11 @@ int main(int argc, char **argv) {
 #ifdef __linux__
     const bool previewAvailable = acroclip::preview::initialize();
 #endif
-    acroclip::filters::registerAudioFilters();
+    acroclip::filters::registerAudioFilters([](const std::string &filter, float peak, float rms) {
+      auto *r = levelRecorder.load();
+      if (r && r->levelsWanted(filter))
+        emit({{"event", "filter-levels"}, {"filter", filter}, {"peak", std::round(peak * 10) / 10}, {"rms", std::round(rms * 10) / 10}});
+    });
 #ifdef _WIN32
     acroclip::windows::registerDesktopAudio();
 #elif defined(__APPLE__)
@@ -3401,11 +3421,16 @@ int main(int argc, char **argv) {
     {
       Recorder r;
       recorder = &r;
+      struct LevelGuard {
+        explicit LevelGuard(Recorder *value) { levelRecorder = value; }
+        ~LevelGuard() { levelRecorder = nullptr; }
+      } levelGuard(&r);
       json ready = {{"event", "ready"},
                     {"audioMonitor", true},
                     {"audioListen", true},
                     {"version", obs_get_version_string()},
-                    {"encoders", hardwareEncoders()}};
+                    {"encoders", hardwareEncoders()},
+                    {"nvidiaAudio", acroclip::filters::nvidiaAvailable()}};
 #ifdef __linux__
       if (acroclip::wayland::enabled()) {
         ready["captureBackend"] = direct ? "wayland-direct" : "wayland-portal";
@@ -3452,6 +3477,8 @@ int main(int argc, char **argv) {
             r.attachAudio(c);
           else if (action == "meters")
             r.showMeters(c.value("shown", true));
+          else if (action == "filter-meters")
+            r.watchFilterLevels(c);
 #ifdef __linux__
           else if (action == "preview")
             r.preview(c);

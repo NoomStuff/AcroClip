@@ -99,5 +99,9 @@ export function registerCaptureIpc(router: IpcRouter, options: CaptureIpcOptions
       sources.invalidate();
    });
    router.on("showMeters", (_event, shown) => preview.showMeters(shown === true));
+   router.on("watchFilterLevels", (_event, filters) => {
+      const parsed = z.array(z.string().min(1).max(200)).max(8).safeParse(filters);
+      recorder.setFilterMeters(parsed.success ? parsed.data : []);
+   });
    router.onPreviewFrameDone(() => preview.frameDone());
 }

@@ -21,6 +21,7 @@ export function AdditionalAudio({
    issues = {},
    save,
    saveValue,
+   nvidiaAudio,
 }: {
    preferences: Preferences;
    captureKind?: Preferences["sourceKind"] | "waiting" | undefined;
@@ -29,6 +30,7 @@ export function AdditionalAudio({
    issues?: Record<string, string> | undefined;
    save: (patch: Partial<Preferences> | ((current: Preferences) => Partial<Preferences>)) => Promise<void>;
    saveValue: (value: Preferences) => Promise<AppState | null>;
+   nvidiaAudio?: boolean | undefined;
 }) {
    const [open, setOpen] = useState(false),
       [editing, setEditing] = useState<string | null>(null),
@@ -196,6 +198,7 @@ export function AdditionalAudio({
                name={filtered.kind === "source" ? captureName : filtered.name}
                filters={filtered.filters}
                voice={filtered.kind === "input"}
+               nvidia={nvidiaAudio}
                onChange={(filters) => update(filtered.id, { filters })}
                close={() => setFiltering(null)}
             />

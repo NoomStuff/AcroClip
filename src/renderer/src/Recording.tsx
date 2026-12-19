@@ -350,6 +350,7 @@ export function Recording({
                               issues={state.recorder.audioIssues}
                               save={preferences}
                               saveValue={saveValue}
+                              nvidiaAudio={capabilities?.nvidiaAudio}
                            />
                         </AudioListening>
                      </div>

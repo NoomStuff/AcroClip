@@ -9,6 +9,7 @@ interface AudioFilterParameter {
    unit: string;
    // OBS reads these settings as whole numbers.
    integer?: boolean;
+   displayScale?: number;
 }
 interface AudioFilterChoice {
    key: string;
@@ -32,6 +33,9 @@ export interface AudioFilterDefinition {
    parameters: readonly AudioFilterParameter[];
    choices?: readonly AudioFilterChoice[];
    simple?: AudioFilterSimple;
+   // Thresholds marked on the meter of the level reaching the filter.
+   meter?: readonly string[];
+   requires?: "nvidia";
 }
 const db = (key: string, label: string, min: number, max: number, value: number, step = 0.1): AudioFilterParameter => ({
    key,
@@ -63,6 +67,16 @@ const ratio = (min: number, max: number, value: number, step: number): AudioFilt
 });
 // Linked values stay unrounded, so dragging a simple control never accumulates rounding into their offset.
 const clamp = (parameter: AudioFilterParameter, value: number) => Math.min(parameter.max, Math.max(parameter.min, value));
+const percent = (key: string, value: number): AudioFilterParameter => ({
+   key,
+   label: "Strength",
+   min: 0,
+   max: 1,
+   step: 0.01,
+   default: value,
+   unit: "%",
+   displayScale: 100,
+});
 const number = (settings: AudioFilterSettings, key: string) => Number(settings[key]);
 const gateClose = db("close_threshold", "Close threshold", -60, 0, -32, 1);
 const compressorOutput = db("output_gain", "Output gain", -20, 20, 7.5);
@@ -70,6 +84,8 @@ const compressorOutput = db("output_gain", "Output gain", -20, 20, 7.5);
 const makeup = (settings: AudioFilterSettings) => (-number(settings, "threshold") * (1 - 1 / number(settings, "ratio"))) / 2;
 export const audioFilterKinds = [
    "noise-suppression",
+   "nvidia-noise-removal",
+   "high-pass",
    "noise-gate",
    "expander",
    "compressor",
@@ -80,9 +96,49 @@ export const audioFilterKinds = [
    "invert-polarity",
 ] as const;
 export type AudioFilterKind = (typeof audioFilterKinds)[number];
-export const voiceCleanupKinds = ["noise-suppression", "expander", "compressor", "limiter"] as const satisfies readonly AudioFilterKind[];
+export const voiceCleanupKinds = ["high-pass", "noise-suppression", "expander", "compressor", "limiter"] as const satisfies readonly AudioFilterKind[];
 export const audioFilterDefinitions: Record<AudioFilterKind, AudioFilterDefinition> = {
-   "noise-suppression": { label: "Noise suppression", detail: "Removes background noise like fans and keyboards.", parameters: [] },
+   "noise-suppression": {
+      label: "Noise suppression",
+      detail: "Removes background noise like fans and keyboards.",
+      parameters: [percent("strength", 1)],
+   },
+   "nvidia-noise-removal": {
+      label: "NVIDIA noise removal",
+      detail: "Removes noise and room echo on an RTX GPU.",
+      parameters: [percent("intensity", 1)],
+      choices: [
+         {
+            key: "method",
+            label: "Removes",
+            values: [
+               { value: "denoiser", label: "Noise" },
+               { value: "dereverb_denoiser", label: "Noise and echo" },
+               { value: "dereverb", label: "Echo" },
+            ],
+         },
+      ],
+      requires: "nvidia",
+   },
+   "high-pass": {
+      label: "High-pass",
+      detail: "Cuts rumble, hum and desk bumps.",
+      parameters: [{ key: "cutoff", label: "Cutoff", min: 20, max: 300, step: 1, default: 80, unit: " Hz", integer: true }],
+      choices: [
+         {
+            key: "slope",
+            label: "Slope",
+            values: [
+               { value: "24", label: "Steep" },
+               { value: "12", label: "Gentle" },
+            ],
+         },
+      ],
+      simple: {
+         hint: "Cuts everything below the cutoff. 80 Hz suits most voices, raise it toward 120 Hz for heavy rumble.",
+         controls: [{ key: "cutoff" }],
+      },
+   },
    "noise-gate": {
       label: "Noise gate",
       detail: "Mutes the source while it's quiet.",
@@ -93,8 +149,9 @@ export const audioFilterDefinitions: Record<AudioFilterKind, AudioFilterDefiniti
          ms("hold_time", "Hold", 0, 1000, 200),
          ms("release_time", "Release", 0, 1000, 150),
       ],
+      meter: ["open_threshold", "close_threshold"],
       simple: {
-         hint: "Raise the threshold until noise is silent between words, but stop before quiet speech gets cut.",
+         hint: "Set the threshold between where the meter sits when you're quiet and when you talk.",
          controls: [{ key: "open_threshold", label: "Threshold" }],
          update: (settings, _key, value) => ({
             ...settings,
@@ -123,8 +180,9 @@ export const audioFilterDefinitions: Record<AudioFilterKind, AudioFilterDefiniti
             ],
          },
       ],
+      meter: ["threshold"],
       simple: {
-         hint: "Sounds below the threshold get quieter. Gate cuts them almost completely.",
+         hint: "Set the threshold just above where the meter sits when you're quiet. Gate cuts those sounds almost completely.",
          controls: [
             { key: "threshold" },
             {
@@ -149,8 +207,9 @@ export const audioFilterDefinitions: Record<AudioFilterKind, AudioFilterDefiniti
          ms("release_time", "Release", 1, 1000, 100),
          compressorOutput,
       ],
+      meter: ["threshold"],
       simple: {
-         hint: "Lower the threshold to even out more of the source. Output gain follows to keep it as loud.",
+         hint: "Lower the threshold into your speaking level to even it out. Output gain follows to keep it as loud.",
          controls: [
             { key: "threshold" },
             {
@@ -173,6 +232,7 @@ export const audioFilterDefinitions: Record<AudioFilterKind, AudioFilterDefiniti
       label: "Limiter",
       detail: "Stops peaks from going over a set level.",
       parameters: [db("threshold", "Threshold", -30, 0, -2), ms("release_time", "Release", 1, 500, 60)],
+      meter: ["threshold"],
       simple: { hint: "Nothing gets louder than the ceiling. Keep it last in the chain.", controls: [{ key: "threshold", label: "Ceiling" }] },
    },
    gain: { label: "Gain", detail: "Makes the source louder or quieter before the fader.", parameters: [db("db", "Gain", -30, 30, 0)] },
@@ -192,8 +252,9 @@ export const audioFilterDefinitions: Record<AudioFilterKind, AudioFilterDefiniti
          db("output_gain", "Output gain", -20, 20, 0),
          { key: "knee_width", label: "Knee", min: 0, max: 20, step: 1, default: 10, unit: " dB", integer: true },
       ],
+      meter: ["threshold"],
       simple: {
-         hint: "Sounds below the threshold get raised toward it.",
+         hint: "Quiet sounds below the threshold get raised toward it.",
          controls: [
             { key: "threshold" },
             {

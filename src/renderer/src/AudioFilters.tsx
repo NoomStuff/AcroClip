@@ -21,6 +21,7 @@ import { Slider } from "./Slider";
 import { Button, ContextHeader, Empty, Segmented } from "./ui";
 import { Menu, MenuItem, type ContextMenuRequest } from "./Menu";
 import { useDirectionalContent } from "./useDirectionalContent";
+import { FilterLevelMeter } from "./FilterLevelMeter";
 
 export function filterSummary(filters: readonly AudioFilter[]): string {
    const active = filters.filter((filter) => filter.enabled);
@@ -29,6 +30,7 @@ export function filterSummary(filters: readonly AudioFilter[]): string {
    return active.map((filter) => audioFilterDefinitions[filter.kind].label).join(", ");
 }
 
+const nvidiaMissing = "Needs an RTX GPU and NVIDIA's Audio Effects runtime.";
 const views: { value: AudioFilterView; label: string }[] = [
    { value: "simple", label: "Simple" },
    { value: "advanced", label: "Advanced" },
@@ -38,12 +40,15 @@ export function AudioFilters({
    name,
    filters,
    voice,
+   nvidia,
    onChange,
    close,
 }: {
    name: string;
    filters: AudioFilter[];
    voice: boolean;
+   // Undefined off Windows, where NVIDIA noise removal never exists.
+   nvidia: boolean | undefined;
    onChange: (filters: AudioFilter[]) => Promise<void>;
    close: () => void;
 }) {
@@ -115,6 +120,7 @@ export function AudioFilters({
                defaultValue={parameter.default}
                numeric
                unit={parameter.unit}
+               displayScale={parameter.displayScale ?? 1}
                onValueChange={(value) => setChain(write(value))}
                onCommit={(value) => {
                   // Sliders also commit on unrelated key releases such as Tab.
@@ -126,6 +132,9 @@ export function AudioFilters({
       );
    };
    const definition = selected ? audioFilterDefinitions[selected.kind] : null;
+   const meter = selected && definition?.meter && (
+      <FilterLevelMeter filter={selected.id} label={definition.label} thresholds={definition.meter.map((key) => Number(selected.settings[key]))} />
+   );
    const selectedIndex = selected ? chain.indexOf(selected) : -1;
    useDirectionalContent(settings, selected?.id ?? "", selectedIndex, true, "", "y");
    return (
@@ -224,14 +233,19 @@ export function AudioFilters({
                            <div className="menu-separator" role="separator" />
                         </>
                      )}
-                     {audioFilterKinds.map((kind) => (
-                        <MenuItem key={kind} onClick={() => add(kind)}>
-                           <span className="audio-filter-option">
-                              {audioFilterDefinitions[kind].label}
-                              <small>{audioFilterDefinitions[kind].detail}</small>
-                           </span>
-                        </MenuItem>
-                     ))}
+                     {audioFilterKinds
+                        .filter((kind) => audioFilterDefinitions[kind].requires !== "nvidia" || nvidia !== undefined)
+                        .map((kind) => {
+                           const unavailable = audioFilterDefinitions[kind].requires === "nvidia" && !nvidia;
+                           return (
+                              <MenuItem key={kind} disabled={unavailable} onClick={() => add(kind)}>
+                                 <span className="audio-filter-option">
+                                    {audioFilterDefinitions[kind].label}
+                                    <small>{unavailable ? nvidiaMissing : audioFilterDefinitions[kind].detail}</small>
+                                 </span>
+                              </MenuItem>
+                           );
+                        })}
                   </Menu>
                )}
             </div>
@@ -251,9 +265,11 @@ export function AudioFilters({
                         )}
                      </div>
                      <div className="audio-filter-controls" data-disabled={!selected.enabled || undefined}>
+                        {definition.requires === "nvidia" && !nvidia && <p className="audio-filter-hint">{nvidiaMissing} This PC skips the filter.</p>}
                         {definition.simple && selected.view === "simple" ? (
                            <>
                               <p className="audio-filter-hint">{definition.simple.hint}</p>
+                              {meter}
                               {definition.simple.controls.map((control) =>
                                  control.steps ? (
                                     <div key={`${selected.id}:${control.key}`} className="audio-filter-parameter">
@@ -291,6 +307,7 @@ export function AudioFilters({
                            </>
                         ) : (
                            <>
+                              {meter}
                               {definition.parameters.map((parameter) => parameterRow(selected, definition, parameter.key, undefined, false))}
                               {definition.choices?.map((choice) => (
                                  <div key={`${selected.id}:${choice.key}`} className="audio-filter-parameter">

@@ -39,6 +39,19 @@ export function onAudioLevels(listener: (levels: AudioLevels) => void): () => vo
       if (--meters === 0) api.showMeters(false);
    };
 }
+// Levels reaching one filter, in dB; meters stay on while anything listens, since the recorder only reports them then.
+export function onFilterLevels(filter: string, listener: (peak: number, rms: number) => void): () => void {
+   const stopMeters = onAudioLevels(() => undefined);
+   const unsubscribe = onEvent((event) => {
+      if (event.type === "filter-levels" && event.filter === filter) listener(event.peak, event.rms);
+   });
+   api.watchFilterLevels([filter]);
+   return () => {
+      unsubscribe();
+      api.watchFilterLevels([]);
+      stopMeters();
+   };
+}
 export type Run = (action: () => Promise<unknown>, options?: { feedback?: "external"; key?: string }) => Promise<boolean>;
 export function describeError(error: unknown): string {
    const message =

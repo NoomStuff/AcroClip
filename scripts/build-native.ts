@@ -163,7 +163,7 @@ run("cmake", [
    `-DOBS_PTHREADS_LIBRARY=${path.join(generated, "w32-pthreads.lib")}`,
 ]);
 run("cmake", ["--build", output, "--config", "Release"]);
-for (const name of ["acroclip-audio-health-test", "acroclip-screen-recovery-test", "acroclip-clip-timing-test"])
+for (const name of ["acroclip-audio-health-test", "acroclip-screen-recovery-test", "acroclip-clip-timing-test", "acroclip-audio-dsp-test"])
    console.log(run(path.join(output, "Release", `${name}.exe`), []));
 const controlledWasapi = await buildWindowsWasapi({ project: root, upstream: source, generated, tools, generator, obsDll: path.join(bin, "obs.dll") });
 // Only replace the generated runtime directory inside this workspace.
@@ -237,6 +237,8 @@ await writeFile(
                   "native/clip-timing-test.cpp",
                   "native/audio-filters.cpp",
                   "native/audio-filters.hpp",
+                  "native/audio-dsp.hpp",
+                  "native/audio-dsp-test.cpp",
                   "native/CMakeLists.txt",
                   "native/windows/product.rc.in",
                   "native/notifications/windows.cpp",
