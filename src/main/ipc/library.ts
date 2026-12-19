@@ -9,6 +9,7 @@ import { categoryRequest, idSchema } from "../../shared/validation";
 import type { CollectionService } from "../collection";
 import type { StatsLog } from "../stats";
 import type { IpcRouter } from "./router";
+import type { MainWindow } from "../main-window";
 
 export interface LibraryIpcOptions {
    collections: CollectionService;
@@ -16,13 +17,16 @@ export interface LibraryIpcOptions {
    preferences: () => Preferences;
    /** Throws while clip saves could land in a folder that moves. */
    assertFolderChangesAllowed: () => void;
+   /** Parents confirmations, so they open over the app instead of behind it while its dialog waits. */
+   window: MainWindow;
 }
 
 const folderPathSchema = z.string().max(4096);
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 const folderName = (path: string) => path.split(/[\\/]/).at(-1);
 
-export function registerLibraryIpc(router: IpcRouter, { collections, stats, preferences, assertFolderChangesAllowed }: LibraryIpcOptions): void {
+export function registerLibraryIpc(router: IpcRouter, { collections, stats, preferences, assertFolderChangesAllowed, window }: LibraryIpcOptions): void {
+   const confirm = (options: Electron.MessageBoxOptions) => (window.current ? dialog.showMessageBox(window.current, options) : dialog.showMessageBox(options));
    const action = (name: StatsAction, clipId?: string) => stats.record({ type: "action", action: name, ...(clipId ? { clipId } : {}) });
    const tagsOf = (clipId: string) => new Set(collections.clips.find((clip) => clip.id === clipId)?.categories ?? []);
    const recordTags = (clipId: string, before: Set<string>) => {
@@ -67,7 +71,7 @@ export function registerLibraryIpc(router: IpcRouter, { collections, stats, pref
       const target = folderPathSchema.parse(destination);
       const result = empty
          ? { response: 1 }
-         : await dialog.showMessageBox({
+         : await confirm({
               type: "question",
               message: `Move "${folderName(selected)}" to "${target || "Collection"}"?`,
               detail: `${plural(contents.clips, "clip", "clips")}, ${contents.otherFiles} other ${contents.otherFiles === 1 ? "file" : "files"}, ${plural(contents.folders, "subfolder", "subfolders")}. All contents will move.`,
@@ -90,7 +94,7 @@ export function registerLibraryIpc(router: IpcRouter, { collections, stats, pref
       const { selected, contents, empty } = await inspect(path);
       const result = empty
          ? { response: 1 }
-         : await dialog.showMessageBox({
+         : await confirm({
               type: "warning",
               message: `Move "${folderName(selected)}" and all its contents to the trash?`,
               detail: `${plural(contents.clips, "clip", "clips")}, ${contents.otherFiles} other ${contents.otherFiles === 1 ? "file" : "files"}, ${plural(contents.folders, "subfolder", "subfolders")}.`,
@@ -109,7 +113,7 @@ export function registerLibraryIpc(router: IpcRouter, { collections, stats, pref
       const selection = scope === undefined ? undefined : z.literal("shareables").parse(scope);
       if (collections.pendingJobs.some((job) => job.clipId === clipId))
          throw new Error("Wait for the shareable to finish, or cancel it, before removing this clip.");
-      const result = await dialog.showMessageBox({
+      const result = await confirm({
          type: "warning",
          message: shareableId
             ? "Move this shareable to the trash?"
