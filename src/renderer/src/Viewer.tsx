@@ -312,6 +312,9 @@ export function Viewer({
       const swap = loaded.current.identity === playbackIdentity && !!loaded.current.url;
       if (swap) setMixing(true);
       else {
+         // A rename or move gives the clip on screen a new path. Keep its place and whether it was playing.
+         const before = loaded.current.url ? (JSON.parse(loaded.current.identity) as unknown[]) : [];
+         if (before[0] === clip?.id && before[1] !== path && before[2] === version && before[4] === revision) rememberPlayback();
          switching.current = true;
          setPlaying(false);
          video.current?.pause();
