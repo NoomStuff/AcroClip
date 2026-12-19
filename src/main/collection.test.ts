@@ -242,6 +242,8 @@ describe("collection folder operations", () => {
          await expect(service.createFolder("Link", "New")).rejects.toThrow("isn't a folder in this collection");
          await expect(service.renameFolder("", "Root")).rejects.toThrow("inside");
          await expect(service.renameFolder("Games", "Existing")).rejects.toThrow("already exists");
+         await expect(service.renameFolder("Games", "../../escaped")).rejects.toThrow("valid folder name");
+         await expect(stat(join(workspace, "..", "escaped"))).rejects.toThrow();
          await expect(service.moveFolder("Games", "Games/Nested")).rejects.toThrow("itself");
          await expect(service.createFolder("", "Existing")).rejects.toThrow("already exists");
          expect((await stat(join(root, "Games", "Nested"))).isDirectory()).toBe(true);

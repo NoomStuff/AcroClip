@@ -80,7 +80,7 @@ export class CollectionEdits {
             throw new Error("The folder contents changed. Review the folder and try moving it again.");
          const targetParent = parent === undefined ? dirname(source) : await this.checkedFolder(parent);
          if (withinRoot(source, targetParent)) throw new Error("A folder can't move into itself or one of its subfolders.");
-         const destination = join(targetParent, name ?? basename(source));
+         const destination = join(targetParent, name === undefined ? basename(source) : folderName(name));
          if (normal(source) === normal(destination)) return collectionPath(root, source);
          try {
             await lstat(destination);
