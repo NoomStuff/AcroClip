@@ -58,7 +58,8 @@ import {
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { Category } from "../../shared/types";
-import { Button, Menu } from "./ui";
+import { Button } from "./ui";
+import { Menu } from "./Menu";
 import { DialogPanel } from "./Dialog";
 import { api } from "./desktop";
 import type { Run } from "./desktop";

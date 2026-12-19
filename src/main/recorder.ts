@@ -28,6 +28,15 @@ import { nativeAudioPreferences } from "../shared/audio-model";
 import type { AudioFilter } from "../shared/audio-filters";
 import { missingAudioIssues, resolveAudioSources } from "./audio-sources";
 import { resolveReplayMemoryMB } from "../shared/replay-memory";
+import {
+   parseRecorderLine,
+   type MonitorSource,
+   type RecorderCommand,
+   type RecorderEvent,
+   type RecorderEventName,
+   type RecorderEventOf,
+   type SourceConfiguration,
+} from "./recorder-protocol";
 import { POLL_TICK_MS, pollDue, type PollState } from "./poll-plan";
 import { PreviewFrameReader } from "./preview-frames";
 import { allowPlasmaCapture } from "./plasma-capture";
@@ -49,7 +58,7 @@ interface RecorderOptions {
       file: string,
       source: string,
       requestId: string,
-      capture: { previousFootage: boolean; secondsSinceCapture: number; application?: ApplicationArtwork }
+      capture: { previousFootage: boolean; secondsSinceCapture: number; gapSeconds: number; application?: ApplicationArtwork }
    ) => void | Promise<void>;
    onError: (message: string, context: RecorderErrorContext) => void;
    onWarning?: (message: string) => void;
@@ -66,6 +75,14 @@ interface RecorderOptions {
    onDesktopGameTick?: () => void;
    onLifecycle?: (event: { kind: "started"; executable: string } | { kind: "closed"; code: number | null; signal: string | null; expected: boolean }) => void;
 }
+interface PendingCommand {
+   resolve: (reply: RecorderEvent | undefined) => void;
+   reject: (error: Error) => void;
+   onNotAccepted: () => void;
+   timeout: ReturnType<typeof setTimeout>;
+   expects?: RecorderEventName;
+   reply?: RecorderEvent;
+}
 interface PortalToken {
    read: () => string;
    write: (token: string) => void;
@@ -78,58 +95,7 @@ export interface PreviewTarget {
    pid?: number;
 }
 const PORTAL_IDLE_MS = 60_000;
-interface NativeMessage {
-   event: string;
-   id?: string;
-   message?: string;
-   path?: string;
-   source?: string;
-   requestId?: string;
-   active?: boolean;
-   availableSeconds?: number;
-   pendingSaves?: number;
-   windows?: Array<{ name: string; value: string }>;
-   fullscreen?: boolean;
-   waiting?: boolean;
-   action?: string;
-   devices?: Array<{ id: string; name: string }>;
-   capture?: number;
-   microphone?: number;
-   additional?: Record<string, unknown>;
-   previousFootage?: boolean;
-   secondsSinceCapture?: number;
-   candidates?: GameCandidate[];
-   sourceId?: string;
-   sourceKind?: "screen" | "app" | "waiting";
-   encoders?: string[];
-   captureBackend?: string;
-   applicationBackend?: string;
-   sourceKinds?: unknown;
-   portalPicker?: boolean;
-   portalWindows?: boolean;
-   portalWindow?: boolean;
-   width?: number;
-   height?: number;
-   window?: boolean;
-   chosen?: boolean;
-   screens?: unknown;
-   preview?: boolean;
-   audioMonitor?: boolean;
-   audioListen?: boolean;
-   monitorMessage?: string;
-   listeningMessage?: string;
-   audioIssues?: Record<string, string>;
-   audioWarning?: string;
-   historyWarning?: string;
-   bufferedSource?: string;
-   bufferedSourceId?: string;
-   bufferedSourceKind?: "screen" | "app";
-   portalRestoreToken?: string;
-   desktopCovered?: boolean;
-   portalPicking?: boolean;
-}
 
-const pollActions = new Set(["status", "windows", "candidates", "audio-devices"]);
 const APPLICATION_REUSE_MS = 500;
 const RECORDER_LISTING_TIMEOUT_MS = 1000;
 const RECORDER_LISTING_RETRY_MS = 30_000;
@@ -155,18 +121,13 @@ export class Recorder {
    // Saved clips reach the app one at a time and in order, so a later save never lands before an earlier one.
    private landing: Promise<void> = Promise.resolve();
    private fullscreen = false;
-   private windowsResolve: (() => void) | null = null;
-   private devicesResolve: ((devices: Array<{ id: string; name: string }>) => void) | null = null;
    private deviceQueries: Promise<unknown> = Promise.resolve();
-   private commands = new Map<
-      string,
-      { resolve: () => void; reject: (error: Error) => void; onNotAccepted: () => void; timeout: ReturnType<typeof setTimeout> }
-   >();
+   private commands = new Map<string, PendingCommand>();
+   private invalidEvents = new Set<string>();
    private readonly catalog: GameCatalog;
    private candidatesPending: Promise<GameCandidate[]> | null = null;
    private applicationsPending: Promise<GameCandidate[]> | null = null;
    private recentApplications: { at: number; items: GameCandidate[] } | null = null;
-   private candidatesResolve: ((items: GameCandidate[]) => void) | null = null;
    private autoPreferences: Preferences | null = null;
    private forgottenPortalToken = "";
    private waitingApp: Preferences | null = null;
@@ -189,7 +150,6 @@ export class Recorder {
    private portalSize: { width: number; height: number } | null = null;
    private readonly lostTokens = new Set<string>();
    private portalRelease: NodeJS.Timeout | null = null;
-   private screensResolve: ((screens: NativeScreen[]) => void) | null = null;
    private screensPending: Promise<NativeScreen[]> | null = null;
    private nativePreview = false;
    private audioMonitor = false;
@@ -239,19 +199,13 @@ export class Recorder {
       await this.initialize();
       const query = this.deviceQueries
          .catch(() => undefined)
+         .then(() => this.query({ action: "audio-devices", kind }, "audio-devices", 3000))
          .then(
-            () =>
-               new Promise<Array<{ id: string; name: string }>>((resolve) => {
-                  const timeout = setTimeout(() => {
-                     this.devicesResolve = null;
-                     resolve([]);
-                  }, 3000);
-                  this.devicesResolve = (devices) => {
-                     clearTimeout(timeout);
-                     resolve(devices);
-                  };
-                  this.send({ action: "audio-devices", kind });
-               })
+            (reply) => reply?.devices ?? [],
+            (error: unknown) => {
+               this.options.onWarning?.(`audio-devices: ${error instanceof Error ? error.message : String(error)}`);
+               return [];
+            }
          );
       this.deviceQueries = query;
       return query;
@@ -352,13 +306,9 @@ export class Recorder {
                timeout: 5000,
                maxBuffer: 2 * 1024 * 1024,
             });
-            const parsed: unknown = JSON.parse(stdout);
-            return parsed && typeof parsed === "object" && "windows" in parsed && Array.isArray(parsed.windows)
-               ? parsed.windows.filter(
-                    (item): item is GameCandidate =>
-                       !!item && typeof item === "object" && typeof item.id === "string" && typeof item.pid === "number" && typeof item.name === "string"
-                 )
-               : [];
+            const parsed = parseRecorderLine(stdout.trim());
+            if (parsed.kind === "event" && parsed.event.event === "candidates") return parsed.event.windows;
+            throw new Error(parsed.kind === "invalid" ? parsed.problem : "no candidate listing");
          } catch {
             throw new Error("Couldn't list open apps. Refresh to try again.");
          }
@@ -407,23 +357,15 @@ export class Recorder {
       if (!this.process?.stdin.writable || this.readyResolve || (this.previewSent === wanted && this.previewTargetSent === target)) return;
       this.previewSent = wanted;
       this.previewTargetSent = target;
-      this.send({ action: "preview", shown: wanted, ...(target ? { target: this.previewTarget } : {}) });
+      this.send({ action: "preview", shown: wanted, ...(target && this.previewTarget ? { target: this.previewTarget } : {}) });
    }
    async screens(): Promise<NativeScreen[]> {
       await this.initialize();
-      this.screensPending ??= new Promise<NativeScreen[]>((resolve, reject) => {
-         const timeout = setTimeout(() => {
-            this.screensResolve = null;
-            reject(new Error("Finding screens took too long. Refresh the source list."));
-         }, 3000);
-         this.screensResolve = (screens) => {
-            clearTimeout(timeout);
-            resolve(screens);
-         };
-         this.send({ action: "screens" });
-      }).finally(() => {
-         this.screensPending = null;
-      });
+      this.screensPending ??= this.query({ action: "screens" }, "screens", 3000, "Finding screens took too long. Refresh the source list.")
+         .then((reply) => reply?.screens ?? [])
+         .finally(() => {
+            this.screensPending = null;
+         });
       return this.screensPending;
    }
    portalPicks(): PortalPicks {
@@ -445,22 +387,15 @@ export class Recorder {
    }
    private candidates(timeoutMs = 3000): Promise<GameCandidate[]> {
       if (this.candidatesPending) return this.candidatesPending;
-      this.candidatesPending = new Promise<GameCandidate[]>((resolve, reject) => {
-         const timeout = setTimeout(() => {
-            this.candidatesResolve = null;
-            reject(new Error("Finding open apps took too long. Refresh the source list."));
-         }, timeoutMs);
-         this.candidatesResolve = (items) => {
-            clearTimeout(timeout);
-            resolve(items);
-         };
-         this.send({ action: "candidates" });
-      }).finally(() => {
-         this.candidatesPending = null;
-      });
-      return this.candidatesPending;
+      const pending = this.query({ action: "candidates" }, "candidates", timeoutMs, "Finding open apps took too long. Refresh the source list.")
+         .then((reply) => reply?.windows ?? [])
+         .finally(() => {
+            this.candidatesPending = null;
+         });
+      this.candidatesPending = pending;
+      return pending;
    }
-   private async autoConfiguration(preferences: Preferences, sources: CaptureSource[]): Promise<Record<string, unknown>> {
+   private async autoConfiguration(preferences: Preferences, sources: CaptureSource[]): Promise<SourceConfiguration> {
       await this.catalog.load();
       void this.catalog.refresh();
       const candidates = (await this.capturableApplications()).filter((candidate) => candidate.pid !== process.pid);
@@ -554,7 +489,7 @@ export class Recorder {
             ...(found.pixelSize ? { pixelSize: found.pixelSize } : {}),
          };
          const configuration = await this.configuration(preferences, [source]);
-         if (generation !== this.autoGeneration || configuration["resolvedKind"] === "waiting") return;
+         if (generation !== this.autoGeneration || configuration.resolvedKind === "waiting") return;
          this.fastStatusUntil = Date.now() + 8000;
          await this.command({ action: "source", ...configuration });
          if (generation === this.autoGeneration) {
@@ -594,8 +529,8 @@ export class Recorder {
          this.attachingAudio = false;
       }
    }
-   private configurationKey(configuration: Record<string, unknown>): string {
-      return `${configuration["resolvedKind"]}:${configuration["sourceId"]}:${configuration["pid"] ?? ""}`;
+   private configurationKey(configuration: SourceConfiguration): string {
+      return `${configuration.resolvedKind}:${configuration.sourceId}:${configuration.pid ?? ""}`;
    }
    private forgetPendingAudio(): void {
       this.missingAudio = {};
@@ -620,30 +555,53 @@ export class Recorder {
    private poll(): void {
       if (this.process?.stdin.writable) this.send({ action: "status" });
    }
-   private send(value: Record<string, unknown>): void {
+   private send(value: RecorderCommand & { id?: string }): void {
       if (!this.process?.stdin.writable) throw new Error("Capture isn't running. Start capturing and try again.");
       this.process.stdin.write(`${JSON.stringify(value)}\n`);
    }
    private rejectCommands(): void {
       for (const command of this.commands.values()) {
          clearTimeout(command.timeout);
-         command.reject(this.expectedExit ? new CaptureClosed("Capture closed before this finished.") : new Error("Capture stopped unexpectedly."));
+         if (command.expects) command.resolve(undefined);
+         else command.reject(this.expectedExit ? new CaptureClosed("Capture closed before this finished.") : new Error("Capture stopped unexpectedly."));
       }
       this.commands.clear();
    }
-   private command(value: Record<string, unknown>, onNotAccepted: () => void = () => undefined): Promise<void> {
+   private command(value: RecorderCommand, onNotAccepted: () => void = () => undefined): Promise<void> {
+      return this.request(value, { onNotAccepted }).then(() => undefined);
+   }
+   // Listings are answered by their own event before the command's response, and a slow one is not a hung recorder.
+   private async query<Name extends RecorderEventName>(
+      value: RecorderCommand,
+      expects: Name,
+      timeoutMs: number,
+      timeoutMessage?: string
+   ): Promise<RecorderEventOf<Name> | undefined> {
+      const reply = await this.request(value, { expects, timeoutMs, ...(timeoutMessage ? { timeoutMessage } : {}) });
+      return reply?.event === expects ? (reply as RecorderEventOf<Name>) : undefined;
+   }
+   private request(
+      value: RecorderCommand,
+      options: { expects?: RecorderEventName; timeoutMs?: number; timeoutMessage?: string; onNotAccepted?: () => void }
+   ): Promise<RecorderEvent | undefined> {
       const id = randomUUID();
+      const onNotAccepted = options.onNotAccepted ?? (() => undefined);
       return new Promise((resolve, reject) => {
          const timeout = setTimeout(() => {
             this.commands.delete(id);
+            if (options.expects) {
+               if (options.timeoutMessage) reject(new CaptureTimeout(options.timeoutMessage));
+               else resolve(undefined);
+               return;
+            }
             reject(new CaptureTimeout("Capture didn't respond in time."));
             // A slow save may still finish, but any other command timing out means the recorder hung and has to be replaced.
-            if (value["action"] !== "save") this.process?.kill();
-         }, 20_000);
-         this.commands.set(id, { resolve, reject, timeout, onNotAccepted });
+            if (value.action !== "save") this.process?.kill();
+         }, options.timeoutMs ?? 20_000);
+         this.commands.set(id, { resolve, reject, timeout, onNotAccepted, ...(options.expects ? { expects: options.expects } : {}) });
          try {
             const portal =
-               value["action"] === "start" || value["action"] === "source"
+               value.action === "start" || value.action === "source"
                   ? { portalRestoreToken: this.options.portalToken?.read() ?? "", portalWindowToken: this.options.portalWindowToken?.read() ?? "" }
                   : {};
             this.send({ ...value, ...portal, id });
@@ -706,16 +664,15 @@ export class Recorder {
          if (!this.expectedExit) this.error("Capture stopped unexpectedly.");
       });
       createInterface({ input: child.stdout }).on("line", (line: string) => {
-         let value: unknown;
-         try {
-            value = JSON.parse(line);
-         } catch {
-            this.options.onOutput?.(`${line}\n`);
-            return;
+         const parsed = parseRecorderLine(line);
+         if (parsed.kind === "output") this.options.onOutput?.(`${line}\n`);
+         if (parsed.kind === "invalid" && !this.invalidEvents.has(parsed.problem)) {
+            this.invalidEvents.add(parsed.problem);
+            this.options.onWarning?.(parsed.problem);
          }
-         if (!value || typeof value !== "object" || !("event" in value) || typeof value.event !== "string") return;
+         if (parsed.kind !== "event") return;
          try {
-            this.message(value as NativeMessage);
+            this.message(parsed.event);
          } catch {
             this.error("Capture stopped unexpectedly.");
          }
@@ -745,16 +702,8 @@ export class Recorder {
             this.timer = null;
             this.autoPreferences = null;
             this.autoGeneration++;
-            this.candidatesResolve?.([]);
-            this.candidatesResolve = null;
-            this.devicesResolve?.([]);
-            this.devicesResolve = null;
-            this.screensResolve?.([]);
-            this.screensResolve = null;
             this.endPortalChoice();
             this.portalHeld = null;
-            this.windowsResolve?.();
-            this.windowsResolve = null;
             this.windows = [];
             this.fullscreen = false;
             this.monitorKey = "";
@@ -807,264 +756,229 @@ export class Recorder {
          pendingAudio: this.pendingAudio.length > 0,
       };
    }
-   private message(value: NativeMessage): void {
-      if (value.id && (value.event === "response" || value.event === "error")) {
-         const command = this.commands.get(value.id);
-         if (command) {
-            clearTimeout(command.timeout);
-            this.commands.delete(value.id);
-            if (value.event === "error") {
-               command.onNotAccepted();
-               command.reject(new Error(value.message ?? "Capture action failed"));
-               // Monitor setup and rejected source switches must not turn a healthy recording into an error.
+   private settle(value: RecorderEventOf<"response"> | RecorderEventOf<"error">): boolean {
+      const command = value.id ? this.commands.get(value.id) : undefined;
+      if (!command || !value.id) return false;
+      clearTimeout(command.timeout);
+      this.commands.delete(value.id);
+      if (value.event === "response") command.resolve(command.reply);
+      else {
+         command.onNotAccepted();
+         command.reject(new Error(value.message || "Capture action failed"));
+      }
+      return true;
+   }
+   private answer(value: RecorderEvent): void {
+      for (const command of this.commands.values())
+         if (command.expects === value.event && !command.reply) {
+            command.reply = value;
+            return;
+         }
+   }
+   private message(value: RecorderEvent): void {
+      switch (value.event) {
+         case "response":
+            this.settle(value);
+            return;
+         case "error":
+            // A rejected command, such as monitor setup or a source switch, must not turn a healthy recording into an error.
+            if (this.settle(value)) return;
+            if (!value.requestId && (value.action === "status" || value.id)) {
+               const warning = `${value.action || "command"}: ${value.message || "failed"}`;
+               if (warning !== this.pollWarning) this.options.onWarning?.(warning);
+               this.pollWarning = warning;
                return;
-            } else command.resolve();
-         }
-      }
-      if (value.event === "ready") {
-         this.audioMonitor = value.audioMonitor === true;
-         this.audioListen = value.audioListen === true;
-         this.current.supported = true;
-         this.encoders = Array.isArray(value.encoders) ? value.encoders.filter((value) => typeof value === "string" && value.length < 200) : [];
-         this.captureBackend = value.captureBackend === "wayland-portal" || value.captureBackend === "wayland-direct" ? value.captureBackend : undefined;
-         this.applicationBackend =
-            this.captureBackend && (value.applicationBackend === "xwayland" || value.applicationBackend === "wayland") ? value.applicationBackend : undefined;
-         this.sourceKinds = Array.isArray(value.sourceKinds)
-            ? value.sourceKinds.filter((kind): kind is SourceKind => kind === "screen" || kind === "app" || kind === "auto")
-            : this.captureBackend
-              ? ["screen"]
-              : ["screen", "app", "auto"];
-         this.portalWindows = this.captureBackend === "wayland-portal" && value.portalWindows === true;
-         if (this.captureBackend && !this.applicationBackend)
-            this.sourceKinds = this.sourceKinds.filter((kind) => kind === "screen" || (kind === "app" && this.portalWindows));
-         this.portalPicker = value.portalPicker === true;
-         this.readyResolve?.();
-         this.readyResolve = null;
-         this.readyReject = null;
-         this.nativePreview = value.preview === true;
-         this.metersSent = null;
-         this.sendMeters();
-         this.previewSent = false;
-         this.previewTargetSent = "";
-         this.sendPreview();
-      }
-      if (value.event === "screens" && Array.isArray(value.screens)) {
-         const number = (input: unknown) => (typeof input === "number" && Number.isFinite(input) ? input : 0);
-         this.screensResolve?.(
-            value.screens
-               .filter((item): item is Record<string, unknown> => !!item && typeof item === "object")
-               .filter((item) => typeof item["id"] === "string" && !!item["id"])
-               .map((item) => ({
-                  id: String(item["id"]),
-                  name: typeof item["name"] === "string" ? item["name"] : "",
-                  x: number(item["x"]),
-                  y: number(item["y"]),
-                  width: number(item["width"]),
-                  height: number(item["height"]),
-               }))
-         );
-         this.screensResolve = null;
-      }
-      if (value.event === "portal-choice") {
-         const kind: PortalKind = value.window ? "app" : "screen";
-         this.portalHeld = value.chosen ? kind : null;
-         this.portalSize = value.chosen && value.width && value.height ? { width: value.width, height: value.height } : null;
-         if (value.chosen && value.portalRestoreToken) this.portalTokenOf(kind)?.write(value.portalRestoreToken);
-         if (value.chosen && kind === "screen") this.options.portalLayout?.write(this.options.screenLayout?.() ?? "");
-         this.releaseUnseenPortal();
-         const choice = this.portalChoice;
-         this.portalChoice = null;
-         choice?.resolve(value.chosen === true && choice.kind === kind);
-         this.options.onPortalPicks?.();
-      }
-      if (value.event === "windows" && Array.isArray(value.windows)) {
-         this.windows = value.windows;
-         this.windowsResolve?.();
-         this.windowsResolve = null;
-      }
-      const candidates: unknown = value.candidates ?? value.windows;
-      if (value.event === "candidates" && Array.isArray(candidates)) {
-         this.candidatesResolve?.(
-            candidates.filter(
-               (item: unknown): item is GameCandidate =>
-                  !!item &&
-                  typeof item === "object" &&
-                  "id" in item &&
-                  typeof item.id === "string" &&
-                  "name" in item &&
-                  typeof item.name === "string" &&
-                  "executable" in item &&
-                  typeof item.executable === "string" &&
-                  "pid" in item &&
-                  Number.isSafeInteger(item.pid) &&
-                  "foreground" in item &&
-                  typeof item.foreground === "boolean" &&
-                  "fullscreen" in item &&
-                  typeof item.fullscreen === "boolean"
-            )
-         );
-         this.candidatesResolve = null;
-      }
-      if (value.event === "audio-devices" && Array.isArray(value.devices)) {
-         this.devicesResolve?.(value.devices.filter((device) => typeof device.id === "string" && typeof device.name === "string"));
-         this.devicesResolve = null;
-      }
-      if (value.event === "audio-levels") {
-         const idle = !["starting", "recording", "waiting"].includes(this.current.state);
-         if (idle) {
-            const now = Date.now();
-            if (typeof value.additional?.["monitor-capture"] === "number") {
-               this.monitorLevels.capture = value.additional["monitor-capture"];
-               this.monitorHeardAt.capture = now;
             }
-            if (typeof value.additional?.["monitor-microphone"] === "number") {
-               this.monitorLevels.microphone = value.additional["monitor-microphone"];
-               this.monitorHeardAt.microphone = now;
-            }
-            if (now - this.monitorHeardAt.capture > 250) this.monitorLevels.capture = 0;
-            if (now - this.monitorHeardAt.microphone > 250) this.monitorLevels.microphone = 0;
-         }
-         this.options.onAudioLevels?.({
-            capture: idle ? this.monitorLevels.capture : Number.isFinite(value.capture) ? Math.max(0, Math.min(1, value.capture!)) : 0,
-            microphone: idle ? this.monitorLevels.microphone : Number.isFinite(value.microphone) ? Math.max(0, Math.min(1, value.microphone!)) : 0,
-            ...(value.additional && typeof value.additional === "object" && !Array.isArray(value.additional)
-               ? {
-                    additional: Object.fromEntries(
-                       Object.entries(value.additional)
-                          .filter(([id, level]) => id.length <= 200 && typeof level === "number" && Number.isFinite(level))
-                          .map(([id, level]) => [id, Math.max(0, Math.min(1, level as number))])
-                    ),
-                 }
-               : {}),
-         });
-      }
-      if (value.event === "recording")
-         this.update({
-            state: "recording",
-            startedAt: Date.now(),
-            availableSeconds: 0,
-            message: "",
-            supported: true,
-            audioWarning: "",
-            audioIssues: {},
-            historyWarning: "",
-            bufferedSourceName: "",
-            bufferedSourceId: "",
-         });
-      if (value.event === "stopped" || value.event === "fatal") this.forgetPendingAudio();
-      if (value.event === "stopped")
-         this.update({
-            state: "stopped",
-            startedAt: null,
-            availableSeconds: 0,
-            message: "",
-            audioWarning: "",
-            audioIssues: {},
-            historyWarning: "",
-            bufferedSourceName: "",
-            bufferedSourceId: "",
-         });
-      if (value.event === "audio-monitor") {
-         this.options.onAudioMonitorError?.(value.monitorMessage ?? "", value.listeningMessage ?? "");
-         if (value.audioIssues) this.updateAudioIssues(value.audioIssues);
-      }
-      if (value.event === "status") {
-         // A forgotten choice's token can still arrive from a status sent before the switch.
-         const token = value.portalRestoreToken;
-         const store = this.portalTokenOf(value.portalWindow ? "app" : "screen");
-         if (token && token !== this.forgottenPortalToken && token !== store?.read()) store?.write(token);
-         if (typeof value.monitorMessage === "string") this.options.onAudioMonitorError?.(value.monitorMessage, value.listeningMessage ?? "");
-         this.fullscreen = value.fullscreen === true;
-         this.update({
-            foregroundFullscreen: this.fullscreen,
-            ...(value.active && this.current.state !== "error"
-               ? {
-                    state: value.waiting ? ("waiting" as const) : ("recording" as const),
-                    message: value.waiting
-                       ? (value.message && (this.autoPreferences || value.message !== "Waiting for game") ? value.message : "") ||
-                         this.autoFailure ||
-                         (this.autoPreferences ? "Waiting for game" : value.sourceKind === "screen" ? "Waiting for the screen" : "Waiting for the app")
-                       : this.autoFailure
-                         ? `Capturing current source. ${this.autoFailure}`
-                         : value.sourceKind === "screen" && this.autoPreferences
-                           ? "Capturing screen fallback"
-                           : "",
-                 }
-               : {}),
-            availableSeconds: Number.isFinite(value.availableSeconds) ? value.availableSeconds! : 0,
-            pendingSaves: this.requests.size,
-            ...(value.sourceId !== undefined ? { sourceId: value.sourceId } : {}),
-            ...(value.source !== undefined ? { sourceName: value.source } : {}),
-            ...(value.sourceKind !== undefined ? { sourceKind: value.sourceKind } : {}),
-            ...(value.audioWarning !== undefined ? { audioWarning: value.audioWarning } : {}),
-            ...(value.audioIssues !== undefined ? { audioIssues: this.trackIssues(value.audioIssues) } : {}),
-            ...(value.historyWarning !== undefined ? { historyWarning: value.historyWarning } : {}),
-            ...(value.bufferedSource !== undefined ? { bufferedSourceName: value.bufferedSource } : {}),
-            ...(value.bufferedSourceId !== undefined ? { bufferedSourceId: value.bufferedSourceId } : {}),
-            ...(value.bufferedSourceKind !== undefined ? { bufferedSourceKind: value.bufferedSourceKind } : {}),
-            portalPicking: value.portalPicking === true,
-            desktopCovered: value.desktopCovered === true,
-         });
-         this.awaitClosedApp();
-      }
-      if (value.event === "saved" && value.path) {
-         const savedPath = value.path;
-         const landed = this.landing.then(async () => {
-            await this.options.onSaved(savedPath, value.source ?? this.source, value.requestId ?? "", {
-               previousFootage: value.previousFootage ?? false,
-               secondsSinceCapture: value.secondsSinceCapture ?? 0,
-               ...(value.requestId &&
-               this.requestArtwork.has(value.requestId) &&
-               (value.sourceId === undefined || value.sourceId === this.requestArtwork.get(value.requestId)!.sourceId)
-                  ? { application: this.requestArtwork.get(value.requestId)!.application }
-                  : {}),
+            if (value.requestId) {
+               this.requests.delete(value.requestId);
+               this.requestArtwork.delete(value.requestId);
+            } else if (this.current.state === "starting") this.update({ state: "error", startedAt: null, message: value.message || "Capture couldn't start" });
+            this.update({ pendingSaves: this.requests.size });
+            this.error(value.message || "Capture failed", value.requestId ? "save" : "capture");
+            return;
+         case "screens":
+         case "candidates":
+         case "windows":
+         case "audio-devices":
+            this.answer(value);
+            return;
+         case "ready":
+            this.onReady(value);
+            return;
+         case "portal-choice":
+            this.portalChosen(value);
+            return;
+         case "audio-levels":
+            this.audioLevels(value);
+            return;
+         case "recording":
+            this.update({
+               state: "recording",
+               startedAt: Date.now(),
+               availableSeconds: 0,
+               message: "",
+               supported: true,
+               audioWarning: "",
+               audioIssues: {},
+               historyWarning: "",
+               bufferedSourceName: "",
+               bufferedSourceId: "",
             });
-         });
-         this.landing = landed.catch(() => undefined);
-         void landed
-            .catch((error: unknown) => this.error(error instanceof Error ? error.message : "Couldn't add the saved clip to the library", "saved-clip"))
-            .finally(() => {
-               if (value.requestId) {
-                  this.requests.delete(value.requestId);
-                  this.requestArtwork.delete(value.requestId);
-               }
-               this.update({ pendingSaves: this.requests.size });
+            return;
+         case "stopped":
+            this.forgetPendingAudio();
+            this.update({
+               state: "stopped",
+               startedAt: null,
+               availableSeconds: 0,
+               message: "",
+               audioWarning: "",
+               audioIssues: {},
+               historyWarning: "",
+               bufferedSourceName: "",
+               bufferedSourceId: "",
             });
-      }
-      if (value.event === "error" && !value.id && !value.requestId && value.action && pollActions.has(value.action)) {
-         const warning = `${value.action}: ${value.message ?? "failed"}`;
-         if (warning !== this.pollWarning) this.options.onWarning?.(warning);
-         this.pollWarning = warning;
-         return;
-      }
-      if (value.event === "status") this.pollWarning = "";
-      if (value.event === "error") {
-         if (value.requestId) {
-            this.requests.delete(value.requestId);
-            this.requestArtwork.delete(value.requestId);
-         } else if (this.current.state === "starting") this.update({ state: "error", startedAt: null, message: value.message ?? "Capture couldn't start" });
-         this.update({ pendingSaves: this.requests.size });
-         this.error(value.message ?? "Capture failed", value.requestId ? "save" : "capture");
-      }
-      if (value.event === "fatal") {
-         this.update({ state: "error", message: value.message ?? "Capture stopped unexpectedly" });
-         this.error(this.current.message);
+            return;
+         case "fatal":
+            this.forgetPendingAudio();
+            this.update({ state: "error", message: value.message || "Capture stopped unexpectedly" });
+            this.error(this.current.message);
+            return;
+         case "audio-monitor":
+            this.options.onAudioMonitorError?.(value.monitorMessage, value.listeningMessage);
+            this.updateAudioIssues(value.audioIssues);
+            return;
+         case "status":
+            this.statusReport(value);
+            return;
+         case "saved":
+            this.landSaved(value);
+            return;
+         case "saving":
+            return;
       }
    }
-   private async refreshWindows(): Promise<void> {
-      await new Promise<void>((resolve) => {
-         const timeout = setTimeout(() => {
-            this.windowsResolve = null;
-            resolve();
-         }, 2000);
-         this.windowsResolve = () => {
-            clearTimeout(timeout);
-            resolve();
-         };
-         this.send({ action: "windows" });
+   private onReady(value: RecorderEventOf<"ready">): void {
+      this.audioMonitor = value.audioMonitor;
+      this.audioListen = value.audioListen;
+      this.current.supported = true;
+      this.encoders = value.encoders;
+      this.captureBackend = value.captureBackend;
+      this.applicationBackend = this.captureBackend ? value.applicationBackend : undefined;
+      this.sourceKinds = value.sourceKinds ?? (this.captureBackend ? ["screen"] : ["screen", "app", "auto"]);
+      this.portalWindows = this.captureBackend === "wayland-portal" && value.portalWindows === true;
+      if (this.captureBackend && !this.applicationBackend)
+         this.sourceKinds = this.sourceKinds.filter((kind) => kind === "screen" || (kind === "app" && this.portalWindows));
+      this.portalPicker = value.portalPicker === true;
+      this.readyResolve?.();
+      this.readyResolve = null;
+      this.readyReject = null;
+      this.nativePreview = value.preview === true;
+      this.metersSent = null;
+      this.sendMeters();
+      this.previewSent = false;
+      this.previewTargetSent = "";
+      this.sendPreview();
+   }
+   private portalChosen(value: RecorderEventOf<"portal-choice">): void {
+      const kind: PortalKind = value.window ? "app" : "screen";
+      this.portalHeld = value.chosen ? kind : null;
+      this.portalSize = value.chosen && value.width && value.height ? { width: value.width, height: value.height } : null;
+      if (value.chosen && value.portalRestoreToken) this.portalTokenOf(kind)?.write(value.portalRestoreToken);
+      if (value.chosen && kind === "screen") this.options.portalLayout?.write(this.options.screenLayout?.() ?? "");
+      this.releaseUnseenPortal();
+      const choice = this.portalChoice;
+      this.portalChoice = null;
+      choice?.resolve(value.chosen && choice.kind === kind);
+      this.options.onPortalPicks?.();
+   }
+   private audioLevels(value: RecorderEventOf<"audio-levels">): void {
+      const idle = !["starting", "recording", "waiting"].includes(this.current.state);
+      if (idle) {
+         const now = Date.now();
+         const capture = value.additional?.["monitor-capture"];
+         const microphone = value.additional?.["monitor-microphone"];
+         if (capture !== undefined) {
+            this.monitorLevels.capture = capture;
+            this.monitorHeardAt.capture = now;
+         }
+         if (microphone !== undefined) {
+            this.monitorLevels.microphone = microphone;
+            this.monitorHeardAt.microphone = now;
+         }
+         if (now - this.monitorHeardAt.capture > 250) this.monitorLevels.capture = 0;
+         if (now - this.monitorHeardAt.microphone > 250) this.monitorLevels.microphone = 0;
+      }
+      this.options.onAudioLevels?.({
+         capture: idle ? this.monitorLevels.capture : (value.capture ?? 0),
+         microphone: idle ? this.monitorLevels.microphone : (value.microphone ?? 0),
+         ...(value.additional ? { additional: value.additional } : {}),
       });
    }
-   private async configuration(preferences: Preferences, sources: CaptureSource[]): Promise<Record<string, unknown>> {
+   private statusReport(value: RecorderEventOf<"status">): void {
+      this.pollWarning = "";
+      // A forgotten choice's token can still arrive from a status sent before the switch.
+      const token = value.portalRestoreToken;
+      const store = this.portalTokenOf(value.portalWindow ? "app" : "screen");
+      if (token && token !== this.forgottenPortalToken && token !== store?.read()) store?.write(token);
+      this.options.onAudioMonitorError?.(value.monitorMessage, value.listeningMessage);
+      this.fullscreen = value.fullscreen;
+      this.update({
+         foregroundFullscreen: this.fullscreen,
+         ...(value.active && this.current.state !== "error"
+            ? {
+                 state: value.waiting ? ("waiting" as const) : ("recording" as const),
+                 message: value.waiting
+                    ? (value.message && (this.autoPreferences || value.message !== "Waiting for game") ? value.message : "") ||
+                      this.autoFailure ||
+                      (this.autoPreferences ? "Waiting for game" : value.sourceKind === "screen" ? "Waiting for the screen" : "Waiting for the app")
+                    : this.autoFailure
+                      ? `Capturing current source. ${this.autoFailure}`
+                      : value.sourceKind === "screen" && this.autoPreferences
+                        ? "Capturing screen fallback"
+                        : "",
+              }
+            : {}),
+         availableSeconds: value.availableSeconds,
+         pendingSaves: this.requests.size,
+         sourceId: value.sourceId,
+         sourceName: value.source,
+         sourceKind: value.sourceKind,
+         audioWarning: value.audioWarning,
+         audioIssues: this.trackIssues(value.audioIssues),
+         historyWarning: value.historyWarning,
+         bufferedSourceName: value.bufferedSource,
+         bufferedSourceId: value.bufferedSourceId,
+         bufferedSourceKind: value.bufferedSourceKind,
+         portalPicking: value.portalPicking === true,
+         desktopCovered: value.desktopCovered === true,
+      });
+      this.awaitClosedApp();
+   }
+   private landSaved(value: RecorderEventOf<"saved">): void {
+      const artwork = this.requestArtwork.get(value.requestId);
+      const landed = this.landing.then(async () => {
+         await this.options.onSaved(value.path, value.source || this.source, value.requestId, {
+            previousFootage: value.previousFootage,
+            secondsSinceCapture: value.secondsSinceCapture,
+            gapSeconds: value.gapSeconds,
+            ...(artwork && (!value.sourceId || value.sourceId === artwork.sourceId) ? { application: artwork.application } : {}),
+         });
+      });
+      this.landing = landed.catch(() => undefined);
+      void landed
+         .catch((error: unknown) => this.error(error instanceof Error ? error.message : "Couldn't add the saved clip to the library", "saved-clip"))
+         .finally(() => {
+            this.requests.delete(value.requestId);
+            this.requestArtwork.delete(value.requestId);
+            this.update({ pendingSaves: this.requests.size });
+         });
+   }
+   private async refreshWindows(): Promise<void> {
+      const reply = await this.query({ action: "windows" }, "windows", 2000).catch(() => undefined);
+      if (reply) this.windows = reply.windows;
+   }
+   private async configuration(preferences: Preferences, sources: CaptureSource[]): Promise<SourceConfiguration> {
       this.sourceAudioId = preferences.audioSources.find((source) => source.kind === "source")?.id ?? null;
       if (!this.sourceKinds.includes(preferences.sourceKind)) throw new Error("This desktop can only share whole screens. Choose Screen instead.");
       if (preferences.sourceKind === "auto") return this.autoConfiguration(preferences, sources);
@@ -1125,7 +1039,7 @@ export class Recorder {
          await this.initialize();
          if (!this.audioMonitor) throw new Error("Restart AcroClip to enable audio monitoring.");
          const candidates = await this.applicationCandidates();
-         const sources: Array<Record<string, unknown>> = resolveAudioSources(
+         const sources: MonitorSource[] = resolveAudioSources(
             audio.audioSources.filter((source) => source.enabled),
             candidates
          )
@@ -1190,14 +1104,14 @@ export class Recorder {
             for (const source of sources)
                await this.command({
                   action: "audio",
-                  source: source["id"],
-                  volume: source["volume"],
-                  muted: source["muted"],
-                  filters: source["filters"] ?? [],
+                  source: source.id,
+                  volume: source.volume,
+                  muted: source.muted,
+                  filters: source.filters ?? [],
                });
             this.monitorSent = sent;
          }
-         return sources.map((source) => String(source["id"]).replace("monitor-", ""));
+         return sources.map((source) => source.id.replace("monitor-", ""));
       } catch (error) {
          if (generation === this.monitorGeneration && !["starting", "recording", "waiting"].includes(this.current.state)) {
             this.monitorKey = "";
@@ -1237,8 +1151,7 @@ export class Recorder {
          });
          this.autoGeneration++;
          this.autoPreferences = preferences.sourceKind === "auto" ? preferences : null;
-         this.waitingApp =
-            configuration["resolvedKind"] === "waiting" && preferences.sourceKind === "app" && preferences.sourceApplicationId ? preferences : null;
+         this.waitingApp = configuration.resolvedKind === "waiting" && preferences.sourceKind === "app" && preferences.sourceApplicationId ? preferences : null;
          this.autoSources = sources;
          this.autoKey = this.configurationKey(configuration);
          this.chooseApp(preferences, sources);
@@ -1345,8 +1258,7 @@ export class Recorder {
          this.fastStatusUntil = Date.now() + 8000;
          await this.command({ action: "source", ...configuration });
          this.autoPreferences = preferences.sourceKind === "auto" ? preferences : null;
-         this.waitingApp =
-            configuration["resolvedKind"] === "waiting" && preferences.sourceKind === "app" && preferences.sourceApplicationId ? preferences : null;
+         this.waitingApp = configuration.resolvedKind === "waiting" && preferences.sourceKind === "app" && preferences.sourceApplicationId ? preferences : null;
          this.autoSources = sources;
          this.autoKey = this.configurationKey(configuration);
          this.chooseApp(preferences, sources);
@@ -1376,7 +1288,7 @@ export class Recorder {
          ...details,
          sourceId,
       } satisfies ClipTag & { sourceId: string };
-      const command = {
+      const command: RecorderCommand = {
          action: "save",
          path: file,
          requestId,

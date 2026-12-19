@@ -12,7 +12,8 @@ import { DialogPanel } from "./Dialog";
 import { MotionList } from "./MotionList";
 import { SidebarTab } from "./SidebarTab";
 import { Slider } from "./Slider";
-import { ContextHeader, Empty, Menu, MenuItem, Segmented, type ContextMenuRequest } from "./ui";
+import { ContextHeader, Empty, Segmented } from "./ui";
+import { Menu, MenuItem, type ContextMenuRequest } from "./Menu";
 import { useDirectionalContent } from "./useDirectionalContent";
 
 export function filterSummary(filters: readonly AudioFilter[]): string {

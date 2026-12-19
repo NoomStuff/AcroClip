@@ -103,6 +103,11 @@ button {
    cursor: pointer;
    border: 0;
    background: transparent;
+   transition:
+      background 150ms var(--ease),
+      color 150ms var(--ease),
+      opacity 150ms var(--ease),
+      transform 280ms var(--spring);
 }
 
 button,
@@ -129,14 +134,6 @@ button:disabled {
 
 :root:not([data-keyboard]) :focus {
    outline: none;
-}
-
-button {
-   transition:
-      background 150ms var(--ease),
-      color 150ms var(--ease),
-      opacity 150ms var(--ease),
-      transform 280ms var(--spring);
 }
 
 input,

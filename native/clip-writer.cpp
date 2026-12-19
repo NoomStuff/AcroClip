@@ -8,6 +8,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <stdexcept>
 #include <util/base.h>
@@ -43,8 +44,8 @@ Packet::Packet(const encoder_packet &value) {
   auto copy = value;
   obs_encoder_packet_ref(&p, &copy);
 }
-Packet::Packet(Packet &&value) noexcept : p(value.p) { value.p = {}; }
-Packet::Packet(const Packet &value) : Packet(value.p) {}
+Packet::Packet(Packet &&value) noexcept : p(value.p), gapFrames(value.gapFrames) { value.p = {}; }
+Packet::Packet(const Packet &value) : Packet(value.p) { gapFrames = value.gapFrames; }
 Packet::~Packet() {
   if (p.data)
     obs_encoder_packet_release(&p);
@@ -58,7 +59,7 @@ ClipWriter::~ClipWriter() { finish(); }
 void ClipWriter::accept() { pendingRequests++; }
 int ClipWriter::pending() const { return pendingRequests.load(); }
 void ClipWriter::reject(const ClipRequest &request, const std::string &error) {
-  completion({request, false, 0, 0, error});
+  completion({request, false, 0, 0, 0, error});
   pendingRequests--;
 }
 void ClipWriter::submit(ClipJob job) {
@@ -223,15 +224,28 @@ ClipResult ClipWriter::write(ClipJob &job) {
       if (!writePacket(pipe.get(), packet, 0))
         okay = false;
     }
-    const auto &first = job.packets[start].p;
+    const auto &first = job.packets[start];
+    std::map<std::pair<int, size_t>, int64_t> lastDts;
     for (size_t i = start; i < job.packets.size(); i++) {
       const auto &packet = job.packets[i].p;
-      if (!writePacket(pipe.get(), packet,
-                       clipOrigin(first.dts, first.timebase_den, packet.timebase_den))) {
+      const int64_t offset =
+          clipOrigin(first.p.dts, first.p.timebase_den, packet.timebase_den) +
+          gapTicks(job.packets[i].gapFrames - first.gapFrames, first.p.timebase_num, first.p.timebase_den,
+                   packet.timebase_num, packet.timebase_den);
+      const auto track = std::make_pair(int(packet.type), packet.track_idx);
+      const auto previous = lastDts.find(track);
+      // Audio that started just before the source came back would overlap the footage before the gap.
+      if (packet.type == OBS_ENCODER_AUDIO && previous != lastDts.end() && packet.dts - offset <= previous->second)
+        continue;
+      lastDts[track] = packet.dts - offset;
+      if (!writePacket(pipe.get(), packet, offset)) {
         okay = false;
         break;
       }
     }
+    if (first.p.timebase_den)
+      result.gapSeconds = double(job.packets.back().gapFrames - first.gapFrames) *
+                          (first.p.timebase_num ? first.p.timebase_num : 1) / first.p.timebase_den;
     int code = os_process_pipe_destroy(pipe.release());
     okay = okay && code == 0;
   }

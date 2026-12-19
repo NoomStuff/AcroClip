@@ -1,13 +1,15 @@
 import { memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { readStored, writeStored } from "./stored-state";
 import type { JustWatched, LibraryTarget } from "./Library";
 import type { StartRequest } from "./Viewer";
-import { ChartNoAxesColumn, Clapperboard, LibraryBig, Play, Minus, Settings as Gear, Square, Video, X } from "lucide-react";
+import { Clapperboard, Minus, Square, X } from "lucide-react";
 import { PageBoundary } from "./PageBoundary";
 import { AppLogo } from "./AppLogo";
-import type { AppEvent, AppState, BannerOpen, Clip, NoticeOptions, SavingClip } from "../../shared/types";
+import type { AppEvent, AppState, BannerOpen, Clip, Job, NoticeOptions, RecorderState, SavingClip } from "../../shared/types";
+import { useSettled } from "./useSettled";
 import { landedClip } from "./saving-clips";
 import { applyStatePatch } from "../../shared/state-patch";
-import { SelectionIndicator } from "./SelectionIndicator";
+import { AppRail, pageTitle } from "./AppRail";
 import { api, describeError } from "./desktop";
 import { Dialog } from "./Dialog";
 import { RecordingStatus } from "./RecordingStatus";
@@ -48,6 +50,10 @@ const statsUnlock = { clips: 10, saves: 10, days: 3 };
 const statsUnlockedKey = "acroclip.statsUnlocked";
 const Onboarding = onboarding.Page;
 const RecordingPage = memo(Recording);
+// The recorder reports its buffer length every second. Only the status chip shows it, so Capture keeps one recorder object
+// until anything else changes, including whether there is a second of footage to save.
+const captureKey = (recorder: RecorderState | undefined) => (recorder ? JSON.stringify({ ...recorder, availableSeconds: recorder.availableSeconds >= 1 }) : "");
+const jobsKey = (jobs: Job[] | undefined) => (jobs ? JSON.stringify(jobs) : "");
 function noticeInput({ message, error, tone, ...options }: { message: string; error: boolean } & NoticeOptions): NotificationInput {
    return { ...options, message, tone: tone ?? (error ? "error" : "success") };
 }
@@ -325,7 +331,8 @@ export function App() {
       jobs = state?.jobs,
       preferences = state?.preferences,
       pendingPreferences = state?.pendingPreferences,
-      recorder = state?.recorder,
+      recorder = useSettled(state?.recorder, captureKey),
+      captureState = state?.recorder.state,
       platform = state?.platform,
       update = state?.update,
       version = state?.version;
@@ -337,25 +344,29 @@ export function App() {
       [clips, folders, applicationIcons, categories, collectionStatus, jobs, preferences, savingClips, state?.platform]
    );
    const recordingState = useMemo(() => (preferences && recorder && platform ? { preferences, recorder, platform } : null), [preferences, recorder, platform]);
+   const clipJobs = useSettled(
+      useMemo(() => jobs?.filter((job) => job.clipId === clip?.id), [jobs, clip?.id]),
+      jobsKey
+   );
    const viewerState = useMemo(
-      () => (applicationIcons && jobs && preferences && categories ? { applicationIcons, jobs, preferences, categories } : null),
-      [applicationIcons, jobs, preferences, categories]
+      () => (applicationIcons && clipJobs && preferences && categories ? { applicationIcons, jobs: clipJobs, preferences, categories } : null),
+      [applicationIcons, clipJobs, preferences, categories]
    );
    const settingsState = useMemo(
       () =>
-         preferences && pendingPreferences && recorder && jobs && update && version
-            ? { preferences, pendingPreferences, recorder, jobs, update, version, platform: state?.platform ?? "" }
+         preferences && pendingPreferences && captureState && update && version && platform !== undefined
+            ? { preferences, pendingPreferences, captureState, update, version, platform }
             : null,
-      [preferences, pendingPreferences, recorder, jobs, update, version, state?.platform]
+      [preferences, pendingPreferences, captureState, update, version, platform]
    );
-   const [hasStats, setHasStats] = useState(() => localStorage.getItem(statsUnlockedKey) === "1");
+   const [hasStats, setHasStats] = useState(() => readStored(statsUnlockedKey, (raw) => raw === "1"));
    const clipCount = clips?.length;
    useEffect(() => {
       if (hasStats || clipCount === undefined) return;
       let current = true;
       const unlock = () => {
          if (!current) return;
-         localStorage.setItem(statsUnlockedKey, "1");
+         writeStored(statsUnlockedKey, "1");
          setHasStats(true);
       };
       if (clipCount >= statsUnlock.clips) queueMicrotask(unlock);
@@ -379,15 +390,16 @@ export function App() {
       () => (clips && applicationIcons && categories ? { clips, applicationIcons, categories } : null),
       [clips, applicationIcons, categories]
    );
-   const pages = [
-      { id: "recording", title: "Capture", icon: Video },
-      { id: "library", title: "Library", icon: LibraryBig },
-      { id: "viewer", title: "Player", icon: Play },
-   ] as const;
-   const utilityPages = [
-      ...(hasStats ? [{ id: "stats", title: "Stats", icon: ChartNoAxesColumn } as const] : []),
-      { id: "settings", title: "Settings", icon: Gear } as const,
-   ];
+   const openLibrary = useCallback(() => setPage("library"), [setPage]);
+   const openCapture = useCallback(() => setPage("recording"), [setPage]);
+   const showShortcuts = useCallback(() => setShortcutSheet(true), []);
+   const choosePage = useCallback(
+      (next: Page) => {
+         if (next === "viewer" && selected === null && clip) setSelected(clip.id);
+         setPage(next);
+      },
+      [selected, clip, setPage]
+   );
    return (
       <div className="app-shell">
          <header className={`titlebar${state?.platform === "linux" ? " native-titlebar" : ""}`}>
@@ -395,7 +407,7 @@ export function App() {
                <Clapperboard size={17} aria-hidden="true" />
                <span>AcroClip</span>
             </div>
-            <span className="window-page">{[...pages, ...utilityPages].find((item) => item.id === page)?.title}</span>
+            <span className="window-page">{pageTitle(page)}</span>
             <div className="titlebar-drag" />
             {state?.update.version && state.update.mode && !["idle", "checking"].includes(state.update.state) && <UpdateChip state={state.update} run={run} />}
             {state?.platform === "win32" && (
@@ -412,46 +424,7 @@ export function App() {
                </div>
             )}
          </header>
-         <nav className="moving-selection rail" aria-label="Main navigation" inert={!state || !state.preferences.setupComplete}>
-            <SelectionIndicator value={page} />
-            <div className="rail-main">
-               {pages.map((item) => (
-                  <button
-                     key={item.id}
-                     data-tooltip={item.title}
-                     data-tooltip-side="right"
-                     aria-label={item.title}
-                     aria-current={page === item.id ? "page" : undefined}
-                     className={`rail-button ${page === item.id ? "selected" : ""}`}
-                     onClick={() => {
-                        if (item.id === "viewer" && selected === null && clip) setSelected(clip.id);
-                        setPage(item.id);
-                     }}
-                  >
-                     <span className="rail-marker" aria-hidden="true" />
-                     <item.icon size={23} strokeWidth={1.65} />
-                     <span>{item.title}</span>
-                  </button>
-               ))}
-            </div>
-            <div className="rail-main">
-               {utilityPages.map((item) => (
-                  <button
-                     key={item.id}
-                     data-tooltip={item.title}
-                     data-tooltip-side="right"
-                     aria-label={item.title}
-                     aria-current={page === item.id ? "page" : undefined}
-                     className={`rail-button ${page === item.id ? "selected" : ""}`}
-                     onClick={() => setPage(item.id)}
-                  >
-                     <span className="rail-marker" aria-hidden="true" />
-                     <item.icon size={23} strokeWidth={1.65} />
-                     <span>{item.title}</span>
-                  </button>
-               ))}
-            </div>
-         </nav>
+         <AppRail page={page} hasStats={hasStats} inert={!state || !state.preferences.setupComplete} select={choosePage} />
          <main className="workspace" data-direction={direction} inert={!!state && !state.preferences.setupComplete}>
             {state && libraryState && recordingState && viewerState && settingsState && statsState ? (
                <>
@@ -506,7 +479,7 @@ export function App() {
                                  startRequest={startRequest}
                                  showClip={showClip}
                                  left={leftViewer}
-                                 openLibrary={() => setPage("library")}
+                                 openLibrary={openLibrary}
                               />
                            </Suspense>
                         </PageBoundary>
@@ -530,8 +503,8 @@ export function App() {
                                  run={run}
                                  ask={ask}
                                  target={settingsTarget}
-                                 showShortcuts={() => setShortcutSheet(true)}
-                                 openCapture={() => setPage("recording")}
+                                 showShortcuts={showShortcuts}
+                                 openCapture={openCapture}
                               />
                            </Suspense>
                         </PageBoundary>

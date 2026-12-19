@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { basename, dirname, extname, join, relative, resolve } from "node:path";
 import { z } from "zod";
 import type { Clip, Job, TrimResult } from "../shared/types";
-import type { Metadata, StoredClip, StoredFile } from "./collection";
+import type { Metadata, StoredClip, StoredFile } from "./collection-metadata";
 import { asideName, errorMessage, fileIdentity, keepOriginal, normal, pathExists, publishWithoutOverwrite, replaceFile, safeRelative } from "./file-ops";
 import { packetsAround, planTrim, probeTrimSource, writeTrim } from "./trim";
 

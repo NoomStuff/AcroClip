@@ -3,7 +3,8 @@ import { WandSparkles, Pencil, Plus, SlidersHorizontal, SlidersVertical, Trash2 
 import type { AdditionalAudioSource, AppState, GameCandidate, Preferences } from "../../shared/types";
 import { normalizeApplicationLabel } from "../../shared/application-label";
 import { api, describeError, reportFeedback } from "./desktop";
-import { Button, MenuItem, Select } from "./ui";
+import { Button, Select } from "./ui";
+import { MenuItem } from "./Menu";
 import { setVerticalMixer, useVerticalMixer } from "./useVerticalMixer";
 import { DialogPanel } from "./Dialog";
 import { MotionList } from "./MotionList";

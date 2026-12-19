@@ -446,6 +446,7 @@
    gap: 5px;
    min-width: 0;
    padding: 0 9px 0 7px;
+   position: relative;
 }
 
 .notification-chip-main > svg {
@@ -455,10 +456,6 @@
 .notification-chip:not(.primary) .notification-chip-main {
    gap: 4px;
    padding: 0 7px;
-}
-
-.notification-chip-main {
-   position: relative;
 }
 
 .notification-chip-main > * {

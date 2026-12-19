@@ -95,6 +95,23 @@ describe.skipIf(process.platform !== "win32")("Windows source discovery", () => 
       expect(sources.cached[0]?.id).toBe("window:42:1");
    });
 
+   it("offers a minimized fullscreen game that only the native recorder lists", async () => {
+      const native = recorder();
+      const game: GameCandidate = {
+         id: "window:43:0",
+         name: "Rainbow Six",
+         pid: 90,
+         executable: "D:\\Games\\RainbowSix.exe",
+         foreground: false,
+         fullscreen: false,
+      };
+      native.capturableApplications.mockResolvedValue([application, game]);
+      const sources = new CaptureSources(native, () => "999");
+      const list = await sources.list();
+      expect(list.find((source) => source.id === game.id)).toMatchObject({ kind: "app", name: "Rainbow Six", processId: 90, thumbnail: "" });
+      expect((await sources.preview(game.id)).some((source) => source.id === game.id)).toBe(false);
+   });
+
    it("rejects preview when a window handle now belongs to a different process", async () => {
       const native = recorder();
       const sources = new CaptureSources(native, () => "999");

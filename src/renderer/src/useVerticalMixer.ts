@@ -1,20 +1,13 @@
 import { useSyncExternalStore } from "react";
+import { readStored, writeStored } from "./stored-state";
 
 const storageKey = "acroclip.layout.recording.verticalMixer";
 const listeners = new Set<() => void>();
-let vertical = (() => {
-   try {
-      return localStorage.getItem(storageKey) === "true";
-   } catch {
-      return false;
-   }
-})();
+let vertical = readStored(storageKey, (raw) => raw === "true");
 
 export function setVerticalMixer(next: boolean): void {
    vertical = next;
-   try {
-      localStorage.setItem(storageKey, String(next));
-   } catch {}
+   writeStored(storageKey, String(next));
    listeners.forEach((listener) => listener());
 }
 

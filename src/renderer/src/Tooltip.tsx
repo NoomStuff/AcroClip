@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 const showDelay = 500;
@@ -22,7 +22,7 @@ interface Shown {
    side: "above" | "below" | "right";
 }
 
-export function TooltipLayer() {
+export const TooltipLayer = memo(function TooltipLayer() {
    const [shown, setShown] = useState<Shown | null>(null);
    const [position, setPosition] = useState<{ left: number; top: number; side: Shown["side"] } | null>(null);
    const bubble = useRef<HTMLDivElement>(null);
@@ -124,4 +124,4 @@ export function TooltipLayer() {
       </div>,
       document.fullscreenElement ?? document.body
    );
-}
+});

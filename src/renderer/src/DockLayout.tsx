@@ -244,7 +244,7 @@ export function useDock(container: RefObject<HTMLElement | null>, minimums: Pane
       reset: () => commit(defaultDock, true),
    };
 }
-type Dock = ReturnType<typeof useDock>;
+export type Dock = ReturnType<typeof useDock>;
 
 export function DockGrip({ dock, panel, label }: { dock: Dock; panel: DockPanel; label: string }) {
    const grip = useRef<HTMLDivElement>(null);

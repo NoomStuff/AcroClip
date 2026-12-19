@@ -1,9 +1,13 @@
-import { useId, useRef } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { FieldDescription } from "./field-accessibility";
 import type { MouseEvent, ReactNode } from "react";
-import { Keyboard, Power } from "lucide-react";
+import { FileText, Keyboard, Power } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import { Toggle as Switch } from "./ui";
+import { Select, Toggle as Switch } from "./ui";
+import { filenameFields, filenameTemplateError, filenameTemplateWarning } from "../../shared/filename";
+import type { Preferences } from "../../shared/types";
+import { timeAgo } from "./format";
+import { WarningIcon } from "./WarningIcon";
 
 export function Lock({ locked, children }: { locked: boolean; children: ReactNode }) {
    return (
@@ -94,6 +98,87 @@ export function Toggle({
       <div className="settings-row settings-surface settings-toggle">
          <Icon className="settings-row-icon" size={21} aria-hidden="true" />
          <Switch label={label} {...(detail ? { detail } : {})} checked={checked} disabled={disabled} onChange={onChange} />
+      </div>
+   );
+}
+
+export function LastChecked({ timestamp }: { timestamp: number }) {
+   const [now, setNow] = useState(Date.now);
+   useEffect(() => {
+      const timer = window.setInterval(() => setNow(Date.now()), 30_000);
+      return () => window.clearInterval(timer);
+   }, []);
+   return <>Last checked {timeAgo(timestamp, now)}</>;
+}
+
+export function FilenameEditor({
+   value,
+   preset,
+   onChange,
+   onPreset,
+}: {
+   value: string;
+   preset: Preferences["filenamePreset"];
+   onChange: (value: string) => void;
+   onPreset: (value: Preferences["filenamePreset"]) => void;
+}) {
+   const input = useRef<HTMLInputElement>(null);
+   const error = filenameTemplateError(value);
+   const warning = filenameTemplateWarning(value);
+   const message = error || warning;
+   useEffect(() => {
+      if (input.current && document.activeElement !== input.current && input.current.value !== value) input.current.value = value;
+   }, [value]);
+   const insert = (token: string) => {
+      const element = input.current;
+      if (!element) return;
+      element.focus();
+      const start = element.selectionStart ?? element.value.length;
+      const end = element.selectionEnd ?? start;
+      if (!document.execCommand("insertText", false, token)) {
+         element.setRangeText(token, start, end, "end");
+         onChange(element.value);
+      }
+   };
+   return (
+      <div className="filename-editor">
+         <div className="filename-heading">
+            <FileText className="settings-row-icon" size={21} aria-hidden="true" />
+            <label htmlFor="filename-pattern">File name</label>
+            <Select label="Filename preset" value={preset} onChange={(next) => onPreset(next as Preferences["filenamePreset"])}>
+               <option value="source-date">App + date</option>
+               <option value="date-source">Date + app</option>
+               <option value="replay">Replay + date</option>
+               <option value="compact">Compact</option>
+               <option value="custom">Custom</option>
+            </Select>
+         </div>
+         <div className="filename-pattern-input" data-invalid={!!error || undefined}>
+            <input
+               id="filename-pattern"
+               aria-invalid={!!error || undefined}
+               aria-describedby={message ? "filename-pattern-message" : undefined}
+               aria-label="Name pattern"
+               ref={input}
+               defaultValue={value}
+               onInput={(event) => onChange(event.currentTarget.value)}
+               onBlur={(event) => {
+                  const trimmed = event.currentTarget.value.trim();
+                  if (trimmed !== event.currentTarget.value) onChange(trimmed);
+               }}
+               maxLength={160}
+               spellCheck={false}
+            />
+            <WarningIcon message={message} error={!!error} id="filename-pattern-message" />
+         </div>
+         <div className="filename-tokens">
+            {filenameFields.map((item) => (
+               <button key={item.token} data-tooltip={item.token} onMouseDown={(event) => event.preventDefault()} onClick={() => insert(item.token)}>
+                  {item.name}
+                  <span>{item.token}</span>
+               </button>
+            ))}
+         </div>
       </div>
    );
 }

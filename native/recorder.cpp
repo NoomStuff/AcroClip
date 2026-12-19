@@ -55,185 +55,8 @@
 #include <time.h>
 #include <xcb/xcb.h>
 #endif
-// Separate XCB connections keep the process-wide Xlib error handler untouched when a captured window vanishes.
 #ifdef __linux__
-xcb_connection_t *candidateConnection = nullptr;
-std::mutex xcbMutex;
-xcb_atom_t atom(const char *name) {
-  auto *reply = xcb_intern_atom_reply(
-      candidateConnection,
-      xcb_intern_atom(candidateConnection, 0, uint16_t(strlen(name)), name),
-      nullptr);
-  xcb_atom_t value = reply ? reply->atom : XCB_ATOM_NONE;
-  free(reply);
-  return value;
-}
-std::vector<uint8_t> property(xcb_window_t window, const char *name) {
-  auto *reply = xcb_get_property_reply(
-      candidateConnection,
-      xcb_get_property(candidateConnection, 0, window, atom(name),
-                       XCB_GET_PROPERTY_TYPE_ANY, 0, 4096),
-      nullptr);
-  std::vector<uint8_t> result;
-  if (reply) {
-    auto *data = static_cast<uint8_t *>(xcb_get_property_value(reply));
-    result.assign(data, data + xcb_get_property_value_length(reply));
-  }
-  free(reply);
-  return result;
-}
-uint32_t cardinal(xcb_window_t window, const char *name) {
-  auto bytes = property(window, name);
-  uint32_t value = 0;
-  if (bytes.size() >= 4)
-    memcpy(&value, bytes.data(), 4);
-  return value;
-}
-std::string windowText(xcb_window_t window, const char *name) {
-  auto bytes = property(window, name);
-  if (bytes.empty())
-    return {};
-  auto end = std::find(bytes.begin(), bytes.end(), uint8_t(0));
-  return std::string(bytes.begin(), end);
-}
-bool x11Available(uintptr_t window, uint32_t pid, bool requireVisible = true) {
-  std::lock_guard<std::mutex> lock(xcbMutex);
-  if (!candidateConnection || xcb_connection_has_error(candidateConnection))
-    return false;
-  if (!window)
-    return true;
-  auto *reply = xcb_get_window_attributes_reply(
-      candidateConnection,
-      xcb_get_window_attributes(candidateConnection, uint32_t(window)),
-      nullptr);
-  bool available =
-      reply &&
-      (!requireVisible || reply->map_state == XCB_MAP_STATE_VIEWABLE) &&
-      (!pid || cardinal(uint32_t(window), "_NET_WM_PID") == pid);
-  free(reply);
-  return available;
-}
-nlohmann::json linuxCandidate(uint64_t window, const std::string &name,
-                              uint32_t pid, bool foreground, bool fullscreen) {
-  std::error_code error;
-  auto executable = std::filesystem::read_symlink(
-      "/proc/" + std::to_string(pid) + "/exe", error);
-  if (error)
-    return nullptr;
-  nlohmann::json candidate = {
-      {"id", "window:" + std::to_string(window) + ":0"},
-      {"name", name},
-      {"executable", executable.string()},
-      {"pid", pid},
-      {"foreground", foreground},
-      {"fullscreen", fullscreen}};
-  auto arguments = linuxProcessArguments(pid, executable);
-  if (!arguments.empty()) {
-    try {
-      nlohmann::json(arguments).dump();
-      candidate["arguments"] = arguments;
-    } catch (const nlohmann::json::exception &) {
-    }
-  }
-  if (auto image = wineProcessImage(pid, executable)) {
-    candidate["executable"] = image->executable.string();
-    candidate["runtime"] = "wine";
-    candidate["runtimeExecutable"] = image->runtimeExecutable.string();
-  }
-  return candidate;
-}
-std::unique_ptr<acroclip::wayland::DirectProvider> direct;
-bool directWindows() { return direct && direct->capturesWindows(); }
-bool windowAvailable(uintptr_t window, uint32_t pid,
-                     bool requireVisible = true) {
-  if (window && directWindows())
-    return direct->windowAvailable(window, pid);
-  return x11Available(window, pid, requireVisible);
-}
-nlohmann::json captureCandidates() {
-  if (directWindows()) {
-    nlohmann::json result = nlohmann::json::array();
-    for (const auto &window : direct->windows()) {
-      auto candidate = linuxCandidate(window.handle, window.title, window.pid,
-                                      window.foreground, window.fullscreen);
-      if (candidate.is_null())
-        continue;
-      candidate["desktopId"] = window.appId;
-      if (window.width > 0 && window.height > 0)
-        candidate["pixelSize"] = {{"width", window.width},
-                                  {"height", window.height}};
-      result.push_back(std::move(candidate));
-    }
-    return result;
-  }
-  std::lock_guard<std::mutex> lock(xcbMutex);
-  nlohmann::json result = nlohmann::json::array();
-  if (!candidateConnection || xcb_connection_has_error(candidateConnection) ||
-      !xcb_get_setup(candidateConnection))
-    return result;
-  auto roots = xcb_setup_roots_iterator(xcb_get_setup(candidateConnection));
-  for (; roots.rem; xcb_screen_next(&roots)) {
-    auto *screen = roots.data;
-    auto bytes = property(screen->root, "_NET_CLIENT_LIST");
-    std::vector<xcb_window_t> windows(bytes.size() / 4);
-    if (!windows.empty())
-      memcpy(windows.data(), bytes.data(), windows.size() * 4);
-    if (windows.empty()) {
-      auto *tree = xcb_query_tree_reply(
-          candidateConnection,
-          xcb_query_tree(candidateConnection, screen->root), nullptr);
-      if (tree)
-        windows.assign(xcb_query_tree_children(tree),
-                       xcb_query_tree_children(tree) +
-                           xcb_query_tree_children_length(tree));
-      free(tree);
-    }
-    auto foreground = cardinal(screen->root, "_NET_ACTIVE_WINDOW");
-    for (auto window : windows) {
-      auto *attrs = xcb_get_window_attributes_reply(
-          candidateConnection,
-          xcb_get_window_attributes(candidateConnection, window), nullptr);
-      bool visible = attrs && attrs->map_state == XCB_MAP_STATE_VIEWABLE &&
-                     !attrs->override_redirect;
-      free(attrs);
-      if (!visible)
-        continue;
-      auto name = windowText(window, "_NET_WM_NAME");
-      if (name.empty())
-        name = windowText(window, "WM_NAME");
-      auto pid = cardinal(window, "_NET_WM_PID");
-      if (!pid || name.empty())
-        continue;
-      auto *geometry = xcb_get_geometry_reply(
-          candidateConnection, xcb_get_geometry(candidateConnection, window),
-          nullptr);
-      auto *position = xcb_translate_coordinates_reply(
-          candidateConnection,
-          xcb_translate_coordinates(candidateConnection, window, screen->root,
-                                    0, 0),
-          nullptr);
-      bool fullscreen = geometry && position && position->dst_x <= 0 &&
-                        position->dst_y <= 0 &&
-                        geometry->width >= screen->width_in_pixels &&
-                        geometry->height >= screen->height_in_pixels;
-      free(geometry);
-      free(position);
-      auto candidate = linuxCandidate(window, name, pid, foreground == window,
-                                      fullscreen);
-      if (candidate.is_null())
-        continue;
-      const auto klass = property(window, "WM_CLASS");
-      const auto split = std::find(klass.begin(), klass.end(), uint8_t(0));
-      if (split != klass.end()) {
-        const std::string value(split + 1, std::find(split + 1, klass.end(), uint8_t(0)));
-        if (std::all_of(value.begin(), value.end(), [](char c) { return c > 0x20 && c < 0x7f; }))
-          candidate["desktopId"] = value;
-      }
-      result.push_back(std::move(candidate));
-    }
-  }
-  return result;
-}
+#include "linux-windows.hpp"
 #endif
 #ifdef _WIN32
 #include <objbase.h>
@@ -245,100 +68,7 @@ nlohmann::json captureCandidates() {
 #endif
 using json = nlohmann::json;
 #ifdef _WIN32
-std::string utf8(const std::wstring &value) {
-  if (value.empty())
-    return {};
-  int size = WideCharToMultiByte(CP_UTF8, 0, value.data(), int(value.size()),
-                                 nullptr, 0, nullptr, nullptr);
-  std::string result(size, '\0');
-  WideCharToMultiByte(CP_UTF8, 0, value.data(), int(value.size()),
-                      result.data(), size, nullptr, nullptr);
-  return result;
-}
-std::string processArguments(HANDLE process) {
-  using QueryProcess = LONG(NTAPI *)(HANDLE, ULONG, PVOID, ULONG, PULONG);
-  static const auto query = reinterpret_cast<QueryProcess>(GetProcAddress(
-      GetModuleHandleW(L"ntdll.dll"), "NtQueryInformationProcess"));
-  if (!query)
-    return {};
-  struct UnicodeText {
-    USHORT length, maximumLength;
-    PWSTR buffer;
-  };
-  ULONG required = 0;
-  constexpr ULONG commandLineInformation = 60;
-  query(process, commandLineInformation, nullptr, 0, &required);
-  if (required < sizeof(UnicodeText) || required > 128 * 1024)
-    return {};
-  std::vector<uint8_t> bytes(required);
-  if (query(process, commandLineInformation, bytes.data(), required,
-            &required) < 0)
-    return {};
-  UnicodeText text{};
-  memcpy(&text, bytes.data(), sizeof(text));
-  const auto start = reinterpret_cast<uintptr_t>(bytes.data());
-  const auto address = reinterpret_cast<uintptr_t>(text.buffer);
-  if (address < start || address - start > bytes.size() ||
-      text.length > bytes.size() - (address - start) ||
-      text.length % sizeof(wchar_t))
-    return {};
-  return utf8(std::wstring(text.buffer, text.length / sizeof(wchar_t)));
-}
-json captureCandidates() {
-  json windows = json::array();
-  EnumWindows(
-      [](HWND window, LPARAM data) -> BOOL {
-        if (!acroclip::windows::userCaptureWindow(window))
-          return TRUE;
-        int length = GetWindowTextLengthW(window);
-        if (!length)
-          return TRUE;
-        std::wstring title(size_t(length) + 1, L'\0');
-        title.resize(GetWindowTextW(window, title.data(), int(title.size())));
-        DWORD pid = 0;
-        GetWindowThreadProcessId(window, &pid);
-        HANDLE process =
-            OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
-        if (!process)
-          return TRUE;
-        std::wstring executable(32768, L'\0');
-        DWORD size = DWORD(executable.size());
-        bool identified =
-            QueryFullProcessImageNameW(process, 0, executable.data(), &size);
-        auto arguments = identified ? processArguments(process) : std::string{};
-        CloseHandle(process);
-        if (!identified)
-          return TRUE;
-        executable.resize(size);
-        RECT rect{};
-        MONITORINFO monitor{};
-        monitor.cbSize = sizeof(monitor);
-        bool fullscreen =
-            !IsIconic(window) && GetWindowRect(window, &rect) &&
-            GetMonitorInfo(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST),
-                           &monitor) &&
-            rect.left <= monitor.rcMonitor.left &&
-            rect.top <= monitor.rcMonitor.top &&
-            rect.right >= monitor.rcMonitor.right &&
-            rect.bottom >= monitor.rcMonitor.bottom;
-        auto &result = *reinterpret_cast<json *>(data);
-        result.push_back(
-            {{"id",
-              "window:" + std::to_string(reinterpret_cast<uintptr_t>(window)) +
-                  ":0"},
-             {"name", utf8(title)},
-             {"executable", utf8(executable)},
-             {"pid", pid},
-             {"arguments", arguments},
-             {"pixelSize", [&] { RECT area{}; GetClientRect(window, &area); return json{{"width", area.right - area.left}, {"height", area.bottom - area.top}}; }()},
-             {"foreground", window == GetForegroundWindow()},
-             {"fullscreen", fullscreen},
-             {"monitor", monitor.cbSize && monitor.rcMonitor.right > monitor.rcMonitor.left ? json{{"left", monitor.rcMonitor.left}, {"top", monitor.rcMonitor.top}, {"right", monitor.rcMonitor.right}, {"bottom", monitor.rcMonitor.bottom}} : json(nullptr)}});
-        return TRUE;
-      },
-      reinterpret_cast<LPARAM>(&windows));
-  return windows;
-}
+#include "windows/candidates.hpp"
 #endif
 std::mutex stdoutMutex;
 FILE *eventChannel = stdout;
@@ -503,6 +233,9 @@ private:
   std::vector<std::vector<uint8_t>> streamHeaders;
   std::unique_ptr<acroclip::ClipWriter> clipWriter;
   bool captureInterrupted = false;
+  // Footage survives a source that went away and came back; a switch or a frozen process starts the history again.
+  bool retainAcrossGap = false;
+  int64_t gapFrames = 0;
   bool deliveryInterrupted = false;
   uint64_t lastVideoClock = 0;
   int64_t recoveryBoundary = 0;
@@ -750,7 +483,8 @@ public:
                   {"secondsSinceCapture", result.secondsSinceCapture},
                   {"source", result.request.source},
                   {"sourceId", result.request.sourceId},
-                  {"overlapSeconds", result.overlapSeconds}});
+                  {"overlapSeconds", result.overlapSeconds},
+                  {"gapSeconds", result.gapSeconds}});
           else
             emit({{"event", "error"},
                   {"requestId", result.request.id},
@@ -907,6 +641,7 @@ public:
       encoderFailed = false;
       encoderBehind = false;
       captureInterrupted = false;
+      retainAcrossGap = false;
       deliveryInterrupted = false;
       lastVideoClock = 0;
       recoveryBoundary = 0;
@@ -1009,6 +744,7 @@ private:
       historyLimitedAt = 0;
       streamHeaders.clear();
       captureInterrupted = false;
+      retainAcrossGap = false;
       deliveryInterrupted = false;
       lastVideoClock = 0;
       recoveryBoundary = 0;
@@ -2207,6 +1943,8 @@ public:
       std::lock_guard<std::mutex> lock(mutex);
       if (!active)
         return;
+      if (!captureInterrupted)
+        retainAcrossGap = true;
       captureInterrupted = true;
       for (auto &r : requests)
         snapshot(r);
@@ -2235,13 +1973,19 @@ public:
       if (p->type != OBS_ENCODER_VIDEO || !p->keyframe ||
           p->sys_dts_usec < recoveryBoundary)
         return;
-      ring.clear();
-      bytes = 0;
+      const int64_t cut = retainAcrossGap ? framesSinceLastVideo(*p) : -1;
+      if (cut >= 0)
+        gapFrames += cut;
+      else {
+        ring.clear();
+        bytes = 0;
+        bufferedSourceName.clear();
+        bufferedSourceId.clear();
+      }
       captureInterrupted = false;
+      retainAcrossGap = false;
       deliveryInterrupted = false;
       recoveryBoundary = 0;
-      bufferedSourceName.clear();
-      bufferedSourceId.clear();
     }
     if (p->type == OBS_ENCODER_VIDEO && bufferedSourceName.empty()) {
       bufferedSourceName = sourceName;
@@ -2249,6 +1993,7 @@ public:
       bufferedScreen = screenCapture && !portalWindow;
     }
     ring.emplace_back(*p);
+    ring.back().gapFrames = gapFrames;
     bytes += p->size;
     int64_t cutoff = p->sys_dts_usec - int64_t(seconds) * 1000000;
     size_t boundary = 0;
@@ -2300,6 +2045,16 @@ private:
            uint64_t(value.tv_nsec);
 #endif
   }
+  // Caller holds mutex. Video ticks are frames and the encoder keeps running while the source is away, so the cut is exact.
+  int64_t framesSinceLastVideo(const encoder_packet &resumed) const {
+    for (auto i = ring.rbegin(); i != ring.rend(); ++i)
+      if (i->p.type == OBS_ENCODER_VIDEO) {
+        if (i->p.timebase_den != resumed.timebase_den || i->p.timebase_num != resumed.timebase_num || resumed.dts <= i->p.dts)
+          return -1;
+        return resumed.dts - i->p.dts - 1;
+      }
+    return -1;
+  }
   static bool deliveryGap(uint64_t last, uint64_t now, uint64_t threshold) {
     return last && now >= last && now - last > threshold;
   }
@@ -2312,6 +2067,7 @@ private:
     if (!deliveryGap(lastVideoClock, deliveryClock(), threshold))
       return;
     captureInterrupted = true;
+    retainAcrossGap = false;
     deliveryInterrupted = true;
     recoveryBoundary = int64_t(os_gettime_ns() / 1000);
     for (auto &request : requests)
@@ -2325,6 +2081,7 @@ private:
     for (auto &request : requests) snapshot(request);
     requests.clear();
     captureInterrupted = true;
+    retainAcrossGap = false;
     recoveryBoundary = int64_t(os_gettime_ns() / 1000);
   }
   void readStreamHeaders() {
@@ -2361,6 +2118,17 @@ private:
           start = i;
           break;
         }
+    // A keyframe before the window can sit on the far side of a cut gap, with footage from any time before the source went away.
+    for (size_t i = start + 1, last = start; start < ring.size() && i < ring.size(); i++) {
+      if (ring[i].p.type != OBS_ENCODER_VIDEO)
+        continue;
+      if (ring[i].gapFrames != ring[start].gapFrames) {
+        if (ring[last].p.sys_dts_usec >= begin)
+          break;
+        start = i;
+      }
+      last = i;
+    }
     Job j;
     j.request = r;
     j.request.source = bufferedSourceName;
@@ -3200,20 +2968,20 @@ public:
     }
     std::lock_guard<std::mutex> lock(mutex);
     checkDeliveryGap();
-    int64_t firstVideo = 0, lastVideo = 0;
-    bool hasVideo = false;
-    for (const auto &packet : ring) {
-      if (packet.p.type != OBS_ENCODER_VIDEO)
-        continue;
-      if (!hasVideo) {
-        if (!packet.p.keyframe)
-          continue;
-        firstVideo = packet.p.sys_dts_usec;
-        hasVideo = true;
-      }
-      lastVideo = packet.p.sys_dts_usec;
-    }
-    double available = hasVideo ? (lastVideo - firstVideo) / 1000000. : 0;
+    // The history starts at its first keyframe and ends at its newest frame, so both ends are found without walking it all.
+    const auto first = std::find_if(ring.begin(), ring.end(), [](const Packet &packet) {
+      return packet.p.type == OBS_ENCODER_VIDEO && packet.p.keyframe;
+    });
+    const auto last = std::find_if(ring.rbegin(), ring.rend(), [](const Packet &packet) {
+      return packet.p.type == OBS_ENCODER_VIDEO;
+    });
+    const bool hasVideo = first != ring.end() && last != ring.rend();
+    const int64_t firstVideo = hasVideo ? first->p.sys_dts_usec : 0;
+    const int64_t lastVideo = hasVideo ? last->p.sys_dts_usec : 0;
+    const double cutSeconds = hasVideo && first->p.timebase_den
+                                  ? double(last->gapFrames - first->gapFrames) * (first->p.timebase_num ? first->p.timebase_num : 1) / first->p.timebase_den
+                                  : 0.;
+    double available = hasVideo ? std::max(0., (lastVideo - firstVideo) / 1000000. - cutSeconds) : 0;
     std::string historyWarning;
     if (active && historyLimitedAt &&
         os_gettime_ns() - historyLimitedAt < 5000000000ULL &&
@@ -3705,7 +3473,6 @@ int main(int argc, char **argv) {
             std::fflush(stderr);
             std::_Exit(0);
           }
-#if defined(__linux__) || defined(_WIN32)
           else if (action == "screens") {
             json screens = json::array();
 #ifdef __linux__
@@ -3713,7 +3480,7 @@ int main(int argc, char **argv) {
               for (const auto &screen : direct->screens())
                 screens.push_back({{"id", screen.id}, {"name", screen.name}, {"x", screen.x}, {"y", screen.y},
                                    {"width", screen.width}, {"height", screen.height}});
-#else
+#elif defined(_WIN32)
             EnumDisplayMonitors(
                 nullptr, nullptr,
                 [](HMONITOR monitor, HDC, LPRECT, LPARAM data) -> BOOL {
@@ -3729,7 +3496,6 @@ int main(int argc, char **argv) {
 #endif
             emit({{"event", "screens"}, {"screens", screens}});
           }
-#endif
           else if (action == "candidates") {
 #if defined(_WIN32) || defined(__linux__)
             emit({{"event", "candidates"}, {"windows", captureCandidates()}});
@@ -3803,7 +3569,8 @@ int main(int argc, char **argv) {
 #endif
           else if (action == "status") {
             emit(r.status());
-          }
+          } else
+            throw std::runtime_error("The recorder doesn't know the action \"" + action + "\"");
           emit({{"event", "response"}, {"id", c.value("id", "")}});
         } catch (const std::exception &e) {
           emit({{"event", "error"},

@@ -1,3 +1,4 @@
+import { fakeRecorderEmit } from "./recorder-fake";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mkdtemp, mkdir, link, copyFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -37,7 +38,7 @@ async function fixture(
       join(root, "index.js"),
       `
 const readline = require('node:readline');
-const emit = x => process.stdout.write(JSON.stringify(x)+'\\n');
+${fakeRecorderEmit}
 const mode = ${JSON.stringify(mode)};
 let active = false;
 emit({event:'ready',encoders:[]});

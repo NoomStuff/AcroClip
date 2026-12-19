@@ -745,9 +745,6 @@
    fill: var(--accent);
    animation: stats-cell-in 520ms var(--stats-ease) both;
    animation-delay: 240ms;
-}
-
-.stats-punch-crown {
    transition: scale 200ms var(--stats-ease);
 }
 

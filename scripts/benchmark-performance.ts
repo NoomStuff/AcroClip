@@ -13,12 +13,14 @@ import { groupFolders, summarizeClips } from "../src/renderer/src/library-index"
 // a change on the same machine. Medians avoid a single noisy filesystem sample.
 const root = await mkdtemp(join(tmpdir(), "acroclip-performance-"));
 const results: Record<string, number> = {};
-async function measure(name: string, action: () => Promise<void>, count = 7) {
+/** Times only the action; work after it returns, such as stopping background jobs, runs untimed. */
+async function measure(name: string, action: () => Promise<void | (() => Promise<void>)>, count = 7) {
    const times: number[] = [];
    for (let index = 0; index < count; index++) {
       const start = performance.now();
-      await action();
+      const after = await action();
       times.push(performance.now() - start);
+      await after?.();
    }
    results[name] = times.sort((a, b) => a - b)[Math.floor(times.length / 2)]!;
 }
@@ -62,6 +64,49 @@ try {
       await reopened.open(collectionRoot);
       assert.equal(reopened.clips.length, 200);
    });
+   // Library scans probe every new clip, so this mixes the two containers recordings use.
+   const probeRoot = join(root, "probing");
+   const parked = join(root, "parked");
+   await mkdir(probeRoot);
+   await mkdir(parked);
+   const mp4Source = join(root, "source.mp4");
+   await runMedia("ffmpeg", [...ffmpegBase, "-y", "-i", source, "-c", "copy", mp4Source]);
+   const probeFiles: string[] = [];
+   for (let index = 0; index < 100; index++)
+      for (const [from, extension] of [
+         [source, "mkv"],
+         [mp4Source, "mp4"],
+      ] as const) {
+         const file = join(probeRoot, `clip-${index}.${extension}`);
+         await copyFile(from, file);
+         probeFiles.push(file);
+      }
+   await measure(
+      "probe 200 clips ms",
+      async () => {
+         const queue = [...probeFiles];
+         await Promise.all(
+            Array.from({ length: 3 }, async () => {
+               for (let file = queue.shift(); file; file = queue.shift()) assert.ok((await probe(file)).duration > 29);
+            })
+         );
+      },
+      3
+   );
+   await measure(
+      "cold collection open 200 clips ms",
+      async () => {
+         const cold = new CollectionService({ scanConcurrency: () => 3 });
+         await cold.open(probeRoot);
+         assert.equal(cold.clips.length, 200);
+         // Opening another folder stops the thumbnails this open queued, outside the timing.
+         return async () => {
+            await cold.open(parked);
+            await rm(join(probeRoot, ".acroclip"), { recursive: true, force: true });
+         };
+      },
+      3
+   );
    await collection.createCategory("Benchmark");
    const tag = collection.categories[0]!.id;
    const tagged = collection.clips[0]!.id;

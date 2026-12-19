@@ -17,4 +17,11 @@ inline int64_t clipOrigin(int64_t frame, int64_t frameTicksPerSecond,
          rest * trackTicksPerSecond / frameTicksPerSecond;
 }
 
+// Cut video frames, converted to a track's ticks through the video timebase so a video track moves by whole frames.
+inline int64_t gapTicks(int64_t frames, int64_t videoNum, int64_t videoDen, int64_t trackNum, int64_t trackDen) {
+  const int64_t num = (videoNum ? videoNum : 1) * trackDen;
+  const int64_t den = videoDen * (trackNum ? trackNum : 1);
+  return frames && den ? (frames * num + den / 2) / den : 0;
+}
+
 } // namespace acroclip
