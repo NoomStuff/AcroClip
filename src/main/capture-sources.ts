@@ -93,11 +93,32 @@ export class CaptureSources {
          : this.recorder.applicationCandidates().catch(() => []);
       const identified = discovered.then((items) => this.recorder.identifyGames?.(items).catch(() => items) ?? items);
       const monitors = process.platform === "win32" && this.recorder.screens ? this.recorder.screens().catch(() => []) : Promise.resolve([]);
-      const [nativeWindows, list] = await this.enumerate(identified);
+      const [nativeWindows, listed] = await this.enumerate(identified);
       const previous = new Map(this.cached.map((source) => [source.id, source]));
       const windowsByHandle = new Map(nativeWindows.map((item) => [item.id.split(":")[1], item]));
       const displays = new Map(screen.getAllDisplays().map((display) => [String(display.id), display]));
-      this.previewSources = new Map(list.map((source) => [source.id, { ...source, thumbnail: nativeImage.createEmpty() }]));
+      this.previewSources = new Map(listed.map((source) => [source.id, { ...source, thumbnail: nativeImage.createEmpty() }]));
+      // Chromium leaves out minimized windows, and an exclusive fullscreen game minimizes whenever AcroClip is in front.
+      // The recorder still captures them once they return, so offer them without a thumbnail or preview.
+      const listedHandles = new Set(listed.map((source) => source.id.split(":")[1]));
+      const list: DesktopCapturerSource[] =
+         process.platform === "win32"
+            ? [
+                 ...listed,
+                 ...nativeWindows
+                    .filter((item) => item.id.startsWith("window:") && !listedHandles.has(item.id.split(":")[1]))
+                    .map(
+                       (item) =>
+                          ({
+                             id: item.id,
+                             name: item.name,
+                             display_id: "",
+                             thumbnail: nativeImage.createEmpty(),
+                             appIcon: null,
+                          }) as unknown as DesktopCapturerSource
+                    ),
+              ]
+            : listed;
       this.previewPids = new Map(nativeWindows.map((source) => [source.id.split(":")[1]!, source.pid]));
       const sources: CaptureSource[] = list
          .filter(
