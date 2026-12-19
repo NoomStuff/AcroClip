@@ -282,8 +282,15 @@ export async function readMatroska(source: Source): Promise<ProbeResult> {
    check(foundCluster);
    for (let index = 0; index < seeks.length && index < 64; index++) {
       const { id, position } = seeks[index]!;
-      if (id !== ebml.info && id !== ebml.tracks && id !== ebml.tags && id !== ebml.seekHead) continue;
       const at = segmentStart + position;
+      if (id !== ebml.info && id !== ebml.tracks && id !== ebml.tags && id !== ebml.seekHead) {
+         // libavformat parses whatever level-1 element sits at a seek target, so a damaged SeekID can make it read Tracks twice.
+         if (at < source.size) {
+            const found = await element(source, at).catch(() => undefined);
+            check(found === undefined || (found.id !== ebml.info && found.id !== ebml.tracks && found.id !== ebml.tags && found.id !== ebml.seekHead));
+         }
+         continue;
+      }
       if (!mark(id, at)) continue;
       await load(id, at);
    }
