@@ -195,6 +195,7 @@ export function AdditionalAudio({
                key={filtered.id}
                name={filtered.kind === "source" ? captureName : filtered.name}
                filters={filtered.filters}
+               voice={filtered.kind === "input"}
                onChange={(filters) => update(filtered.id, { filters })}
                close={() => setFiltering(null)}
             />

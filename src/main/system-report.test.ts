@@ -27,7 +27,7 @@ it("keeps audio routing but drops device IDs", () => {
                volume: 1,
                muted: false,
                includeInMaster: true,
-               filters: [{ id: "f", kind: "noise-suppression", enabled: false, settings: {} }],
+               filters: [{ id: "f", kind: "noise-suppression", enabled: false, view: "simple", settings: {} }],
             },
          ],
       },

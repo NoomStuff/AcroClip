@@ -2,7 +2,7 @@ import { z } from "zod";
 import { shortcutRegistry } from "./shortcuts";
 import { validFilenameTemplate } from "./filename";
 import { normalizeMicrophone } from "./audio-model";
-import { audioFilterDefinitions, audioFilterKinds, defaultAudioFilterSettings, maxAudioFilters } from "./audio-filters";
+import { audioFilterDefinitions, audioFilterKinds, defaultAudioFilterSettings, maxAudioFilters, simpleCoversAudioFilter } from "./audio-filters";
 import type { AudioFilter } from "./audio-filters";
 import { resetParts } from "./maintenance";
 import type { RendererError } from "./diagnostics";
@@ -13,6 +13,7 @@ const audioFilterSchema = z
       id: z.string().min(1).max(200),
       kind: z.enum(audioFilterKinds),
       enabled: z.boolean(),
+      view: z.enum(["simple", "advanced"]).optional(),
       settings: z.record(z.string(), z.union([z.number(), z.string()])),
    })
    .strict()
@@ -40,7 +41,11 @@ const audioFilterSchema = z
       }
    })
    // Missing settings take OBS's defaults, so stored chains survive new parameters.
-   .transform((filter): AudioFilter => ({ ...filter, settings: { ...defaultAudioFilterSettings(filter.kind), ...filter.settings } }));
+   .transform((filter): AudioFilter => {
+      const settings = { ...defaultAudioFilterSettings(filter.kind), ...filter.settings };
+      // Chains saved before the simple view open in it only when it shows everything they change.
+      return { ...filter, view: filter.view ?? (simpleCoversAudioFilter(filter.kind, settings) ? "simple" : "advanced"), settings };
+   });
 export const audioFilterChainSchema = z
    .array(audioFilterSchema)
    .max(maxAudioFilters, `Each audio source supports up to ${maxAudioFilters} filters`)

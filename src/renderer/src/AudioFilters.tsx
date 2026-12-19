@@ -1,18 +1,24 @@
-import { ArrowDown, ArrowUp, AudioWaveform, MoreHorizontal, Plus, Power, PowerOff, SlidersHorizontal, Trash2, WandSparkles } from "lucide-react";
+import { ArrowDown, ArrowUp, AudioWaveform, Mic, MoreHorizontal, Plus, Power, PowerOff, SlidersHorizontal, Trash2, WandSparkles } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
    audioFilterDefinitions,
    audioFilterKinds,
    createAudioFilter,
    maxAudioFilters,
+   simpleAudioFilterSettings,
+   simpleCoversAudioFilter,
+   updateSimpleSetting,
+   voiceCleanupKinds,
    type AudioFilter,
+   type AudioFilterDefinition,
    type AudioFilterKind,
+   type AudioFilterView,
 } from "../../shared/audio-filters";
 import { DialogPanel } from "./Dialog";
 import { MotionList } from "./MotionList";
 import { SidebarTab } from "./SidebarTab";
 import { Slider } from "./Slider";
-import { ContextHeader, Empty, Segmented } from "./ui";
+import { Button, ContextHeader, Empty, Segmented } from "./ui";
 import { Menu, MenuItem, type ContextMenuRequest } from "./Menu";
 import { useDirectionalContent } from "./useDirectionalContent";
 
@@ -23,14 +29,21 @@ export function filterSummary(filters: readonly AudioFilter[]): string {
    return active.map((filter) => audioFilterDefinitions[filter.kind].label).join(", ");
 }
 
+const views: { value: AudioFilterView; label: string }[] = [
+   { value: "simple", label: "Simple" },
+   { value: "advanced", label: "Advanced" },
+];
+
 export function AudioFilters({
    name,
    filters,
+   voice,
    onChange,
    close,
 }: {
    name: string;
    filters: AudioFilter[];
+   voice: boolean;
    onChange: (filters: AudioFilter[]) => Promise<void>;
    close: () => void;
 }) {
@@ -67,11 +80,14 @@ export function AudioFilters({
          )?.focus()
       );
    };
-   const add = (kind: AudioFilterKind) => {
-      const filter = createAudioFilter(kind, crypto.randomUUID());
-      commit([...latest.current, filter]);
-      setSelectedId(filter.id);
+   const add = (...kinds: AudioFilterKind[]) => {
+      const added = kinds.map((kind) => createAudioFilter(kind, crypto.randomUUID()));
+      commit([...latest.current, ...added].slice(0, maxAudioFilters));
+      if (added[0]) setSelectedId(added[0].id);
    };
+   const missingVoiceKinds = voiceCleanupKinds.filter((kind) => !chain.some((filter) => filter.kind === kind));
+   const voiceCleanup =
+      voice && missingVoiceKinds.length && chain.length + missingVoiceKinds.length <= maxAudioFilters ? () => add(...missingVoiceKinds) : undefined;
    const move = (id: string, by: -1 | 1) => {
       const index = latest.current.findIndex((item) => item.id === id);
       const target = index + by;
@@ -79,6 +95,35 @@ export function AudioFilters({
       const next = [...latest.current];
       [next[index], next[target]] = [next[target]!, next[index]!];
       commit(next);
+   };
+   const parameterRow = (filter: AudioFilter, definition: AudioFilterDefinition, key: string, label: string | undefined, simple: boolean) => {
+      const parameter = definition.parameters.find((item) => item.key === key)!;
+      const shown = label ?? parameter.label;
+      const write = (value: number) =>
+         change(filter.id, (current) => ({
+            settings: simple ? updateSimpleSetting(current.kind, current.settings, key, value) : { ...current.settings, [key]: value },
+         }));
+      return (
+         <div key={`${filter.id}:${key}`} className="audio-filter-parameter">
+            <span aria-hidden="true">{shown}</span>
+            <Slider
+               aria-label={shown === definition.label ? definition.label : `${definition.label} ${shown.toLowerCase()}`}
+               min={parameter.min}
+               max={parameter.max}
+               step={parameter.step}
+               value={Number(filter.settings[key] ?? parameter.default)}
+               defaultValue={parameter.default}
+               numeric
+               unit={parameter.unit}
+               onValueChange={(value) => setChain(write(value))}
+               onCommit={(value) => {
+                  // Sliders also commit on unrelated key releases such as Tab.
+                  const next = write(value);
+                  if (JSON.stringify(next) !== stored) commit(next);
+               }}
+            />
+         </div>
+      );
    };
    const definition = selected ? audioFilterDefinitions[selected.kind] : null;
    const selectedIndex = selected ? chain.indexOf(selected) : -1;
@@ -168,9 +213,23 @@ export function AudioFilters({
                         </>
                      }
                   >
+                     {voiceCleanup && (
+                        <>
+                           <MenuItem onClick={voiceCleanup}>
+                              <span className="audio-filter-option">
+                                 Voice cleanup
+                                 <small>{missingVoiceKinds.map((kind) => audioFilterDefinitions[kind].label).join(", ")}</small>
+                              </span>
+                           </MenuItem>
+                           <div className="menu-separator" role="separator" />
+                        </>
+                     )}
                      {audioFilterKinds.map((kind) => (
                         <MenuItem key={kind} onClick={() => add(kind)}>
-                           {audioFilterDefinitions[kind].label}
+                           <span className="audio-filter-option">
+                              {audioFilterDefinitions[kind].label}
+                              <small>{audioFilterDefinitions[kind].detail}</small>
+                           </span>
                         </MenuItem>
                      ))}
                   </Menu>
@@ -181,65 +240,85 @@ export function AudioFilters({
                   <>
                      <div className="audio-filter-settings-header">
                         <h3>{definition.label}</h3>
+                        {definition.simple && (
+                           <Segmented
+                              compact
+                              label={`${definition.label} controls`}
+                              value={selected.view}
+                              values={views}
+                              onChange={(view) => commit(change(selected.id, { view }))}
+                           />
+                        )}
                      </div>
                      <div className="audio-filter-controls" data-disabled={!selected.enabled || undefined}>
-                        {definition.presets && (
-                           <div className="audio-filter-parameter">
-                              <span>Preset</span>
-                              <Segmented
-                                 label={`${definition.label} preset`}
-                                 value={
-                                    definition.presets.find((preset) =>
-                                       Object.entries(preset.settings).every(([key, value]) => selected.settings[key] === value)
-                                    )?.label ?? ""
-                                 }
-                                 values={definition.presets.map((preset) => ({ value: preset.label, label: preset.label }))}
-                                 onChange={(label) => {
-                                    const preset = definition.presets?.find((item) => item.label === label);
-                                    if (preset) commit(change(selected.id, (current) => ({ settings: { ...current.settings, ...preset.settings } })));
-                                 }}
-                              />
-                           </div>
+                        {definition.simple && selected.view === "simple" ? (
+                           <>
+                              <p className="audio-filter-hint">{definition.simple.hint}</p>
+                              {definition.simple.controls.map((control) =>
+                                 control.steps ? (
+                                    <div key={`${selected.id}:${control.key}`} className="audio-filter-parameter">
+                                       <span>{control.label}</span>
+                                       <Segmented
+                                          label={`${definition.label} ${control.label?.toLowerCase()}`}
+                                          value={String(control.steps.find((step) => step.value === selected.settings[control.key])?.value ?? "")}
+                                          values={control.steps.map((step) => ({ value: String(step.value), label: step.label }))}
+                                          onChange={(value) =>
+                                             commit(
+                                                change(selected.id, (current) => ({
+                                                   settings: updateSimpleSetting(current.kind, current.settings, control.key, Number(value)),
+                                                }))
+                                             )
+                                          }
+                                       />
+                                    </div>
+                                 ) : (
+                                    parameterRow(selected, definition, control.key, control.label, true)
+                                 )
+                              )}
+                              {!simpleCoversAudioFilter(selected.kind, selected.settings) && (
+                                 <div className="audio-filter-custom">
+                                    <span>Some advanced settings are changed and still apply.</span>
+                                    <Button
+                                       className="quiet"
+                                       onClick={() =>
+                                          commit(change(selected.id, (current) => ({ settings: simpleAudioFilterSettings(current.kind, current.settings) })))
+                                       }
+                                    >
+                                       Reset them
+                                    </Button>
+                                 </div>
+                              )}
+                           </>
+                        ) : (
+                           <>
+                              {definition.parameters.map((parameter) => parameterRow(selected, definition, parameter.key, undefined, false))}
+                              {definition.choices?.map((choice) => (
+                                 <div key={`${selected.id}:${choice.key}`} className="audio-filter-parameter">
+                                    <span>{choice.label}</span>
+                                    <Segmented
+                                       label={`${definition.label} ${choice.label.toLowerCase()}`}
+                                       value={String(selected.settings[choice.key] ?? choice.values[0]!.value)}
+                                       values={[...choice.values]}
+                                       onChange={(value) => commit(setting(selected.id, choice.key, value))}
+                                    />
+                                 </div>
+                              ))}
+                           </>
                         )}
-                        {definition.parameters.map((parameter) => (
-                           <div key={`${selected.id}:${parameter.key}`} className="audio-filter-parameter">
-                              <span aria-hidden="true">{parameter.label}</span>
-                              <Slider
-                                 aria-label={parameter.label === definition.label ? definition.label : `${definition.label} ${parameter.label.toLowerCase()}`}
-                                 min={parameter.min}
-                                 max={parameter.max}
-                                 step={parameter.step}
-                                 value={Number(selected.settings[parameter.key] ?? parameter.default)}
-                                 defaultValue={parameter.default}
-                                 numeric
-                                 unit={parameter.unit}
-                                 onValueChange={(value) => setChain(setting(selected.id, parameter.key, value))}
-                                 onCommit={(value) => {
-                                    // Sliders also commit on unrelated key releases such as Tab.
-                                    const next = setting(selected.id, parameter.key, value);
-                                    if (JSON.stringify(next) !== stored) commit(next);
-                                 }}
-                              />
-                           </div>
-                        ))}
-                        {definition.choices?.map((choice) => (
-                           <div key={`${selected.id}:${choice.key}`} className="audio-filter-parameter">
-                              <span>{choice.label}</span>
-                              <Segmented
-                                 label={`${definition.label} ${choice.label.toLowerCase()}`}
-                                 value={String(selected.settings[choice.key] ?? choice.values[0]!.value)}
-                                 values={[...choice.values]}
-                                 onChange={(value) => commit(setting(selected.id, choice.key, value))}
-                              />
-                           </div>
-                        ))}
                         {!definition.parameters.length && !definition.choices?.length && (
                            <Empty icon={<SlidersHorizontal size={30} />} title="Nothing to tune" detail={`${definition.detail} It works as soon as it's on.`} />
                         )}
                      </div>
                   </>
                ) : (
-                  <Empty icon={<WandSparkles size={30} />} title="Add a filter to get started" detail="Filters change this source as it's captured." />
+                  <Empty icon={<WandSparkles size={30} />} title="Add a filter to get started" detail="Filters change this source as it's captured.">
+                     {voiceCleanup && (
+                        <Button className="primary" onClick={voiceCleanup}>
+                           <Mic size={15} />
+                           Add voice cleanup
+                        </Button>
+                     )}
+                  </Empty>
                )}
             </div>
          </div>

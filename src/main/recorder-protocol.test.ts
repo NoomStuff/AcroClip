@@ -4,7 +4,7 @@ import { nativeAudioPreferences } from "../shared/audio-model";
 import { defaultPreferences } from "../shared/defaults";
 import { parseRecorderLine, type NativeAudioSource, type RecorderCommand, type SourceConfiguration } from "./recorder-protocol";
 
-const filter = { id: "f", kind: "gain", enabled: true, settings: { db: 0 } } as const;
+const filter = { id: "f", kind: "gain", enabled: true, view: "simple", settings: { db: 0 } } as const;
 const audioSource: Required<NativeAudioSource> = {
    id: "a",
    name: "App",

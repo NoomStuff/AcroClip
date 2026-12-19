@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { audioFilterKinds, createAudioFilter, defaultAudioFilterSettings, maxAudioFilters } from "./audio-filters";
+import {
+   audioFilterDefinitions,
+   audioFilterKinds,
+   createAudioFilter,
+   defaultAudioFilterSettings,
+   maxAudioFilters,
+   simpleAudioFilterSettings,
+   simpleCoversAudioFilter,
+   updateSimpleSetting,
+} from "./audio-filters";
 import { defaultPreferences } from "./defaults";
 import { audioFilterChainSchema, preferencesSchema } from "./validation";
 
@@ -18,6 +27,40 @@ describe("audio filters", () => {
       [{ id: "v", kind: "vst", enabled: true, settings: {} }],
    ])("rejects settings OBS would not accept: %j", (filter) => {
       expect(audioFilterChainSchema.safeParse([filter]).success).toBe(false);
+   });
+   it("starts every kind with defaults the simple view fully describes", () => {
+      for (const kind of audioFilterKinds) expect(simpleCoversAudioFilter(kind, defaultAudioFilterSettings(kind)), kind).toBe(true);
+   });
+   it("keeps advanced offsets while a simple control moves", () => {
+      let gate: Record<string, number | string> = { ...defaultAudioFilterSettings("noise-gate"), close_threshold: -36 };
+      gate = updateSimpleSetting("noise-gate", gate, "open_threshold", -20);
+      expect(gate).toMatchObject({ open_threshold: -20, close_threshold: -30 });
+      let compressor: Record<string, number | string> = { ...defaultAudioFilterSettings("compressor"), output_gain: 9.5 };
+      for (const threshold of [-31.7, -12.3, -20]) compressor = updateSimpleSetting("compressor", compressor, "threshold", threshold);
+      expect(compressor["output_gain"]).toBeCloseTo(9.5, 9);
+      expect(simpleCoversAudioFilter("compressor", compressor)).toBe(false);
+      expect(simpleAudioFilterSettings("compressor", compressor)).toEqual(defaultAudioFilterSettings("compressor"));
+      const legacy = simpleAudioFilterSettings("compressor", { ...compressor, ratio: 10 });
+      expect(legacy["ratio"]).toBe(8);
+      expect(simpleCoversAudioFilter("compressor", legacy)).toBe(true);
+   });
+   it("raises compressor output gain with the threshold so full scale still never clips", () => {
+      const settings = updateSimpleSetting("compressor", defaultAudioFilterSettings("compressor"), "threshold", -40);
+      expect(simpleCoversAudioFilter("compressor", settings)).toBe(true);
+      const value = (key: string) => Number(settings[key]);
+      expect(value("threshold") * (1 - 1 / value("ratio")) + value("output_gain")).toBeLessThanOrEqual(0);
+   });
+   it("opens stored chains in the simple view only when it shows everything they change", () => {
+      const parsed = audioFilterChainSchema.parse([
+         { id: "a", kind: "limiter", enabled: true, settings: { threshold: -4 } },
+         { id: "b", kind: "compressor", enabled: true, settings: { ratio: 10, threshold: -18, output_gain: 0 } },
+         { id: "c", kind: "compressor", enabled: true, view: "simple", settings: { ratio: 10 } },
+      ]);
+      expect(parsed.map((filter) => filter.view)).toEqual(["simple", "advanced", "simple"]);
+   });
+   it("only lets simple controls reach real parameters", () => {
+      for (const definition of Object.values(audioFilterDefinitions))
+         for (const control of definition.simple?.controls ?? []) expect(definition.parameters.map((item) => item.key)).toContain(control.key);
    });
    it("loads sources saved before filters existed", () => {
       const legacy = {

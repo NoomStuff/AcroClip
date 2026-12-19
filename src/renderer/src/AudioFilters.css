@@ -47,7 +47,41 @@
 }
 
 .audio-filter-add-popup {
-   width: 210px;
+   width: 280px;
+}
+
+.audio-filter-option {
+   display: flex;
+   flex-direction: column;
+   gap: 2px;
+   min-width: 0;
+   text-align: start;
+}
+
+.audio-filter-option > small {
+   color: var(--muted);
+   font-size: 11px;
+   line-height: 1.35;
+}
+
+.audio-filter-hint {
+   margin: 0 0 4px;
+   color: var(--muted);
+   font-size: 12px;
+   line-height: 1.45;
+}
+
+.audio-filter-custom {
+   display: flex;
+   align-items: center;
+   gap: 12px;
+   margin-top: auto;
+   color: var(--muted);
+   font-size: 12px;
+}
+
+.audio-filter-custom > span {
+   flex: 1;
 }
 
 .audio-filter-settings .empty {
