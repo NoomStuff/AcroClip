@@ -21,13 +21,13 @@ export function migrateAudioSources(value: Preferences, extras: AdditionalAudioS
    };
    const defaults = defaultAudioSources();
    return [
-      { ...defaults[0]!, id: unique("source-audio"), enabled: value.captureAudio, volume: value.captureVolume, muted: value.captureMuted },
+      { ...defaults[0]!, id: unique("source-audio"), enabled: value.captureAudio, volume: Math.min(1, value.captureVolume), muted: value.captureMuted },
       {
          ...defaults[1]!,
          id: unique("microphone-default"),
          enabled: true,
          deviceId: value.microphoneDevice,
-         volume: value.microphoneVolume,
+         volume: Math.min(1, value.microphoneVolume),
          muted: !value.microphone || value.microphoneMuted,
       },
       ...extras,

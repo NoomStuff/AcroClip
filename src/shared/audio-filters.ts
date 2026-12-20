@@ -305,6 +305,21 @@ export function simpleCoversAudioFilter(kind: AudioFilterKind, settings: AudioFi
 const outputGainKinds = new Set(["expander", "compressor", "upward-compressor"]);
 // Dynamics filters used to have an output gain. A saved non-zero value becomes a Gain filter right after,
 // which sounds the same; a chain with no room left for it loses that offset.
+/** Volumes went up to 400% before Gain was the one way to boost. The boost becomes a Gain at the end of the chain, where the volume applied. */
+export function moveVolumeBoost(source: unknown): unknown {
+   const record = source as { id?: unknown; volume?: unknown; filters?: unknown };
+   if (typeof record?.volume !== "number" || !(record.volume > 1)) return source;
+   const filters: unknown[] = Array.isArray(record.filters) ? record.filters : [];
+   const boost = {
+      id: `${String(record.id).slice(0, 180)}-volume`,
+      kind: "gain",
+      enabled: true,
+      view: "simple",
+      settings: { db: Math.round(20 * Math.log10(Math.min(record.volume, 4)) * 10) / 10 },
+   };
+   return { ...record, volume: 1, filters: filters.length < maxAudioFilters ? [...filters, boost] : filters };
+}
+
 export function moveOutputGain(chain: unknown): unknown {
    if (!Array.isArray(chain)) return chain;
    const moved: unknown[] = [];

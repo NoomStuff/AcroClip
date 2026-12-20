@@ -105,27 +105,40 @@ export function registerCaptureIpc(router: IpcRouter, options: CaptureIpcOptions
       const parsed = z.array(z.string().min(1).max(220)).max(9).safeParse(filters);
       recorder.setFilterMeters(parsed.success ? parsed.data : []);
    });
-   // Drags send far more chains than the recorder needs, so only the newest one per source waits behind the one running.
-   const previews = new Map<string, AudioFilter[] | null>();
+   // Drags send far more changes than the recorder needs, so only the newest one per source waits behind the one running.
+   const previews = new Map<string, { volume?: number | undefined; muted?: boolean | undefined; filters?: AudioFilter[] | undefined } | null>();
    let previewing = false;
    const runPreviews = async () => {
       if (previewing) return;
       previewing = true;
-      for (const [id, filters] of previews) {
+      for (const [id, preview] of previews) {
          previews.delete(id);
          const source = preferences().audioSources.find((item) => item.id === id && item.enabled);
          if (source)
             await recorder
-               .setAudio({ source: source.id, volume: source.volume, muted: source.muted, filters: filters ?? source.filters })
-               .catch((error: unknown) => log(`audio: couldn't preview filters: ${errorMessage(error)}`, "warn"));
+               .setAudio({
+                  source: source.id,
+                  volume: preview?.volume ?? source.volume,
+                  muted: preview?.muted ?? source.muted,
+                  filters: preview?.filters ?? source.filters,
+               })
+               .catch((error: unknown) => log(`audio: couldn't preview a change: ${errorMessage(error)}`, "warn"));
       }
       previewing = false;
    };
-   const filterPreview = z.object({ sourceId: z.string().min(1).max(200), filters: audioFilterChainSchema.nullable() }).strict();
-   router.on("previewAudioFilters", (_event, value) => {
-      const parsed = filterPreview.safeParse(value);
+   const audioPreview = z
+      .object({
+         sourceId: z.string().min(1).max(200),
+         preview: z
+            .object({ volume: z.number().min(0).max(1).optional(), muted: z.boolean().optional(), filters: audioFilterChainSchema.optional() })
+            .strict()
+            .nullable(),
+      })
+      .strict();
+   router.on("previewAudio", (_event, value) => {
+      const parsed = audioPreview.safeParse(value);
       if (!parsed.success) return;
-      previews.set(parsed.data.sourceId, parsed.data.filters);
+      previews.set(parsed.data.sourceId, parsed.data.preview);
       void runPreviews();
    });
    router.onPreviewFrameDone(() => preview.frameDone());

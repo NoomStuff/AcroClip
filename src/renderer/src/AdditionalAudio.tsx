@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { WandSparkles, Pencil, Plus, SlidersHorizontal, SlidersVertical, Trash2 } from "lucide-react";
+import { Pencil, Plus, SlidersHorizontal, SlidersVertical, Trash2 } from "lucide-react";
 import type { AdditionalAudioSource, AppState, GameCandidate, Preferences } from "../../shared/types";
 import { normalizeApplicationLabel } from "../../shared/application-label";
 import { api, describeError, reportFeedback } from "./desktop";
@@ -145,13 +145,14 @@ export function AdditionalAudio({
          onEnable={(enabled) => update(source.id, { enabled, muted: false })}
          onMute={() => update(source.id, (current) => ({ muted: !current.muted && current.volume > 0, volume: current.volume > 0 ? current.volume : 1 }))}
          onVolume={(volume, restore) => update(source.id, { volume: volume === 0 ? (restore > 0 ? restore : 1) : volume, muted: volume === 0 })}
-         filters={source.filters.length ? { summary: filterSummary(source.filters), onOpen: () => setFiltering(source.id) } : undefined}
+         onPreviewVolume={(volume) => api.previewAudio(source.id, { volume, muted: volume === 0 })}
+         filters={{
+            summary: source.filters.length ? filterSummary(source.filters) : "",
+            active: source.filters.some((filter) => filter.enabled),
+            onOpen: () => setFiltering(source.id),
+         }}
          options={
             <>
-               <MenuItem onClick={() => setFiltering(source.id)}>
-                  <WandSparkles size={15} />
-                  Audio filters
-               </MenuItem>
                <MenuItem onClick={() => show(source)}>
                   <Pencil size={15} />
                   Edit source

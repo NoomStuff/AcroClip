@@ -5,6 +5,7 @@ import {
    createAudioFilter,
    defaultAudioFilterSettings,
    maxAudioFilters,
+   moveVolumeBoost,
    simpleAudioFilterSettings,
    simpleCoversAudioFilter,
    updateSimpleSetting,
@@ -59,6 +60,19 @@ describe("audio filters", () => {
       ]);
       expect(parsed[1]!.settings).toEqual({ db: 6 });
       expect(parsed.every((filter) => !("output_gain" in filter.settings))).toBe(true);
+   });
+   it("moves a saved volume boost into a Gain filter at the end of the chain", () => {
+      const moved = moveVolumeBoost({ id: "mic", volume: 2, filters: [{ id: "l", kind: "limiter", enabled: true, settings: {} }] }) as {
+         volume: number;
+         filters: unknown[];
+      };
+      expect(moved.volume).toBe(1);
+      const chain = audioFilterChainSchema.parse(moved.filters);
+      expect(chain.map((filter) => filter.kind)).toEqual(["limiter", "gain"]);
+      expect(chain[1]!.settings).toEqual({ db: 6 });
+      const full = Array.from({ length: maxAudioFilters }, (_, index) => ({ id: `f${index}`, kind: "gain", enabled: true, settings: {} }));
+      expect(moveVolumeBoost({ id: "mic", volume: 4, filters: full })).toMatchObject({ volume: 1, filters: full });
+      expect(moveVolumeBoost({ id: "mic", volume: 0.5, filters: [] })).toEqual({ id: "mic", volume: 0.5, filters: [] });
    });
    it("opens stored chains in the simple view only when it shows everything they change", () => {
       const parsed = audioFilterChainSchema.parse([

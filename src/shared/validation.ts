@@ -8,6 +8,7 @@ import {
    defaultAudioFilterSettings,
    maxAudioFilters,
    moveOutputGain,
+   moveVolumeBoost,
    simpleCoversAudioFilter,
 } from "./audio-filters";
 import type { AudioFilter } from "./audio-filters";
@@ -131,26 +132,29 @@ export const preferencesSchema = z
       audioSourcesVersion: z.literal(2).default(2),
       audioSources: z
          .array(
-            z
-               .object({
-                  id: z
-                     .string()
-                     .min(1)
-                     .max(200)
-                     .refine((value) => !["capture", "microphone"].includes(value), "Choose a unique audio source ID"),
-                  name: z.string().trim().min(1).max(100),
-                  kind: z.enum(["source", "application", "input", "output"]),
-                  deviceId: z.string().max(1000),
-                  sourceId: z.string().max(1000),
-                  executable: z.string().max(4096),
-                  enabled: z.boolean(),
-                  volume: z.number().min(0).max(4),
-                  muted: z.boolean(),
-                  includeInMaster: z.boolean(),
-                  filters: audioFilterChainSchema.default([]),
-               })
-               .strict()
-               .transform(normalizeMicrophone)
+            z.preprocess(
+               moveVolumeBoost,
+               z
+                  .object({
+                     id: z
+                        .string()
+                        .min(1)
+                        .max(200)
+                        .refine((value) => !["capture", "microphone"].includes(value), "Choose a unique audio source ID"),
+                     name: z.string().trim().min(1).max(100),
+                     kind: z.enum(["source", "application", "input", "output"]),
+                     deviceId: z.string().max(1000),
+                     sourceId: z.string().max(1000),
+                     executable: z.string().max(4096),
+                     enabled: z.boolean(),
+                     volume: z.number().min(0).max(1),
+                     muted: z.boolean(),
+                     includeInMaster: z.boolean(),
+                     filters: audioFilterChainSchema.default([]),
+                  })
+                  .strict()
+                  .transform(normalizeMicrophone)
+            )
          )
          .max(5)
          .refine((items) => items.filter((item) => item.kind === "source").length <= 1, "Source audio is already added")

@@ -89,6 +89,7 @@ export interface AdditionalAudioSource {
    // Applied in order, before the fader; changes apply without restarting capture.
    filters: AudioFilter[];
 }
+export type AudioPreview = Partial<Pick<AdditionalAudioSource, "volume" | "muted" | "filters">>;
 export interface AudioLevels {
    capture: number;
    microphone: number;
@@ -413,8 +414,8 @@ export interface DesktopAPI {
    showMeters(shown: boolean): void;
    // The filters whose input levels the recorder reports, in dB from -60 to 0.
    watchFilterLevels(filters: string[]): void;
-   // Runs a filter chain on a source without saving it, as while a slider drags. Null runs the saved chain again.
-   previewAudioFilters(sourceId: string, filters: AudioFilter[] | null): void;
+   // Runs a source's volume or filters on the recorder without saving them, as while a slider drags. Null runs the saved ones again.
+   previewAudio(sourceId: string, preview: AudioPreview | null): void;
    pageVisibility(hidden: boolean): void;
    reorderCategory(id: string, beforeId: string | null): Promise<void>;
    playback(path: string, track?: number | number[], requestId?: undefined, options?: { compatible?: boolean }): Promise<string>;

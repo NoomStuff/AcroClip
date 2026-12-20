@@ -77,7 +77,7 @@ export function AudioFilters({
    const previewed = useRef(false);
    useEffect(
       () => () => {
-         if (previewed.current) api.previewAudioFilters(sourceId, null);
+         if (previewed.current) api.previewAudio(sourceId, null);
       },
       [sourceId]
    );
@@ -85,7 +85,7 @@ export function AudioFilters({
       setChain(next);
       latest.current = next;
       previewed.current = true;
-      api.previewAudioFilters(sourceId, next);
+      api.previewAudio(sourceId, { filters: next });
    };
    const commit = (next: AudioFilter[]) => {
       previewed.current = false;

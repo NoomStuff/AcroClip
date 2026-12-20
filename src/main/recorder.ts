@@ -1193,7 +1193,7 @@ export class Recorder {
    }
    async setAudio(value: { source: string; volume: number; muted: boolean; filters: AudioFilter[] }): Promise<void> {
       if (value.source === this.sourceAudioId) value = { ...value, source: "capture" };
-      if (!Number.isFinite(value.volume) || value.volume < 0 || value.volume > 4) throw new Error("Audio volume must be between 0 and 400 percent");
+      if (!Number.isFinite(value.volume) || value.volume < 0 || value.volume > 1) throw new Error("Audio volume must be between 0 and 100 percent");
       if (this.process) await this.command({ action: "audio", ...value });
    }
    private endPortalChoice(): void {

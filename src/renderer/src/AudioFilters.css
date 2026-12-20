@@ -161,6 +161,18 @@
 
 .icon-button.mixer-channel-filters {
    flex-shrink: 0;
+   color: color-mix(in srgb, var(--subtle) 55%, transparent);
+}
+
+.mixer-channel-header > .mixer-channel-filters {
+   margin-right: -6px;
+}
+
+.icon-button.mixer-channel-filters:hover:not(:disabled) {
+   color: var(--text);
+}
+
+.icon-button.mixer-channel-filters[data-active] {
    color: var(--accent);
 }
 

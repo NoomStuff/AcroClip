@@ -1,29 +1,30 @@
 import { useEffect, useRef, useState } from "react";
 import { useSliderMotion } from "./useSliderMotion";
-import { boundedGain, gainText, parseGain } from "./audio-meter";
+import { faderGain, faderPosition, gainText, parseGain, stepGain } from "./audio-meter";
 import { useHandleReset } from "./slider-handle";
 import { readoutKick, useValueKick } from "./value-kick";
-const faderMax = 2;
 export function MixerFader({
    value,
    muted,
    label,
    disabled,
+   onPreview,
    onCommit,
 }: {
    value: number;
    muted: boolean;
    label: string;
    disabled: boolean;
+   // Runs the volume on the recorder while a gesture moves it; onCommit saves it once the gesture ends.
+   onPreview: (value: number) => void;
    onCommit: (value: number, restore: number) => void | Promise<void>;
 }) {
    const [display, setDisplay] = useState(muted ? 0 : value),
       [draft, setDraft] = useState<string | null>(null);
-   const motion = useSliderMotion<HTMLDivElement>(Math.min(1, display / faderMax) * 100);
+   const motion = useSliderMotion<HTMLDivElement>(faderPosition(display) * 100);
    const revision = useRef(0);
    const gestureVolume = useRef<number | null>(null);
    const latest = useRef(muted ? 0 : value),
-      timer = useRef<number | undefined>(undefined),
       callback = useRef(onCommit),
       changing = useRef(false);
    callback.current = onCommit;
@@ -33,13 +34,8 @@ export function MixerFader({
          setDisplay(muted ? 0 : value);
       }
    }, [value, muted]);
-   useEffect(() => () => window.clearTimeout(timer.current), []);
-   const dragging = useRef(false),
-      exact = useRef(false),
-      input = useRef<HTMLInputElement>(null);
+   const dragging = useRef(false);
    const commit = (next: number) => {
-      window.clearTimeout(timer.current);
-      timer.current = undefined;
       const committed = revision.current;
       changing.current = true;
       void Promise.resolve(callback.current(next, gestureVolume.current ?? value))
@@ -48,15 +44,12 @@ export function MixerFader({
          })
          .catch(() => undefined);
    };
-   const change = (value: number) => {
-      let next = boundedGain(value);
-      const box = input.current?.getBoundingClientRect();
-      if (dragging.current && !exact.current && box && (Math.abs(next - 1) / faderMax) * Math.max(1, Math.max(box.width, box.height) - 16) <= 5) next = 1;
+   const change = (next: number) => {
       revision.current += 1;
       latest.current = next;
       setDisplay(next);
       changing.current = true;
-      if (timer.current === undefined) timer.current = window.setTimeout(() => commit(latest.current), 60);
+      onPreview(next);
    };
    const reset = () => {
       change(1);
@@ -64,7 +57,7 @@ export function MixerFader({
    };
    const handleReset = useHandleReset(".mixer-fader-thumb", reset);
    const readout = useRef<HTMLSpanElement>(null);
-   useValueKick(display, readout, readoutKick, () => draft !== null, faderMax);
+   useValueKick(display, readout, readoutKick, () => draft !== null, 1);
    const accept = () => {
       if (draft !== null) {
          const gain = parseGain(draft);
@@ -79,24 +72,19 @@ export function MixerFader({
       <div className="mixer-fader" ref={motion}>
          <span className="mixer-fader-control">
             <input
-               ref={input}
                className="mixer-fader-range"
                type="range"
                aria-label={label}
                aria-valuetext={display <= 0 ? "Silence" : `${gainText(display)} dB`}
                min={0}
-               max={faderMax}
+               max={1}
                step={0.01}
-               value={Math.min(display, faderMax)}
+               value={faderPosition(display)}
                disabled={disabled}
-               onChange={(event) => change(Number(event.target.value))}
-               onPointerDown={(event) => {
+               onChange={(event) => change(faderGain(Number(event.target.value)))}
+               onPointerDown={() => {
                   gestureVolume.current = value;
-                  exact.current = event.shiftKey;
                   dragging.current = true;
-               }}
-               onPointerMove={(event) => {
-                  exact.current = event.shiftKey;
                }}
                onPointerUp={() => {
                   dragging.current = false;
@@ -153,7 +141,7 @@ export function MixerFader({
                      } else if (["ArrowUp", "ArrowDown"].includes(event.key)) {
                         event.preventDefault();
                         setDraft(null);
-                        const next = boundedGain(latest.current + (event.key === "ArrowUp" ? 0.01 : -0.01));
+                        const next = stepGain(latest.current, event.key === "ArrowUp" ? 1 : -1);
                         change(next);
                         commit(next);
                      }
