@@ -6,7 +6,8 @@
    display: grid;
    grid-template-columns: 240px minmax(0, 1fr);
    gap: 24px;
-   height: min(420px, calc(100dvh - 120px));
+   height: min(440px, calc(100dvh - 280px));
+   min-height: 260px;
 }
 
 /* The gutter stops the spring-back from adding a horizontal scrollbar or clipping the row. */
@@ -23,10 +24,25 @@
    display: flex;
    flex-direction: column;
    gap: 2px;
+   margin: 0;
+   padding: 18px 11px 12px;
+   background: var(--surface);
+   border-radius: var(--radius-panel);
+   corner-shape: squircle;
 }
 
 .audio-filters-heading {
    margin: 0 12px 14px;
+}
+
+.audio-filters-heading.action-header {
+   min-height: 28px;
+}
+
+.audio-filters-heading > .header-actions {
+   top: 50%;
+   right: -17px;
+   translate: 0 -50%;
 }
 
 .audio-filters-heading .context-header-title {
@@ -50,6 +66,26 @@
    width: 210px;
 }
 
+.audio-filter-hint {
+   margin: 0 0 4px;
+   color: var(--muted);
+   font-size: 12px;
+   line-height: 1.45;
+}
+
+.audio-filter-custom {
+   display: flex;
+   align-items: center;
+   gap: 12px;
+   margin-top: auto;
+   color: var(--muted);
+   font-size: 12px;
+}
+
+.audio-filter-custom > span {
+   flex: 1;
+}
+
 .audio-filter-settings .empty {
    min-height: 0;
    flex: 1;
@@ -66,22 +102,23 @@
    font-size: 13px;
 }
 
+/* Centres the title on the sidebar heading, which sits in the card's 18px padding. */
 .audio-filter-settings {
    display: flex;
    flex-direction: column;
    gap: 12px;
    min-width: 0;
+   padding-top: 13px;
 }
 
 .audio-filter-settings-header {
    display: flex;
    align-items: center;
    gap: 12px;
-   min-height: 28px;
+   min-height: 38px;
 }
 
 .audio-filter-settings-header h3 {
-   flex: 1;
    min-width: 0;
    margin: 0;
    font-size: 15px;
@@ -89,6 +126,22 @@
    overflow: hidden;
    text-overflow: ellipsis;
    white-space: nowrap;
+}
+
+.audio-filter-info {
+   display: grid;
+   place-items: center;
+   margin-inline: -6px auto;
+   width: 22px;
+   height: 22px;
+   border-radius: 6px;
+   color: var(--muted);
+   cursor: help;
+}
+
+.audio-filter-info:hover,
+.audio-filter-info:focus-visible {
+   color: var(--text);
 }
 
 .audio-filter-controls {
@@ -118,6 +171,18 @@
 
 .icon-button.mixer-channel-filters {
    flex-shrink: 0;
+   color: color-mix(in srgb, var(--subtle) 55%, transparent);
+}
+
+.mixer-channel-header > .mixer-channel-filters {
+   margin-right: -6px;
+}
+
+.icon-button.mixer-channel-filters:hover:not(:disabled) {
+   color: var(--text);
+}
+
+.icon-button.mixer-channel-filters[data-active] {
    color: var(--accent);
 }
 
@@ -125,4 +190,97 @@
    .audio-filters {
       grid-template-columns: minmax(0, 1fr);
    }
+}
+
+.dialog-stack {
+   display: flex;
+   flex-direction: column;
+   gap: 10px;
+   width: min(720px, calc(100vw - 48px));
+   max-height: calc(100dvh - 48px);
+}
+
+.dialog-stack > .dialog {
+   width: 100%;
+   max-height: none;
+}
+
+.dialog.filter-monitor-card {
+   flex-shrink: 0;
+   padding: 8px 10px;
+   border-radius: 20px;
+   background: color-mix(in srgb, var(--base) 55%, #000);
+}
+
+.filter-monitor-bar {
+   display: flex;
+   align-items: center;
+   gap: 12px;
+}
+
+.filter-monitor-bar .audio-db-meter {
+   position: relative;
+   flex: 1;
+   min-width: 0;
+   padding-top: 4px;
+}
+
+/* A wider box than the line it draws, so its tooltip is easy to hover. Spans the track with 5px to spare. */
+.filter-monitor-graph {
+   position: relative;
+   min-height: 0;
+   overflow: hidden;
+}
+
+.filter-monitor-graph > canvas {
+   display: block;
+   width: 100%;
+   height: 92px;
+   margin-top: 8px;
+   border-radius: 12px;
+   background: #ffffff05;
+}
+
+.filter-monitor-graph > .filter-monitor-empty {
+   display: grid;
+   place-items: center;
+   height: 92px;
+   margin: 8px 0 0;
+   border-radius: 12px;
+   background: #ffffff05;
+   color: var(--subtle);
+   font-size: 12px;
+}
+
+.filter-monitor-legend {
+   position: absolute;
+   top: 16px;
+   left: 10px;
+   display: flex;
+   gap: 12px;
+   color: var(--subtle);
+   font-size: 10px;
+   pointer-events: none;
+}
+
+.filter-monitor-legend > span::before {
+   content: "";
+   display: inline-block;
+   width: 7px;
+   height: 7px;
+   margin-right: 5px;
+   border-radius: 2px;
+   vertical-align: 0;
+}
+
+.filter-monitor-legend > [data-series="kept"]::before {
+   background: var(--accent);
+}
+
+.filter-monitor-legend > [data-series="removed"]::before {
+   background: color-mix(in srgb, var(--text) 30%, transparent);
+}
+
+.filter-monitor-legend > [data-series="added"]::before {
+   background: var(--tone-mint);
 }

@@ -1,6 +1,7 @@
 import { app, BrowserWindow, nativeImage, screen, Tray, type WebContents } from "electron";
 import type { AppEvent, RecorderState } from "../shared/types";
 import { iconFile, iconPath, preloadScript, rendererPage } from "./app-paths";
+import { basename } from "node:path";
 import { isPackagedApp, windowsAppId } from "./identity";
 import { launcherPath, releaseSplash } from "./splash";
 import { trayStatus } from "./tray";
@@ -127,8 +128,8 @@ export class MainWindow {
       if (process.platform === "win32") {
          window.setAppDetails({
             appId: windowsAppId(),
-            // In development the executable is Electron's own, so the taskbar would show its icon instead of ours.
-            appIconPath: isPackagedApp() ? process.execPath : iconPath(),
+            // Windows dev runs a branded copy of Electron, so only an unbranded electron.exe needs the icon file.
+            appIconPath: basename(process.execPath).toLowerCase() === "electron.exe" ? iconPath() : process.execPath,
             appIconIndex: 0,
             relaunchDisplayName: "AcroClip",
             relaunchCommand: isPackagedApp() ? `"${launcherPath()}"` : `"${process.execPath}" "${app.getAppPath()}"`,

@@ -85,7 +85,7 @@ test("onboarding UI persists choices without starting recording or OS startup", 
       });
       expect(state.recorder.state).toBe("stopped");
       await page.getByRole("slider", { name: "Desktop level", exact: true }).fill("0.5");
-      await expect.poll(async () => (await page.evaluate(() => window.acroClip.state())).preferences.captureVolume).toBe(0.5);
+      await expect.poll(async () => (await page.evaluate(() => window.acroClip.state())).preferences.captureVolume).toBe(0.125);
       await page.getByRole("button", { name: "Mute desktop", exact: true }).click();
       await expect.poll(async () => (await page.evaluate(() => window.acroClip.state())).preferences.captureMuted).toBe(true);
       await expect(page.getByRole("button", { name: "Unmute desktop", exact: true })).toBeVisible();

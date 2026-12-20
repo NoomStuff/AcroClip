@@ -203,6 +203,7 @@ const recorder: Recorder = new Recorder({
       mainWindow.send({ type: "audio-monitor", monitorError, ...(listeningError !== undefined ? { listeningError } : {}) }),
    onPreviewFrame: (frame) => preview.frame(frame),
    onAudioLevels: (levels) => preview.audioLevels(levels),
+   onFilterLevels: (filter, peak, rms, window) => mainWindow.send({ type: "filter-levels", filter, peak, rms, window }),
    nativePath: helperPath("acroclip-recorder"),
    portalToken: tokenStore("portal-restore-token"),
    portalWindowToken: tokenStore("portal-window-token"),

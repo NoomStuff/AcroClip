@@ -11,9 +11,12 @@ function truncated(element: HTMLElement): boolean {
 
 function tooltipTarget(node: EventTarget | null): HTMLElement | null {
    const element = node instanceof Element ? node.closest<HTMLElement>("[data-tooltip]") : null;
-   if (!element?.dataset["tooltip"]) return null;
-   if (element.hasAttribute("data-tooltip-overflow") && !truncated(element)) return null;
-   return element;
+   const text = element?.dataset["tooltip"];
+   if (!element || !text) return null;
+   if (element.hasAttribute("data-tooltip-overflow")) return truncated(element) ? element : null;
+   // A tooltip that only repeats the text already on screen adds nothing.
+   const shown = (element.textContent ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+   return shown === text.replace(/\s+/g, " ").trim().toLowerCase() ? null : element;
 }
 
 interface Shown {

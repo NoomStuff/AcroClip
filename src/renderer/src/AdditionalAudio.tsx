@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
 import { WandSparkles, Pencil, Plus, SlidersHorizontal, SlidersVertical, Trash2 } from "lucide-react";
 import type { AdditionalAudioSource, AppState, GameCandidate, Preferences } from "../../shared/types";
+import { audioFilterPresetsFor, createAudioFilter, withGainBoost, type AudioFilterPreset } from "../../shared/audio-filters";
+import type { Ask } from "./Dialog";
+import { MenuSubmenu } from "./MenuSubmenu";
 import { normalizeApplicationLabel } from "../../shared/application-label";
 import { api, describeError, reportFeedback } from "./desktop";
 import { Button, Select } from "./ui";
@@ -21,6 +24,8 @@ export function AdditionalAudio({
    issues = {},
    save,
    saveValue,
+   nvidiaAudio,
+   ask,
 }: {
    preferences: Preferences;
    captureKind?: Preferences["sourceKind"] | "waiting" | undefined;
@@ -29,6 +34,8 @@ export function AdditionalAudio({
    issues?: Record<string, string> | undefined;
    save: (patch: Partial<Preferences> | ((current: Preferences) => Partial<Preferences>)) => Promise<void>;
    saveValue: (value: Preferences) => Promise<AppState | null>;
+   nvidiaAudio?: boolean | undefined;
+   ask: Ask;
 }) {
    const [open, setOpen] = useState(false),
       [editing, setEditing] = useState<string | null>(null),
@@ -38,7 +45,8 @@ export function AdditionalAudio({
       [selected, setSelected] = useState(""),
       [loading, setLoading] = useState(false),
       [saving, setSaving] = useState(false),
-      [filtering, setFiltering] = useState<string | null>(null);
+      [filtering, setFiltering] = useState<string | null>(null),
+      [filterFocus, setFilterFocus] = useState<string | null>(null);
    const vertical = useVerticalMixer();
    const existing = preferences.audioSources.find((source) => source.id === editing);
    const filtered = preferences.audioSources.find((source) => source.id === filtering);
@@ -86,6 +94,20 @@ export function AdditionalAudio({
             source.id === id ? { ...source, ...(typeof patch === "function" ? patch(source) : patch) } : source
          ),
       }));
+   const openFilters = (id: string) => {
+      setFilterFocus(null);
+      setFiltering(id);
+   };
+   const applyPreset = (source: AdditionalAudioSource, preset: AudioFilterPreset) => {
+      openFilters(source.id);
+      return update(source.id, { filters: preset.kinds.map((kind) => createAudioFilter(kind, crypto.randomUUID())) });
+   };
+   const boost = (source: AdditionalAudioSource, db: number) => {
+      const { filters, selected } = withGainBoost(source.filters, db, crypto.randomUUID());
+      setFilterFocus(selected);
+      setFiltering(source.id);
+      return update(source.id, { volume: 1, muted: false, filters });
+   };
    const submit = async () => {
       const app = kind === "application" ? candidates.find((item) => item.id === selected) : undefined,
          device = kind === "input" || kind === "output" ? devices.find((item) => item.id === selected) : undefined;
@@ -143,17 +165,35 @@ export function AdditionalAudio({
          onEnable={(enabled) => update(source.id, { enabled, muted: false })}
          onMute={() => update(source.id, (current) => ({ muted: !current.muted && current.volume > 0, volume: current.volume > 0 ? current.volume : 1 }))}
          onVolume={(volume, restore) => update(source.id, { volume: volume === 0 ? (restore > 0 ? restore : 1) : volume, muted: volume === 0 })}
-         filters={source.filters.length ? { summary: filterSummary(source.filters), onOpen: () => setFiltering(source.id) } : undefined}
+         onBoost={(db) => boost(source, db)}
+         onPreviewVolume={(volume) => api.previewAudio(source.id, { volume, muted: volume === 0 })}
+         filters={{
+            summary: source.filters.length ? filterSummary(source.filters) : "",
+            active: source.filters.some((filter) => filter.enabled),
+            onOpen: () => openFilters(source.id),
+         }}
          options={
             <>
-               <MenuItem onClick={() => setFiltering(source.id)}>
-                  <WandSparkles size={15} />
-                  Audio filters
-               </MenuItem>
                <MenuItem onClick={() => show(source)}>
                   <Pencil size={15} />
                   Edit source
                </MenuItem>
+               {source.filters.length ? (
+                  <MenuItem onClick={() => openFilters(source.id)}>
+                     <WandSparkles size={15} />
+                     Edit audio filters
+                  </MenuItem>
+               ) : (
+                  <MenuSubmenu label="Add audio filters" icon={<WandSparkles size={15} />}>
+                     <MenuItem onClick={() => openFilters(source.id)}>Start from scratch</MenuItem>
+                     <div className="menu-separator" role="separator" />
+                     {audioFilterPresetsFor(source.kind).map((preset) => (
+                        <MenuItem key={preset.label} onClick={() => void applyPreset(source, preset)}>
+                           {preset.label}
+                        </MenuItem>
+                     ))}
+                  </MenuSubmenu>
+               )}
                <MenuItem separated onClick={() => setVerticalMixer(!vertical)}>
                   {vertical ? <SlidersHorizontal size={15} /> : <SlidersVertical size={15} />}
                   {vertical ? "Horizontal mixer" : "Vertical mixer"}
@@ -193,8 +233,15 @@ export function AdditionalAudio({
          {filtered && (
             <AudioFilters
                key={filtered.id}
+               sourceId={filtered.id}
+               captureLevel={filtered.kind === "source"}
+               listenable={filtered.enabled && (filtered.kind !== "source" || captureAvailable) && !(filtered.kind === "input" && filtered.muted)}
                name={filtered.kind === "source" ? captureName : filtered.name}
                filters={filtered.filters}
+               initialSelected={filterFocus}
+               sourceKind={filtered.kind}
+               ask={ask}
+               nvidia={nvidiaAudio}
                onChange={(filters) => update(filtered.id, { filters })}
                close={() => setFiltering(null)}
             />

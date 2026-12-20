@@ -67,6 +67,8 @@ export interface RecordingCapabilities {
    // Wayland sessions use these preview frames in place of a second screen share.
    nativePreview?: boolean;
    memoryBytes?: number;
+   // Windows only: whether NVIDIA's Audio Effects runtime is installed.
+   nvidiaAudio?: boolean;
 }
 export interface PreviewFrame {
    width: number;
@@ -87,6 +89,7 @@ export interface AdditionalAudioSource {
    // Applied in order, before the fader; changes apply without restarting capture.
    filters: AudioFilter[];
 }
+export type AudioPreview = Partial<Pick<AdditionalAudioSource, "volume" | "muted" | "filters">>;
 export interface AudioLevels {
    capture: number;
    microphone: number;
@@ -345,6 +348,8 @@ export type AppEvent =
    | { type: "clip-action" }
    | { type: "open"; open: BannerOpen }
    | { type: "audio-levels"; levels: AudioLevels }
+   // window is when the measured audio started, in milliseconds on the recorder's clock.
+   | { type: "filter-levels"; filter: string; peak: number; rms: number; window: number }
    | { type: "audio-monitor"; monitorError: string; listeningError?: string }
    | { type: "visibility"; visible: boolean };
 export interface FolderContents {
@@ -407,6 +412,10 @@ export interface DesktopAPI {
    chooseOpenWith(path: string): Promise<void>;
    dragFile(path: string): void;
    showMeters(shown: boolean): void;
+   // The filters whose input levels the recorder reports, in dB from -60 to 0.
+   watchFilterLevels(filters: string[]): void;
+   // Runs a source's volume or filters on the recorder without saving them, as while a slider drags. Null runs the saved ones again.
+   previewAudio(sourceId: string, preview: AudioPreview | null): void;
    pageVisibility(hidden: boolean): void;
    reorderCategory(id: string, beforeId: string | null): Promise<void>;
    playback(path: string, track?: number | number[], requestId?: undefined, options?: { compatible?: boolean }): Promise<string>;

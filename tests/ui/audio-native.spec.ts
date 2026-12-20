@@ -78,7 +78,7 @@ test("extra audio rows persist, obey recording boundaries and produce named isol
       await page.getByRole("button", { name: `Mute ${source.name}`, exact: true }).click();
       await expect
          .poll(async () => (await page.evaluate(() => window.acroClip.state())).preferences.audioSources.find((item) => item.id === source.id))
-         .toMatchObject({ volume: 0.5, muted: true });
+         .toMatchObject({ volume: 0.125, muted: true });
       await expect(page.getByRole("button", { name: `Unmute ${source.name}`, exact: true })).toBeVisible();
       await page.getByRole("button", { name: /^Save clip/ }).click();
       await expect.poll(async () => (await page.evaluate(() => window.acroClip.state())).clips.length, { timeout: 20_000 }).toBe(1);

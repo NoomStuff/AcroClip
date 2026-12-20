@@ -4,7 +4,8 @@ import { nativeAudioPreferences } from "../shared/audio-model";
 import { defaultPreferences } from "../shared/defaults";
 import { parseRecorderLine, type NativeAudioSource, type RecorderCommand, type SourceConfiguration } from "./recorder-protocol";
 
-const filter = { id: "f", kind: "gain", enabled: true, settings: { db: 0 } } as const;
+const filter = { id: "f", kind: "gain", enabled: true, view: "simple", settings: { db: 0 } } as const;
+const noise = { id: "n", kind: "noise-suppression", enabled: true, view: "advanced", settings: { strength: 1, engine: "nvidia", method: "denoiser" } } as const;
 const audioSource: Required<NativeAudioSource> = {
    id: "a",
    name: "App",
@@ -16,7 +17,7 @@ const audioSource: Required<NativeAudioSource> = {
    volume: 1,
    muted: false,
    includeInMaster: true,
-   filters: [filter],
+   filters: [filter, noise],
    pid: 1,
 };
 const configuration: Required<SourceConfiguration> = {
@@ -46,6 +47,7 @@ const commands: RecorderCommand[] = [
    { action: "screens" },
    { action: "audio-devices", kind: "input" },
    { action: "meters", shown: true },
+   { action: "filter-meters", filters: ["f"] },
    { action: "preview", shown: true, target: { sourceKind: "app", sourceId: "window:1:0", pid: 1 } },
    { action: "portal-choose", window: true, restoreToken: "t", silent: true },
    { action: "portal-release" },

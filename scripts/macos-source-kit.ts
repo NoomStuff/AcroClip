@@ -76,6 +76,7 @@ export async function assembleMacSourceKit(project: string, directory = path.joi
       "native/clip-timing.hpp",
       "native/audio-filters.cpp",
       "native/audio-filters.hpp",
+      "native/audio-dsp.hpp",
       "native/CMakeLists.txt",
       "native/macos/platform.hpp",
       "native/macos/platform.mm",

@@ -64,6 +64,7 @@ interface RecorderOptions {
    onWarning?: (message: string) => void;
    onAudioMonitorError?: (message: string, listeningError?: string) => void;
    onAudioLevels?: (levels: AudioLevels) => void;
+   onFilterLevels?: (filter: string, peak: number, rms: number, window: number) => void;
    onPreviewFrame?: (frame: PreviewFrame) => void;
    onOutput?: (text: string) => void;
    portalToken?: PortalToken;
@@ -228,6 +229,7 @@ export class Recorder {
             memoryBytes: totalmem(),
             ...(this.captureBackend ? { captureBackend: this.captureBackend } : {}),
             ...(this.applicationBackend ? { applicationBackend: this.applicationBackend } : {}),
+            ...(process.platform === "win32" ? { nvidiaAudio: this.nvidiaAudio } : {}),
          };
       } catch (failure) {
          return {
@@ -322,6 +324,19 @@ export class Recorder {
    setMeters(shown: boolean): void {
       this.metersWanted = shown;
       this.sendMeters();
+   }
+   private nvidiaAudio = false;
+   private filterMeters: string[] = [];
+   private filterMetersSent: string | null = null;
+   setFilterMeters(filters: string[]): void {
+      this.filterMeters = filters;
+      this.sendFilterMeters();
+   }
+   private sendFilterMeters(): void {
+      const key = JSON.stringify(this.filterMeters);
+      if (!this.process?.stdin.writable || this.readyResolve || this.filterMetersSent === key) return;
+      this.filterMetersSent = key;
+      this.send({ action: "filter-meters", filters: this.filterMeters });
    }
    private sendMeters(): void {
       if (!this.process?.stdin.writable || this.readyResolve || this.metersSent === this.metersWanted) return;
@@ -811,6 +826,9 @@ export class Recorder {
          case "audio-levels":
             this.audioLevels(value);
             return;
+         case "filter-levels":
+            if (this.filterMeters.includes(value.filter)) this.options.onFilterLevels?.(value.filter, value.peak, value.rms, value.window);
+            return;
          case "recording":
             this.update({
                state: "recording",
@@ -874,8 +892,11 @@ export class Recorder {
       this.readyResolve = null;
       this.readyReject = null;
       this.nativePreview = value.preview === true;
+      this.nvidiaAudio = value.nvidiaAudio === true;
       this.metersSent = null;
       this.sendMeters();
+      this.filterMetersSent = null;
+      this.sendFilterMeters();
       this.previewSent = false;
       this.previewTargetSent = "";
       this.sendPreview();
@@ -1172,7 +1193,7 @@ export class Recorder {
    }
    async setAudio(value: { source: string; volume: number; muted: boolean; filters: AudioFilter[] }): Promise<void> {
       if (value.source === this.sourceAudioId) value = { ...value, source: "capture" };
-      if (!Number.isFinite(value.volume) || value.volume < 0 || value.volume > 4) throw new Error("Audio volume must be between 0 and 400 percent");
+      if (!Number.isFinite(value.volume) || value.volume < 0 || value.volume > 1) throw new Error("Audio volume must be between 0 and 100 percent");
       if (this.process) await this.command({ action: "audio", ...value });
    }
    private endPortalChoice(): void {

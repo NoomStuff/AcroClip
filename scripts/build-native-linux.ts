@@ -143,6 +143,7 @@ const sourceFiles = [
    "native/clip-timing.hpp",
    "native/audio-filters.cpp",
    "native/audio-filters.hpp",
+   "native/audio-dsp.hpp",
    "native/x11-compat.cpp",
    "native/x11-compat.hpp",
    "native/linux-app-audio.cpp",

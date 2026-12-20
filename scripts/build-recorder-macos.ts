@@ -145,6 +145,7 @@ try {
       "native/clip-timing.hpp",
       "native/audio-filters.cpp",
       "native/audio-filters.hpp",
+      "native/audio-dsp.hpp",
       "native/vendor/json.hpp",
       "native/CMakeLists.txt",
       "native/macos/platform.hpp",

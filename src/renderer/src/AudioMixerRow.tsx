@@ -20,6 +20,8 @@ export function AudioMixerRow({
    onEnable,
    onMute,
    onVolume,
+   onPreviewVolume,
+   onBoost,
    filters,
    options,
 }: {
@@ -35,7 +37,9 @@ export function AudioMixerRow({
    onEnable: (enabled: boolean) => void;
    onMute: () => void;
    onVolume: (volume: number, restore: number) => void | Promise<void>;
-   filters?: { summary: string; onOpen: () => void } | undefined;
+   onPreviewVolume: (volume: number) => void;
+   onBoost: (db: number) => void | Promise<void>;
+   filters: { summary: string; active: boolean; onOpen: () => void };
    options: ReactNode;
 }) {
    const listening = useIsListening(sourceId);
@@ -53,8 +57,13 @@ export function AudioMixerRow({
          <TriangleAlert size={15} />
       </span>
    );
-   const filterButton = filters && (
-      <IconButton className="mixer-channel-filters" label={`${name} filters: ${filters.summary}`} onClick={filters.onOpen}>
+   const filterButton = (
+      <IconButton
+         className="mixer-channel-filters"
+         data-active={filters.active || undefined}
+         label={filters.summary ? `${name} filters: ${filters.summary}` : `Add ${name} filters`}
+         onClick={filters.onOpen}
+      >
          <WandSparkles size={15} />
       </IconButton>
    );
@@ -72,7 +81,9 @@ export function AudioMixerRow({
          <VolumeIcon size={18} />
       </IconButton>
    );
-   const fader = <MixerFader label={`${name} level`} value={volume} muted={muted} disabled={!enabled} onCommit={onVolume} />;
+   const fader = (
+      <MixerFader label={`${name} level`} value={volume} muted={muted} disabled={!enabled} onPreview={onPreviewVolume} onCommit={onVolume} onBoost={onBoost} />
+   );
    const listen = <ListenButton id={sourceId} name={name} enabled={enabled && listenAvailable} />;
    const meter = <AudioMeter name={name} sourceId={sourceId} captureLevel={captureLevel} muted={muted && !listening} enabled={enabled} visible={visible} />;
    if (vertical)
