@@ -1,5 +1,6 @@
 import { app } from "electron";
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 
 // A branded exe loads default_app in dev and its filename alone sets isPackaged=true, so keep the real launch mode.
 export function isPackagedApp(): boolean {
@@ -7,8 +8,10 @@ export function isPackagedApp(): boolean {
 }
 
 export function windowsAppId(): string {
-   // Explorer groups every window under an installed shortcut's icon, so dev must not join that group or overwrite its identity.
-   return isPackagedApp() ? "dev.acroclip.app" : "dev.acroclip.app.development";
+   if (isPackagedApp()) return "dev.acroclip.app";
+   // Dev keeps out of the installed app's taskbar group. Explorer caches an identity's icon for good, so each dev
+   // executable gets its own identity and a replaced runtime can't leave a blank icon behind.
+   return `dev.acroclip.app.development.${createHash("sha256").update(process.execPath.toLowerCase()).digest("hex").slice(0, 8)}`;
 }
 
 export function registerWindowsIdentity(icon: string): void {

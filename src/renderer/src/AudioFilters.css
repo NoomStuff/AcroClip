@@ -203,10 +203,32 @@
    margin-left: -5px;
 }
 
+.audio-db-marker {
+   transition: left 140ms var(--ease);
+}
+
 .audio-db-marker::before {
    content: "";
    position: absolute;
    inset: 0 4px;
    border-radius: 1px;
    background: var(--text);
+   animation: audio-db-marker-in 320ms var(--spring) both;
+}
+
+@keyframes audio-db-marker-in {
+   from {
+      opacity: 0;
+      transform: scaleY(0);
+   }
+}
+
+@media (prefers-reduced-motion: reduce) {
+   .audio-db-marker {
+      transition: none;
+   }
+
+   .audio-db-marker::before {
+      animation: none;
+   }
 }

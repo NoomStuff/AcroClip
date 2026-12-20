@@ -11,7 +11,7 @@ interface AudioFilterParameter {
    integer?: boolean;
    displayScale?: number;
 }
-interface AudioFilterChoice {
+export interface AudioFilterChoice {
    key: string;
    label: string;
    values: readonly { value: string; label: string; requires?: "nvidia" }[];

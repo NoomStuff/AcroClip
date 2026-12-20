@@ -10,6 +10,7 @@ import {
    updateSimpleSetting,
    voiceCleanupKinds,
    type AudioFilter,
+   type AudioFilterChoice,
    type AudioFilterDefinition,
    type AudioFilterKind,
    type AudioFilterView,
@@ -31,7 +32,6 @@ export function filterSummary(filters: readonly AudioFilter[]): string {
    return active.map((filter) => audioFilterDefinitions[filter.kind].label).join(", ");
 }
 
-const nvidiaMissing = "Needs an RTX GPU and NVIDIA's Audio Effects runtime.";
 const views: { value: AudioFilterView; label: string }[] = [
    { value: "simple", label: "Simple" },
    { value: "advanced", label: "Advanced" },
@@ -52,7 +52,7 @@ export function AudioFilters({
    name: string;
    filters: AudioFilter[];
    voice: boolean;
-   // Undefined off Windows, where the NVIDIA engine never exists.
+   // Whether NVIDIA's Audio Effects runtime is installed, which the NVIDIA engine needs.
    nvidia: boolean | undefined;
    onChange: (filters: AudioFilter[]) => Promise<void>;
    close: () => void;
@@ -138,6 +138,13 @@ export function AudioFilters({
       );
    };
    const definition = selected ? audioFilterDefinitions[selected.kind] : null;
+   const offered = (choice: AudioFilterChoice) => choice.values.filter((item) => !item.requires || nvidia);
+   // A value this PC can't run shows as what the recorder runs instead, the first offered one.
+   const chosen = (owner: AudioFilterDefinition, filter: AudioFilter, key: string) => {
+      const choice = owner.choices!.find((item) => item.key === key)!;
+      const values = offered(choice);
+      return String(values.find((item) => item.value === filter.settings[key])?.value ?? values[0]!.value);
+   };
    const about = definition ? [definition.detail, definition.simple?.hint].filter(Boolean).join(" ") : "";
    const selectedIndex = selected ? chain.indexOf(selected) : -1;
    useDirectionalContent(settings, selected?.id ?? "", selectedIndex, true, "", "y");
@@ -308,24 +315,20 @@ export function AudioFilters({
                            <>
                               {definition.parameters.map((parameter) => parameterRow(selected, definition, parameter.key, undefined, false))}
                               {definition.choices?.map((choice) => {
-                                 const values = choice.values.filter((item) => !item.requires || nvidia !== undefined);
-                                 if (values.length < 2 || (choice.when && selected.settings[choice.when.key] !== choice.when.value)) return null;
+                                 const values = offered(choice);
+                                 if (values.length < 2 || (choice.when && chosen(definition, selected, choice.when.key) !== choice.when.value)) return null;
                                  return (
                                     <div key={`${selected.id}:${choice.key}`} className="audio-filter-parameter">
                                        <span>{choice.label}</span>
                                        <Segmented
                                           label={`${definition.label} ${choice.label.toLowerCase()}`}
-                                          value={String(selected.settings[choice.key] ?? choice.values[0]!.value)}
+                                          value={chosen(definition, selected, choice.key)}
                                           values={values.map(({ value, label }) => ({ value, label }))}
                                           onChange={(value) => commit(setting(selected.id, choice.key, value))}
                                        />
                                     </div>
                                  );
                               })}
-                              {nvidia === false &&
-                                 definition.choices?.some((choice) =>
-                                    choice.values.some((item) => item.requires && item.value === selected.settings[choice.key])
-                                 ) && <p className="audio-filter-hint">{nvidiaMissing} This PC uses Standard instead.</p>}
                            </>
                         )}
                         {!definition.parameters.length && !definition.choices?.length && (

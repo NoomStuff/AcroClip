@@ -105,7 +105,7 @@ export function AudioMeter({
          </div>
          {markers?.map((marker) => (
             <span
-               key={marker.label}
+               key={`${filter ?? sourceId}:${marker.label}`}
                className="audio-db-marker"
                style={{ left: `${dbPercent(marker.db)}%` }}
                data-tooltip={`${marker.label} ${marker.db.toFixed(0)} dB`}
