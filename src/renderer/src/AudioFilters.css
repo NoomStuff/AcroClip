@@ -292,7 +292,7 @@
 }
 
 .filter-monitor-legend > [data-series="added"]::before {
-   background: var(--tone-gold);
+   background: var(--tone-mint);
 }
 
 /* Short windows keep the controls whole and drop the history. */

@@ -137,7 +137,7 @@ export function FilterMonitor({
          }
          const accent = cssColor(node, "--accent"),
             text = cssColor(node, "--text"),
-            gold = cssColor(node, "--tone-gold");
+            boosted = cssColor(node, "--tone-mint");
          if (points.length > 1) {
             const xs = points.map((point) => x(point.at));
             const kept = points.map((point) => y(Math.min(point.input, point.output)));
@@ -159,7 +159,7 @@ export function FilterMonitor({
                0.22
             );
             const outputs = points.map((point) => y(point.output));
-            if (raises) band(outputs, kept, gold, 0.6);
+            if (raises) band(outputs, kept, boosted, 0.55);
             // The outline sits on the top of what's drawn, and stays off the floor so silence draws nothing.
             const outline = raises ? outputs : kept;
             context.globalAlpha = 1;
