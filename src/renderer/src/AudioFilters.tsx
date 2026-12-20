@@ -296,6 +296,7 @@ export function AudioFilters({
                         </span>
                         {definition.simple && (
                            <Segmented
+                              key={selected.id}
                               compact
                               label={`${definition.label} controls`}
                               value={selected.view}
