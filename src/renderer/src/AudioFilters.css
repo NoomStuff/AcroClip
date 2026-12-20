@@ -249,7 +249,7 @@
    background: #ffffff05;
 }
 
-.filter-monitor-empty {
+.filter-monitor-graph > .filter-monitor-empty {
    display: grid;
    place-items: center;
    height: 92px;
