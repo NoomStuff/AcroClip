@@ -174,6 +174,10 @@ export function AdditionalAudio({
          }}
          options={
             <>
+               <MenuItem onClick={() => show(source)}>
+                  <Pencil size={15} />
+                  Edit source
+               </MenuItem>
                {source.filters.length ? (
                   <MenuItem onClick={() => openFilters(source.id)}>
                      <WandSparkles size={15} />
@@ -190,10 +194,6 @@ export function AdditionalAudio({
                      ))}
                   </MenuSubmenu>
                )}
-               <MenuItem onClick={() => show(source)}>
-                  <Pencil size={15} />
-                  Edit source
-               </MenuItem>
                <MenuItem separated onClick={() => setVerticalMixer(!vertical)}>
                   {vertical ? <SlidersHorizontal size={15} /> : <SlidersVertical size={15} />}
                   {vertical ? "Horizontal mixer" : "Vertical mixer"}
