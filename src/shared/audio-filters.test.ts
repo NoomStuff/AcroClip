@@ -4,7 +4,6 @@ import {
    audioFilterKinds,
    createAudioFilter,
    defaultAudioFilterSettings,
-   maxAudioFilters,
    moveVolumeBoost,
    withGainBoost,
    simpleAudioFilterSettings,
@@ -16,7 +15,7 @@ import { audioFilterChainSchema, preferencesSchema } from "./validation";
 
 describe("audio filters", () => {
    it("accepts a chain of every filter kind at OBS's defaults", () => {
-      const chain = audioFilterKinds.slice(0, maxAudioFilters).map((kind) => createAudioFilter(kind, kind));
+      const chain = audioFilterKinds.map((kind) => createAudioFilter(kind, kind));
       expect(audioFilterChainSchema.parse(chain)).toEqual(chain);
    });
    it("fills settings a stored chain predates with defaults", () => {
@@ -75,8 +74,6 @@ describe("audio filters", () => {
          ["l", true],
       ]);
       expect(raised.filters[1]!.settings).toEqual({ db: 30 });
-      const full = Array.from({ length: maxAudioFilters }, (_, index) => createAudioFilter("compressor", `f${index}`));
-      expect(withGainBoost(full, 6, "g")).toEqual({ filters: full, selected: null });
    });
    it("moves a saved volume boost into a Gain filter before the limiter", () => {
       const moved = moveVolumeBoost({ id: "mic", volume: 2, filters: [{ id: "l", kind: "limiter", enabled: true, settings: {} }] }) as {
@@ -87,8 +84,6 @@ describe("audio filters", () => {
       const chain = audioFilterChainSchema.parse(moved.filters);
       expect(chain.map((filter) => filter.kind)).toEqual(["gain", "limiter"]);
       expect(chain[0]!.settings).toEqual({ db: 6 });
-      const full = Array.from({ length: maxAudioFilters }, (_, index) => ({ id: `f${index}`, kind: "gain", enabled: true, settings: {} }));
-      expect(moveVolumeBoost({ id: "mic", volume: 4, filters: full })).toMatchObject({ volume: 1, filters: full });
       expect(moveVolumeBoost({ id: "mic", volume: 0.5, filters: [] })).toEqual({ id: "mic", volume: 0.5, filters: [] });
    });
    it("opens stored chains in the simple view only when it shows everything they change", () => {

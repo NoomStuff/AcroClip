@@ -260,7 +260,8 @@ export const audioFilterDefinitions: Record<AudioFilterKind, AudioFilterDefiniti
    },
    "invert-polarity": { label: "Invert polarity", detail: "Flips the waveform to fix phase cancellation.", parameters: [] },
 };
-export const maxAudioFilters = 8;
+// Not a feature limit: chains this long only come from damaged or hand-edited settings.
+export const audioFilterChainBound = 64;
 export type AudioFilterView = "simple" | "advanced";
 export interface AudioFilter {
    id: string;
@@ -282,9 +283,9 @@ export function createAudioFilter(kind: AudioFilterKind, id: string): AudioFilte
 }
 /**
  * A boost typed into the volume, which stops at 0 dB, as a Gain filter. An existing Gain takes the value; otherwise a
- * new one goes right before the last limiter so the limiter still catches it. A full chain is left as it is.
+ * new one goes right before the last limiter so the limiter still catches it.
  */
-export function withGainBoost(chain: readonly AudioFilter[], db: number, id: string): { filters: AudioFilter[]; selected: string | null } {
+export function withGainBoost(chain: readonly AudioFilter[], db: number, id: string): { filters: AudioFilter[]; selected: string } {
    const value = Math.max(-30, Math.min(30, Math.round(db * 10) / 10));
    const existing = chain.findLast((filter) => filter.kind === "gain");
    if (existing)
@@ -292,7 +293,6 @@ export function withGainBoost(chain: readonly AudioFilter[], db: number, id: str
          filters: chain.map((filter) => (filter === existing ? { ...filter, enabled: true, settings: { ...filter.settings, db: value } } : filter)),
          selected: existing.id,
       };
-   if (chain.length >= maxAudioFilters) return { filters: [...chain], selected: null };
    const gain = { ...createAudioFilter("gain", id), settings: { db: value } };
    const limiter = chain.findLastIndex((filter) => filter.kind === "limiter");
    const at = limiter < 0 ? chain.length : limiter;
@@ -340,7 +340,6 @@ export function moveVolumeBoost(source: unknown): unknown {
       view: "simple",
       settings: { db: Math.round(20 * Math.log10(Math.min(record.volume, 4)) * 10) / 10 },
    };
-   if (filters.length >= maxAudioFilters) return { ...record, volume: 1, filters };
    const limiter = filters.findLastIndex((filter) => (filter as { kind?: unknown } | null)?.kind === "limiter");
    const at = limiter < 0 ? filters.length : limiter;
    return { ...record, volume: 1, filters: [...filters.slice(0, at), boost, ...filters.slice(at)] };
@@ -349,7 +348,6 @@ export function moveVolumeBoost(source: unknown): unknown {
 export function moveOutputGain(chain: unknown): unknown {
    if (!Array.isArray(chain)) return chain;
    const moved: unknown[] = [];
-   let room = maxAudioFilters - chain.length;
    for (const item of chain) {
       const record = item as { id?: unknown; kind?: unknown; enabled?: unknown; settings?: unknown };
       const settings = record?.settings;
@@ -359,8 +357,7 @@ export function moveOutputGain(chain: unknown): unknown {
       }
       const { output_gain: gain, ...rest } = settings as Record<string, unknown>;
       moved.push({ ...record, settings: rest });
-      if (typeof gain === "number" && Number.isFinite(gain) && gain !== 0 && room > 0) {
-         room -= 1;
+      if (typeof gain === "number" && Number.isFinite(gain) && gain !== 0) {
          moved.push({
             id: `${String(record.id).slice(0, 180)}-output-gain`,
             kind: "gain",

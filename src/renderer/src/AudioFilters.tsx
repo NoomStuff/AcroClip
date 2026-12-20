@@ -2,13 +2,13 @@ import {
    ArrowDown,
    ArrowUp,
    AudioWaveform,
+   Eye,
+   EyeOff,
    Info,
    Layers,
    Mic,
    MoreHorizontal,
    Plus,
-   Power,
-   PowerOff,
    RotateCcw,
    SlidersHorizontal,
    Trash2,
@@ -21,7 +21,6 @@ import {
    audioFilterPresets,
    createAudioFilter,
    defaultAudioFilterSettings,
-   maxAudioFilters,
    simpleAudioFilterSettings,
    simpleCoversAudioFilter,
    updateSimpleSetting,
@@ -132,7 +131,7 @@ export function AudioFilters({
    };
    const add = (...kinds: AudioFilterKind[]) => {
       const added = kinds.map((kind) => createAudioFilter(kind, crypto.randomUUID()));
-      commit([...latest.current, ...added].slice(0, maxAudioFilters));
+      commit([...latest.current, ...added]);
       if (added[0]) setSelectedId(added[0].id);
    };
    const replace = (kinds: readonly AudioFilterKind[]) => {
@@ -142,9 +141,6 @@ export function AudioFilters({
    };
    const setAll = (enabled: boolean) => commit(latest.current.map((filter) => ({ ...filter, enabled })));
    const isDefault = (filter: AudioFilter) => JSON.stringify(filter.settings) === JSON.stringify(defaultAudioFilterSettings(filter.kind));
-   const missingVoiceKinds = voiceCleanupKinds.filter((kind) => !chain.some((filter) => filter.kind === kind));
-   const voiceCleanup =
-      voice && missingVoiceKinds.length && chain.length + missingVoiceKinds.length <= maxAudioFilters ? () => add(...missingVoiceKinds) : undefined;
    const move = (id: string, by: -1 | 1) => {
       const index = latest.current.findIndex((item) => item.id === id);
       const target = index + by;
@@ -254,11 +250,11 @@ export function AudioFilters({
                         </MenuSubmenu>
                         <div className="menu-separator" role="separator" />
                         <MenuItem disabled={!chain.length || chain.every((filter) => filter.enabled)} onClick={() => setAll(true)}>
-                           <Power size={14} />
+                           <Eye size={14} />
                            Turn all on
                         </MenuItem>
                         <MenuItem disabled={!chain.some((filter) => filter.enabled)} onClick={() => setAll(false)}>
-                           <PowerOff size={14} />
+                           <EyeOff size={14} />
                            Turn all off
                         </MenuItem>
                         <MenuItem danger disabled={!chain.length} onClick={() => replace([])}>
@@ -314,7 +310,7 @@ export function AudioFilters({
                                  onContextClose={() => setContextMenu((current) => (current?.id === filter.id ? null : current))}
                               >
                                  <MenuItem onClick={toggle}>
-                                    {filter.enabled ? <PowerOff size={14} /> : <Power size={14} />}
+                                    {filter.enabled ? <EyeOff size={14} /> : <Eye size={14} />}
                                     {filter.enabled ? "Turn off" : "Turn on"}
                                  </MenuItem>
                                  <MenuItem
@@ -343,30 +339,22 @@ export function AudioFilters({
                      );
                   }}
                </MotionList>
-               {chain.length < maxAudioFilters && (
-                  <Menu
-                     className="audio-filter-add"
-                     label="Add filter"
-                     trigger={
-                        <>
-                           <Plus size={14} />
-                           Add filter
-                        </>
-                     }
-                  >
-                     {voiceCleanup && (
-                        <>
-                           <MenuItem onClick={voiceCleanup}>Voice cleanup</MenuItem>
-                           <div className="menu-separator" role="separator" />
-                        </>
-                     )}
-                     {audioFilterKinds.map((kind) => (
-                        <MenuItem key={kind} onClick={() => add(kind)}>
-                           {audioFilterDefinitions[kind].label}
-                        </MenuItem>
-                     ))}
-                  </Menu>
-               )}
+               <Menu
+                  className="audio-filter-add"
+                  label="Add filter"
+                  trigger={
+                     <>
+                        <Plus size={14} />
+                        Add filter
+                     </>
+                  }
+               >
+                  {audioFilterKinds.map((kind) => (
+                     <MenuItem key={kind} onClick={() => add(kind)}>
+                        {audioFilterDefinitions[kind].label}
+                     </MenuItem>
+                  ))}
+               </Menu>
             </div>
             <div className="audio-filter-settings" ref={settings}>
                {selected && definition ? (
@@ -452,8 +440,8 @@ export function AudioFilters({
                   </>
                ) : (
                   <Empty icon={<WandSparkles size={30} />} title="Add a filter to get started" detail="Filters change this source as it's captured.">
-                     {voiceCleanup && (
-                        <Button className="primary" onClick={voiceCleanup}>
+                     {voice && (
+                        <Button className="primary" onClick={() => replace(voiceCleanupKinds)}>
                            <Mic size={15} />
                            Add voice cleanup
                         </Button>

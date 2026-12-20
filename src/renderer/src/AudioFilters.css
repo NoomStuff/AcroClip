@@ -35,6 +35,15 @@
    margin: 0 12px 14px;
 }
 
+.audio-filters-heading.action-header {
+   min-height: 28px;
+}
+
+.audio-filters-heading > .header-actions {
+   top: 50%;
+   translate: 0 -50%;
+}
+
 .audio-filters-heading .context-header-title {
    font-size: 15px;
    font-weight: 650;

@@ -6,7 +6,7 @@ import {
    audioFilterDefinitions,
    audioFilterKinds,
    defaultAudioFilterSettings,
-   maxAudioFilters,
+   audioFilterChainBound,
    moveOutputGain,
    moveVolumeBoost,
    simpleCoversAudioFilter,
@@ -58,7 +58,7 @@ export const audioFilterChainSchema = z.preprocess(
    moveOutputGain,
    z
       .array(audioFilterSchema)
-      .max(maxAudioFilters, `Each audio source supports up to ${maxAudioFilters} filters`)
+      .max(audioFilterChainBound)
       .refine((items) => new Set(items.map((item) => item.id)).size === items.length, "Audio filter IDs must be unique")
 );
 export const preferencesSchema = z
