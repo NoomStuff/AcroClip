@@ -24,7 +24,6 @@ interface AudioFilterSimpleControl {
    steps?: readonly { value: number; label: string }[];
 }
 interface AudioFilterSimple {
-   hint: string;
    controls: readonly AudioFilterSimpleControl[];
    // Moves the settings tied to a simple control, keeping their offset from it so advanced tweaks survive.
    update?: (settings: AudioFilterSettings, key: string, value: number) => AudioFilterSettings;
@@ -122,7 +121,7 @@ export const audioFilterDefinitions: Record<AudioFilterKind, AudioFilterDefiniti
    },
    "high-pass": {
       label: "High-pass",
-      detail: "Cuts rumble, hum and desk bumps below the cutoff. 80 Hz suits most voices, raise it toward 120 Hz for heavy rumble.",
+      detail: "Cuts rumble and hum below the cutoff. 80 Hz suits most voices.",
       parameters: [{ key: "cutoff", label: "Cutoff", min: 20, max: 300, step: 1, default: 80, unit: " Hz", integer: true }],
       choices: [
          {
@@ -137,7 +136,7 @@ export const audioFilterDefinitions: Record<AudioFilterKind, AudioFilterDefiniti
    },
    "noise-gate": {
       label: "Noise gate",
-      detail: "Mutes the source while it's quiet.",
+      detail: "Mutes the source below the threshold. Set it between your silence and your voice.",
       parameters: [
          db("open_threshold", "Open threshold", -60, 0, -26, 1),
          gateClose,
@@ -147,7 +146,6 @@ export const audioFilterDefinitions: Record<AudioFilterKind, AudioFilterDefiniti
       ],
       meter: ["open_threshold", "close_threshold"],
       simple: {
-         hint: "Set the threshold between where the graph sits when you're quiet and when you talk.",
          controls: [{ key: "open_threshold", label: "Threshold" }],
          update: (settings, _key, value) => ({
             ...settings,
@@ -157,8 +155,8 @@ export const audioFilterDefinitions: Record<AudioFilterKind, AudioFilterDefiniti
       },
    },
    expander: {
-      label: "Expander",
-      detail: "Turns down quiet sounds like breathing and room noise.",
+      label: "Soft gate",
+      detail: "Turns down sounds below the threshold, like breathing. A downward expander.",
       parameters: [
          ratio(1, 10, 2, 0.1),
          db("threshold", "Threshold", -60, 0, -40),
@@ -177,7 +175,6 @@ export const audioFilterDefinitions: Record<AudioFilterKind, AudioFilterDefiniti
       ],
       meter: ["threshold"],
       simple: {
-         hint: "Set the threshold just above where the graph sits when you're quiet. Gate cuts those sounds almost completely.",
          controls: [
             { key: "threshold" },
             {
@@ -186,7 +183,7 @@ export const audioFilterDefinitions: Record<AudioFilterKind, AudioFilterDefiniti
                steps: [
                   { value: 2, label: "Gentle" },
                   { value: 4, label: "Strong" },
-                  { value: 10, label: "Gate" },
+                  { value: 10, label: "Hard" },
                ],
             },
          ],
@@ -194,7 +191,7 @@ export const audioFilterDefinitions: Record<AudioFilterKind, AudioFilterDefiniti
    },
    compressor: {
       label: "Compressor",
-      detail: "Evens out loud and quiet parts.",
+      detail: "Turns down sounds above the threshold to even out your volume.",
       parameters: [
          ratio(1, 20, 4, 0.5),
          db("threshold", "Threshold", -60, 0, -20),
@@ -203,7 +200,6 @@ export const audioFilterDefinitions: Record<AudioFilterKind, AudioFilterDefiniti
       ],
       meter: ["threshold"],
       simple: {
-         hint: "Lower the threshold into your speaking level to tame loud parts. Raise the fader if it ends up too quiet.",
          controls: [
             { key: "threshold" },
             {
@@ -220,12 +216,12 @@ export const audioFilterDefinitions: Record<AudioFilterKind, AudioFilterDefiniti
    },
    limiter: {
       label: "Limiter",
-      detail: "Stops peaks from going over a set level.",
+      detail: "Keeps peaks under the ceiling. Put it last.",
       parameters: [db("threshold", "Threshold", -30, 0, -2), ms("release_time", "Release", 1, 500, 60)],
       meter: ["threshold"],
-      simple: { hint: "Nothing gets louder than the ceiling. Keep it last in the chain.", controls: [{ key: "threshold", label: "Ceiling" }] },
+      simple: { controls: [{ key: "threshold", label: "Ceiling" }] },
    },
-   gain: { label: "Gain", detail: "Makes the source louder or quieter before the fader.", parameters: [db("db", "Gain", -30, 30, 0)] },
+   gain: { label: "Gain", detail: "Makes the source louder or quieter.", parameters: [db("db", "Gain", -30, 30, 0)] },
    equalizer: {
       label: "3-band equalizer",
       detail: "Adjusts bass, mids and treble.",
@@ -233,7 +229,7 @@ export const audioFilterDefinitions: Record<AudioFilterKind, AudioFilterDefiniti
    },
    "upward-compressor": {
       label: "Upward compressor",
-      detail: "Raises quiet sounds.",
+      detail: "Raises sounds below the threshold.",
       parameters: [
          ratio(0, 1, 0.5, 0.01),
          db("threshold", "Threshold", -60, 0, -20),
@@ -243,7 +239,6 @@ export const audioFilterDefinitions: Record<AudioFilterKind, AudioFilterDefiniti
       ],
       meter: ["threshold"],
       simple: {
-         hint: "Quiet sounds below the threshold get raised toward it.",
          controls: [
             { key: "threshold" },
             {

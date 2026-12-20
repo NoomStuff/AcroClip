@@ -147,7 +147,7 @@ export function AudioFilters({
       const values = offered(choice);
       return String(values.find((item) => item.value === filter.settings[key])?.value ?? values[0]!.value);
    };
-   const about = definition ? [definition.detail, definition.simple?.hint].filter(Boolean).join(" ") : "";
+   const about = definition?.detail ?? "";
    const selectedIndex = selected ? chain.indexOf(selected) : -1;
    useDirectionalContent(settings, selected?.id ?? "", selectedIndex, true, "", "y");
    const view = selected?.view ?? "simple";
