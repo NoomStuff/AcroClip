@@ -21,7 +21,8 @@ import { Slider } from "./Slider";
 import { Button, ContextHeader, Empty, Segmented } from "./ui";
 import { Menu, MenuItem, type ContextMenuRequest } from "./Menu";
 import { useDirectionalContent } from "./useDirectionalContent";
-import { FilterLevelMeter } from "./FilterLevelMeter";
+import { AudioMeter } from "./AudioMeter";
+import { ListenButton } from "./AudioListening";
 
 export function filterSummary(filters: readonly AudioFilter[]): string {
    const active = filters.filter((filter) => filter.enabled);
@@ -137,6 +138,7 @@ export function AudioFilters({
       );
    };
    const definition = selected ? audioFilterDefinitions[selected.kind] : null;
+   const about = definition ? [definition.detail, definition.simple?.hint].filter(Boolean).join(" ") : "";
    const selectedIndex = selected ? chain.indexOf(selected) : -1;
    useDirectionalContent(settings, selected?.id ?? "", selectedIndex, true, "", "y");
    const view = selected?.view ?? "simple";
@@ -251,7 +253,7 @@ export function AudioFilters({
                   <>
                      <div className="audio-filter-settings-header">
                         <h3>{definition.label}</h3>
-                        <span className="audio-filter-info" role="img" tabIndex={0} aria-label={definition.detail} data-tooltip={definition.detail}>
+                        <span className="audio-filter-info" role="img" tabIndex={0} aria-label={about} data-tooltip={about}>
                            <Info size={14} />
                         </span>
                         {definition.simple && (
@@ -267,7 +269,6 @@ export function AudioFilters({
                      <div className="audio-filter-controls" ref={controls} data-disabled={!selected.enabled || undefined}>
                         {definition.simple && selected.view === "simple" ? (
                            <>
-                              <p className="audio-filter-hint">{definition.simple.hint}</p>
                               {definition.simple.controls.map((control) =>
                                  control.steps ? (
                                     <div key={`${selected.id}:${control.key}`} className="audio-filter-parameter">
@@ -344,17 +345,22 @@ export function AudioFilters({
                )}
             </div>
             {selected && definition && (
-               <FilterLevelMeter
-                  filter={selected.id}
-                  source={sourceId}
-                  listenable={listenable}
-                  name={name}
-                  label={definition.label}
-                  thresholds={(definition.meter ?? []).map((key) => ({
-                     label: definition.parameters.find((parameter) => parameter.key === key)?.label ?? key,
-                     value: Number(selected.settings[key]),
-                  }))}
-               />
+               <div className="audio-filter-monitor">
+                  <ListenButton id={sourceId} name={name} enabled={listenable} />
+                  <AudioMeter
+                     name={`Level reaching ${definition.label}`}
+                     sourceId={sourceId}
+                     captureLevel={false}
+                     muted={false}
+                     enabled
+                     visible
+                     filter={selected.id}
+                     markers={(definition.meter ?? []).map((key) => ({
+                        label: definition.parameters.find((parameter) => parameter.key === key)?.label ?? key,
+                        db: Number(selected.settings[key]),
+                     }))}
+                  />
+               </div>
             )}
          </div>
       </DialogPanel>

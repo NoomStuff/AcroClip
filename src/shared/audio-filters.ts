@@ -125,7 +125,7 @@ export const audioFilterDefinitions: Record<AudioFilterKind, AudioFilterDefiniti
    },
    "high-pass": {
       label: "High-pass",
-      detail: "Cuts rumble, hum and desk bumps.",
+      detail: "Cuts rumble, hum and desk bumps below the cutoff. 80 Hz suits most voices, raise it toward 120 Hz for heavy rumble.",
       parameters: [{ key: "cutoff", label: "Cutoff", min: 20, max: 300, step: 1, default: 80, unit: " Hz", integer: true }],
       choices: [
          {
@@ -137,10 +137,6 @@ export const audioFilterDefinitions: Record<AudioFilterKind, AudioFilterDefiniti
             ],
          },
       ],
-      simple: {
-         hint: "Cuts everything below the cutoff. 80 Hz suits most voices, raise it toward 120 Hz for heavy rumble.",
-         controls: [{ key: "cutoff" }],
-      },
    },
    "noise-gate": {
       label: "Noise gate",

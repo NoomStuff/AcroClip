@@ -1,9 +1,10 @@
 import { useEffect, useRef } from "react";
 import { advanceMeter } from "./audio-meter";
 import type { MeterReading } from "./audio-meter";
-import { api, onAudioLevels } from "./desktop";
+import { api, onAudioLevels, onFilterLevels } from "./desktop";
 
 const staleAfterMs = 250;
+const dbPercent = (db: number) => Math.max(0, Math.min(100, (db + 60) / 0.6));
 export function AudioMeter({
    name,
    sourceId,
@@ -11,6 +12,8 @@ export function AudioMeter({
    muted,
    enabled,
    visible,
+   filter,
+   markers,
 }: {
    name: string;
    sourceId: string;
@@ -18,6 +21,9 @@ export function AudioMeter({
    muted: boolean;
    enabled: boolean;
    visible: boolean;
+   // Meters the level reaching this filter instead of the source's output.
+   filter?: string | undefined;
+   markers?: readonly { label: string; db: number }[] | undefined;
 }) {
    const meter = useRef<HTMLDivElement>(null),
       target = useRef(0),
@@ -26,12 +32,16 @@ export function AudioMeter({
       target.current = 0;
       if (!visible) return;
       // Meter samples bypass React state, so they never rebuild controls.
-      const stopLevels = onAudioLevels((levels) => {
-         const level = captureLevel ? levels.capture : levels.additional?.[sourceId];
-         if (level === undefined) return;
+      const hear = (level: number) => {
          target.current = level;
          heardAt.current = performance.now();
-      });
+      };
+      const stopLevels = filter
+         ? onFilterLevels(filter, (peak) => hear(dbPercent(peak)))
+         : onAudioLevels((levels) => {
+              const level = captureLevel ? levels.capture : levels.additional?.[sourceId];
+              if (level !== undefined) hear(level);
+           });
       const stopErrors = api.onEvent((event) => {
          if (event.type === "audio-monitor" && event.monitorError) target.current = 0;
       });
@@ -39,7 +49,7 @@ export function AudioMeter({
          stopLevels();
          stopErrors();
       };
-   }, [sourceId, captureLevel, visible]);
+   }, [sourceId, captureLevel, visible, filter]);
    useEffect(() => {
       const node = meter.current;
       if (!node) return;
@@ -93,6 +103,14 @@ export function AudioMeter({
             <span className="audio-db-peak" />
             <span className="audio-db-clip" />
          </div>
+         {markers?.map((marker) => (
+            <span
+               key={marker.label}
+               className="audio-db-marker"
+               style={{ left: `${dbPercent(marker.db)}%` }}
+               data-tooltip={`${marker.label} ${marker.db.toFixed(0)} dB`}
+            />
+         ))}
          <div className="audio-db-scale" aria-hidden="true">
             {[-60, -48, -36, -24, -12, 0].map((db) => (
                <span key={db}>{db}</span>

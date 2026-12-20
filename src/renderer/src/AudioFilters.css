@@ -6,7 +6,7 @@
    display: grid;
    grid-template-columns: 240px minmax(0, 1fr);
    grid-template-rows: minmax(0, 1fr) auto;
-   gap: 16px 24px;
+   gap: 14px 24px;
    height: min(460px, calc(100dvh - 120px));
 }
 
@@ -21,9 +21,15 @@
 }
 
 .audio-filters-list {
+   grid-row: 1 / -1;
    display: flex;
    flex-direction: column;
    gap: 2px;
+   margin: 0;
+   padding: 18px 11px 12px;
+   background: var(--surface);
+   border-radius: var(--radius-panel);
+   corner-shape: squircle;
 }
 
 .audio-filters-heading {
@@ -162,77 +168,45 @@
       grid-template-columns: minmax(0, 1fr);
       grid-template-rows: none;
    }
+
+   .audio-filters-list,
+   .audio-filter-monitor {
+      grid-row: auto;
+      grid-column: auto;
+   }
 }
 
-.filter-level {
-   grid-column: 1 / -1;
+.audio-filter-monitor {
+   grid-column: 2;
    display: flex;
    align-items: center;
-   gap: 10px;
+   gap: 12px;
    min-width: 0;
-   padding-top: 12px;
-   border-top: 1px solid var(--border-control);
+   padding: 10px 18px 8px 10px;
+   border-radius: var(--radius-control);
+   corner-shape: squircle;
+   background: color-mix(in srgb, var(--base) 55%, #000);
 }
 
-.filter-level-meter {
+.audio-filter-monitor .audio-db-meter {
    position: relative;
    flex: 1;
-   min-width: 60px;
-   height: 10px;
-}
-
-.filter-level-track {
-   position: absolute;
-   inset: 0;
-   border-radius: 999px;
-   background: var(--slot);
-   overflow: hidden;
-}
-
-.filter-level-fill {
-   position: absolute;
-   inset: 0 auto 0 0;
-   width: var(--filter-level, 0%);
-   background: color-mix(in srgb, var(--accent) 55%, transparent);
-   transition: width 60ms linear;
-}
-
-.filter-level-peak {
-   position: absolute;
-   top: 0;
-   bottom: 0;
-   left: var(--filter-peak, 0%);
-   width: 3px;
-   margin-left: -3px;
-   background: var(--accent);
-   transition: left 60ms linear;
-}
-
-.filter-level-meter[data-silent="true"] .filter-level-peak {
-   opacity: 0;
+   min-width: 0;
 }
 
 /* A wider box than the line it draws, so its tooltip is easy to hover. */
-.filter-level-threshold {
+.audio-db-marker {
    position: absolute;
-   top: -6px;
-   bottom: -6px;
+   top: -5px;
+   height: 18px;
    width: 10px;
    margin-left: -5px;
 }
 
-.filter-level-threshold::before {
+.audio-db-marker::before {
    content: "";
    position: absolute;
    inset: 0 4px;
    border-radius: 1px;
    background: var(--text);
-}
-
-.filter-level-value {
-   width: 52px;
-   min-width: 52px;
-   text-align: end;
-   color: var(--muted);
-   font-variant-numeric: tabular-nums;
 }
