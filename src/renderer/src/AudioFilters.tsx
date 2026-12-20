@@ -47,7 +47,7 @@ export function AudioFilters({
    name: string;
    filters: AudioFilter[];
    voice: boolean;
-   // Undefined off Windows, where NVIDIA noise removal never exists.
+   // Undefined off Windows, where the NVIDIA engine never exists.
    nvidia: boolean | undefined;
    onChange: (filters: AudioFilter[]) => Promise<void>;
    close: () => void;
@@ -200,7 +200,6 @@ export function AudioFilters({
                                     <ArrowDown size={14} />
                                     Move later
                                  </MenuItem>
-                                 <div className="menu-separator" role="separator" />
                                  <MenuItem danger onClick={() => remove(filter.id)}>
                                     <Trash2 size={14} />
                                     Remove filter
@@ -224,28 +223,15 @@ export function AudioFilters({
                   >
                      {voiceCleanup && (
                         <>
-                           <MenuItem onClick={voiceCleanup}>
-                              <span className="audio-filter-option">
-                                 Voice cleanup
-                                 <small>{missingVoiceKinds.map((kind) => audioFilterDefinitions[kind].label).join(", ")}</small>
-                              </span>
-                           </MenuItem>
+                           <MenuItem onClick={voiceCleanup}>Voice cleanup</MenuItem>
                            <div className="menu-separator" role="separator" />
                         </>
                      )}
-                     {audioFilterKinds
-                        .filter((kind) => audioFilterDefinitions[kind].requires !== "nvidia" || nvidia !== undefined)
-                        .map((kind) => {
-                           const unavailable = audioFilterDefinitions[kind].requires === "nvidia" && !nvidia;
-                           return (
-                              <MenuItem key={kind} disabled={unavailable} onClick={() => add(kind)}>
-                                 <span className="audio-filter-option">
-                                    {audioFilterDefinitions[kind].label}
-                                    <small>{unavailable ? nvidiaMissing : audioFilterDefinitions[kind].detail}</small>
-                                 </span>
-                              </MenuItem>
-                           );
-                        })}
+                     {audioFilterKinds.map((kind) => (
+                        <MenuItem key={kind} onClick={() => add(kind)}>
+                           {audioFilterDefinitions[kind].label}
+                        </MenuItem>
+                     ))}
                   </Menu>
                )}
             </div>
@@ -265,7 +251,6 @@ export function AudioFilters({
                         )}
                      </div>
                      <div className="audio-filter-controls" data-disabled={!selected.enabled || undefined}>
-                        {definition.requires === "nvidia" && !nvidia && <p className="audio-filter-hint">{nvidiaMissing} This PC skips the filter.</p>}
                         {definition.simple && selected.view === "simple" ? (
                            <>
                               <p className="audio-filter-hint">{definition.simple.hint}</p>
@@ -309,17 +294,25 @@ export function AudioFilters({
                            <>
                               {meter}
                               {definition.parameters.map((parameter) => parameterRow(selected, definition, parameter.key, undefined, false))}
-                              {definition.choices?.map((choice) => (
-                                 <div key={`${selected.id}:${choice.key}`} className="audio-filter-parameter">
-                                    <span>{choice.label}</span>
-                                    <Segmented
-                                       label={`${definition.label} ${choice.label.toLowerCase()}`}
-                                       value={String(selected.settings[choice.key] ?? choice.values[0]!.value)}
-                                       values={[...choice.values]}
-                                       onChange={(value) => commit(setting(selected.id, choice.key, value))}
-                                    />
-                                 </div>
-                              ))}
+                              {definition.choices?.map((choice) => {
+                                 const values = choice.values.filter((item) => !item.requires || nvidia !== undefined);
+                                 if (values.length < 2 || (choice.when && selected.settings[choice.when.key] !== choice.when.value)) return null;
+                                 return (
+                                    <div key={`${selected.id}:${choice.key}`} className="audio-filter-parameter">
+                                       <span>{choice.label}</span>
+                                       <Segmented
+                                          label={`${definition.label} ${choice.label.toLowerCase()}`}
+                                          value={String(selected.settings[choice.key] ?? choice.values[0]!.value)}
+                                          values={values.map(({ value, label }) => ({ value, label }))}
+                                          onChange={(value) => commit(setting(selected.id, choice.key, value))}
+                                       />
+                                    </div>
+                                 );
+                              })}
+                              {nvidia === false &&
+                                 definition.choices?.some((choice) =>
+                                    choice.values.some((item) => item.requires && item.value === selected.settings[choice.key])
+                                 ) && <p className="audio-filter-hint">{nvidiaMissing} This PC uses Standard instead.</p>}
                            </>
                         )}
                         {!definition.parameters.length && !definition.choices?.length && (

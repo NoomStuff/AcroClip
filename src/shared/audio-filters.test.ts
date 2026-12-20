@@ -25,6 +25,7 @@ describe("audio filters", () => {
       [{ id: "g", kind: "gain", enabled: true, settings: { db: 31 } }],
       [{ id: "n", kind: "noise-gate", enabled: true, settings: { attack_time: 2.5 } }],
       [{ id: "v", kind: "vst", enabled: true, settings: {} }],
+      [{ id: "s", kind: "noise-suppression", enabled: true, settings: { engine: "gpu" } }],
    ])("rejects settings OBS would not accept: %j", (filter) => {
       expect(audioFilterChainSchema.safeParse([filter]).success).toBe(false);
    });

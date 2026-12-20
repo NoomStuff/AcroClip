@@ -14,7 +14,9 @@ interface AudioFilterParameter {
 interface AudioFilterChoice {
    key: string;
    label: string;
-   values: readonly { value: string; label: string }[];
+   values: readonly { value: string; label: string; requires?: "nvidia" }[];
+   // Shown only while another choice has this value.
+   when?: { key: string; value: string };
 }
 interface AudioFilterSimpleControl {
    key: string;
@@ -35,7 +37,6 @@ export interface AudioFilterDefinition {
    simple?: AudioFilterSimple;
    // Thresholds marked on the meter of the level reaching the filter.
    meter?: readonly string[];
-   requires?: "nvidia";
 }
 const db = (key: string, label: string, min: number, max: number, value: number, step = 0.1): AudioFilterParameter => ({
    key,
@@ -84,7 +85,6 @@ const compressorOutput = db("output_gain", "Output gain", -20, 20, 7.5);
 const makeup = (settings: AudioFilterSettings) => (-number(settings, "threshold") * (1 - 1 / number(settings, "ratio"))) / 2;
 export const audioFilterKinds = [
    "noise-suppression",
-   "nvidia-noise-removal",
    "high-pass",
    "noise-gate",
    "expander",
@@ -102,12 +102,15 @@ export const audioFilterDefinitions: Record<AudioFilterKind, AudioFilterDefiniti
       label: "Noise suppression",
       detail: "Removes background noise like fans and keyboards.",
       parameters: [percent("strength", 1)],
-   },
-   "nvidia-noise-removal": {
-      label: "NVIDIA noise removal",
-      detail: "Removes noise and room echo on an RTX GPU.",
-      parameters: [percent("intensity", 1)],
       choices: [
+         {
+            key: "engine",
+            label: "Engine",
+            values: [
+               { value: "rnnoise", label: "Standard" },
+               { value: "nvidia", label: "NVIDIA", requires: "nvidia" },
+            ],
+         },
          {
             key: "method",
             label: "Removes",
@@ -116,9 +119,9 @@ export const audioFilterDefinitions: Record<AudioFilterKind, AudioFilterDefiniti
                { value: "dereverb_denoiser", label: "Noise and echo" },
                { value: "dereverb", label: "Echo" },
             ],
+            when: { key: "engine", value: "nvidia" },
          },
       ],
-      requires: "nvidia",
    },
    "high-pass": {
       label: "High-pass",

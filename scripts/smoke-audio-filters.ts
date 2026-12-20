@@ -171,14 +171,15 @@ try {
    near(passed[2]!["577"]! - cleared[2]!["577"]!, 0, 1, measured);
    await capture(
       "every-filter",
-      extraAudio(
-         ["high-pass", "nvidia-noise-removal", "noise-suppression", "noise-gate", "compressor", "limiter", "expander", "upward-compressor"].map((kind) => ({
+      extraAudio([
+         ...["high-pass", "noise-suppression", "noise-gate", "compressor", "limiter", "expander", "upward-compressor"].map((kind) => ({
             id: `all-${kind}`,
             kind,
             enabled: true,
             settings: {},
-         }))
-      )
+         })),
+         { id: "all-nvidia", kind: "noise-suppression", enabled: true, settings: { engine: "nvidia", method: "dereverb_denoiser" } },
+      ])
    );
    await capture("every-filter-rest", extraAudio(["equalizer", "invert-polarity"].map((kind) => ({ id: `rest-${kind}`, kind, enabled: true, settings: {} }))));
    const restored = await capture("extra-cleared", extraAudio([]));

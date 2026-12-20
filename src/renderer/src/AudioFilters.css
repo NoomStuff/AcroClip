@@ -47,21 +47,7 @@
 }
 
 .audio-filter-add-popup {
-   width: 280px;
-}
-
-.audio-filter-option {
-   display: flex;
-   flex-direction: column;
-   gap: 2px;
-   min-width: 0;
-   text-align: start;
-}
-
-.audio-filter-option > small {
-   color: var(--muted);
-   font-size: 11px;
-   line-height: 1.35;
+   width: 210px;
 }
 
 .audio-filter-hint {

@@ -5,6 +5,7 @@ import { defaultPreferences } from "../shared/defaults";
 import { parseRecorderLine, type NativeAudioSource, type RecorderCommand, type SourceConfiguration } from "./recorder-protocol";
 
 const filter = { id: "f", kind: "gain", enabled: true, view: "simple", settings: { db: 0 } } as const;
+const noise = { id: "n", kind: "noise-suppression", enabled: true, view: "advanced", settings: { strength: 1, engine: "nvidia", method: "denoiser" } } as const;
 const audioSource: Required<NativeAudioSource> = {
    id: "a",
    name: "App",
@@ -16,7 +17,7 @@ const audioSource: Required<NativeAudioSource> = {
    volume: 1,
    muted: false,
    includeInMaster: true,
-   filters: [filter],
+   filters: [filter, noise],
    pid: 1,
 };
 const configuration: Required<SourceConfiguration> = {

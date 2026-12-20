@@ -59,8 +59,11 @@ const char *nvidiaType = "nvidia_audiofx_filter";
 const std::vector<Kind> &kinds() {
   static const std::vector<Kind> value{
       {"gain", "gain_filter", {{"db", -30, 30, 0, false}}, {}, {}},
-      {"noise-suppression", "acroclip_rnnoise_filter", {{"strength", 0, 1, 1, false}}, {}, {}},
-      {"nvidia-noise-removal", nvidiaType, {{"intensity", 0, 1, 1, false}}, {{"method", {"denoiser", "dereverb_denoiser", "dereverb"}}}, {}},
+      {"noise-suppression",
+       "acroclip_rnnoise_filter",
+       {{"strength", 0, 1, 1, false}},
+       {{"engine", {"rnnoise", "nvidia"}}, {"method", {"denoiser", "dereverb_denoiser", "dereverb"}}},
+       {}},
       {"high-pass", "acroclip_high_pass_filter", {{"cutoff", 20, 300, 80, true}}, {{"slope", {"24", "12"}}}, {}},
       {"noise-gate",
        "noise_gate_filter",
@@ -111,7 +114,10 @@ const Kind &kind(const std::string &name) {
     if (name == item.name) return item;
   throw std::runtime_error("This audio filter is unavailable");
 }
+// Noise suppression runs on this when its engine is NVIDIA and the runtime loads.
+const Kind nvidiaKind{"", nvidiaType, {{"intensity", 0, 1, 1, false}}, {{"method", {"denoiser", "dereverb_denoiser", "dereverb"}}}, {}};
 const Kind &kindForType(const std::string &type) {
+  if (type == nvidiaType) return nvidiaKind;
   for (const auto &item : kinds())
     if (type == item.type) return item;
   throw std::runtime_error("This audio filter is unavailable");
@@ -356,6 +362,8 @@ bool loadNvidia() {
   });
   return loaded;
 }
+#else
+bool loadNvidia() { return false; }
 #endif
 }
 
@@ -387,11 +395,6 @@ Chain parseChain(const json &value) {
     const auto id = item.value("id", std::string{});
     if (id.empty() || id.size() > 200 || !identities.insert(id).second) throw std::runtime_error("The audio filter identity is invalid");
     const auto &definition = kind(item.value("kind", std::string{}));
-#ifdef _WIN32
-    const bool available = definition.type != std::string(nvidiaType) || loadNvidia();
-#else
-    const bool available = definition.type != std::string(nvidiaType);
-#endif
     const auto &settings = item.contains("settings") ? item.at("settings") : json::object();
     if (!settings.is_object()) throw std::runtime_error("The audio filter settings are invalid");
     Filter filter{id, definition.type, item.value("enabled", true), json::object()};
@@ -417,8 +420,10 @@ Chain parseChain(const json &value) {
       if (!allowed) throw std::runtime_error("An audio filter setting is out of range");
       filter.settings[choice.key] = text;
     }
-    // Settings can move between PCs, so a filter this one cannot run is skipped instead of failing the chain.
-    if (available) chain.push_back(std::move(filter));
+    // Settings can move between PCs, so a PC without the NVIDIA runtime keeps the standard engine.
+    if (filter.settings.value("engine", "") == "nvidia" && loadNvidia())
+      filter = {filter.id, nvidiaType, filter.enabled, {{"intensity", filter.settings.at("strength")}, {"method", filter.settings.at("method")}}};
+    chain.push_back(std::move(filter));
   }
   return chain;
 }
