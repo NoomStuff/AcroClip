@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -25,6 +25,22 @@ if (demo && !existsSync(join(demoPaths.collection, ".acroclip", "collection.json
 const realBudget = realCopyBudget(process.argv);
 if (demo && realBudget !== null) throw new Error("Pick --demo or --real-copy, not both.");
 const realCopy = realBudget === null ? null : await prepareRealCopy(realBudget);
+
+// A plain run shares the installed app's profile and single-instance lock. Installs before 0.37 ignore the
+// handoff that asks them to exit, so close every AcroClip running from outside this checkout first.
+if (!demo && !realCopy && process.platform === "win32") {
+   const root = process.cwd().replaceAll("'", "''");
+   const closed = spawnSync(
+      "powershell.exe",
+      [
+         "-NoProfile",
+         "-Command",
+         `Get-CimInstance Win32_Process -Filter "Name = 'AcroClip.exe'" | Where-Object { $_.ExecutablePath -and -not $_.ExecutablePath.StartsWith('${root}', 'OrdinalIgnoreCase') } | ForEach-Object { taskkill /F /T /PID $_.ProcessId | Out-Null; $_.ExecutablePath }`,
+      ],
+      { encoding: "utf8", windowsHide: true }
+   ).stdout.trim();
+   if (closed) console.log(`Closed the installed AcroClip so this run gets its profile: ${[...new Set(closed.split(/\r?\n/))].join(", ")}`);
+}
 
 const executable = await windowsDevExecutable(process.cwd());
 const child = spawn(process.execPath, [resolve("node_modules/electron-vite/bin/electron-vite.js"), "dev"], {

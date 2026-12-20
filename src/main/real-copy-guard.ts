@@ -3,6 +3,7 @@ import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 
 // Arguments that name a path the call creates, changes or removes.
 const writeTargets: Record<string, readonly number[]> = {
@@ -101,20 +102,26 @@ export function guardRealCopy(rootPath: string, originals: readonly string[], el
    const wrap = (host: Record<string, unknown>, name: string, inspect: (args: unknown[]) => void, style: "callback" | "promise" | "sync") => {
       const original = host[name];
       if (typeof original !== "function") return;
-      host[name] = function (this: unknown, ...args: unknown[]) {
-         try {
-            inspect(args);
-         } catch (error) {
-            const callback = args.at(-1);
-            if (style === "callback" && typeof callback === "function") {
-               process.nextTick(() => (callback as Callable)(error));
-               return undefined;
+      const guarded = (target: Callable, targetStyle: typeof style) =>
+         function (this: unknown, ...args: unknown[]) {
+            try {
+               inspect(args);
+            } catch (error) {
+               const callback = args.at(-1);
+               if (targetStyle === "callback" && typeof callback === "function") {
+                  process.nextTick(() => (callback as Callable)(error));
+                  return undefined;
+               }
+               if (targetStyle === "promise") return Promise.reject(error);
+               throw error;
             }
-            if (style === "promise") return Promise.reject(error);
-            throw error;
-         }
-         return (original as Callable).apply(this, args);
-      };
+            return target.apply(this, args);
+         };
+      const replacement: Callable & { [promisify.custom]?: Callable } = guarded(original as Callable, style);
+      // execFile and exec promisify to { stdout, stderr } through this hook, which a plain wrapper would drop.
+      const custom = (original as { [promisify.custom]?: unknown })[promisify.custom];
+      if (typeof custom === "function") replacement[promisify.custom] = guarded(custom as Callable, "promise");
+      host[name] = replacement;
    };
    const fsHost = fs as unknown as Record<string, unknown>;
    const promises = fs.promises as unknown as Record<string, unknown>;
