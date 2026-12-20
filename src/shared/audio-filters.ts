@@ -275,6 +275,24 @@ export function defaultAudioFilterSettings(kind: AudioFilterKind): AudioFilterSe
 export function createAudioFilter(kind: AudioFilterKind, id: string): AudioFilter {
    return { id, kind, enabled: true, view: "simple", settings: defaultAudioFilterSettings(kind) };
 }
+/**
+ * A boost typed into the volume, which stops at 0 dB, as a Gain filter. An existing Gain takes the value; otherwise a
+ * new one goes right before the last limiter so the limiter still catches it. A full chain is left as it is.
+ */
+export function withGainBoost(chain: readonly AudioFilter[], db: number, id: string): { filters: AudioFilter[]; selected: string | null } {
+   const value = Math.max(-30, Math.min(30, Math.round(db * 10) / 10));
+   const existing = chain.findLast((filter) => filter.kind === "gain");
+   if (existing)
+      return {
+         filters: chain.map((filter) => (filter === existing ? { ...filter, enabled: true, settings: { ...filter.settings, db: value } } : filter)),
+         selected: existing.id,
+      };
+   if (chain.length >= maxAudioFilters) return { filters: [...chain], selected: null };
+   const gain = { ...createAudioFilter("gain", id), settings: { db: value } };
+   const limiter = chain.findLastIndex((filter) => filter.kind === "limiter");
+   const at = limiter < 0 ? chain.length : limiter;
+   return { filters: [...chain.slice(0, at), gain, ...chain.slice(at)], selected: id };
+}
 export function updateSimpleSetting(kind: AudioFilterKind, settings: AudioFilterSettings, key: string, value: number): AudioFilterSettings {
    const update = audioFilterDefinitions[kind].simple?.update;
    return update ? update(settings, key, value) : { ...settings, [key]: value };
@@ -305,7 +323,7 @@ export function simpleCoversAudioFilter(kind: AudioFilterKind, settings: AudioFi
 const outputGainKinds = new Set(["expander", "compressor", "upward-compressor"]);
 // Dynamics filters used to have an output gain. A saved non-zero value becomes a Gain filter right after,
 // which sounds the same; a chain with no room left for it loses that offset.
-/** Volumes went up to 400% before Gain was the one way to boost. The boost becomes a Gain at the end of the chain, where the volume applied. */
+/** Volumes went up to 400% before Gain was the one way to boost. The boost becomes a Gain before the last limiter, so the limiter now catches it. */
 export function moveVolumeBoost(source: unknown): unknown {
    const record = source as { id?: unknown; volume?: unknown; filters?: unknown };
    if (typeof record?.volume !== "number" || !(record.volume > 1)) return source;
@@ -317,7 +335,10 @@ export function moveVolumeBoost(source: unknown): unknown {
       view: "simple",
       settings: { db: Math.round(20 * Math.log10(Math.min(record.volume, 4)) * 10) / 10 },
    };
-   return { ...record, volume: 1, filters: filters.length < maxAudioFilters ? [...filters, boost] : filters };
+   if (filters.length >= maxAudioFilters) return { ...record, volume: 1, filters };
+   const limiter = filters.findLastIndex((filter) => (filter as { kind?: unknown } | null)?.kind === "limiter");
+   const at = limiter < 0 ? filters.length : limiter;
+   return { ...record, volume: 1, filters: [...filters.slice(0, at), boost, ...filters.slice(at)] };
 }
 
 export function moveOutputGain(chain: unknown): unknown {

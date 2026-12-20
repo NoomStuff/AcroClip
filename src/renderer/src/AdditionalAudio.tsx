@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Pencil, Plus, SlidersHorizontal, SlidersVertical, Trash2 } from "lucide-react";
 import type { AdditionalAudioSource, AppState, GameCandidate, Preferences } from "../../shared/types";
+import { withGainBoost } from "../../shared/audio-filters";
 import { normalizeApplicationLabel } from "../../shared/application-label";
 import { api, describeError, reportFeedback } from "./desktop";
 import { Button, Select } from "./ui";
@@ -40,7 +41,8 @@ export function AdditionalAudio({
       [selected, setSelected] = useState(""),
       [loading, setLoading] = useState(false),
       [saving, setSaving] = useState(false),
-      [filtering, setFiltering] = useState<string | null>(null);
+      [filtering, setFiltering] = useState<string | null>(null),
+      [filterFocus, setFilterFocus] = useState<string | null>(null);
    const vertical = useVerticalMixer();
    const existing = preferences.audioSources.find((source) => source.id === editing);
    const filtered = preferences.audioSources.find((source) => source.id === filtering);
@@ -88,6 +90,12 @@ export function AdditionalAudio({
             source.id === id ? { ...source, ...(typeof patch === "function" ? patch(source) : patch) } : source
          ),
       }));
+   const boost = (source: AdditionalAudioSource, db: number) => {
+      const { filters, selected } = withGainBoost(source.filters, db, crypto.randomUUID());
+      setFilterFocus(selected);
+      setFiltering(source.id);
+      return update(source.id, { volume: 1, muted: false, filters });
+   };
    const submit = async () => {
       const app = kind === "application" ? candidates.find((item) => item.id === selected) : undefined,
          device = kind === "input" || kind === "output" ? devices.find((item) => item.id === selected) : undefined;
@@ -145,11 +153,15 @@ export function AdditionalAudio({
          onEnable={(enabled) => update(source.id, { enabled, muted: false })}
          onMute={() => update(source.id, (current) => ({ muted: !current.muted && current.volume > 0, volume: current.volume > 0 ? current.volume : 1 }))}
          onVolume={(volume, restore) => update(source.id, { volume: volume === 0 ? (restore > 0 ? restore : 1) : volume, muted: volume === 0 })}
+         onBoost={(db) => boost(source, db)}
          onPreviewVolume={(volume) => api.previewAudio(source.id, { volume, muted: volume === 0 })}
          filters={{
             summary: source.filters.length ? filterSummary(source.filters) : "",
             active: source.filters.some((filter) => filter.enabled),
-            onOpen: () => setFiltering(source.id),
+            onOpen: () => {
+               setFilterFocus(null);
+               setFiltering(source.id);
+            },
          }}
          options={
             <>
@@ -201,6 +213,7 @@ export function AdditionalAudio({
                listenable={filtered.enabled && (filtered.kind !== "source" || captureAvailable) && !(filtered.kind === "input" && filtered.muted)}
                name={filtered.kind === "source" ? captureName : filtered.name}
                filters={filtered.filters}
+               initialSelected={filterFocus}
                voice={filtered.kind === "input"}
                nvidia={nvidiaAudio}
                onChange={(filters) => update(filtered.id, { filters })}

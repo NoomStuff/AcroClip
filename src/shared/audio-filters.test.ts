@@ -6,6 +6,7 @@ import {
    defaultAudioFilterSettings,
    maxAudioFilters,
    moveVolumeBoost,
+   withGainBoost,
    simpleAudioFilterSettings,
    simpleCoversAudioFilter,
    updateSimpleSetting,
@@ -61,15 +62,31 @@ describe("audio filters", () => {
       expect(parsed[1]!.settings).toEqual({ db: 6 });
       expect(parsed.every((filter) => !("output_gain" in filter.settings))).toBe(true);
    });
-   it("moves a saved volume boost into a Gain filter at the end of the chain", () => {
+   it("turns a typed volume boost into a Gain before the limiter, reusing one that exists", () => {
+      const chain = [createAudioFilter("compressor", "c"), createAudioFilter("limiter", "l")];
+      const added = withGainBoost(chain, 6, "g");
+      expect(added.filters.map((filter) => filter.id)).toEqual(["c", "g", "l"]);
+      expect(added.filters[1]!.settings).toEqual({ db: 6 });
+      expect(added.selected).toBe("g");
+      const raised = withGainBoost([...added.filters.slice(0, 1), { ...added.filters[1]!, enabled: false }, added.filters[2]!], 40, "other");
+      expect(raised.filters.map((filter) => [filter.id, filter.enabled])).toEqual([
+         ["c", true],
+         ["g", true],
+         ["l", true],
+      ]);
+      expect(raised.filters[1]!.settings).toEqual({ db: 30 });
+      const full = Array.from({ length: maxAudioFilters }, (_, index) => createAudioFilter("compressor", `f${index}`));
+      expect(withGainBoost(full, 6, "g")).toEqual({ filters: full, selected: null });
+   });
+   it("moves a saved volume boost into a Gain filter before the limiter", () => {
       const moved = moveVolumeBoost({ id: "mic", volume: 2, filters: [{ id: "l", kind: "limiter", enabled: true, settings: {} }] }) as {
          volume: number;
          filters: unknown[];
       };
       expect(moved.volume).toBe(1);
       const chain = audioFilterChainSchema.parse(moved.filters);
-      expect(chain.map((filter) => filter.kind)).toEqual(["limiter", "gain"]);
-      expect(chain[1]!.settings).toEqual({ db: 6 });
+      expect(chain.map((filter) => filter.kind)).toEqual(["gain", "limiter"]);
+      expect(chain[0]!.settings).toEqual({ db: 6 });
       const full = Array.from({ length: maxAudioFilters }, (_, index) => ({ id: `f${index}`, kind: "gain", enabled: true, settings: {} }));
       expect(moveVolumeBoost({ id: "mic", volume: 4, filters: full })).toMatchObject({ volume: 1, filters: full });
       expect(moveVolumeBoost({ id: "mic", volume: 0.5, filters: [] })).toEqual({ id: "mic", volume: 0.5, filters: [] });

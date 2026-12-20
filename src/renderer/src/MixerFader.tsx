@@ -10,6 +10,7 @@ export function MixerFader({
    disabled,
    onPreview,
    onCommit,
+   onBoost,
 }: {
    value: number;
    muted: boolean;
@@ -18,6 +19,8 @@ export function MixerFader({
    // Runs the volume on the recorder while a gesture moves it; onCommit saves it once the gesture ends.
    onPreview: (value: number) => void;
    onCommit: (value: number, restore: number) => void | Promise<void>;
+   // A typed value above 0 dB, which the volume can't reach; this saves the volume at 0 dB along with the boost.
+   onBoost: (db: number) => void | Promise<void>;
 }) {
    const [display, setDisplay] = useState(muted ? 0 : value),
       [draft, setDraft] = useState<string | null>(null);
@@ -26,8 +29,10 @@ export function MixerFader({
    const gestureVolume = useRef<number | null>(null);
    const latest = useRef(muted ? 0 : value),
       callback = useRef(onCommit),
+      boost = useRef(onBoost),
       changing = useRef(false);
    callback.current = onCommit;
+   boost.current = onBoost;
    useEffect(() => {
       if (!changing.current) {
          latest.current = muted ? 0 : value;
@@ -35,15 +40,16 @@ export function MixerFader({
       }
    }, [value, muted]);
    const dragging = useRef(false);
-   const commit = (next: number) => {
+   const settle = (save: () => void | Promise<void>) => {
       const committed = revision.current;
       changing.current = true;
-      void Promise.resolve(callback.current(next, gestureVolume.current ?? value))
+      void Promise.resolve(save())
          .finally(() => {
             if (committed === revision.current && !dragging.current) changing.current = false;
          })
          .catch(() => undefined);
    };
+   const commit = (next: number) => settle(() => callback.current(next, gestureVolume.current ?? value));
    const change = (next: number) => {
       revision.current += 1;
       latest.current = next;
@@ -60,8 +66,12 @@ export function MixerFader({
    useValueKick(display, readout, readoutKick, () => draft !== null, 1);
    const accept = () => {
       if (draft !== null) {
+         const typed = Number(draft);
          const gain = parseGain(draft);
-         if (gain !== null) {
+         if (draft.trim() && Number.isFinite(typed) && typed > 0) {
+            change(1);
+            settle(() => boost.current(typed));
+         } else if (gain !== null) {
             change(gain);
             commit(gain);
          }

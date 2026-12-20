@@ -21,6 +21,7 @@ export function AudioMixerRow({
    onMute,
    onVolume,
    onPreviewVolume,
+   onBoost,
    filters,
    options,
 }: {
@@ -37,6 +38,7 @@ export function AudioMixerRow({
    onMute: () => void;
    onVolume: (volume: number, restore: number) => void | Promise<void>;
    onPreviewVolume: (volume: number) => void;
+   onBoost: (db: number) => void | Promise<void>;
    filters: { summary: string; active: boolean; onOpen: () => void };
    options: ReactNode;
 }) {
@@ -79,7 +81,9 @@ export function AudioMixerRow({
          <VolumeIcon size={18} />
       </IconButton>
    );
-   const fader = <MixerFader label={`${name} level`} value={volume} muted={muted} disabled={!enabled} onPreview={onPreviewVolume} onCommit={onVolume} />;
+   const fader = (
+      <MixerFader label={`${name} level`} value={volume} muted={muted} disabled={!enabled} onPreview={onPreviewVolume} onCommit={onVolume} onBoost={onBoost} />
+   );
    const listen = <ListenButton id={sourceId} name={name} enabled={enabled && listenAvailable} />;
    const meter = <AudioMeter name={name} sourceId={sourceId} captureLevel={captureLevel} muted={muted && !listening} enabled={enabled} visible={visible} />;
    if (vertical)

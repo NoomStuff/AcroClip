@@ -44,6 +44,7 @@ export function AudioFilters({
    listenable,
    name,
    filters,
+   initialSelected,
    voice,
    nvidia,
    onChange,
@@ -54,6 +55,8 @@ export function AudioFilters({
    listenable: boolean;
    name: string;
    filters: AudioFilter[];
+   // The filter to show first, as when a typed volume boost just added a Gain.
+   initialSelected?: string | null | undefined;
    voice: boolean;
    // Whether NVIDIA's Audio Effects runtime is installed, which the NVIDIA engine needs.
    nvidia: boolean | undefined;
@@ -61,7 +64,7 @@ export function AudioFilters({
    close: () => void;
 }) {
    const [chain, setChain] = useState(filters);
-   const [selectedId, setSelectedId] = useState<string | null>(filters[0]?.id ?? null);
+   const [selectedId, setSelectedId] = useState<string | null>(initialSelected ?? filters[0]?.id ?? null);
    const [contextMenu, setContextMenu] = useState<(ContextMenuRequest & { id: string }) | null>(null);
    const latest = useRef(chain);
    latest.current = chain;
