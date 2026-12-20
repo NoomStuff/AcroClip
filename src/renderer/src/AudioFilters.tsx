@@ -200,6 +200,7 @@ export function AudioFilters({
                           }
                         : undefined
                   }
+                  taps={chain.length ? [...chain.map((filter) => filter.id), `${chain.at(-1)!.id}#output`] : []}
                   sourceId={sourceId}
                   name={name}
                   listenable={listenable}

@@ -217,7 +217,7 @@ export const audioFilterDefinitions: Record<AudioFilterKind, AudioFilterDefiniti
    limiter: {
       label: "Limiter",
       detail: "Keeps peaks under the ceiling. Put it last.",
-      parameters: [db("threshold", "Threshold", -30, 0, -2), ms("release_time", "Release", 1, 500, 60)],
+      parameters: [db("threshold", "Threshold", -30, 0, -1), ms("release_time", "Release", 1, 500, 60)],
       meter: ["threshold"],
       simple: { controls: [{ key: "threshold", label: "Ceiling" }] },
    },

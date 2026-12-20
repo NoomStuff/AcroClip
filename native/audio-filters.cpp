@@ -83,7 +83,7 @@ const std::vector<Kind> &kinds() {
         {"output_gain", -32, 32, 0, false}},
        {},
        {{"sidechain_source", "none"}}},
-      {"limiter", "limiter_filter", {{"threshold", -60, 0, -2, false}, {"release_time", 1, 1000, 60, true}}, {}, {}},
+      {"limiter", "limiter_filter", {{"threshold", -60, 0, -1, false}, {"release_time", 1, 1000, 60, true}}, {}, {}},
       // OBS resets all settings when the preset field changes, so that field must stay fixed.
       {"expander",
        "expander_filter",
