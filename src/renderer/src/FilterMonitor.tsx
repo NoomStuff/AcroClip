@@ -1,20 +1,23 @@
-import { useEffect, useRef } from "react";
+import { ChevronDown } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { ListenButton } from "./AudioListening";
 import { AudioMeter } from "./AudioMeter";
 import { onFilterLevels } from "./desktop";
+import { IconButton } from "./ui";
 
 const floor = -60;
 const historyMs = 5000;
 const staleMs = 400;
+const openKey = "acroclip.filterHistoryOpen";
 
-export interface TapReading {
+interface TapReading {
    peak: number;
    at: number;
 }
-export type TapStore = Map<string, TapReading>;
+type TapStore = Map<string, TapReading>;
 
-/** Keeps the latest peak of each tap in a store that canvases and dots read every frame, so levels never re-render React. */
-export function useTapStore(ids: readonly string[]): TapStore {
+/** Keeps the latest peak of each tap in a store the canvas reads every frame, so levels never re-render React. */
+function useTapStore(ids: readonly string[]): TapStore {
    const store = useRef<TapStore>(new Map()).current;
    const key = ids.join("\n");
    useEffect(() => {
@@ -30,7 +33,7 @@ export function useTapStore(ids: readonly string[]): TapStore {
    return store;
 }
 
-export function tapPeak(store: TapStore, id: string | undefined, now: number): number {
+function tapPeak(store: TapStore, id: string | undefined, now: number): number {
    const reading = id ? store.get(id) : undefined;
    return reading && now - reading.at < staleMs ? reading.peak : floor;
 }
@@ -40,7 +43,6 @@ function cssColor(node: HTMLElement, name: string): string {
 }
 
 export function FilterMonitor({
-   store,
    input,
    output,
    bypassed,
@@ -51,7 +53,6 @@ export function FilterMonitor({
    captureLevel,
    markers,
 }: {
-   store: TapStore;
    input: string;
    // Undefined until the recorder reports what leaves the last filter.
    output: string | undefined;
@@ -63,13 +64,15 @@ export function FilterMonitor({
    captureLevel: boolean;
    markers: readonly { label: string; db: number }[];
 }) {
+   const [open, setOpen] = useState(() => localStorage.getItem(openKey) === "true");
+   const store = useTapStore(open ? [input, ...(output ? [output] : [])] : []);
    const canvas = useRef<HTMLCanvasElement>(null);
    const marks = useRef(markers);
    marks.current = markers;
    useEffect(() => {
       const node = canvas.current;
       const context = node?.getContext("2d");
-      if (!node || !context) return;
+      if (!open || !node || !context) return;
       const samples: { at: number; input: number; output: number }[] = [];
       let frame = 0;
       const draw = () => {
@@ -88,7 +91,9 @@ export function FilterMonitor({
          context.setTransform(ratio, 0, 0, ratio, 0, 0);
          context.clearRect(0, 0, width, height);
          const x = (at: number) => width - ((now - at) / historyMs) * width;
-         const y = (db: number) => height - (Math.max(floor, Math.min(0, db)) / -floor + 1) * height;
+         // The top band stays clear for the legend.
+         const top = 26;
+         const y = (db: number) => height - (Math.max(floor, Math.min(0, db)) / -floor + 1) * (height - top);
          const accent = cssColor(node, "--accent"),
             text = cssColor(node, "--text"),
             red = cssColor(node, "--red");
@@ -147,29 +152,44 @@ export function FilterMonitor({
             context.lineTo(width, line);
             context.stroke();
             context.setLineDash([]);
+            const caption = `${marker.label} ${marker.db.toFixed(0)} dB`;
+            const captionWidth = context.measureText(caption).width;
+            context.fillStyle = "#000";
+            context.globalAlpha = 0.6;
+            context.beginPath();
+            context.roundRect(width - captionWidth - 14, line - 15, captionWidth + 10, 14, 4);
+            context.fill();
+            context.globalAlpha = 1;
             context.fillStyle = text;
-            context.fillText(`${marker.label} ${marker.db.toFixed(0)} dB`, width - 4, line - 2);
+            context.fillText(caption, width - 9, line - 3);
          }
          frame = requestAnimationFrame(draw);
       };
       frame = requestAnimationFrame(draw);
       return () => cancelAnimationFrame(frame);
-   }, [store, input, output, bypassed]);
+   }, [open, store, input, output, bypassed]);
+   const toggle = () => {
+      localStorage.setItem(openKey, String(!open));
+      setOpen(!open);
+   };
    return (
-      <div className="filter-monitor">
-         <div className="filter-monitor-head">
+      <div className="filter-monitor" data-open={open || undefined}>
+         <div className="filter-monitor-bar">
             <ListenButton id={sourceId} name={name} enabled={listenable} />
-            <span className="filter-monitor-title">{label}</span>
-            <span className="filter-monitor-legend" aria-hidden="true">
-               <span data-series="input">In</span>
-               <span data-series="output">Out</span>
-               <span data-series="reduced">Turned down</span>
-            </span>
-         </div>
-         <canvas ref={canvas} className="filter-monitor-history" aria-label={`${label} input and output over the last five seconds`} role="img" />
-         <div className="filter-monitor-final">
-            <span>Recorded</span>
             <AudioMeter name={`${name} recorded level`} sourceId={sourceId} captureLevel={captureLevel} muted={false} enabled visible />
+            <IconButton className="filter-monitor-toggle" label={open ? "Hide level history" : "Show level history"} aria-expanded={open} onClick={toggle}>
+               <ChevronDown size={16} />
+            </IconButton>
+         </div>
+         <div className="filter-monitor-drawer" inert={!open}>
+            <div className="filter-monitor-graph">
+               <canvas ref={canvas} aria-label={`${label} input and output over the last five seconds`} role="img" />
+               <span className="filter-monitor-legend" aria-hidden="true">
+                  <span data-series="input">Into {label.toLowerCase()}</span>
+                  <span data-series="output">Out</span>
+                  <span data-series="reduced">Turned down</span>
+               </span>
+            </div>
          </div>
       </div>
    );

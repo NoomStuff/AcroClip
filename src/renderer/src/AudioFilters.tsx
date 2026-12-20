@@ -22,7 +22,7 @@ import { Slider } from "./Slider";
 import { Button, ContextHeader, Empty, Segmented } from "./ui";
 import { Menu, MenuItem, type ContextMenuRequest } from "./Menu";
 import { useDirectionalContent } from "./useDirectionalContent";
-import { FilterMonitor, tapPeak, useTapStore } from "./FilterMonitor";
+import { FilterMonitor } from "./FilterMonitor";
 
 export function filterSummary(filters: readonly AudioFilter[]): string {
    const active = filters.filter((filter) => filter.enabled);
@@ -149,25 +149,6 @@ export function AudioFilters({
    const about = definition ? [definition.detail, definition.simple?.hint].filter(Boolean).join(" ") : "";
    const selectedIndex = selected ? chain.indexOf(selected) : -1;
    useDirectionalContent(settings, selected?.id ?? "", selectedIndex, true, "", "y");
-   const taps = useTapStore(chain.map((filter) => filter.id));
-   const chainKey = chain.map((filter) => `${filter.id}:${filter.enabled}`).join(",");
-   // A filter counts as acting while what leaves it is clearly quieter than what reached it.
-   useEffect(() => {
-      let frame = 0;
-      const tick = () => {
-         const now = performance.now();
-         latest.current.forEach((filter, index) => {
-            const next = latest.current[index + 1];
-            const row = body.current?.querySelector<HTMLElement>(`[data-filter-row="${filter.id}"]`);
-            if (!row) return;
-            const acting = filter.enabled && next !== undefined && tapPeak(taps, filter.id, now) - tapPeak(taps, next.id, now) > 3;
-            if ((row.dataset["acting"] === "true") !== acting) row.dataset["acting"] = String(acting);
-         });
-         frame = requestAnimationFrame(tick);
-      };
-      frame = requestAnimationFrame(tick);
-      return () => cancelAnimationFrame(frame);
-   }, [taps, chainKey]);
    const view = selected?.view ?? "simple";
    useDirectionalContent(
       controls,
@@ -189,7 +170,6 @@ export function AudioFilters({
                     className: "filter-monitor-card",
                     content: (
                        <FilterMonitor
-                          store={taps}
                           input={selected.id}
                           output={chain[selectedIndex + 1]?.id}
                           bypassed={!selected.enabled}
@@ -232,7 +212,6 @@ export function AudioFilters({
                            className="audio-filter"
                            rowAttributes={{
                               "data-disabled": !filter.enabled || undefined,
-                              "data-filter-row": filter.id,
                               onContextMenu: (event) => {
                                  event.preventDefault();
                                  setContextMenu({
