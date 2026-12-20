@@ -5,9 +5,9 @@
 .audio-filters {
    display: grid;
    grid-template-columns: 240px minmax(0, 1fr);
-   grid-template-rows: minmax(0, 1fr) auto;
-   gap: 14px 24px;
-   height: min(460px, calc(100dvh - 120px));
+   gap: 24px;
+   height: min(400px, calc(100dvh - 300px));
+   min-height: 260px;
 }
 
 /* The gutter stops the spring-back from adding a horizontal scrollbar or clipping the row. */
@@ -21,7 +21,6 @@
 }
 
 .audio-filters-list {
-   grid-row: 1 / -1;
    display: flex;
    flex-direction: column;
    gap: 2px;
@@ -168,69 +167,119 @@
 @media (max-width: 640px) {
    .audio-filters {
       grid-template-columns: minmax(0, 1fr);
-      grid-template-rows: none;
-   }
-
-   .audio-filters-list,
-   .audio-filter-monitor {
-      grid-row: auto;
-      grid-column: auto;
    }
 }
 
-.audio-filter-monitor {
-   grid-column: 2;
+.dialog-stack {
    display: flex;
-   align-items: center;
-   gap: 12px;
-   min-width: 0;
-   padding: 10px 18px 8px 10px;
-   border-radius: var(--radius-control);
-   corner-shape: squircle;
+   flex-direction: column;
+   gap: 10px;
+   width: min(720px, calc(100vw - 48px));
+   max-height: calc(100dvh - 48px);
+}
+
+.dialog-stack > .dialog {
+   width: 100%;
+   max-height: none;
+}
+
+.dialog.filter-monitor-card {
+   flex-shrink: 0;
+   padding: 12px 20px 14px 12px;
    background: color-mix(in srgb, var(--base) 55%, #000);
 }
 
-.audio-filter-monitor .audio-db-meter {
-   position: relative;
+.filter-monitor {
+   display: grid;
+   gap: 8px;
+}
+
+.filter-monitor-head {
+   display: flex;
+   align-items: center;
+   gap: 10px;
+}
+
+.filter-monitor-title {
+   font-size: 13px;
+   font-weight: 650;
+}
+
+.filter-monitor-legend {
+   display: flex;
+   gap: 14px;
+   margin-left: auto;
+   color: var(--subtle);
+   font-size: 11px;
+}
+
+.filter-monitor-legend > span::before {
+   content: "";
+   display: inline-block;
+   width: 8px;
+   height: 8px;
+   margin-right: 5px;
+   border-radius: 2px;
+   vertical-align: -1px;
+}
+
+.filter-monitor-legend > [data-series="input"]::before {
+   background: color-mix(in srgb, var(--text) 30%, transparent);
+}
+
+.filter-monitor-legend > [data-series="output"]::before {
+   background: var(--accent);
+}
+
+.filter-monitor-legend > [data-series="reduced"]::before {
+   background: color-mix(in srgb, var(--red) 60%, transparent);
+}
+
+.filter-monitor-history {
+   display: block;
+   width: calc(100% - 8px);
+   height: 76px;
+   margin-left: 8px;
+   border-radius: 8px;
+   background: #ffffff05;
+}
+
+.filter-monitor-final {
+   display: flex;
+   align-items: flex-start;
+   gap: 12px;
+   margin-left: 8px;
+   color: var(--subtle);
+   font-size: 11px;
+}
+
+.filter-monitor-final > span {
+   width: 60px;
+   line-height: 10px;
+}
+
+.filter-monitor-final .audio-db-meter {
    flex: 1;
    min-width: 0;
 }
 
-/* A wider box than the line it draws, so its tooltip is easy to hover. */
-.audio-db-marker {
-   position: absolute;
-   top: -5px;
-   height: 18px;
-   width: 10px;
-   margin-left: -5px;
-}
-
-.audio-db-marker {
-   transition: left 140ms var(--ease);
-}
-
-.audio-db-marker::before {
+.audio-filter[data-acting="true"]::after {
    content: "";
    position: absolute;
-   inset: 0 4px;
-   border-radius: 1px;
-   background: var(--text);
-   animation: audio-db-marker-in 320ms var(--spring) both;
+   top: 50%;
+   right: 46px;
+   width: 6px;
+   height: 6px;
+   margin-top: -3px;
+   border-radius: 50%;
+   background: var(--red);
+   pointer-events: none;
 }
 
-@keyframes audio-db-marker-in {
-   from {
-      opacity: 0;
-      transform: scaleY(0);
-   }
-}
-
-@media (prefers-reduced-motion: reduce) {
-   .audio-db-marker {
-      transition: none;
-   }
-
-   .audio-db-marker::before {
-      animation: none;
+/* Short windows keep the controls whole and drop the history. */
+@media (max-height: 620px) {
+   .filter-monitor-history,
+   .filter-monitor-legend {
+      display: none;
    }
 }

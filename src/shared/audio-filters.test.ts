@@ -36,25 +36,34 @@ describe("audio filters", () => {
       let gate: Record<string, number | string> = { ...defaultAudioFilterSettings("noise-gate"), close_threshold: -36 };
       gate = updateSimpleSetting("noise-gate", gate, "open_threshold", -20);
       expect(gate).toMatchObject({ open_threshold: -20, close_threshold: -30 });
-      let compressor: Record<string, number | string> = { ...defaultAudioFilterSettings("compressor"), output_gain: 9.5 };
+      let compressor: Record<string, number | string> = { ...defaultAudioFilterSettings("compressor"), attack_time: 30 };
       for (const threshold of [-31.7, -12.3, -20]) compressor = updateSimpleSetting("compressor", compressor, "threshold", threshold);
-      expect(compressor["output_gain"]).toBeCloseTo(9.5, 9);
+      expect(compressor["attack_time"]).toBe(30);
       expect(simpleCoversAudioFilter("compressor", compressor)).toBe(false);
       expect(simpleAudioFilterSettings("compressor", compressor)).toEqual(defaultAudioFilterSettings("compressor"));
       const legacy = simpleAudioFilterSettings("compressor", { ...compressor, ratio: 10 });
       expect(legacy["ratio"]).toBe(8);
       expect(simpleCoversAudioFilter("compressor", legacy)).toBe(true);
    });
-   it("raises compressor output gain with the threshold so full scale still never clips", () => {
-      const settings = updateSimpleSetting("compressor", defaultAudioFilterSettings("compressor"), "threshold", -40);
-      expect(simpleCoversAudioFilter("compressor", settings)).toBe(true);
-      const value = (key: string) => Number(settings[key]);
-      expect(value("threshold") * (1 - 1 / value("ratio")) + value("output_gain")).toBeLessThanOrEqual(0);
+   it("moves a saved output gain into a Gain filter right after its filter", () => {
+      const parsed = audioFilterChainSchema.parse([
+         { id: "c", kind: "compressor", enabled: false, settings: { threshold: -18, output_gain: 6 } },
+         { id: "e", kind: "expander", enabled: true, settings: { output_gain: 0 } },
+         { id: "l", kind: "limiter", enabled: true, settings: {} },
+      ]);
+      expect(parsed.map((filter) => [filter.kind, filter.enabled])).toEqual([
+         ["compressor", false],
+         ["gain", false],
+         ["expander", true],
+         ["limiter", true],
+      ]);
+      expect(parsed[1]!.settings).toEqual({ db: 6 });
+      expect(parsed.every((filter) => !("output_gain" in filter.settings))).toBe(true);
    });
    it("opens stored chains in the simple view only when it shows everything they change", () => {
       const parsed = audioFilterChainSchema.parse([
          { id: "a", kind: "limiter", enabled: true, settings: { threshold: -4 } },
-         { id: "b", kind: "compressor", enabled: true, settings: { ratio: 10, threshold: -18, output_gain: 0 } },
+         { id: "b", kind: "compressor", enabled: true, settings: { ratio: 10, threshold: -18 } },
          { id: "c", kind: "compressor", enabled: true, view: "simple", settings: { ratio: 10 } },
       ]);
       expect(parsed.map((filter) => filter.view)).toEqual(["simple", "advanced", "simple"]);

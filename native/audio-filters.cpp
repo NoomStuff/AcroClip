@@ -80,7 +80,7 @@ const std::vector<Kind> &kinds() {
         {"threshold", -60, 0, -20, false},
         {"attack_time", 1, 500, 6, true},
         {"release_time", 1, 1000, 100, true},
-        {"output_gain", -32, 32, 7.5, false}},
+        {"output_gain", -32, 32, 0, false}},
        {},
        {{"sidechain_source", "none"}}},
       {"limiter", "limiter_filter", {{"threshold", -60, 0, -2, false}, {"release_time", 1, 1000, 60, true}}, {}, {}},

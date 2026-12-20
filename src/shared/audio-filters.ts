@@ -80,9 +80,6 @@ const percent = (key: string, value: number): AudioFilterParameter => ({
 });
 const number = (settings: AudioFilterSettings, key: string) => Number(settings[key]);
 const gateClose = db("close_threshold", "Close threshold", -60, 0, -32, 1);
-const compressorOutput = db("output_gain", "Output gain", -20, 20, 7.5);
-// Half the gain reduction a full-scale signal gets, so the level stays up and full scale still never clips.
-const makeup = (settings: AudioFilterSettings) => (-number(settings, "threshold") * (1 - 1 / number(settings, "ratio"))) / 2;
 export const audioFilterKinds = [
    "noise-suppression",
    "high-pass",
@@ -150,7 +147,7 @@ export const audioFilterDefinitions: Record<AudioFilterKind, AudioFilterDefiniti
       ],
       meter: ["open_threshold", "close_threshold"],
       simple: {
-         hint: "Set the threshold between where the meter sits when you're quiet and when you talk.",
+         hint: "Set the threshold between where the graph sits when you're quiet and when you talk.",
          controls: [{ key: "open_threshold", label: "Threshold" }],
          update: (settings, _key, value) => ({
             ...settings,
@@ -167,7 +164,6 @@ export const audioFilterDefinitions: Record<AudioFilterKind, AudioFilterDefiniti
          db("threshold", "Threshold", -60, 0, -40),
          ms("attack_time", "Attack", 1, 100, 10),
          ms("release_time", "Release", 1, 500, 50),
-         db("output_gain", "Output gain", -20, 20, 0),
       ],
       choices: [
          {
@@ -181,7 +177,7 @@ export const audioFilterDefinitions: Record<AudioFilterKind, AudioFilterDefiniti
       ],
       meter: ["threshold"],
       simple: {
-         hint: "Set the threshold just above where the meter sits when you're quiet. Gate cuts those sounds almost completely.",
+         hint: "Set the threshold just above where the graph sits when you're quiet. Gate cuts those sounds almost completely.",
          controls: [
             { key: "threshold" },
             {
@@ -204,11 +200,10 @@ export const audioFilterDefinitions: Record<AudioFilterKind, AudioFilterDefiniti
          db("threshold", "Threshold", -60, 0, -20),
          ms("attack_time", "Attack", 1, 100, 6),
          ms("release_time", "Release", 1, 1000, 100),
-         compressorOutput,
       ],
       meter: ["threshold"],
       simple: {
-         hint: "Lower the threshold into your speaking level to even it out. Output gain follows to keep it as loud.",
+         hint: "Lower the threshold into your speaking level to tame loud parts. Raise the fader if it ends up too quiet.",
          controls: [
             { key: "threshold" },
             {
@@ -221,10 +216,6 @@ export const audioFilterDefinitions: Record<AudioFilterKind, AudioFilterDefiniti
                ],
             },
          ],
-         update: (settings, key, value) => {
-            const next = { ...settings, [key]: value };
-            return { ...next, output_gain: clamp(compressorOutput, makeup(next) + number(settings, "output_gain") - makeup(settings)) };
-         },
       },
    },
    limiter: {
@@ -248,7 +239,6 @@ export const audioFilterDefinitions: Record<AudioFilterKind, AudioFilterDefiniti
          db("threshold", "Threshold", -60, 0, -20),
          ms("attack_time", "Attack", 1, 100, 10),
          ms("release_time", "Release", 1, 500, 50),
-         db("output_gain", "Output gain", -20, 20, 0),
          { key: "knee_width", label: "Knee", min: 0, max: 20, step: 1, default: 10, unit: " dB", integer: true },
       ],
       meter: ["threshold"],
@@ -316,4 +306,33 @@ export function simpleCoversAudioFilter(kind: AudioFilterKind, settings: AudioFi
          return typeof value === "number" && typeof current === "number" ? Math.abs(current - value) < 1e-6 : current === value;
       })
    );
+}
+const outputGainKinds = new Set(["expander", "compressor", "upward-compressor"]);
+// Dynamics filters used to have an output gain. A saved non-zero value becomes a Gain filter right after,
+// which sounds the same; a chain with no room left for it loses that offset.
+export function moveOutputGain(chain: unknown): unknown {
+   if (!Array.isArray(chain)) return chain;
+   const moved: unknown[] = [];
+   let room = maxAudioFilters - chain.length;
+   for (const item of chain) {
+      const record = item as { id?: unknown; kind?: unknown; enabled?: unknown; settings?: unknown };
+      const settings = record?.settings;
+      if (!outputGainKinds.has(String(record?.kind)) || typeof settings !== "object" || settings === null || !("output_gain" in settings)) {
+         moved.push(item);
+         continue;
+      }
+      const { output_gain: gain, ...rest } = settings as Record<string, unknown>;
+      moved.push({ ...record, settings: rest });
+      if (typeof gain === "number" && Number.isFinite(gain) && gain !== 0 && room > 0) {
+         room -= 1;
+         moved.push({
+            id: `${String(record.id).slice(0, 180)}-output-gain`,
+            kind: "gain",
+            enabled: record.enabled,
+            view: "simple",
+            settings: { db: Math.max(-30, Math.min(30, gain)) },
+         });
+      }
+   }
+   return moved;
 }

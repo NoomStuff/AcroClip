@@ -22,8 +22,7 @@ import { Slider } from "./Slider";
 import { Button, ContextHeader, Empty, Segmented } from "./ui";
 import { Menu, MenuItem, type ContextMenuRequest } from "./Menu";
 import { useDirectionalContent } from "./useDirectionalContent";
-import { AudioMeter } from "./AudioMeter";
-import { ListenButton } from "./AudioListening";
+import { FilterMonitor, tapPeak, useTapStore } from "./FilterMonitor";
 
 export function filterSummary(filters: readonly AudioFilter[]): string {
    const active = filters.filter((filter) => filter.enabled);
@@ -39,6 +38,7 @@ const views: { value: AudioFilterView; label: string }[] = [
 
 export function AudioFilters({
    sourceId,
+   captureLevel,
    listenable,
    name,
    filters,
@@ -48,6 +48,7 @@ export function AudioFilters({
    close,
 }: {
    sourceId: string;
+   captureLevel: boolean;
    listenable: boolean;
    name: string;
    filters: AudioFilter[];
@@ -148,6 +149,25 @@ export function AudioFilters({
    const about = definition ? [definition.detail, definition.simple?.hint].filter(Boolean).join(" ") : "";
    const selectedIndex = selected ? chain.indexOf(selected) : -1;
    useDirectionalContent(settings, selected?.id ?? "", selectedIndex, true, "", "y");
+   const taps = useTapStore(chain.map((filter) => filter.id));
+   const chainKey = chain.map((filter) => `${filter.id}:${filter.enabled}`).join(",");
+   // A filter counts as acting while what leaves it is clearly quieter than what reached it.
+   useEffect(() => {
+      let frame = 0;
+      const tick = () => {
+         const now = performance.now();
+         latest.current.forEach((filter, index) => {
+            const next = latest.current[index + 1];
+            const row = body.current?.querySelector<HTMLElement>(`[data-filter-row="${filter.id}"]`);
+            if (!row) return;
+            const acting = filter.enabled && next !== undefined && tapPeak(taps, filter.id, now) - tapPeak(taps, next.id, now) > 3;
+            if ((row.dataset["acting"] === "true") !== acting) row.dataset["acting"] = String(acting);
+         });
+         frame = requestAnimationFrame(tick);
+      };
+      frame = requestAnimationFrame(tick);
+      return () => cancelAnimationFrame(frame);
+   }, [taps, chainKey]);
    const view = selected?.view ?? "simple";
    useDirectionalContent(
       controls,
@@ -158,7 +178,36 @@ export function AudioFilters({
       "x"
    );
    return (
-      <DialogPanel title={`${name} filters`} titleHidden close={close} className="dialog-panel audio-filters-panel">
+      <DialogPanel
+         title={`${name} filters`}
+         titleHidden
+         close={close}
+         className="dialog-panel audio-filters-panel"
+         below={
+            selected && definition
+               ? {
+                    className: "filter-monitor-card",
+                    content: (
+                       <FilterMonitor
+                          store={taps}
+                          input={selected.id}
+                          output={chain[selectedIndex + 1]?.id}
+                          bypassed={!selected.enabled}
+                          sourceId={sourceId}
+                          name={name}
+                          label={definition.label}
+                          listenable={listenable}
+                          captureLevel={captureLevel}
+                          markers={(definition.meter ?? []).map((key) => ({
+                             label: definition.parameters.find((parameter) => parameter.key === key)?.label ?? key,
+                             db: Number(selected.settings[key]),
+                          }))}
+                       />
+                    ),
+                 }
+               : undefined
+         }
+      >
          <div className="audio-filters" ref={body}>
             <div className="audio-filters-list">
                <ContextHeader className="audio-filters-heading" title={name} icon={<WandSparkles size={17} />} />
@@ -183,6 +232,7 @@ export function AudioFilters({
                            className="audio-filter"
                            rowAttributes={{
                               "data-disabled": !filter.enabled || undefined,
+                              "data-filter-row": filter.id,
                               onContextMenu: (event) => {
                                  event.preventDefault();
                                  setContextMenu({
@@ -347,24 +397,6 @@ export function AudioFilters({
                   </Empty>
                )}
             </div>
-            {selected && definition && (
-               <div className="audio-filter-monitor">
-                  <ListenButton id={sourceId} name={name} enabled={listenable} />
-                  <AudioMeter
-                     name={`Level reaching ${definition.label}`}
-                     sourceId={sourceId}
-                     captureLevel={false}
-                     muted={false}
-                     enabled
-                     visible
-                     filter={selected.id}
-                     markers={(definition.meter ?? []).map((key) => ({
-                        label: definition.parameters.find((parameter) => parameter.key === key)?.label ?? key,
-                        db: Number(selected.settings[key]),
-                     }))}
-                  />
-               </div>
-            )}
          </div>
       </DialogPanel>
    );
