@@ -413,6 +413,8 @@ export interface DesktopAPI {
    showMeters(shown: boolean): void;
    // The filters whose input levels the recorder reports, in dB from -60 to 0.
    watchFilterLevels(filters: string[]): void;
+   // Runs a filter chain on a source without saving it, as while a slider drags. Null runs the saved chain again.
+   previewAudioFilters(sourceId: string, filters: AudioFilter[] | null): void;
    pageVisibility(hidden: boolean): void;
    reorderCategory(id: string, beforeId: string | null): Promise<void>;
    playback(path: string, track?: number | number[], requestId?: undefined, options?: { compatible?: boolean }): Promise<string>;

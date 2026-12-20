@@ -1,6 +1,6 @@
 import type { DesktopAPI } from "./types";
 
-export type SendMethod = "dragFile" | "showMeters" | "watchFilterLevels" | "pageVisibility" | "window";
+export type SendMethod = "dragFile" | "showMeters" | "watchFilterLevels" | "previewAudioFilters" | "pageVisibility" | "window";
 export type InvokeMethod = Exclude<keyof DesktopAPI, SendMethod | "onEvent" | "onPreviewFrame">;
 export type InvokeResult<M extends InvokeMethod> = Awaited<ReturnType<DesktopAPI[M]>>;
 
@@ -70,6 +70,7 @@ export const sendChannels = {
    dragFile: "drag",
    showMeters: "meters",
    watchFilterLevels: "filter-levels",
+   previewAudioFilters: "audio-filters-preview",
    pageVisibility: "page-visibility",
    window: "window",
 } as const satisfies Record<SendMethod, string>;

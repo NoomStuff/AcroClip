@@ -262,6 +262,17 @@
    background: #ffffff05;
 }
 
+.filter-monitor-empty {
+   display: grid;
+   place-items: center;
+   height: 92px;
+   margin: 8px 0 0;
+   border-radius: 12px;
+   background: #ffffff05;
+   color: var(--subtle);
+   font-size: 12px;
+}
+
 .filter-monitor-legend {
    position: absolute;
    top: 16px;

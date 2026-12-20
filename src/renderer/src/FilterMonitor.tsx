@@ -48,7 +48,15 @@ function useTapStore(ids: readonly string[]): TapStore {
               });
            })
          : [];
+      // Main drops levels while the window is hidden, so history from before then would not line up with what comes after.
+      const restart = () => {
+         if (document.hidden) return;
+         for (const tap of store.taps.values()) tap.windows.clear();
+         store.offsets.length = 0;
+      };
+      document.addEventListener("visibilitychange", restart);
       return () => {
+         document.removeEventListener("visibilitychange", restart);
          stops.forEach((stop) => stop());
          store.taps.clear();
          store.offsets.length = 0;
@@ -70,39 +78,45 @@ function trace(context: CanvasRenderingContext2D, xs: readonly number[], ys: rea
    if (xs.length > 1) context.lineTo(xs.at(-1)!, ys.at(-1)!);
 }
 
-export function FilterMonitor({
-   input,
-   output,
-   bypassed,
-   raises,
-   sourceId,
-   name,
-   label,
-   listenable,
-   captureLevel,
-   markers,
-}: {
+export interface MonitoredFilter {
    input: string;
    output: string;
    bypassed: boolean;
    // Whether the filter can make anything louder, which only then needs the "Added" colour.
    raises: boolean;
+   label: string;
+   markers: readonly { label: string; db: number }[];
+}
+
+const noMarkers: MonitoredFilter["markers"] = [];
+
+export function FilterMonitor({
+   filter,
+   sourceId,
+   name,
+   listenable,
+   captureLevel,
+}: {
+   filter: MonitoredFilter | undefined;
    sourceId: string;
    name: string;
-   label: string;
    listenable: boolean;
    captureLevel: boolean;
-   markers: readonly { label: string; db: number }[];
 }) {
    const [open, setOpen] = useState(() => localStorage.getItem(openKey) === "true");
-   const store = useTapStore(open ? [input, output] : []);
+   const input = filter?.input ?? "",
+      output = filter?.output ?? "",
+      bypassed = filter?.bypassed ?? false,
+      raises = filter?.raises ?? false,
+      markers = filter?.markers ?? noMarkers;
+   const store = useTapStore(open && filter ? [input, output] : []);
    const canvas = useRef<HTMLCanvasElement>(null);
    const marks = useRef(markers);
    marks.current = markers;
    useEffect(() => {
       const node = canvas.current;
       const context = node?.getContext("2d");
-      if (!open || !node || !context) return;
+      if (!open || !input || !node || !context) return;
       let frame = 0;
       const draw = () => {
          const now = performance.now();
@@ -219,12 +233,18 @@ export function FilterMonitor({
          </div>
          <div className="filter-monitor-drawer" inert={!open}>
             <div className="filter-monitor-graph">
-               <canvas ref={canvas} aria-label={`What ${label} kept and changed over the last five seconds`} role="img" />
-               <span className="filter-monitor-legend" aria-hidden="true">
-                  <span data-series="kept">Kept</span>
-                  <span data-series="removed">Removed</span>
-                  {raises && <span data-series="added">Added</span>}
-               </span>
+               {filter ? (
+                  <>
+                     <canvas ref={canvas} aria-label={`What ${filter.label} kept and changed over the last five seconds`} role="img" />
+                     <span className="filter-monitor-legend" aria-hidden="true">
+                        <span data-series="kept">Kept</span>
+                        <span data-series="removed">Removed</span>
+                        {raises && <span data-series="added">Added</span>}
+                     </span>
+                  </>
+               ) : (
+                  <p className="filter-monitor-empty">Add a filter to see what it changes</p>
+               )}
             </div>
          </div>
       </div>

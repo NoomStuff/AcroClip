@@ -23,6 +23,7 @@ import { Button, ContextHeader, Empty, Segmented } from "./ui";
 import { Menu, MenuItem, type ContextMenuRequest } from "./Menu";
 import { useDirectionalContent } from "./useDirectionalContent";
 import { FilterMonitor } from "./FilterMonitor";
+import { api } from "./desktop";
 
 export function filterSummary(filters: readonly AudioFilter[]): string {
    const active = filters.filter((filter) => filter.enabled);
@@ -72,7 +73,22 @@ export function AudioFilters({
       setChain(JSON.parse(stored) as AudioFilter[]);
    }, [stored]);
    const selected = chain.find((filter) => filter.id === selectedId) ?? chain[0];
+   // A drag runs on the recorder as it moves; letting go saves it, and closing mid-drag puts the saved chain back.
+   const previewed = useRef(false);
+   useEffect(
+      () => () => {
+         if (previewed.current) api.previewAudioFilters(sourceId, null);
+      },
+      [sourceId]
+   );
+   const preview = (next: AudioFilter[]) => {
+      setChain(next);
+      latest.current = next;
+      previewed.current = true;
+      api.previewAudioFilters(sourceId, next);
+   };
    const commit = (next: AudioFilter[]) => {
+      previewed.current = false;
       setChain(next);
       latest.current = next;
       onChange(next).catch(() => setChain(JSON.parse(stored) as AudioFilter[]));
@@ -129,7 +145,7 @@ export function AudioFilters({
                numeric
                unit={parameter.unit}
                displayScale={parameter.displayScale ?? 1}
-               onValueChange={(value) => setChain(write(value))}
+               onValueChange={(value) => preview(write(value))}
                onCommit={(value) => {
                   // Sliders also commit on unrelated key releases such as Tab.
                   const next = write(value);
@@ -165,30 +181,32 @@ export function AudioFilters({
          titleHidden
          close={close}
          className="dialog-panel audio-filters-panel"
-         below={
-            selected && definition
-               ? {
-                    className: "filter-monitor-card",
-                    content: (
-                       <FilterMonitor
-                          input={selected.id}
-                          output={chain[selectedIndex + 1]?.id ?? `${selected.id}#output`}
-                          raises={raisingKinds.has(selected.kind)}
-                          bypassed={!selected.enabled}
-                          sourceId={sourceId}
-                          name={name}
-                          label={definition.label}
-                          listenable={listenable}
-                          captureLevel={captureLevel}
-                          markers={(definition.meter ?? []).map((key) => ({
-                             label: definition.parameters.find((parameter) => parameter.key === key)?.label ?? key,
-                             db: Number(selected.settings[key]),
-                          }))}
-                       />
-                    ),
-                 }
-               : undefined
-         }
+         below={{
+            className: "filter-monitor-card",
+            content: (
+               <FilterMonitor
+                  filter={
+                     selected && definition
+                        ? {
+                             input: selected.id,
+                             output: chain[selectedIndex + 1]?.id ?? `${selected.id}#output`,
+                             raises: raisingKinds.has(selected.kind),
+                             bypassed: !selected.enabled,
+                             label: definition.label,
+                             markers: (definition.meter ?? []).map((key) => ({
+                                label: definition.parameters.find((parameter) => parameter.key === key)?.label ?? key,
+                                db: Number(selected.settings[key]),
+                             })),
+                          }
+                        : undefined
+                  }
+                  sourceId={sourceId}
+                  name={name}
+                  listenable={listenable}
+                  captureLevel={captureLevel}
+               />
+            ),
+         }}
       >
          <div className="audio-filters" ref={body}>
             <div className="audio-filters-list">

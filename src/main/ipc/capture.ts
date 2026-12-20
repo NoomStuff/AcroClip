@@ -1,4 +1,6 @@
 import { z } from "zod";
+import type { AudioFilter } from "../../shared/audio-filters";
+import { audioFilterChainSchema } from "../../shared/validation";
 import type { CaptureSource, Preferences, RecordingCapabilities } from "../../shared/types";
 import { monitoringPreferences } from "../../shared/audio-model";
 import { captureSourceFor } from "../../shared/capture-policy";
@@ -102,6 +104,29 @@ export function registerCaptureIpc(router: IpcRouter, options: CaptureIpcOptions
    router.on("watchFilterLevels", (_event, filters) => {
       const parsed = z.array(z.string().min(1).max(220)).max(9).safeParse(filters);
       recorder.setFilterMeters(parsed.success ? parsed.data : []);
+   });
+   // Drags send far more chains than the recorder needs, so only the newest one per source waits behind the one running.
+   const previews = new Map<string, AudioFilter[] | null>();
+   let previewing = false;
+   const runPreviews = async () => {
+      if (previewing) return;
+      previewing = true;
+      for (const [id, filters] of previews) {
+         previews.delete(id);
+         const source = preferences().audioSources.find((item) => item.id === id && item.enabled);
+         if (source)
+            await recorder
+               .setAudio({ source: source.id, volume: source.volume, muted: source.muted, filters: filters ?? source.filters })
+               .catch((error: unknown) => log(`audio: couldn't preview filters: ${errorMessage(error)}`, "warn"));
+      }
+      previewing = false;
+   };
+   const filterPreview = z.object({ sourceId: z.string().min(1).max(200), filters: audioFilterChainSchema.nullable() }).strict();
+   router.on("previewAudioFilters", (_event, value) => {
+      const parsed = filterPreview.safeParse(value);
+      if (!parsed.success) return;
+      previews.set(parsed.data.sourceId, parsed.data.filters);
+      void runPreviews();
    });
    router.onPreviewFrameDone(() => preview.frameDone());
 }
