@@ -1,9 +1,26 @@
-import { ArrowDown, ArrowUp, AudioWaveform, Info, Mic, MoreHorizontal, Plus, Power, PowerOff, SlidersHorizontal, Trash2, WandSparkles } from "lucide-react";
+import {
+   ArrowDown,
+   ArrowUp,
+   AudioWaveform,
+   Info,
+   Layers,
+   Mic,
+   MoreHorizontal,
+   Plus,
+   Power,
+   PowerOff,
+   RotateCcw,
+   SlidersHorizontal,
+   Trash2,
+   WandSparkles,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
    audioFilterDefinitions,
    audioFilterKinds,
+   audioFilterPresets,
    createAudioFilter,
+   defaultAudioFilterSettings,
    maxAudioFilters,
    simpleAudioFilterSettings,
    simpleCoversAudioFilter,
@@ -21,6 +38,7 @@ import { SidebarTab } from "./SidebarTab";
 import { Slider } from "./Slider";
 import { Button, ContextHeader, Empty, Segmented } from "./ui";
 import { Menu, MenuItem, type ContextMenuRequest } from "./Menu";
+import { MenuSubmenu } from "./MenuSubmenu";
 import { useDirectionalContent } from "./useDirectionalContent";
 import { FilterMonitor } from "./FilterMonitor";
 import { api } from "./desktop";
@@ -117,6 +135,13 @@ export function AudioFilters({
       commit([...latest.current, ...added].slice(0, maxAudioFilters));
       if (added[0]) setSelectedId(added[0].id);
    };
+   const replace = (kinds: readonly AudioFilterKind[]) => {
+      const next = kinds.map((kind) => createAudioFilter(kind, crypto.randomUUID()));
+      commit(next);
+      setSelectedId(next[0]?.id ?? null);
+   };
+   const setAll = (enabled: boolean) => commit(latest.current.map((filter) => ({ ...filter, enabled })));
+   const isDefault = (filter: AudioFilter) => JSON.stringify(filter.settings) === JSON.stringify(defaultAudioFilterSettings(filter.kind));
    const missingVoiceKinds = voiceCleanupKinds.filter((kind) => !chain.some((filter) => filter.kind === kind));
    const voiceCleanup =
       voice && missingVoiceKinds.length && chain.length + missingVoiceKinds.length <= maxAudioFilters ? () => add(...missingVoiceKinds) : undefined;
@@ -214,7 +239,35 @@ export function AudioFilters({
       >
          <div className="audio-filters" ref={body}>
             <div className="audio-filters-list">
-               <ContextHeader className="audio-filters-heading" title={name} icon={<WandSparkles size={17} />} />
+               <ContextHeader
+                  className="audio-filters-heading"
+                  title={name}
+                  icon={<WandSparkles size={17} />}
+                  actions={
+                     <Menu className="audio-filters-source-actions" label={`${name} filter actions`} trigger={<MoreHorizontal size={16} />}>
+                        <MenuSubmenu label={chain.length ? "Replace with preset" : "Use preset"} icon={<Layers size={14} />}>
+                           {audioFilterPresets.map((preset) => (
+                              <MenuItem key={preset.label} onClick={() => replace(preset.kinds)}>
+                                 {preset.label}
+                              </MenuItem>
+                           ))}
+                        </MenuSubmenu>
+                        <div className="menu-separator" role="separator" />
+                        <MenuItem disabled={!chain.length || chain.every((filter) => filter.enabled)} onClick={() => setAll(true)}>
+                           <Power size={14} />
+                           Turn all on
+                        </MenuItem>
+                        <MenuItem disabled={!chain.some((filter) => filter.enabled)} onClick={() => setAll(false)}>
+                           <PowerOff size={14} />
+                           Turn all off
+                        </MenuItem>
+                        <MenuItem danger disabled={!chain.length} onClick={() => replace([])}>
+                           <Trash2 size={14} />
+                           Clear all filters
+                        </MenuItem>
+                     </Menu>
+                  }
+               />
                <MotionList
                   items={chain}
                   onReorder={(id, beforeId) => {
@@ -263,6 +316,13 @@ export function AudioFilters({
                                  <MenuItem onClick={toggle}>
                                     {filter.enabled ? <PowerOff size={14} /> : <Power size={14} />}
                                     {filter.enabled ? "Turn off" : "Turn on"}
+                                 </MenuItem>
+                                 <MenuItem
+                                    disabled={isDefault(filter)}
+                                    onClick={() => commit(change(filter.id, { settings: defaultAudioFilterSettings(filter.kind) }))}
+                                 >
+                                    <RotateCcw size={14} />
+                                    Reset to defaults
                                  </MenuItem>
                                  <div className="menu-separator" role="separator" />
                                  <MenuItem disabled={index <= 0} onClick={() => move(filter.id, -1)}>

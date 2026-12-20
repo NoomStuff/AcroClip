@@ -93,6 +93,11 @@ export const audioFilterKinds = [
 ] as const;
 export type AudioFilterKind = (typeof audioFilterKinds)[number];
 export const voiceCleanupKinds = ["high-pass", "noise-suppression", "expander", "compressor", "limiter"] as const satisfies readonly AudioFilterKind[];
+export const audioFilterPresets: readonly { label: string; kinds: readonly AudioFilterKind[] }[] = [
+   { label: "Voice cleanup", kinds: voiceCleanupKinds },
+   { label: "Noise removal", kinds: ["high-pass", "noise-suppression"] },
+   { label: "Even out volume", kinds: ["compressor", "limiter"] },
+];
 export const audioFilterDefinitions: Record<AudioFilterKind, AudioFilterDefinition> = {
    "noise-suppression": {
       label: "Noise suppression",
