@@ -18,7 +18,8 @@ import { useEffect, useRef, useState } from "react";
 import {
    audioFilterDefinitions,
    audioFilterKinds,
-   audioFilterPresets,
+   audioFilterPresetsFor,
+   mergeAudioFilterPreset,
    createAudioFilter,
    defaultAudioFilterSettings,
    simpleAudioFilterSettings,
@@ -29,6 +30,7 @@ import {
    type AudioFilterChoice,
    type AudioFilterDefinition,
    type AudioFilterKind,
+   type AudioFilterPreset,
    type AudioFilterView,
 } from "../../shared/audio-filters";
 import { DialogPanel } from "./Dialog";
@@ -38,6 +40,8 @@ import { Slider } from "./Slider";
 import { Button, ContextHeader, Empty, Segmented } from "./ui";
 import { Menu, MenuItem, type ContextMenuRequest } from "./Menu";
 import { MenuSubmenu } from "./MenuSubmenu";
+import type { Ask } from "./Dialog";
+import type { AdditionalAudioSource } from "../../shared/types";
 import { useDirectionalContent } from "./useDirectionalContent";
 import { FilterMonitor } from "./FilterMonitor";
 import { api } from "./desktop";
@@ -62,7 +66,8 @@ export function AudioFilters({
    name,
    filters,
    initialSelected,
-   voice,
+   sourceKind,
+   ask,
    nvidia,
    onChange,
    close,
@@ -74,7 +79,8 @@ export function AudioFilters({
    filters: AudioFilter[];
    // The filter to show first, as when a typed volume boost just added a Gain.
    initialSelected?: string | null | undefined;
-   voice: boolean;
+   sourceKind: AdditionalAudioSource["kind"];
+   ask: Ask;
    // Whether NVIDIA's Audio Effects runtime is installed, which the NVIDIA engine needs.
    nvidia: boolean | undefined;
    onChange: (filters: AudioFilter[]) => Promise<void>;
@@ -138,6 +144,29 @@ export function AudioFilters({
       const next = kinds.map((kind) => createAudioFilter(kind, crypto.randomUUID()));
       commit(next);
       setSelectedId(next[0]?.id ?? null);
+   };
+   const presets = audioFilterPresetsFor(sourceKind);
+   const count = (length: number) => `${length} ${length === 1 ? "filter" : "filters"}`;
+   const choosePreset = async (preset: AudioFilterPreset) => {
+      if (!latest.current.length) return replace(preset.kinds);
+      const answer = await ask({
+         title: `Use ${preset.label.toLowerCase()}?`,
+         detail: `${name} already has ${count(latest.current.length)}. Replace them, or add what the preset is missing and keep the rest.`,
+         confirm: "Replace",
+         alternate: "Add missing",
+         danger: true,
+      });
+      if (answer === true) replace(preset.kinds);
+      else if (answer === "alternate") commit(mergeAudioFilterPreset(latest.current, preset.kinds, () => crypto.randomUUID()));
+   };
+   const clearAll = async () => {
+      const answer = await ask({
+         title: "Clear all filters?",
+         detail: `This removes ${count(latest.current.length)} from ${name}.`,
+         confirm: "Clear all",
+         danger: true,
+      });
+      if (answer === true) replace([]);
    };
    const setAll = (enabled: boolean) => commit(latest.current.map((filter) => ({ ...filter, enabled })));
    const isDefault = (filter: AudioFilter) => JSON.stringify(filter.settings) === JSON.stringify(defaultAudioFilterSettings(filter.kind));
@@ -241,9 +270,9 @@ export function AudioFilters({
                   icon={<WandSparkles size={17} />}
                   actions={
                      <Menu className="audio-filters-source-actions" label={`${name} filter actions`} trigger={<MoreHorizontal size={14} />}>
-                        <MenuSubmenu label={chain.length ? "Replace with preset" : "Use preset"} icon={<Layers size={14} />}>
-                           {audioFilterPresets.map((preset) => (
-                              <MenuItem key={preset.label} onClick={() => replace(preset.kinds)}>
+                        <MenuSubmenu label="Use preset" icon={<Layers size={14} />}>
+                           {presets.map((preset) => (
+                              <MenuItem key={preset.label} onClick={() => void choosePreset(preset)}>
                                  {preset.label}
                               </MenuItem>
                            ))}
@@ -257,7 +286,7 @@ export function AudioFilters({
                            <EyeOff size={14} />
                            Turn all off
                         </MenuItem>
-                        <MenuItem danger disabled={!chain.length} onClick={() => replace([])}>
+                        <MenuItem danger disabled={!chain.length} onClick={() => void clearAll()}>
                            <Trash2 size={14} />
                            Clear all filters
                         </MenuItem>
@@ -440,7 +469,7 @@ export function AudioFilters({
                   </>
                ) : (
                   <Empty icon={<WandSparkles size={30} />} title="Add a filter to get started" detail="Filters change this source as it's captured.">
-                     {voice && (
+                     {sourceKind === "input" && (
                         <Button className="primary" onClick={() => replace(voiceCleanupKinds)}>
                            <Mic size={15} />
                            Add voice cleanup

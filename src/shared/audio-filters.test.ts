@@ -4,6 +4,7 @@ import {
    audioFilterKinds,
    createAudioFilter,
    defaultAudioFilterSettings,
+   mergeAudioFilterPreset,
    moveVolumeBoost,
    withGainBoost,
    simpleAudioFilterSettings,
@@ -74,6 +75,16 @@ describe("audio filters", () => {
          ["l", true],
       ]);
       expect(raised.filters[1]!.settings).toEqual({ db: 30 });
+   });
+   it("adds only the filters a chain lacks, before its limiter, keeping its order and settings", () => {
+      const gain = { ...createAudioFilter("gain", "g"), settings: { db: 4 } };
+      const compressor = { ...createAudioFilter("compressor", "c"), settings: { ...createAudioFilter("compressor", "c").settings, ratio: 8 } };
+      let next = 0;
+      const merged = mergeAudioFilterPreset([gain, compressor], ["high-pass", "compressor", "limiter"], () => `new${next++}`);
+      expect(merged.map((filter) => filter.id)).toEqual(["g", "c", "new0", "new1"]);
+      expect(merged[1]).toBe(compressor);
+      const limited = mergeAudioFilterPreset([createAudioFilter("limiter", "l")], ["high-pass", "limiter"], () => "hp");
+      expect(limited.map((filter) => filter.id)).toEqual(["hp", "l"]);
    });
    it("moves a saved volume boost into a Gain filter before the limiter", () => {
       const moved = moveVolumeBoost({ id: "mic", volume: 2, filters: [{ id: "l", kind: "limiter", enabled: true, settings: {} }] }) as {

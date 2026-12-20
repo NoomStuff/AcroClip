@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { WandSparkles, Pencil, Plus, SlidersHorizontal, SlidersVertical, Trash2 } from "lucide-react";
 import type { AdditionalAudioSource, AppState, GameCandidate, Preferences } from "../../shared/types";
-import { audioFilterPresets, createAudioFilter, withGainBoost } from "../../shared/audio-filters";
+import { audioFilterPresetsFor, createAudioFilter, withGainBoost, type AudioFilterPreset } from "../../shared/audio-filters";
+import type { Ask } from "./Dialog";
 import { MenuSubmenu } from "./MenuSubmenu";
 import { normalizeApplicationLabel } from "../../shared/application-label";
 import { api, describeError, reportFeedback } from "./desktop";
@@ -24,6 +25,7 @@ export function AdditionalAudio({
    save,
    saveValue,
    nvidiaAudio,
+   ask,
 }: {
    preferences: Preferences;
    captureKind?: Preferences["sourceKind"] | "waiting" | undefined;
@@ -33,6 +35,7 @@ export function AdditionalAudio({
    save: (patch: Partial<Preferences> | ((current: Preferences) => Partial<Preferences>)) => Promise<void>;
    saveValue: (value: Preferences) => Promise<AppState | null>;
    nvidiaAudio?: boolean | undefined;
+   ask: Ask;
 }) {
    const [open, setOpen] = useState(false),
       [editing, setEditing] = useState<string | null>(null),
@@ -95,9 +98,9 @@ export function AdditionalAudio({
       setFilterFocus(null);
       setFiltering(id);
    };
-   const applyPreset = (source: AdditionalAudioSource, kinds: (typeof audioFilterPresets)[number]["kinds"]) => {
+   const applyPreset = (source: AdditionalAudioSource, preset: AudioFilterPreset) => {
       openFilters(source.id);
-      return update(source.id, { filters: kinds.map((kind) => createAudioFilter(kind, crypto.randomUUID())) });
+      return update(source.id, { filters: preset.kinds.map((kind) => createAudioFilter(kind, crypto.randomUUID())) });
    };
    const boost = (source: AdditionalAudioSource, db: number) => {
       const { filters, selected } = withGainBoost(source.filters, db, crypto.randomUUID());
@@ -171,15 +174,22 @@ export function AdditionalAudio({
          }}
          options={
             <>
-               <MenuSubmenu label="Audio filters" icon={<WandSparkles size={15} />}>
-                  <MenuItem onClick={() => openFilters(source.id)}>{source.filters.length ? "Edit filters" : "Start from scratch"}</MenuItem>
-                  <div className="menu-separator" role="separator" />
-                  {audioFilterPresets.map((preset) => (
-                     <MenuItem key={preset.label} onClick={() => void applyPreset(source, preset.kinds)}>
-                        {preset.label}
-                     </MenuItem>
-                  ))}
-               </MenuSubmenu>
+               {source.filters.length ? (
+                  <MenuItem onClick={() => openFilters(source.id)}>
+                     <WandSparkles size={15} />
+                     Edit audio filters
+                  </MenuItem>
+               ) : (
+                  <MenuSubmenu label="Add audio filters" icon={<WandSparkles size={15} />}>
+                     <MenuItem onClick={() => openFilters(source.id)}>Start from scratch</MenuItem>
+                     <div className="menu-separator" role="separator" />
+                     {audioFilterPresetsFor(source.kind).map((preset) => (
+                        <MenuItem key={preset.label} onClick={() => void applyPreset(source, preset)}>
+                           {preset.label}
+                        </MenuItem>
+                     ))}
+                  </MenuSubmenu>
+               )}
                <MenuItem onClick={() => show(source)}>
                   <Pencil size={15} />
                   Edit source
@@ -229,7 +239,8 @@ export function AdditionalAudio({
                name={filtered.kind === "source" ? captureName : filtered.name}
                filters={filtered.filters}
                initialSelected={filterFocus}
-               voice={filtered.kind === "input"}
+               sourceKind={filtered.kind}
+               ask={ask}
                nvidia={nvidiaAudio}
                onChange={(filters) => update(filtered.id, { filters })}
                close={() => setFiltering(null)}

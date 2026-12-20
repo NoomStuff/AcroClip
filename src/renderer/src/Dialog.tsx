@@ -17,6 +17,8 @@ export interface DialogRequest {
    detail?: string;
    confirm: string;
    cancel?: string;
+   // A second, safer way forward next to a destructive confirm, which answers "alternate".
+   alternate?: string;
    initial?: string;
    choices?: DialogChoice[];
    danger?: boolean;
@@ -88,6 +90,18 @@ export function Dialog({ request, close }: { request: DialogRequest; close: () =
                <Button type="button" onClick={cancel}>
                   {request.cancel ?? "Cancel"}
                </Button>
+               {request.alternate && (
+                  <Button
+                     type="button"
+                     className="primary"
+                     onClick={() => {
+                        request.resolve("alternate");
+                        close();
+                     }}
+                  >
+                     {request.alternate}
+                  </Button>
+               )}
                <Button
                   data-dialog-initial={request.initial === undefined && !request.choices ? "" : undefined}
                   className={request.danger ? "destructive" : "primary"}

@@ -351,6 +351,7 @@ export function Recording({
                               save={preferences}
                               saveValue={saveValue}
                               nvidiaAudio={capabilities?.nvidiaAudio}
+                              ask={ask}
                            />
                         </AudioListening>
                      </div>

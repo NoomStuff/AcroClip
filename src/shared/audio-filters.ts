@@ -93,11 +93,33 @@ export const audioFilterKinds = [
 ] as const;
 export type AudioFilterKind = (typeof audioFilterKinds)[number];
 export const voiceCleanupKinds = ["high-pass", "noise-suppression", "expander", "compressor", "limiter"] as const satisfies readonly AudioFilterKind[];
-export const audioFilterPresets: readonly { label: string; kinds: readonly AudioFilterKind[] }[] = [
-   { label: "Voice cleanup", kinds: voiceCleanupKinds },
-   { label: "Noise removal", kinds: ["high-pass", "noise-suppression"] },
-   { label: "Even out volume", kinds: ["compressor", "limiter"] },
-];
+export interface AudioFilterPreset {
+   label: string;
+   kinds: readonly AudioFilterKind[];
+}
+const voiceCleanup: AudioFilterPreset = { label: "Voice cleanup", kinds: voiceCleanupKinds };
+const noiseRemoval: AudioFilterPreset = { label: "Noise removal", kinds: ["high-pass", "noise-suppression"] };
+const evenOut: AudioFilterPreset = { label: "Even out volume", kinds: ["compressor", "limiter"] };
+const loudPeaks: AudioFilterPreset = { label: "Catch loud peaks", kinds: ["limiter"] };
+/** Microphones get voice presets; game, app and desktop audio only get ones that tame their level. */
+export function audioFilterPresetsFor(source: "source" | "application" | "input" | "output"): readonly AudioFilterPreset[] {
+   return source === "input" ? [voiceCleanup, noiseRemoval, evenOut] : [evenOut, loudPeaks];
+}
+/**
+ * A preset added to a chain that already has filters. The chain keeps its order and settings, and only the kinds it lacks
+ * are added: a missing limiter goes last, everything else goes before the chain's limiter so it still catches them.
+ */
+export function mergeAudioFilterPreset(chain: readonly AudioFilter[], kinds: readonly AudioFilterKind[], id: () => string): AudioFilter[] {
+   const missing = kinds.filter((kind) => !chain.some((filter) => filter.kind === kind)).map((kind) => createAudioFilter(kind, id()));
+   const limiter = chain.findLastIndex((filter) => filter.kind === "limiter");
+   const at = limiter < 0 ? chain.length : limiter;
+   return [
+      ...chain.slice(0, at),
+      ...missing.filter((filter) => filter.kind !== "limiter"),
+      ...chain.slice(at),
+      ...missing.filter((filter) => filter.kind === "limiter"),
+   ];
+}
 export const audioFilterDefinitions: Record<AudioFilterKind, AudioFilterDefinition> = {
    "noise-suppression": {
       label: "Noise suppression",
