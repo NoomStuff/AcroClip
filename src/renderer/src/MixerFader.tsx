@@ -30,6 +30,7 @@ export function MixerFader({
    const latest = useRef(muted ? 0 : value),
       callback = useRef(onCommit),
       boost = useRef(onBoost),
+      idle = useRef<number | undefined>(undefined),
       changing = useRef(false);
    callback.current = onCommit;
    boost.current = onBoost;
@@ -40,7 +41,9 @@ export function MixerFader({
       }
    }, [value, muted]);
    const dragging = useRef(false);
+   useEffect(() => () => window.clearTimeout(idle.current), []);
    const settle = (save: () => void | Promise<void>) => {
+      window.clearTimeout(idle.current);
       const committed = revision.current;
       changing.current = true;
       void Promise.resolve(save())
@@ -56,6 +59,9 @@ export function MixerFader({
       setDisplay(next);
       changing.current = true;
       onPreview(next);
+      // Assistive tech sets the value without pointer or key events, so a change outside a drag saves once it settles.
+      window.clearTimeout(idle.current);
+      if (!dragging.current) idle.current = window.setTimeout(() => commit(latest.current), 400);
    };
    const reset = () => {
       change(1);

@@ -226,24 +226,6 @@
 }
 
 /* A wider box than the line it draws, so its tooltip is easy to hover. Spans the track with 5px to spare. */
-.filter-monitor-toggle > svg {
-   transition: transform 240ms var(--ease);
-}
-
-.filter-monitor[data-open] .filter-monitor-toggle > svg {
-   transform: rotate(180deg);
-}
-
-.filter-monitor-drawer {
-   display: grid;
-   grid-template-rows: 0fr;
-   transition: grid-template-rows 260ms var(--ease);
-}
-
-.filter-monitor[data-open] .filter-monitor-drawer {
-   grid-template-rows: 1fr;
-}
-
 .filter-monitor-graph {
    position: relative;
    min-height: 0;
@@ -301,19 +283,4 @@
 
 .filter-monitor-legend > [data-series="added"]::before {
    background: var(--tone-mint);
-}
-
-/* Short windows keep the controls whole and drop the history. */
-@media (max-height: 620px) {
-   .filter-monitor-drawer,
-   .filter-monitor-toggle {
-      display: none;
-   }
-}
-
-@media (prefers-reduced-motion: reduce) {
-   .filter-monitor-drawer,
-   .filter-monitor-toggle > svg {
-      transition: none;
-   }
 }

@@ -1,9 +1,7 @@
-import { ChevronDown } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ListenButton } from "./AudioListening";
 import { AudioMeter } from "./AudioMeter";
 import { onFilterLevels } from "./desktop";
-import { IconButton } from "./ui";
 
 const floor = -60;
 const historyMs = 5000;
@@ -12,7 +10,8 @@ const windowMs = 25;
 const trailMs = 120;
 // Differences smaller than this are rounding, not the filter.
 const unchangedDb = 0.5;
-const openKey = "acroclip.filterHistoryOpen";
+// Short windows keep the filter controls whole and drop the history.
+const roomy = "(min-height: 621px)";
 
 // Switching filters eases the bands and outline from the old filter's levels to the new one's over this long.
 const shiftMs = 280;
@@ -139,16 +138,22 @@ export function FilterMonitor({
    captureLevel,
 }: {
    filter: MonitoredFilter | undefined;
-   // Every tap in the chain, watched together while the history is open.
+   // Every tap in the chain, watched together while the history shows.
    taps: readonly string[];
    sourceId: string;
    name: string;
    listenable: boolean;
    captureLevel: boolean;
 }) {
-   const [open, setOpen] = useState(() => localStorage.getItem(openKey) === "true");
+   const [tall, setTall] = useState(() => matchMedia(roomy).matches);
+   useEffect(() => {
+      const query = matchMedia(roomy);
+      const update = () => setTall(query.matches);
+      query.addEventListener("change", update);
+      return () => query.removeEventListener("change", update);
+   }, []);
    const raises = filter?.raises ?? false;
-   const store = useTapStore(open && filter ? taps : []);
+   const store = useTapStore(tall && filter ? taps : []);
    const canvas = useRef<HTMLCanvasElement>(null);
    const marks = useRef(filter?.markers ?? noMarkers);
    const target: Target = { input: filter?.input ?? "", output: filter?.output ?? "", bypassed: filter?.bypassed ?? false, raises };
@@ -166,7 +171,7 @@ export function FilterMonitor({
    useEffect(() => {
       const node = canvas.current;
       const context = node?.getContext("2d");
-      if (!open || !hasFilter || !node || !context) return;
+      if (!tall || !hasFilter || !node || !context) return;
       let frame = 0;
       let last = performance.now();
       const shown = new Map<string, ShownMarker>();
@@ -285,21 +290,14 @@ export function FilterMonitor({
       };
       frame = requestAnimationFrame(draw);
       return () => cancelAnimationFrame(frame);
-   }, [open, hasFilter, store]);
-   const toggle = () => {
-      localStorage.setItem(openKey, String(!open));
-      setOpen(!open);
-   };
+   }, [tall, hasFilter, store]);
    return (
-      <div className="filter-monitor" data-open={open || undefined}>
+      <div className="filter-monitor">
          <div className="filter-monitor-bar">
             <ListenButton id={sourceId} name={name} enabled={listenable} />
             <AudioMeter name={`${name} recorded level`} sourceId={sourceId} captureLevel={captureLevel} muted={false} enabled visible />
-            <IconButton className="filter-monitor-toggle" label={open ? "Hide level history" : "Show level history"} aria-expanded={open} onClick={toggle}>
-               <ChevronDown size={16} />
-            </IconButton>
          </div>
-         <div className="filter-monitor-drawer" inert={!open}>
+         {tall && (
             <div className="filter-monitor-graph">
                {filter ? (
                   <>
@@ -314,7 +312,7 @@ export function FilterMonitor({
                   <p className="filter-monitor-empty">Add a filter to see what it changes</p>
                )}
             </div>
-         </div>
+         )}
       </div>
    );
 }
