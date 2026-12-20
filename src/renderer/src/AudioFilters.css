@@ -204,31 +204,6 @@
 }
 
 /* A wider box than the line it draws, so its tooltip is easy to hover. Spans the track with 5px to spare. */
-.audio-db-marker {
-   position: absolute;
-   top: -1px;
-   height: 18px;
-   width: 10px;
-   margin-left: -5px;
-   transition: left 140ms var(--ease);
-}
-
-.audio-db-marker::before {
-   content: "";
-   position: absolute;
-   inset: 0 4px;
-   border-radius: 1px;
-   background: var(--text);
-   animation: audio-db-marker-in 320ms var(--spring) both;
-}
-
-@keyframes audio-db-marker-in {
-   from {
-      opacity: 0;
-      transform: scaleY(0);
-   }
-}
-
 .filter-monitor-toggle > svg {
    transition: transform 240ms var(--ease);
 }
@@ -316,12 +291,7 @@
 
 @media (prefers-reduced-motion: reduce) {
    .filter-monitor-drawer,
-   .filter-monitor-toggle > svg,
-   .audio-db-marker {
+   .filter-monitor-toggle > svg {
       transition: none;
-   }
-
-   .audio-db-marker::before {
-      animation: none;
    }
 }

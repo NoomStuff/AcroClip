@@ -226,7 +226,7 @@ export function FilterMonitor({
       <div className="filter-monitor" data-open={open || undefined}>
          <div className="filter-monitor-bar">
             <ListenButton id={sourceId} name={name} enabled={listenable} />
-            <AudioMeter name={`${name} recorded level`} sourceId={sourceId} captureLevel={captureLevel} muted={false} enabled visible markers={markers} />
+            <AudioMeter name={`${name} recorded level`} sourceId={sourceId} captureLevel={captureLevel} muted={false} enabled visible />
             <IconButton className="filter-monitor-toggle" label={open ? "Hide level history" : "Show level history"} aria-expanded={open} onClick={toggle}>
                <ChevronDown size={16} />
             </IconButton>
