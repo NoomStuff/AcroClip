@@ -41,6 +41,7 @@
 
 .audio-filters-heading > .header-actions {
    top: 50%;
+   right: -25px;
    translate: 0 -50%;
 }
 

@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { Pencil, Plus, SlidersHorizontal, SlidersVertical, Trash2 } from "lucide-react";
+import { WandSparkles, Pencil, Plus, SlidersHorizontal, SlidersVertical, Trash2 } from "lucide-react";
 import type { AdditionalAudioSource, AppState, GameCandidate, Preferences } from "../../shared/types";
-import { withGainBoost } from "../../shared/audio-filters";
+import { audioFilterPresets, createAudioFilter, withGainBoost } from "../../shared/audio-filters";
+import { MenuSubmenu } from "./MenuSubmenu";
 import { normalizeApplicationLabel } from "../../shared/application-label";
 import { api, describeError, reportFeedback } from "./desktop";
 import { Button, Select } from "./ui";
@@ -90,6 +91,14 @@ export function AdditionalAudio({
             source.id === id ? { ...source, ...(typeof patch === "function" ? patch(source) : patch) } : source
          ),
       }));
+   const openFilters = (id: string) => {
+      setFilterFocus(null);
+      setFiltering(id);
+   };
+   const applyPreset = (source: AdditionalAudioSource, kinds: (typeof audioFilterPresets)[number]["kinds"]) => {
+      openFilters(source.id);
+      return update(source.id, { filters: kinds.map((kind) => createAudioFilter(kind, crypto.randomUUID())) });
+   };
    const boost = (source: AdditionalAudioSource, db: number) => {
       const { filters, selected } = withGainBoost(source.filters, db, crypto.randomUUID());
       setFilterFocus(selected);
@@ -158,13 +167,19 @@ export function AdditionalAudio({
          filters={{
             summary: source.filters.length ? filterSummary(source.filters) : "",
             active: source.filters.some((filter) => filter.enabled),
-            onOpen: () => {
-               setFilterFocus(null);
-               setFiltering(source.id);
-            },
+            onOpen: () => openFilters(source.id),
          }}
          options={
             <>
+               <MenuSubmenu label="Audio filters" icon={<WandSparkles size={15} />}>
+                  <MenuItem onClick={() => openFilters(source.id)}>{source.filters.length ? "Edit filters" : "Start from scratch"}</MenuItem>
+                  <div className="menu-separator" role="separator" />
+                  {audioFilterPresets.map((preset) => (
+                     <MenuItem key={preset.label} onClick={() => void applyPreset(source, preset.kinds)}>
+                        {preset.label}
+                     </MenuItem>
+                  ))}
+               </MenuSubmenu>
                <MenuItem onClick={() => show(source)}>
                   <Pencil size={15} />
                   Edit source

@@ -240,7 +240,7 @@ export function AudioFilters({
                   title={name}
                   icon={<WandSparkles size={17} />}
                   actions={
-                     <Menu className="audio-filters-source-actions" label={`${name} filter actions`} trigger={<MoreHorizontal size={16} />}>
+                     <Menu className="audio-filters-source-actions" label={`${name} filter actions`} trigger={<MoreHorizontal size={14} />}>
                         <MenuSubmenu label={chain.length ? "Replace with preset" : "Use preset"} icon={<Layers size={14} />}>
                            {audioFilterPresets.map((preset) => (
                               <MenuItem key={preset.label} onClick={() => replace(preset.kinds)}>
