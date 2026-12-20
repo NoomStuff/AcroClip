@@ -7,43 +7,67 @@ import { IconButton } from "./ui";
 
 const floor = -60;
 const historyMs = 5000;
-const staleMs = 400;
-// Silence still adds points, so the graph scrolls on instead of freezing on the last sound.
-const idlePointMs = 100;
+const windowMs = 25;
+// Drawing trails the newest audio by this much, so readings from both taps are in before a point scrolls into view.
+const trailMs = 120;
+// Differences smaller than this are rounding, not the filter.
+const unchangedDb = 0.5;
 const openKey = "acroclip.filterHistoryOpen";
-const colors = { kept: "#a98bfa", removed: "#f0606a", added: "#5aa8ff" } as const;
 
-interface TapReading {
-   peak: number;
-   at: number;
+interface Tap {
+   windows: Map<number, number>;
 }
-type TapStore = Map<string, TapReading>;
+interface TapStore {
+   taps: Map<string, Tap>;
+   // Recorder clock to performance.now(), from the quickest recent arrival.
+   offsets: number[];
+}
 interface Point {
    at: number;
    input: number;
    output: number;
 }
 
-/** Keeps the latest peak of each tap in a store the canvas reads every frame, so levels never re-render React. */
+/** Keeps recent windows of each tap where the canvas reads them every frame, so levels never re-render React. */
 function useTapStore(ids: readonly string[]): TapStore {
-   const store = useRef<TapStore>(new Map()).current;
+   const store = useRef<TapStore>({ taps: new Map(), offsets: [] }).current;
    const key = ids.join("\n");
    useEffect(() => {
       const stops = key
-         ? key.split("\n").map((id) =>
-              onFilterLevels(id, (peak) => {
-                 store.set(id, { peak, at: performance.now() });
-              })
-           )
+         ? key.split("\n").map((id) => {
+              const tap: Tap = { windows: new Map() };
+              store.taps.set(id, tap);
+              return onFilterLevels(id, (peak, _rms, window) => {
+                 tap.windows.set(window, peak);
+                 for (const old of tap.windows.keys()) {
+                    if (window - old <= historyMs + 1000) break;
+                    tap.windows.delete(old);
+                 }
+                 store.offsets.push(performance.now() - window);
+                 if (store.offsets.length > 80) store.offsets.shift();
+              });
+           })
          : [];
-      return () => stops.forEach((stop) => stop());
+      return () => {
+         stops.forEach((stop) => stop());
+         store.taps.clear();
+         store.offsets.length = 0;
+      };
    }, [key, store]);
    return store;
 }
 
-function reading(store: TapStore, id: string, now: number): TapReading | undefined {
-   const value = store.get(id);
-   return value && now - value.at < staleMs ? value : undefined;
+function cssColor(node: HTMLElement, name: string): string {
+   return getComputedStyle(node).getPropertyValue(name).trim();
+}
+
+// Curves through the midpoints between readings, so 40 readings a second draw as a smooth edge.
+function trace(context: CanvasRenderingContext2D, xs: readonly number[], ys: readonly number[], start: boolean) {
+   if (start) context.moveTo(xs[0]!, ys[0]!);
+   else context.lineTo(xs[0]!, ys[0]!);
+   for (let index = 1; index < xs.length - 1; index++)
+      context.quadraticCurveTo(xs[index]!, ys[index]!, (xs[index]! + xs[index + 1]!) / 2, (ys[index]! + ys[index + 1]!) / 2);
+   if (xs.length > 1) context.lineTo(xs.at(-1)!, ys.at(-1)!);
 }
 
 export function FilterMonitor({
@@ -75,8 +99,6 @@ export function FilterMonitor({
    const canvas = useRef<HTMLCanvasElement>(null);
    const marks = useRef(markers);
    marks.current = markers;
-   const history = useRef<{ input: string; points: Point[]; seen: number }>({ input, points: [], seen: 0 });
-   if (history.current.input !== input) history.current = { input, points: [], seen: 0 };
    useEffect(() => {
       const node = canvas.current;
       const context = node?.getContext("2d");
@@ -84,17 +106,6 @@ export function FilterMonitor({
       let frame = 0;
       const draw = () => {
          const now = performance.now();
-         const points = history.current.points;
-         const before = reading(store, input, now),
-            after = bypassed ? before : reading(store, output, now);
-         const heard = Math.max(before?.at ?? 0, after?.at ?? 0);
-         const last = points.at(-1);
-         if (heard > history.current.seen || !last || now - last.at > idlePointMs) {
-            history.current.seen = heard;
-            const inPeak = before?.peak ?? floor;
-            points.push({ at: now, input: inPeak, output: after?.peak ?? inPeak });
-         }
-         while (points.length > 2 && now - points[1]!.at > historyMs) points.shift();
          const ratio = devicePixelRatio || 1;
          const width = node.clientWidth,
             height = node.clientHeight;
@@ -107,38 +118,68 @@ export function FilterMonitor({
          // The top band stays clear for the legend, and the bottom inset keeps silence off the rounded edge.
          const top = 26,
             bottom = height - 4;
-         const x = (at: number) => width - ((now - at) / historyMs) * width;
          const y = (db: number) => bottom - (Math.max(floor, Math.min(0, db)) / -floor + 1) * (bottom - top);
-         const band = (upper: (point: Point) => number, lower: (point: Point) => number, color: string, alpha: number) => {
-            context.beginPath();
-            points.forEach((point, index) => (index ? context.lineTo(x(point.at), y(upper(point))) : context.moveTo(x(point.at), y(upper(point)))));
-            for (let index = points.length - 1; index >= 0; index--) context.lineTo(x(points[index]!.at), y(lower(points[index]!)));
-            context.closePath();
-            context.globalAlpha = alpha;
-            context.fillStyle = color;
-            context.fill();
-         };
-         const kept = (point: Point) => Math.min(point.input, point.output);
+         const before = store.taps.get(input)?.windows,
+            after = store.taps.get(output)?.windows;
+         const offset = store.offsets.length ? Math.min(...store.offsets) : 0;
+         const newest = now - trailMs - offset;
+         const x = (window: number) => width - ((newest - window - windowMs / 2) / historyMs) * width;
+         const points: Point[] = [];
+         for (const [window, peak] of before ?? []) {
+            if (window < newest - historyMs - windowMs || window > newest) continue;
+            const leaving = bypassed ? peak : after?.get(window);
+            if (leaving === undefined) continue;
+            const last = points.at(-1);
+            // Gaps mean the source went quiet without sending audio, so they drop to silence.
+            if (last && window - last.at > windowMs * 3)
+               points.push({ at: last.at + windowMs, input: floor, output: floor }, { at: window - windowMs, input: floor, output: floor });
+            points.push({ at: window, input: peak, output: Math.abs(leaving - peak) < unchangedDb ? peak : leaving });
+         }
+         const accent = cssColor(node, "--accent"),
+            text = cssColor(node, "--text"),
+            green = cssColor(node, "--green");
          if (points.length > 1) {
-            band(kept, () => floor, colors.kept, 0.5);
-            band((point) => point.input, kept, colors.removed, 0.75);
-            if (raises) band((point) => point.output, kept, colors.added, 0.75);
-            // The outline traces what leaves the filter, and stops at the floor so silence draws nothing.
+            const xs = points.map((point) => x(point.at));
+            const kept = points.map((point) => y(Math.min(point.input, point.output)));
+            const band = (upper: readonly number[], lower: readonly number[], color: string, alpha: number) => {
+               context.beginPath();
+               trace(context, xs, upper, true);
+               trace(context, [...xs].reverse(), [...lower].reverse(), false);
+               context.closePath();
+               context.globalAlpha = alpha;
+               context.fillStyle = color;
+               context.fill();
+            };
+            const silence = xs.map(() => bottom);
+            band(kept, silence, accent, 0.45);
+            band(
+               points.map((point) => y(point.input)),
+               kept,
+               text,
+               0.22
+            );
+            const outputs = points.map((point) => y(point.output));
+            if (raises) band(outputs, kept, green, 0.6);
+            // The outline sits on the top of what's drawn, and stays off the floor so silence draws nothing.
+            const outline = raises ? outputs : kept;
             context.globalAlpha = 1;
-            context.strokeStyle = colors.kept;
-            context.lineWidth = 1.25;
+            context.strokeStyle = accent;
+            context.lineWidth = 1.5;
             context.lineJoin = "round";
             context.beginPath();
-            let drawing = false;
-            for (const point of points) {
-               if (point.output <= floor) {
-                  drawing = false;
-                  continue;
-               }
-               if (drawing) context.lineTo(x(point.at), y(point.output));
-               else context.moveTo(x(point.at), y(point.output));
-               drawing = true;
-            }
+            let run: number[] = [];
+            const flush = () => {
+               if (run.length > 1)
+                  trace(
+                     context,
+                     run.map((index) => xs[index]!),
+                     run.map((index) => outline[index]!),
+                     true
+                  );
+               run = [];
+            };
+            outline.forEach((value, index) => (value >= bottom - 0.5 ? flush() : run.push(index)));
+            flush();
             context.stroke();
          }
          context.font = "500 10px Inter, system-ui, sans-serif";
@@ -147,14 +188,14 @@ export function FilterMonitor({
          for (const marker of marks.current) {
             const line = Math.round(y(marker.db)) + 0.5;
             context.globalAlpha = 0.28;
-            context.strokeStyle = "#ffffff";
+            context.strokeStyle = text;
             context.lineWidth = 1;
             context.beginPath();
             context.moveTo(0, line);
             context.lineTo(width, line);
             context.stroke();
             context.globalAlpha = 0.6;
-            context.fillStyle = "#ffffff";
+            context.fillStyle = text;
             context.fillText(`${marker.label} ${marker.db.toFixed(0)} dB`, width - 8, line - 3);
          }
          context.globalAlpha = 1;

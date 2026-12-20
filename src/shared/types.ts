@@ -347,7 +347,8 @@ export type AppEvent =
    | { type: "clip-action" }
    | { type: "open"; open: BannerOpen }
    | { type: "audio-levels"; levels: AudioLevels }
-   | { type: "filter-levels"; filter: string; peak: number; rms: number }
+   // window is when the measured audio started, in milliseconds on the recorder's clock.
+   | { type: "filter-levels"; filter: string; peak: number; rms: number; window: number }
    | { type: "audio-monitor"; monitorError: string; listeningError?: string }
    | { type: "visibility"; visible: boolean };
 export interface FolderContents {

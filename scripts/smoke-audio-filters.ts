@@ -28,6 +28,7 @@ interface Event {
    additional?: Record<string, number>;
    filter?: string;
    peak?: number;
+   window?: number;
 }
 const events: Event[] = [],
    logs: string[] = [];
@@ -200,21 +201,23 @@ try {
    await command({ action: "audio", ...extraAudio([]) });
    const loud = await peak();
    assert(loud - quiet > 0.3, `Monitor meters ignored the filter: ${quiet} then ${loud}`);
-   // The tap before a filter reports the level reaching it, before the filter's own -30 dB.
-   await command({ action: "audio", ...extraAudio([gain("meter", -30)]) });
+   // The tap before a filter reports the level reaching it, before the filter's own -20 dB.
+   await command({ action: "audio", ...extraAudio([gain("meter", -20)]) });
    await command({ action: "filter-meters", filters: ["meter", "meter#output"] });
    const tapped = events.length;
    await delay(1500);
-   const peakOf = (filter: string) => {
+   const windowsOf = (filter: string) => {
       const heard = events.slice(tapped).filter((event) => event.event === "filter-levels" && event.filter === filter);
-      assert(heard.length >= 10, `Filter levels missing for ${filter}: ${heard.length} events`);
-      return Math.max(...heard.map((event) => event.peak ?? -60));
+      assert(heard.length >= 20, `Filter levels missing for ${filter}: ${heard.length} events`);
+      return new Map(heard.map((event) => [event.window, event.peak ?? -60]));
    };
-   const reaching = peakOf("meter"),
-      leaving = peakOf("meter#output");
-   assert(reaching > -40, `The level reaching the filter is too quiet: ${reaching}`);
-   // The tap after the last filter hears the -30 dB gain, down to the -60 dB the levels stop at.
-   assert(leaving <= Math.max(-60, reaching - 27), `The level leaving the filter ignored its gain: ${reaching} then ${leaving}`);
+   const reaching = windowsOf("meter"),
+      leaving = windowsOf("meter#output");
+   assert(Math.max(...reaching.values()) > -35, `The level reaching the filter is too quiet: ${JSON.stringify([...reaching])}`);
+   // Both taps window the same audio packets, so each window pairs up and differs by exactly the filter's gain.
+   const paired = [...reaching].filter(([window, peak]) => leaving.has(window) && peak > -38);
+   assert(paired.length >= 10, `Too few windows pair up across the filter: ${paired.length}`);
+   for (const [window, peak] of paired) near(peak - leaving.get(window)!, 20, 0.3, { window, reaching: peak, leaving: leaving.get(window) });
    await command({ action: "filter-meters", filters: [] });
    await delay(300);
    const stopped = events.length;

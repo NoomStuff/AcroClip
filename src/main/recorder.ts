@@ -64,7 +64,7 @@ interface RecorderOptions {
    onWarning?: (message: string) => void;
    onAudioMonitorError?: (message: string, listeningError?: string) => void;
    onAudioLevels?: (levels: AudioLevels) => void;
-   onFilterLevels?: (filter: string, peak: number, rms: number) => void;
+   onFilterLevels?: (filter: string, peak: number, rms: number, window: number) => void;
    onPreviewFrame?: (frame: PreviewFrame) => void;
    onOutput?: (text: string) => void;
    portalToken?: PortalToken;
@@ -827,7 +827,7 @@ export class Recorder {
             this.audioLevels(value);
             return;
          case "filter-levels":
-            if (this.filterMeters.includes(value.filter)) this.options.onFilterLevels?.(value.filter, value.peak, value.rms);
+            if (this.filterMeters.includes(value.filter)) this.options.onFilterLevels?.(value.filter, value.peak, value.rms, value.window);
             return;
          case "recording":
             this.update({

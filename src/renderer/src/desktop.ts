@@ -42,10 +42,10 @@ export function onAudioLevels(listener: (levels: AudioLevels) => void): () => vo
 const watchedFilters = new Map<string, number>();
 const sendWatchedFilters = () => api.watchFilterLevels([...watchedFilters.keys()]);
 // Levels reaching one filter, in dB; meters stay on while anything listens, since the recorder only reports them then.
-export function onFilterLevels(filter: string, listener: (peak: number, rms: number) => void): () => void {
+export function onFilterLevels(filter: string, listener: (peak: number, rms: number, window: number) => void): () => void {
    const stopMeters = onAudioLevels(() => undefined);
    const unsubscribe = onEvent((event) => {
-      if (event.type === "filter-levels" && event.filter === filter) listener(event.peak, event.rms);
+      if (event.type === "filter-levels" && event.filter === filter) listener(event.peak, event.rms, event.window);
    });
    watchedFilters.set(filter, (watchedFilters.get(filter) ?? 0) + 1);
    sendWatchedFilters();

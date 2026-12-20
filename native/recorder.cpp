@@ -3374,10 +3374,14 @@ int main(int argc, char **argv) {
 #ifdef __linux__
     const bool previewAvailable = acroclip::preview::initialize();
 #endif
-    acroclip::filters::registerAudioFilters([](const std::string &filter, float peak, float rms) {
+    acroclip::filters::registerAudioFilters([](const std::string &filter, float peak, float rms, uint64_t window) {
       auto *r = levelRecorder.load();
       if (r && r->levelsWanted(filter))
-        emit({{"event", "filter-levels"}, {"filter", filter}, {"peak", std::round(peak * 10) / 10}, {"rms", std::round(rms * 10) / 10}});
+        emit({{"event", "filter-levels"},
+              {"filter", filter},
+              {"peak", std::round(peak * 10) / 10},
+              {"rms", std::round(rms * 10) / 10},
+              {"window", window / 1000000}});
     });
 #ifdef _WIN32
     acroclip::windows::registerDesktopAudio();

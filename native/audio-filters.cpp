@@ -178,10 +178,12 @@ private:
 
 LevelSink levelSink;
 float decibels(float value) { return value > 0.001f ? std::clamp(20.f * std::log10(value), -60.f, 0.f) : -60.f; }
+// Windows follow audio timestamps rather than the clock, so the taps around a filter measure the same packets.
+constexpr uint64_t levelWindowNs = 25000000;
 struct Tap {
   std::string id;
   float peak = 0, rms = 0;
-  uint64_t lastEmit = 0;
+  uint64_t window = 0;
 };
 obs_source_info tapInfo() {
   obs_source_info info{};
@@ -193,15 +195,15 @@ obs_source_info tapInfo() {
   info.destroy = [](void *data) { delete static_cast<Tap *>(data); };
   info.filter_audio = [](void *data, obs_audio_data *audio) {
     auto *tap = static_cast<Tap *>(data);
+    const uint64_t window = audio->timestamp / levelWindowNs;
+    if (window != tap->window) {
+      if (tap->window && levelSink) levelSink(tap->id, decibels(tap->peak), decibels(tap->rms), tap->window * levelWindowNs);
+      tap->window = window;
+      tap->peak = tap->rms = 0;
+    }
     const auto level = dsp::measure(reinterpret_cast<float *const *>(audio->data), outputChannels(), audio->frames);
     tap->peak = std::max(tap->peak, level.peak);
     tap->rms = std::max(tap->rms, level.rms);
-    const uint64_t now = os_gettime_ns();
-    if (now - tap->lastEmit >= 50000000) {
-      tap->lastEmit = now;
-      if (levelSink) levelSink(tap->id, decibels(tap->peak), decibels(tap->rms));
-      tap->peak = tap->rms = 0;
-    }
     return audio;
   };
   return info;

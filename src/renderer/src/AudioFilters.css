@@ -284,15 +284,15 @@
 }
 
 .filter-monitor-legend > [data-series="kept"]::before {
-   background: #a98bfa;
+   background: var(--accent);
 }
 
 .filter-monitor-legend > [data-series="removed"]::before {
-   background: #f0606a;
+   background: color-mix(in srgb, var(--text) 30%, transparent);
 }
 
 .filter-monitor-legend > [data-series="added"]::before {
-   background: #5aa8ff;
+   background: var(--green);
 }
 
 /* Short windows keep the controls whole and drop the history. */

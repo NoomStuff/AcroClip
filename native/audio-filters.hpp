@@ -13,7 +13,7 @@ struct Filter {
 };
 using Chain = std::vector<Filter>;
 // Receives the level reaching a filter, in dB from -60 to 0, from the audio thread.
-using LevelSink = std::function<void(const std::string &filter, float peak, float rms)>;
+using LevelSink = std::function<void(const std::string &filter, float peak, float rms, uint64_t window)>;
 void registerAudioFilters(LevelSink sink);
 // Whether NVIDIA's noise removal runtime is installed; it only loads once a chain uses it.
 bool nvidiaAvailable();
