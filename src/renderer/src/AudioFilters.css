@@ -5,8 +5,9 @@
 .audio-filters {
    display: grid;
    grid-template-columns: 240px minmax(0, 1fr);
-   gap: 24px;
-   height: min(420px, calc(100dvh - 120px));
+   grid-template-rows: minmax(0, 1fr) auto;
+   gap: 16px 24px;
+   height: min(460px, calc(100dvh - 120px));
 }
 
 /* The gutter stops the spring-back from adding a horizontal scrollbar or clipping the row. */
@@ -97,11 +98,10 @@
    display: flex;
    align-items: center;
    gap: 12px;
-   min-height: 28px;
+   min-height: 38px;
 }
 
 .audio-filter-settings-header h3 {
-   flex: 1;
    min-width: 0;
    margin: 0;
    font-size: 15px;
@@ -109,6 +109,22 @@
    overflow: hidden;
    text-overflow: ellipsis;
    white-space: nowrap;
+}
+
+.audio-filter-info {
+   display: grid;
+   place-items: center;
+   margin-inline: -6px auto;
+   width: 22px;
+   height: 22px;
+   border-radius: 6px;
+   color: var(--muted);
+   cursor: help;
+}
+
+.audio-filter-info:hover,
+.audio-filter-info:focus-visible {
+   color: var(--text);
 }
 
 .audio-filter-controls {
@@ -144,14 +160,18 @@
 @media (max-width: 640px) {
    .audio-filters {
       grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: none;
    }
 }
 
 .filter-level {
+   grid-column: 1 / -1;
    display: flex;
    align-items: center;
-   gap: 2px;
+   gap: 10px;
    min-width: 0;
+   padding-top: 12px;
+   border-top: 1px solid var(--border-control);
 }
 
 .filter-level-meter {
@@ -192,20 +212,27 @@
    opacity: 0;
 }
 
+/* A wider box than the line it draws, so its tooltip is easy to hover. */
 .filter-level-threshold {
    position: absolute;
-   top: -5px;
-   bottom: -5px;
-   width: 2px;
-   margin-left: -1px;
+   top: -6px;
+   bottom: -6px;
+   width: 10px;
+   margin-left: -5px;
+}
+
+.filter-level-threshold::before {
+   content: "";
+   position: absolute;
+   inset: 0 4px;
    border-radius: 1px;
    background: var(--text);
 }
 
 .filter-level-value {
-   width: 64px;
-   min-width: 64px;
-   text-align: center;
+   width: 52px;
+   min-width: 52px;
+   text-align: end;
    color: var(--muted);
    font-variant-numeric: tabular-nums;
 }

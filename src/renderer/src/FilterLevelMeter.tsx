@@ -1,12 +1,25 @@
 import { useEffect, useRef } from "react";
+import { ListenButton } from "./AudioListening";
 import { onFilterLevels } from "./desktop";
 
 const floor = -60;
-// Matches the slider thumb's travel, which stops half a thumb from each end, so a threshold mark sits under its thumb.
-const fraction = (db: number) => Math.min(0, Math.max(floor, db)) / -floor + 1;
-const position = (db: number) => `calc(8px + ${fraction(db)} * (100% - 16px))`;
+const position = (db: number) => `${(Math.min(0, Math.max(floor, db)) / -floor + 1) * 100}%`;
 
-export function FilterLevelMeter({ filter, label, thresholds }: { filter: string; label: string; thresholds: readonly number[] }) {
+export function FilterLevelMeter({
+   filter,
+   source,
+   listenable,
+   name,
+   label,
+   thresholds,
+}: {
+   filter: string;
+   source: string;
+   listenable: boolean;
+   name: string;
+   label: string;
+   thresholds: readonly { label: string; value: number }[];
+}) {
    const meter = useRef<HTMLDivElement>(null),
       readout = useRef<HTMLSpanElement>(null);
    useEffect(() => {
@@ -35,31 +48,35 @@ export function FilterLevelMeter({ filter, label, thresholds }: { filter: string
       };
    }, [filter]);
    return (
-      <div className="audio-filter-parameter">
-         <span aria-hidden="true">Level</span>
-         <div className="filter-level">
-            <div
-               ref={meter}
-               className="filter-level-meter"
-               role="meter"
-               aria-label={`Level reaching ${label}`}
-               aria-valuemin={floor}
-               aria-valuemax={0}
-               aria-valuenow={floor}
-               data-silent="true"
-            >
-               <div className="filter-level-track">
-                  <div className="filter-level-fill" />
-                  <span className="filter-level-peak" />
-               </div>
-               {thresholds.map((value, index) => (
-                  <span key={index} className="filter-level-threshold" style={{ left: position(value) }} />
-               ))}
+      <div className="filter-level">
+         <ListenButton id={source} name={name} enabled={listenable} />
+         <div
+            ref={meter}
+            className="filter-level-meter"
+            role="meter"
+            aria-label={`Level reaching ${label}`}
+            aria-valuemin={floor}
+            aria-valuemax={0}
+            aria-valuenow={floor}
+            data-silent="true"
+            data-tooltip={`Level reaching ${label}`}
+         >
+            <div className="filter-level-track">
+               <div className="filter-level-fill" />
+               <span className="filter-level-peak" />
             </div>
-            <span className="filter-level-value" aria-hidden="true">
-               <span ref={readout}>-</span> dB
-            </span>
+            {thresholds.map((threshold) => (
+               <span
+                  key={threshold.label}
+                  className="filter-level-threshold"
+                  style={{ left: position(threshold.value) }}
+                  data-tooltip={`${threshold.label} ${threshold.value.toFixed(0)} dB`}
+               />
+            ))}
          </div>
+         <span className="filter-level-value" aria-hidden="true">
+            <span ref={readout}>-</span> dB
+         </span>
       </div>
    );
 }

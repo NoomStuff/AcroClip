@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, AudioWaveform, Mic, MoreHorizontal, Plus, Power, PowerOff, SlidersHorizontal, Trash2, WandSparkles } from "lucide-react";
+import { ArrowDown, ArrowUp, AudioWaveform, Info, Mic, MoreHorizontal, Plus, Power, PowerOff, SlidersHorizontal, Trash2, WandSparkles } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
    audioFilterDefinitions,
@@ -37,6 +37,8 @@ const views: { value: AudioFilterView; label: string }[] = [
 ];
 
 export function AudioFilters({
+   sourceId,
+   listenable,
    name,
    filters,
    voice,
@@ -44,6 +46,8 @@ export function AudioFilters({
    onChange,
    close,
 }: {
+   sourceId: string;
+   listenable: boolean;
    name: string;
    filters: AudioFilter[];
    voice: boolean;
@@ -59,6 +63,7 @@ export function AudioFilters({
    latest.current = chain;
    const body = useRef<HTMLDivElement>(null);
    const settings = useRef<HTMLDivElement>(null);
+   const controls = useRef<HTMLDivElement>(null);
    const stored = JSON.stringify(filters);
    useEffect(() => {
       setChain(JSON.parse(stored) as AudioFilter[]);
@@ -132,11 +137,17 @@ export function AudioFilters({
       );
    };
    const definition = selected ? audioFilterDefinitions[selected.kind] : null;
-   const meter = selected && definition?.meter && (
-      <FilterLevelMeter filter={selected.id} label={definition.label} thresholds={definition.meter.map((key) => Number(selected.settings[key]))} />
-   );
    const selectedIndex = selected ? chain.indexOf(selected) : -1;
    useDirectionalContent(settings, selected?.id ?? "", selectedIndex, true, "", "y");
+   const view = selected?.view ?? "simple";
+   useDirectionalContent(
+      controls,
+      view,
+      views.findIndex((item) => item.value === view),
+      true,
+      selected?.id ?? "",
+      "x"
+   );
    return (
       <DialogPanel title={`${name} filters`} titleHidden close={close} className="dialog-panel audio-filters-panel">
          <div className="audio-filters" ref={body}>
@@ -240,6 +251,9 @@ export function AudioFilters({
                   <>
                      <div className="audio-filter-settings-header">
                         <h3>{definition.label}</h3>
+                        <span className="audio-filter-info" role="img" tabIndex={0} aria-label={definition.detail} data-tooltip={definition.detail}>
+                           <Info size={14} />
+                        </span>
                         {definition.simple && (
                            <Segmented
                               compact
@@ -250,11 +264,10 @@ export function AudioFilters({
                            />
                         )}
                      </div>
-                     <div className="audio-filter-controls" data-disabled={!selected.enabled || undefined}>
+                     <div className="audio-filter-controls" ref={controls} data-disabled={!selected.enabled || undefined}>
                         {definition.simple && selected.view === "simple" ? (
                            <>
                               <p className="audio-filter-hint">{definition.simple.hint}</p>
-                              {meter}
                               {definition.simple.controls.map((control) =>
                                  control.steps ? (
                                     <div key={`${selected.id}:${control.key}`} className="audio-filter-parameter">
@@ -292,7 +305,6 @@ export function AudioFilters({
                            </>
                         ) : (
                            <>
-                              {meter}
                               {definition.parameters.map((parameter) => parameterRow(selected, definition, parameter.key, undefined, false))}
                               {definition.choices?.map((choice) => {
                                  const values = choice.values.filter((item) => !item.requires || nvidia !== undefined);
@@ -331,6 +343,19 @@ export function AudioFilters({
                   </Empty>
                )}
             </div>
+            {selected && definition && (
+               <FilterLevelMeter
+                  filter={selected.id}
+                  source={sourceId}
+                  listenable={listenable}
+                  name={name}
+                  label={definition.label}
+                  thresholds={(definition.meter ?? []).map((key) => ({
+                     label: definition.parameters.find((parameter) => parameter.key === key)?.label ?? key,
+                     value: Number(selected.settings[key]),
+                  }))}
+               />
+            )}
          </div>
       </DialogPanel>
    );

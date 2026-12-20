@@ -116,7 +116,7 @@ export const audioFilterDefinitions: Record<AudioFilterKind, AudioFilterDefiniti
             label: "Removes",
             values: [
                { value: "denoiser", label: "Noise" },
-               { value: "dereverb_denoiser", label: "Noise and echo" },
+               { value: "dereverb_denoiser", label: "Both" },
                { value: "dereverb", label: "Echo" },
             ],
             when: { key: "engine", value: "nvidia" },

@@ -195,6 +195,8 @@ export function AdditionalAudio({
          {filtered && (
             <AudioFilters
                key={filtered.id}
+               sourceId={filtered.id}
+               listenable={filtered.enabled && (filtered.kind !== "source" || captureAvailable) && !(filtered.kind === "input" && filtered.muted)}
                name={filtered.kind === "source" ? captureName : filtered.name}
                filters={filtered.filters}
                voice={filtered.kind === "input"}
