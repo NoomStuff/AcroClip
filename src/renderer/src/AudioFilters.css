@@ -93,11 +93,13 @@
    font-size: 13px;
 }
 
+/* Centres the title on the sidebar heading, which sits in the card's 18px padding. */
 .audio-filter-settings {
    display: flex;
    flex-direction: column;
    gap: 12px;
    min-width: 0;
+   padding-top: 13px;
 }
 
 .audio-filter-settings-header {
