@@ -197,9 +197,36 @@
 }
 
 .filter-monitor-bar .audio-db-meter {
+   position: relative;
    flex: 1;
    min-width: 0;
    padding-top: 4px;
+}
+
+/* A wider box than the line it draws, so its tooltip is easy to hover. Spans the track with 5px to spare. */
+.audio-db-marker {
+   position: absolute;
+   top: -1px;
+   height: 18px;
+   width: 10px;
+   margin-left: -5px;
+   transition: left 140ms var(--ease);
+}
+
+.audio-db-marker::before {
+   content: "";
+   position: absolute;
+   inset: 0 4px;
+   border-radius: 1px;
+   background: var(--text);
+   animation: audio-db-marker-in 320ms var(--spring) both;
+}
+
+@keyframes audio-db-marker-in {
+   from {
+      opacity: 0;
+      transform: scaleY(0);
+   }
 }
 
 .filter-monitor-toggle > svg {
@@ -256,16 +283,16 @@
    vertical-align: 0;
 }
 
-.filter-monitor-legend > [data-series="input"]::before {
-   background: color-mix(in srgb, var(--text) 30%, transparent);
+.filter-monitor-legend > [data-series="kept"]::before {
+   background: #a98bfa;
 }
 
-.filter-monitor-legend > [data-series="output"]::before {
-   background: var(--accent);
+.filter-monitor-legend > [data-series="removed"]::before {
+   background: #f0606a;
 }
 
-.filter-monitor-legend > [data-series="reduced"]::before {
-   background: color-mix(in srgb, var(--red) 60%, transparent);
+.filter-monitor-legend > [data-series="added"]::before {
+   background: #5aa8ff;
 }
 
 /* Short windows keep the controls whole and drop the history. */
@@ -278,7 +305,12 @@
 
 @media (prefers-reduced-motion: reduce) {
    .filter-monitor-drawer,
-   .filter-monitor-toggle > svg {
+   .filter-monitor-toggle > svg,
+   .audio-db-marker {
       transition: none;
+   }
+
+   .audio-db-marker::before {
+      animation: none;
    }
 }

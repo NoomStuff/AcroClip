@@ -202,14 +202,19 @@ try {
    assert(loud - quiet > 0.3, `Monitor meters ignored the filter: ${quiet} then ${loud}`);
    // The tap before a filter reports the level reaching it, before the filter's own -30 dB.
    await command({ action: "audio", ...extraAudio([gain("meter", -30)]) });
-   await command({ action: "filter-meters", filters: ["meter"] });
+   await command({ action: "filter-meters", filters: ["meter", "meter#output"] });
    const tapped = events.length;
    await delay(1500);
-   const reaching = events.slice(tapped).filter((event) => event.event === "filter-levels" && event.filter === "meter");
-   assert(
-      reaching.length >= 10 && Math.max(...reaching.map((event) => event.peak ?? -60)) > -40,
-      `Filter levels missing: ${JSON.stringify(reaching.slice(-3))}`
-   );
+   const peakOf = (filter: string) => {
+      const heard = events.slice(tapped).filter((event) => event.event === "filter-levels" && event.filter === filter);
+      assert(heard.length >= 10, `Filter levels missing for ${filter}: ${heard.length} events`);
+      return Math.max(...heard.map((event) => event.peak ?? -60));
+   };
+   const reaching = peakOf("meter"),
+      leaving = peakOf("meter#output");
+   assert(reaching > -40, `The level reaching the filter is too quiet: ${reaching}`);
+   // The tap after the last filter hears the -30 dB gain, down to the -60 dB the levels stop at.
+   assert(leaving <= Math.max(-60, reaching - 27), `The level leaving the filter ignored its gain: ${reaching} then ${leaving}`);
    await command({ action: "filter-meters", filters: [] });
    await delay(300);
    const stopped = events.length;

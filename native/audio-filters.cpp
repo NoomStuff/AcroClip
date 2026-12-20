@@ -434,14 +434,16 @@ void applyChain(obs_source_t *source, const Chain &chain) {
   obs_source_enum_filters(
       source, [](obs_source_t *, obs_source_t *filter, void *param) { static_cast<Current *>(param)->filters.push_back(obs_source_get_ref(filter)); },
       &current);
-  // Each filter follows a tap measuring the level that reaches it.
+  // Each filter follows a tap measuring the level that reaches it, and one more tap measures what leaves the last.
   const auto tapName = [](const Filter &filter) { return filter.id + "#input"; };
-  bool same = current.filters.size() == chain.size() * 2;
+  const std::string tailName = chain.empty() ? std::string{} : chain.back().id + "#output";
+  bool same = current.filters.size() == (chain.empty() ? 0 : chain.size() * 2 + 1);
   for (size_t index = 0; same && index < chain.size(); ++index) {
     auto *tap = current.filters[index * 2], *filter = current.filters[index * 2 + 1];
     same = tapName(chain[index]) == obs_source_get_name(tap) && std::string(tapType) == obs_source_get_id(tap) &&
            chain[index].id == obs_source_get_name(filter) && chain[index].type == obs_source_get_id(filter);
   }
+  if (same && !chain.empty()) same = tailName == obs_source_get_name(current.filters.back()) && std::string(tapType) == obs_source_get_id(current.filters.back());
   if (same) {
     for (size_t index = 0; index < chain.size(); ++index) {
       auto *filter = current.filters[index * 2 + 1];
@@ -465,6 +467,13 @@ void applyChain(obs_source_t *source, const Chain &chain) {
       if (!next) throw std::runtime_error("The audio filter could not be created");
       obs_source_set_enabled(next, filter.enabled);
       created.push_back(next);
+    }
+    if (!chain.empty()) {
+      Data tapSettings(obs_data_create(), &obs_data_release);
+      obs_data_set_string(tapSettings.get(), "tap", tailName.c_str());
+      auto *tail = obs_source_create_private(tapType, tailName.c_str(), tapSettings.get());
+      if (!tail) throw std::runtime_error("The audio filter could not be created");
+      created.push_back(tail);
     }
   } catch (...) {
     for (auto *filter : created) obs_source_release(filter);

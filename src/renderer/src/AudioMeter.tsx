@@ -4,6 +4,7 @@ import type { MeterReading } from "./audio-meter";
 import { api, onAudioLevels } from "./desktop";
 
 const staleAfterMs = 250;
+const dbPercent = (db: number) => Math.max(0, Math.min(100, (db + 60) / 0.6));
 export function AudioMeter({
    name,
    sourceId,
@@ -11,6 +12,7 @@ export function AudioMeter({
    muted,
    enabled,
    visible,
+   markers,
 }: {
    name: string;
    sourceId: string;
@@ -18,6 +20,7 @@ export function AudioMeter({
    muted: boolean;
    enabled: boolean;
    visible: boolean;
+   markers?: readonly { label: string; db: number }[] | undefined;
 }) {
    const meter = useRef<HTMLDivElement>(null),
       target = useRef(0),
@@ -93,6 +96,14 @@ export function AudioMeter({
             <span className="audio-db-peak" />
             <span className="audio-db-clip" />
          </div>
+         {markers?.map((marker) => (
+            <span
+               key={marker.label}
+               className="audio-db-marker"
+               style={{ left: `${dbPercent(marker.db)}%` }}
+               data-tooltip={`${marker.label} ${marker.db.toFixed(0)} dB`}
+            />
+         ))}
          <div className="audio-db-scale" aria-hidden="true">
             {[-60, -48, -36, -24, -12, 0].map((db) => (
                <span key={db}>{db}</span>

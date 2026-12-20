@@ -31,6 +31,7 @@ export function filterSummary(filters: readonly AudioFilter[]): string {
    return active.map((filter) => audioFilterDefinitions[filter.kind].label).join(", ");
 }
 
+const raisingKinds = new Set<AudioFilterKind>(["gain", "equalizer", "upward-compressor"]);
 const views: { value: AudioFilterView; label: string }[] = [
    { value: "simple", label: "Simple" },
    { value: "advanced", label: "Advanced" },
@@ -171,7 +172,8 @@ export function AudioFilters({
                     content: (
                        <FilterMonitor
                           input={selected.id}
-                          output={chain[selectedIndex + 1]?.id}
+                          output={chain[selectedIndex + 1]?.id ?? `${selected.id}#output`}
+                          raises={raisingKinds.has(selected.kind)}
                           bypassed={!selected.enabled}
                           sourceId={sourceId}
                           name={name}
