@@ -6,7 +6,7 @@ import type { GridItemKind, GridMeasure, GridPlace, GridSizes } from "./grid-win
 // Keep rows just outside the viewport mounted so Tab always lands on a real card.
 const overscan = 600;
 const estimates: Record<"grid" | "list", GridSizes> = {
-   grid: { columns: 3, gap: 18, card: 225, placeholder: 225, header: 23, firstHeader: 9 },
+   grid: { columns: 3, gap: 16, card: 227, placeholder: 227, header: 23, firstHeader: 9 },
    list: { columns: 1, gap: 2, card: 93, placeholder: 93, header: 35, firstHeader: 21 },
 };
 

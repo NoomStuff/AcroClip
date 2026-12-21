@@ -9,6 +9,7 @@ import { SelectionIndicator } from "./SelectionIndicator";
 import { SharedSource } from "./SharedSource";
 import { readStored, writeStored } from "./stored-state";
 import type { useSourcePreview } from "./useSourcePreview";
+import { SidebarTab } from "./SidebarTab";
 
 const sourceCountKey = "acroclip.capture.source-counts";
 const sourceSkeletonWidths = [64, 46, 72, 54, 60];
@@ -59,18 +60,18 @@ export function CapturePreview({
       <>
          <canvas ref={preview.outgoing} className="preview-outgoing" aria-hidden="true" />
          {source && (pickerPrompt === "open" || pickerPrompt === "ask" || pickerPrompt === "reconnect") ? (
-            <div className="preview-message">
+            <div className="empty preview-message">
                {source.kind === "screen" ? <Monitor size={30} /> : <AppWindow size={30} />}
-               <h3>
+               <h2>
                   {pickerPrompt === "open"
                      ? "Your desktop is asking what AcroClip may record."
                      : pickerPrompt === "reconnect"
                        ? "Reconnect the window to see it here."
                        : `Choose a ${source.kind === "screen" ? "screen" : "window"} to see it here.`}
-               </h3>
+               </h2>
             </div>
          ) : source && pickerPrompt === "restoring" ? (
-            <div className="preview-message preview-discovery" role="status">
+            <div className="empty preview-message preview-discovery" role="status">
                <LoaderCircle size={30} className="preview-loading-spinner" />
                <p>Reconnecting</p>
             </div>
@@ -105,7 +106,7 @@ export function CapturePreview({
                   autoPlay
                   playsInline
                   aria-label={`Live preview of ${source.name}`}
-                  className={`source-preview preview-stream ${nativeScreen ? "preview-decoder" : ""} ${preview.status === "live" ? "ready" : ""}`}
+                  className={`preview-stream ${nativeScreen ? "preview-decoder" : ""} ${preview.status === "live" ? "ready" : ""}`}
                />
                <canvas
                   ref={preview.canvas}
@@ -129,26 +130,31 @@ export function CapturePreview({
                {/* Background mode stops the preview and meters. Without this the last frame just sits there.
                 It stays mounted so it can fade out as well as in. */}
                {!unavailable && !waiting && (
-                  <div className="preview-paused" data-shown={paused || undefined} role={paused ? "status" : undefined} aria-hidden={!paused || undefined}>
+                  <div
+                     className="empty preview-paused"
+                     data-shown={paused || undefined}
+                     role={paused ? "status" : undefined}
+                     aria-hidden={!paused || undefined}
+                  >
                      <CirclePause size={30} />
-                     <h3>{active ? "You're still capturing!" : "Preview paused"}</h3>
-                     <p>{"This preview is paused to save resources."}</p>
+                     <h2>{active ? "You're still capturing!" : "Preview paused"}</h2>
+                     <p>The preview is paused to save resources.</p>
                   </div>
                )}
                {preview.status === "error" && (
-                  <div className="preview-message">
+                  <div className="empty preview-message">
                      <Monitor size={30} />
-                     <h3>Preview unavailable</h3>
+                     <h2>Preview unavailable</h2>
                      <p>{preview.error}</p>
                      <Button onClick={preview.retry}>
-                        <RefreshCw size={14} />
+                        <RefreshCw size={16} />
                         Retry preview
                      </Button>
                   </div>
                )}
             </>
          ) : (sourceKind !== "auto" && findingSources) || (sourceKind === "auto" && findingGames) ? (
-            <div className="preview-message preview-discovery" role="status">
+            <div className="empty preview-message preview-discovery" role="status">
                <LoaderCircle size={30} className="preview-loading-spinner" />
                <p>{sourceKind === "auto" ? "Finding games" : "Finding capture sources"}</p>
             </div>
@@ -223,7 +229,7 @@ export function CaptureSourcePanel({
 }) {
    return (
       <>
-         <div className="source-kind">
+         <div className="source-kind fade-header">
             <Segmented label="Source type" value={preferences.sourceKind} values={sourceChoices(sources, capabilities)} onChange={switchKind} />
          </div>
          <div className="source-scroll">
@@ -245,39 +251,39 @@ export function CaptureSourcePanel({
                         }
                      />
                      <div className="auto-game-help">
-                        <span>Not seeing your game?</span>
-                        <button aria-label="Add game" onClick={openGames}>
-                           Add it
-                        </button>
+                        <p>
+                           Not seeing your game?{" "}
+                           <button aria-label="Add game" onClick={openGames}>
+                              Add it
+                           </button>
+                        </p>
                         {capabilities?.portalWindows && (
                            <p>
                               This desktop hides native Wayland games from Auto. <button onClick={() => switchKind("app")}>Choose the window</button> instead.
                            </p>
                         )}
                      </div>
-                     <div className="auto-fallback">
-                        <Field label="Screen fallback" stacked>
-                           <Select
-                              label="Screen fallback"
-                              value={preferences.desktopFallback ? (fallbackScreen?.id ?? preferences.sourceId) : ""}
-                              onChange={(id) => void save(id ? { desktopFallback: true, sourceId: id } : { desktopFallback: false })}
-                           >
-                              <option value="">Off</option>
-                              {preferences.desktopFallback && !fallbackScreen && (
-                                 <option value={preferences.sourceId} disabled>
-                                    Screen unavailable
+                     <Field label="Screen fallback">
+                        <Select
+                           label="Screen fallback"
+                           value={preferences.desktopFallback ? (fallbackScreen?.id ?? preferences.sourceId) : ""}
+                           onChange={(id) => void save(id ? { desktopFallback: true, sourceId: id } : { desktopFallback: false })}
+                        >
+                           <option value="">Off</option>
+                           {preferences.desktopFallback && !fallbackScreen && (
+                              <option value={preferences.sourceId} disabled>
+                                 Screen unavailable
+                              </option>
+                           )}
+                           {sources
+                              .filter((item) => item.kind === "screen")
+                              .map((item) => (
+                                 <option key={item.id} value={item.id}>
+                                    {item.picker ? "Shared screen" : item.name}
                                  </option>
-                              )}
-                              {sources
-                                 .filter((item) => item.kind === "screen")
-                                 .map((item) => (
-                                    <option key={item.id} value={item.id}>
-                                       {item.picker ? "Shared screen" : item.name}
-                                    </option>
-                                 ))}
-                           </Select>
-                        </Field>
-                     </div>
+                              ))}
+                        </Select>
+                     </Field>
                   </div>
                ) : (
                   <>
@@ -309,35 +315,33 @@ export function CaptureSourcePanel({
                            <SelectionIndicator value={source?.id ?? ""} />
                            <MotionList items={selectable} identity={preferences.sourceKind}>
                               {(item) => (
-                                 <button
-                                    data-list-control=""
-                                    className={`source-row ${item.id === source?.id ? "selected" : ""}`}
-                                    aria-pressed={item.id === source?.id}
-                                    key={item.id}
-                                    onClick={() => void save({ sourceId: item.id })}
-                                 >
-                                    {item.kind === "screen" ? <Monitor size={18} /> : <ApplicationIcon size={18} src={item.appIcon} />}
-                                    <span>{item.name}</span>
-                                 </button>
+                                 <SidebarTab
+                                    tabClassName="source-row"
+                                    icon={item.kind === "screen" ? <Monitor size={18} /> : <ApplicationIcon size={18} src={item.appIcon} />}
+                                    label={item.name}
+                                    selected={item.id === source?.id}
+                                    onSelect={() => void save({ sourceId: item.id })}
+                                 />
                               )}
                            </MotionList>
                            {phase === "loading" && !sources.length && (
-                              <div className="source-loading skeleton-reveal" role="status" aria-label="Finding capture sources">
+                              <div className="skeleton-reveal" role="status" aria-label="Finding capture sources">
                                  {Array.from({ length: sourceSkeletonRows(preferences.sourceKind) }, (_, row) => (
                                     <div
                                        key={row}
-                                       className="source-row source-skeleton"
+                                       className="sidebar-item source-skeleton"
                                        aria-hidden="true"
                                        style={{ "--source-skeleton-width": `${sourceSkeletonWidths[row % sourceSkeletonWidths.length]}%` } as CSSProperties}
                                     >
-                                       <span className="source-skeleton-icon skeleton" />
-                                       <span className="source-skeleton-name skeleton" />
+                                       <span className="skeleton" />
+                                       <span className="skeleton" />
                                     </div>
                                  ))}
                               </div>
                            )}
                            {phase === "error" && (
-                              <Button className="source-retry" onClick={retry}>
+                              <Button className="wide" onClick={retry}>
+                                 <RefreshCw size={16} />
                                  Retry sources
                               </Button>
                            )}

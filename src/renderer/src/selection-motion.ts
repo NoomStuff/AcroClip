@@ -40,6 +40,9 @@ export function createSelectionMotion(paint: (point: SelectionPoint) => void, sc
       else lastTime = null;
    };
    return {
+      get moving() {
+         return frame !== 0;
+      },
       to(next: SelectionPoint, bounds: SelectionPoint, immediate: boolean) {
          if (disposed) return;
          target = { ...next };

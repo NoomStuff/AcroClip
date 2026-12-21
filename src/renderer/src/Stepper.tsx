@@ -3,6 +3,7 @@ import type { InputHTMLAttributes, ReactNode, RefObject } from "react";
 import { Minus, Plus } from "lucide-react";
 import { useFieldDescription } from "./field-accessibility";
 import { useValueKick } from "./value-kick";
+import { NumberField } from "./NumberField";
 
 const stepKick = { strength: 0.8, limit: 1.2, lift: 2.5, grow: 0.06 };
 
@@ -81,7 +82,7 @@ function Stepper({
       <div className="stepper" data-disabled={disabled || undefined}>
          <button
             type="button"
-            className="stepper-step"
+            className="icon-button"
             tabIndex={-1}
             aria-label={decreaseLabel}
             disabled={disabled || !canDecrease}
@@ -96,19 +97,12 @@ function Stepper({
          >
             <Minus size={14} aria-hidden="true" />
          </button>
-         <label className="stepper-value">
-            <span className="stepper-content" ref={content}>
-               {children}
-               {unit && (
-                  <span className="stepper-unit" aria-hidden="true">
-                     {unit}
-                  </span>
-               )}
-            </span>
-         </label>
+         <NumberField content={content} unit={unit}>
+            {children}
+         </NumberField>
          <button
             type="button"
-            className="stepper-step"
+            className="icon-button"
             tabIndex={-1}
             aria-label={increaseLabel}
             disabled={disabled || !canIncrease}

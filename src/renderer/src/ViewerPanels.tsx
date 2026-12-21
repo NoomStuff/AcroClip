@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
-import { Check, ChevronDown, Copy, CopyPlus, FileWarning, FolderOpen, LoaderCircle, Save, Scissors, Share2, X } from "lucide-react";
+import { ArrowLeft, Check, ChevronDown, Copy, CopyPlus, FileWarning, FolderOpen, LoaderCircle, Save, Scissors, Share2, X } from "lucide-react";
 import type { Category, Clip, Job, SavingClip, Shareable } from "../../shared/types";
 import { ApplicationIcon } from "./ApplicationIcon";
 import { CategoryMark } from "./CategoryEditor";
@@ -41,14 +41,14 @@ export function ViewerSaving({
                   </div>
                </header>
                {!saving.lost && (
-                  <div className="version-info" aria-hidden="true">
+                  <dl className="version-info" aria-hidden="true">
                      {["File size", "Resolution", "Duration", "Audio tracks"].map((label) => (
                         <div key={label}>
-                           <span>{label}</span>
-                           <span className="viewer-saving-value skeleton" />
+                           <dt>{label}</dt>
+                           <dd className="skeleton" />
                         </div>
                      ))}
-                  </div>
+                  </dl>
                )}
             </div>
          </aside>
@@ -62,7 +62,10 @@ export function ViewerSaving({
                      title="This clip didn't save"
                      detail="The notification says why. Anything still in replay memory can be saved again."
                   >
-                     <Button onClick={openLibrary}>Back to library</Button>
+                     <Button onClick={openLibrary}>
+                        <ArrowLeft size={16} />
+                        Back to library
+                     </Button>
                   </Empty>
                ) : (
                   <div className="viewer-saving-status" role="status">
@@ -96,60 +99,58 @@ export function ViewerFileInfo({
 }) {
    return (
       <>
-         <div className="version-info">
-            {version === "original" ? (
-               <>
+         {version === "original" ? (
+            <dl className="version-info">
+               <div>
+                  <dt>File size</dt>
+                  <dd>{clip.availability && !clip.size ? "Checking" : formatSize(clip.size)}</dd>
+               </div>
+               <div>
+                  <dt>Resolution</dt>
+                  <dd>
+                     {clip.width} × {clip.height}
+                  </dd>
+               </div>
+               <div>
+                  <dt>Duration</dt>
+                  <dd>{clip.availability && !clip.duration ? "Checking" : formatTime(clip.duration)}</dd>
+               </div>
+               <div>
+                  <dt>Audio tracks</dt>
+                  <dd>{clip.availability && !clip.tracks.length ? "Checking" : clip.tracks.length || "None"}</dd>
+               </div>
+               {clip.mergedFrom && (
                   <div>
-                     <span>File size</span>
-                     <strong>{clip.availability && !clip.size ? "Checking" : formatSize(clip.size)}</strong>
+                     <dt>Extended from</dt>
+                     <dd>{clip.mergedFrom} saves</dd>
+                  </div>
+               )}
+            </dl>
+         ) : shareable ? (
+            <>
+               {clip.shareables.length > 1 && (
+                  <Select label="Choose shareable" value={shareable.id} onChange={chooseShareable}>
+                     {clip.shareables.map((item, index) => (
+                        <option key={item.id} value={item.id}>
+                           Shareable {index + 1} · {formatSize(item.size)}
+                        </option>
+                     ))}
+                  </Select>
+               )}
+               <dl className="version-info">
+                  <div>
+                     <dt>File size</dt>
+                     <dd>{formatSize(shareable.size)}</dd>
                   </div>
                   <div>
-                     <span>Resolution</span>
-                     <strong>
-                        {clip.width} × {clip.height}
-                     </strong>
+                     <dt>Size target</dt>
+                     <dd>{shareable.targetMB} MB</dd>
                   </div>
-                  <div>
-                     <span>Duration</span>
-                     <strong>{clip.availability && !clip.duration ? "Checking" : formatTime(clip.duration)}</strong>
-                  </div>
-                  <div>
-                     <span>Audio tracks</span>
-                     <strong>{clip.availability && !clip.tracks.length ? "Checking" : clip.tracks.length || "None"}</strong>
-                  </div>
-                  {clip.mergedFrom && (
-                     <div>
-                        <span>Extended from</span>
-                        <strong>{clip.mergedFrom} saves</strong>
-                     </div>
-                  )}
-               </>
-            ) : shareable ? (
-               <>
-                  {clip.shareables.length > 1 && (
-                     <div className="select-wrap version-select">
-                        <Select label="Choose shareable" value={shareable.id} onChange={chooseShareable}>
-                           {clip.shareables.map((item, index) => (
-                              <option key={item.id} value={item.id}>
-                                 Shareable {index + 1} · {formatSize(item.size)}
-                              </option>
-                           ))}
-                        </Select>
-                     </div>
-                  )}
-                  <div>
-                     <span>File size</span>
-                     <strong>{formatSize(shareable.size)}</strong>
-                  </div>
-                  <div>
-                     <span>Size target</span>
-                     <strong>{shareable.targetMB} MB</strong>
-                  </div>
-               </>
-            ) : (
-               <p className="muted">No shareables.</p>
-            )}
-         </div>
+               </dl>
+            </>
+         ) : (
+            <p className="field-detail">No shareables.</p>
+         )}
          <ViewerTags key={clip.id} tags={categories.filter((category) => clip.categories.includes(category.id))} />
       </>
    );
@@ -327,7 +328,6 @@ function ShareSizePicker({
             disabled={disabled}
             iconOnly
             placement="up"
-            className="viewer-size-select"
             triggerContent={<ChevronDown size={16} />}
             value={custom && override ? "custom" : String(override ? target : defaultTarget)}
             options={[
@@ -449,7 +449,6 @@ export function TrimActions({
                   disabled={!!job}
                   iconOnly
                   placement="up"
-                  className="viewer-size-select"
                   triggerContent={<ChevronDown size={16} />}
                   value={mode}
                   options={[
@@ -471,7 +470,7 @@ function ConfirmButton({ label, icon, disabled, action }: { label: string; icon:
    useEffect(() => () => window.clearTimeout(timer.current), []);
    return (
       <Button
-         className="wide confirm-button"
+         className="wide"
          aria-label={label}
          aria-busy={phase === "working" || undefined}
          data-tooltip={label}
@@ -508,7 +507,7 @@ function ViewerTags({ tags }: { tags: Category[] }) {
          {tags.map((category) => (
             <TagArrival key={category.id} className="viewer-category" style={categoryStyle(category.color)} fresh={fresh.has(category.id)}>
                <CategoryMark category={category} size={13} />
-               <span>{category.name}</span>
+               <span className="truncate">{category.name}</span>
             </TagArrival>
          ))}
       </div>

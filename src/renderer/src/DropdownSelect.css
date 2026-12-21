@@ -9,14 +9,12 @@
    display: flex;
    align-items: center;
    justify-content: space-between;
-   gap: 12px;
-   padding: 8px 12px;
+   gap: 0.75rem;
+   padding: 0.5rem 0.75rem;
    color: var(--text);
    background: var(--slot);
-   border: 0;
-   border-radius: 16px;
-   corner-shape: squircle;
-   font-size: 13px;
+   border-radius: var(--radius-control);
+   font-size: 0.8125rem;
    text-align: left;
    transition:
       background 150ms var(--ease),
@@ -50,63 +48,26 @@
    color: var(--muted);
    transition: transform 140ms var(--ease);
 }
-.select-menu {
-   position: fixed;
-   z-index: 150;
-   overflow-y: auto;
-   overscroll-behavior: contain;
-   padding: 5px;
-   background: var(--raised);
-   border: 0;
-   border-radius: 16px;
-   corner-shape: squircle;
-   box-shadow:
-      0 12px 32px #0008,
-      0 2px 6px #0005;
-   animation: menu-in 240ms var(--spring);
-}
 .select-menu button {
-   position: relative;
-   width: 100%;
-   display: flex;
-   align-items: center;
    justify-content: space-between;
-   gap: 18px;
-   padding: 9px 10px;
-   border-radius: 6px;
-   corner-shape: squircle;
-   font-size: 13px;
-   text-align: left;
 }
 .select-menu button > span:first-child {
    min-width: 0;
    overflow-wrap: anywhere;
 }
-.select-menu button:hover:not(:disabled),
-:root[data-keyboard] .select-menu button:focus-visible {
-   outline: none;
-}
 .select-menu button[aria-selected="true"] {
    color: var(--accent);
-}
-.select-menu button:disabled {
-   opacity: 0.45;
-   cursor: default;
 }
 .select-check {
    display: grid;
    place-items: center;
-   width: 14px;
-   height: 14px;
-   flex: 0 0 14px;
+   width: 0.875rem;
+   height: 0.875rem;
+   flex: 0 0 0.875rem;
 }
 .select-icon {
    display: inline-flex;
    flex: none;
-}
-.select-trigger:has(> .select-icon),
-.select-menu button:has(> .select-icon) {
-   gap: 10px;
 }
 :is(.select-trigger, .select-menu button) > .select-icon + span {
    flex: 1;

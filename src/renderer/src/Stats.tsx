@@ -14,6 +14,7 @@ import { ChartTips } from "./StatsParts";
 import { day, gameLooks, gameName, pages, rangeStart, ranges, today } from "./stats-model";
 import type { Data, OpenClip, Page, Range, StatsState } from "./stats-model";
 import "./Stats.css";
+import { PageHeader } from "./layout";
 
 export function Stats({
    state,
@@ -103,19 +104,18 @@ export function Stats({
    };
    return (
       <div className="stats-page" data-still={still || undefined}>
-         <div className="stats-scroll">
-            <header className="stats-heading">
-               <h1>Stats</h1>
+         <div className="page-main page-bleed">
+            <PageHeader title="Stats" className="stats-heading">
                <Segmented label="Page" value={page} values={pages} onChange={choosePage} />
                <div
                   className="stats-range"
                   data-hidden={page !== "overview" || offered.length < 2 || undefined}
                   inert={page !== "overview" || offered.length < 2}
                >
-                  <Segmented compact label="Time range" value={active} values={offered} onChange={chooseRange} />
+                  <Segmented label="Time range" value={active} values={offered} onChange={chooseRange} />
                </div>
-            </header>
-            <div className="stats-body" data-loading={(page !== "library" && data?.range !== shown) || undefined}>
+            </PageHeader>
+            <div className="page-scroll stats-body" data-loading={(page !== "library" && data?.range !== shown) || undefined}>
                {error && !summary && <Empty icon={<ChartNoAxesColumn size={38} />} title="Stats couldn't load" detail={error} />}
                {summary && data && (
                   <ChartTips key={page} className="stats-view" data-direction={direction}>

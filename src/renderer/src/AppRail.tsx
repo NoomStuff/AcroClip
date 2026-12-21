@@ -26,7 +26,7 @@ export const AppRail = memo(function AppRail({
    select: (page: AppPage) => void;
 }) {
    const group = (pages: readonly RailPage[]) => (
-      <div className="rail-main">
+      <div>
          {pages.map((item) => (
             <button
                key={item.id}
@@ -37,9 +37,7 @@ export const AppRail = memo(function AppRail({
                className={`rail-button ${page === item.id ? "selected" : ""}`}
                onClick={() => select(item.id)}
             >
-               <span className="rail-marker" aria-hidden="true" />
                <item.icon size={23} strokeWidth={1.65} />
-               <span>{item.title}</span>
             </button>
          ))}
       </div>

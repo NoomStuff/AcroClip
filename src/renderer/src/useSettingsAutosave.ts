@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import type { Preferences } from "../../shared/types";
 import { api, describeError } from "./desktop";
-type Status = "idle" | "saving" | "saved" | "error";
+import { clearTask, finishTask, startTask } from "./tasks";
+
+const task = ["settings", "Saving settings", "Settings saved"] as const;
 const retryDelays = [1000, 3000, 8000];
 
 export function useSettingsAutosave(preferences: Preferences, pending: Partial<Preferences>) {
    const shown = (saved: Preferences, waiting: Partial<Preferences>) => ({ ...saved, ...waiting });
    const [draft, setDraft] = useState(() => shown(preferences, pending));
-   const [status, setStatus] = useState<Status>("idle");
    const [error, setError] = useState("");
    const [retrying, setRetrying] = useState(false);
    const current = useRef(draft);
@@ -17,7 +18,6 @@ export function useSettingsAutosave(preferences: Preferences, pending: Partial<P
    const alive = useRef(true);
    const failures = useRef(0);
    const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-   const checkTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
    const retryTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
    const publish = (value: Preferences) => {
       current.current = value;
@@ -37,7 +37,6 @@ export function useSettingsAutosave(preferences: Preferences, pending: Partial<P
       if (running.current || !edits.current.size) return;
       running.current = true;
       if (alive.current) {
-         setStatus("saving");
          setError("");
          setRetrying(false);
       }
@@ -49,17 +48,12 @@ export function useSettingsAutosave(preferences: Preferences, pending: Partial<P
             publish(withEdits(shown(result.state.preferences, result.state.pendingPreferences)));
          }
          failures.current = 0;
-         if (alive.current) {
-            setStatus("saved");
-            checkTimer.current = setTimeout(() => {
-               if (alive.current) setStatus("idle");
-            }, 1600);
-         }
+         finishTask(...task);
       } catch (reason) {
+         clearTask(task[0]);
          const delay = retryDelays[failures.current++];
          if (alive.current) {
             setError(describeError(reason));
-            setStatus("error");
             setRetrying(delay !== undefined);
          }
          if (delay !== undefined) retryTimer.current = setTimeout(() => void flushRef.current(), delay);
@@ -69,7 +63,6 @@ export function useSettingsAutosave(preferences: Preferences, pending: Partial<P
    };
    const write = (next: Preferences) => {
       clearTimeout(timer.current);
-      clearTimeout(checkTimer.current);
       clearTimeout(retryTimer.current);
       failures.current = 0;
       const version = ++revision.current;
@@ -77,7 +70,7 @@ export function useSettingsAutosave(preferences: Preferences, pending: Partial<P
          if (JSON.stringify(next[key]) !== JSON.stringify(current.current[key])) edits.current.set(key, version);
       }
       publish(next);
-      setStatus(running.current ? "saving" : "idle");
+      if (edits.current.size) startTask(...task);
       setError("");
       setRetrying(false);
       timer.current = setTimeout(() => void flush(), 350);
@@ -89,7 +82,6 @@ export function useSettingsAutosave(preferences: Preferences, pending: Partial<P
       return () => {
          alive.current = false;
          clearTimeout(timer.current);
-         clearTimeout(checkTimer.current);
          clearTimeout(retryTimer.current);
          void flushRef.current();
       };
@@ -99,5 +91,5 @@ export function useSettingsAutosave(preferences: Preferences, pending: Partial<P
       void flush();
    };
    // Saves a waiting change now, so an action that replaces every setting goes last.
-   return { draft, write, status, error, retrying, retry, flush: () => flushRef.current() };
+   return { draft, write, error, retrying, retry, flush: () => flushRef.current() };
 }

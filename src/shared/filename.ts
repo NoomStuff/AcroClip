@@ -90,7 +90,7 @@ export function previewFilename(preferences: Pick<Preferences, "filenamePreset" 
    const fill = (pattern: string) => pattern.replace(fieldPattern, (_token: string, key: string) => values[key as FilenameField]);
    let name: string;
    if (preferences.filenamePreset === "custom") {
-      if (!validFilenameTemplate(preferences.filenameTemplate)) throw new Error("Use the file name fields without folder separators.");
+      if (!validFilenameTemplate(preferences.filenameTemplate)) throw new Error("File names can't contain / or \\.");
       name = safeFileStem(fill(preferences.filenameTemplate.trim()));
    } else name = fill(filenamePatterns[preferences.filenamePreset]).replace(/[. ]+$/, "");
    // MP4 plays inline in chat apps, phones and browsers. MKV clips stay supported.

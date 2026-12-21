@@ -10,14 +10,6 @@
 .motion-list-content {
    display: flow-root;
 }
-.motion-list-status {
-   position: absolute;
-   width: 1px;
-   height: 1px;
-   overflow: hidden;
-   clip-path: inset(50%);
-   white-space: nowrap;
-}
 /* React reinserts a row that moves down, so its hover reveals would replay from their hidden state. */
 .motion-list-item:is([data-moving], [data-dragging]) .motion-list-content * {
    transition: none !important;

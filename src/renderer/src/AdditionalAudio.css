@@ -1,17 +1,10 @@
 .audio-source-form {
    display: grid;
-   gap: 12px;
-   margin-top: 16px;
+   gap: 1rem;
 }
 
 .audio-source-actions {
    display: flex;
    justify-content: flex-end;
-   gap: 8px;
-}
-
-.dialog-panel {
-   max-height: calc(100vh - 64px);
-   overflow: auto;
-   padding-right: calc(24px - var(--scrollbar-size));
+   gap: 0.5rem;
 }

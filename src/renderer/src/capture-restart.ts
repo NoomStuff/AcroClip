@@ -1,3 +1,4 @@
+import { RotateCcw } from "lucide-react";
 import { requiresCaptureRestart } from "../../shared/capture-restart";
 import type { AppState, Preferences, RecorderState } from "../../shared/types";
 import { api } from "./desktop";
@@ -14,6 +15,7 @@ export async function confirmCaptureRestart(ask: Ask): Promise<boolean> {
       title: "Restart capture?",
       detail: "This change applies by restarting capture, which clears footage you haven't saved.",
       confirm: "Restart capture",
+      icon: RotateCcw,
       cancel: "Take me back",
    })
       .then((answer) => (agreed = answer === true))

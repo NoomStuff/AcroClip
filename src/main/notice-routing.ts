@@ -54,7 +54,8 @@ export function routeNotice(
    const feedback = surface === "background" || surface === "native";
    const banner = feedback && notificationDelivery(context.preferences, noticeAction(error, kind, options)).banner;
    const serious = error || options.tone === "warning";
-   if (surface === "action") return { app: { message, error, chip: error, ...options }, feedback };
+   // Someone just did this and is watching, so it only waits as a pill when a later success can clear it.
+   if (surface === "action") return { app: { message, error, chip: error && !!options.key, ...options }, feedback };
    if (surface === "app" || (surface === "background" && serious))
       return { app: { message, error, chip: serious, ...options, toast: surface === "app" ? context.focused : !banner }, feedback };
    return { app: null, feedback };
@@ -93,8 +94,9 @@ export function feedbackRequest(
    };
 }
 
+export type CaptureNoticeKey = "capture" | "save" | "save-timeout";
 export type CaptureErrorReport =
-   { type: "ignore" } | { type: "log" } | { type: "critical"; title: string; detail: string; key: "capture" | "save" } | { type: "notice" };
+   { type: "ignore" } | { type: "log" } | { type: "critical"; title: string; detail: string; key: CaptureNoticeKey } | { type: "notice" };
 
 export function captureErrorReport(
    message: string,
@@ -104,6 +106,6 @@ export function captureErrorReport(
    if (recorder.handled) return { type: "ignore" };
    if (!failure.save) return { type: "notice" };
    if (recorder.errored && recorder.reported) return { type: "log" };
-   if (failure.timedOut) return { type: "critical", title: "Capture didn't respond in time", detail: "", key: "save" };
+   if (failure.timedOut) return { type: "critical", title: "Capture didn't respond in time", detail: "", key: "save-timeout" };
    return { type: "critical", title: "Couldn't save clip", detail: message, key: "save" };
 }

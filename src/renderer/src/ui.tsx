@@ -8,11 +8,7 @@ import { DropdownSelect } from "./DropdownSelect";
 export { NumberInput } from "./Stepper";
 import type { DropdownOption } from "./DropdownSelect";
 
-export function HeaderActions({ children, className = "" }: { children: ReactNode; className?: string }) {
-   return <div className={`header-actions ${className}`}>{children}</div>;
-}
 export function ContextHeader({
-   label,
    title,
    icon,
    actions,
@@ -21,7 +17,6 @@ export function ContextHeader({
    className = "",
    status = false,
 }: {
-   label?: string;
    title: string;
    icon: ReactNode;
    actions?: ReactNode;
@@ -33,16 +28,11 @@ export function ContextHeader({
    const content = (
       <>
          {icon}
-         <span>{title}</span>
+         <span className="truncate">{title}</span>
       </>
    );
    return (
-      <div
-         className={`context-header ${actions ? "action-header" : ""} ${className}`}
-         data-has-actions={!!actions || undefined}
-         role={status ? "status" : undefined}
-      >
-         {label && <span className="context-header-label">{label}</span>}
+      <div className={`context-header ${className}`} role={status ? "status" : undefined}>
          {onTitleClick ? (
             <button className="context-header-title" data-tooltip={hint ?? title} data-tooltip-overflow={hint ? undefined : ""} onClick={onTitleClick}>
                {content}
@@ -52,7 +42,7 @@ export function ContextHeader({
                {content}
             </div>
          )}
-         {actions && <HeaderActions className="context-header-actions">{actions}</HeaderActions>}
+         {actions}
       </div>
    );
 }
@@ -85,16 +75,14 @@ export function Segmented<T extends string>({
    values,
    onChange,
    label,
-   compact = false,
 }: {
    value: T;
    values: { value: T; label: string; disabled?: boolean }[];
    onChange: (value: T) => void;
    label: string;
-   compact?: boolean;
 }) {
    return (
-      <div className={`segmented moving-selection ${compact ? "segmented-compact" : ""}`} role="group" aria-label={label}>
+      <div className="segmented moving-selection" role="group" aria-label={label}>
          <SelectionIndicator value={value} />
          {values.map((item) => (
             <button
@@ -110,7 +98,7 @@ export function Segmented<T extends string>({
       </div>
    );
 }
-// Must match ui.css: a 40px switch, 3px inset, 22px pressed thumb.
+// How far the pressed thumb moves. Must match the .switch sizes in ui.css.
 const switchTravel = 12;
 const switchStretch = 4;
 const rubberBand = (distance: number) => switchStretch * (1 - 1 / (distance / 12 + 1));
@@ -120,12 +108,14 @@ export function Toggle({
    onChange,
    label,
    detail,
+   labelHidden = false,
    disabled = false,
 }: {
    checked: boolean;
    onChange: (value: boolean) => void;
    label: string;
    detail?: string;
+   labelHidden?: boolean;
    disabled?: boolean;
 }) {
    const detailId = useId();
@@ -135,21 +125,15 @@ export function Toggle({
    // The click that follows a drag would flip the switch a second time.
    const swallowClick = useRef(false);
    const reset = () => {
-      for (const element of [track.current, thumb.current]) element?.removeAttribute("style");
+      thumb.current?.removeAttribute("style");
       track.current?.parentElement?.removeAttribute("data-dragging");
    };
    const place = (position: number, on: boolean) => {
-      const switchElement = track.current,
-         thumbElement = thumb.current;
-      if (!switchElement || !thumbElement) return;
+      if (!thumb.current) return;
       const shown = position < 0 ? -rubberBand(-position) : position > switchTravel ? switchTravel + rubberBand(position - switchTravel) : position;
-      switchElement.parentElement?.setAttribute("data-dragging", "");
-      // Inline styles outrank the hover and checked rules. Removing them lets the usual spring carry the thumb home.
-      thumbElement.style.transition = "background 150ms var(--ease)";
-      thumbElement.style.width = "22px";
-      thumbElement.style.transform = `translateX(${shown}px)`;
-      thumbElement.style.background = on ? "#17161a" : "#d4d1da";
-      switchElement.style.background = on ? "var(--accent-hover)" : "var(--slot-hover)";
+      track.current?.parentElement?.setAttribute("data-dragging", on ? "on" : "off");
+      // Removing the inline position lets the usual spring carry the thumb home.
+      thumb.current.style.transform = `translateX(${shown}px)`;
    };
    return (
       <label
@@ -204,16 +188,19 @@ export function Toggle({
             reset();
          }}
       >
-         <span>
-            <span className="field-label">{label}</span>
-            {detail && (
-               <span className="field-detail" id={detailId}>
-                  {detail}
-               </span>
-            )}
-         </span>
+         {!labelHidden && (
+            <span>
+               <span className="field-label">{label}</span>
+               {detail && (
+                  <span className="field-detail" id={detailId}>
+                     {detail}
+                  </span>
+               )}
+            </span>
+         )}
          <input
             type="checkbox"
+            className="visually-hidden"
             aria-label={label}
             aria-describedby={detail ? detailId : undefined}
             checked={checked}
@@ -238,19 +225,20 @@ export function Checkbox({
 }) {
    return (
       <>
-         <input {...props} type="checkbox" className="checkbox-input" checked={checked} onChange={(event) => onChange(event.target.checked)} />
+         <input {...props} type="checkbox" className="visually-hidden" checked={checked} onChange={(event) => onChange(event.target.checked)} />
          <span className={`checkbox${danger ? " danger" : ""}`} aria-hidden="true">
             <Check size={13} strokeWidth={3.2} />
          </span>
       </>
    );
 }
-export function Field({ label, detail, children, stacked = false }: { label: string; detail?: string; children: ReactNode; stacked?: boolean }) {
+/** A label above its control. Settings rows have their own Field. */
+export function Field({ label, detail, children }: { label: string; detail?: string; children: ReactNode }) {
    const labelId = useId();
    const detailId = useId();
    return (
       <FieldDescription.Provider value={detail ? detailId : undefined}>
-         <div className={`field ${stacked ? "field-stacked" : ""}`} role="group" aria-labelledby={labelId}>
+         <div className="stacked-field" role="group" aria-labelledby={labelId}>
             <div>
                <span className="field-label" id={labelId}>
                   {label}
@@ -261,7 +249,7 @@ export function Field({ label, detail, children, stacked = false }: { label: str
                   </p>
                )}
             </div>
-            <div className="field-control">{children}</div>
+            {children}
          </div>
       </FieldDescription.Provider>
    );
@@ -318,7 +306,7 @@ export function Empty({
 }) {
    return (
       <div className={`empty${floating ? " empty-floating" : ""}`}>
-         <div className="empty-icon">{icon}</div>
+         {icon}
          <h2>{title}</h2>
          {detail && <p>{detail}</p>}
          {children}

@@ -5,6 +5,7 @@ import { probe } from "./media";
 import type { MediaInfo } from "./media";
 import { fileIdentity, normal, safeRelative } from "./file-ops";
 import type { Metadata, StoredFile, StoredPreview } from "./collection-metadata";
+import { libraryMessages } from "./library-messages";
 
 export const supportedVideos = new Set([
    ".mp4",
@@ -62,12 +63,12 @@ export class CollectionFiles {
    /** Creates `path` inside the collection, refusing links that lead out of it. */
    async safeDirectory(path: string): Promise<void> {
       const root = this.root;
-      if (!withinRoot(root, path)) throw new Error("The folder is outside this collection.");
+      if (!withinRoot(root, path)) throw new Error(libraryMessages.outside);
       let existing = path;
       while (true) {
          try {
             const actual = await realpath(existing);
-            if (!withinRoot(root, actual)) throw new Error("A collection folder points outside the collection.");
+            if (!withinRoot(root, actual)) throw new Error(libraryMessages.outside);
             break;
          } catch (error) {
             if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
@@ -77,7 +78,7 @@ export class CollectionFiles {
          }
       }
       await mkdir(path, { recursive: true });
-      if (!withinRoot(root, await realpath(path))) throw new Error("The folder points outside this collection.");
+      if (!withinRoot(root, await realpath(path))) throw new Error(libraryMessages.outside);
    }
 
    /**

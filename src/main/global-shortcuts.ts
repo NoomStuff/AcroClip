@@ -5,6 +5,7 @@ import { helperPath } from "./app-paths";
 import type { AppNotices } from "./app-notices";
 import type { LogLevel } from "./diagnostics";
 import { HyprlandShortcuts } from "./hyprland-shortcuts";
+import type { NoticeSurface } from "./notice-routing";
 import { PortalShortcuts } from "./portal-shortcuts";
 import { functionKeyNames, x11Reachable } from "./x11-shortcuts";
 
@@ -26,7 +27,7 @@ export interface GlobalShortcutsOptions {
    preferences: () => Preferences;
    action: (id: ShortcutAction) => void;
    saveLength: (seconds: number) => void;
-   notices: Pick<AppNotices, "notice">;
+   notices: Pick<AppNotices, "notice" | "send">;
    log: (message: string, level?: LogLevel) => void;
 }
 
@@ -42,9 +43,13 @@ function globalBindings(value: Preferences): Map<GlobalBinding, string> {
    );
 }
 
+const shortcutTaken = (id: GlobalBinding) =>
+   `The ${shortcutLabel(id)} shortcut couldn't be set. Another app may already use those keys, so choose others in Settings.`;
+
 /** Global shortcuts through whatever the desktop offers: Hyprland binds, the desktop portal, or Electron's key grabs. */
 export class GlobalShortcuts {
    private suspended = false;
+   private readonly reported = new Set<GlobalBinding>();
    private readonly installed = new Map<GlobalBinding, string>();
    private readonly hyprland: HyprlandShortcuts | null;
    private readonly portal: PortalShortcuts | null;
@@ -95,8 +100,7 @@ export class GlobalShortcuts {
       this.suspended = enabled;
       for (const [id, key] of this.installed) {
          if (enabled) this.keys.unregister(key);
-         else if (!this.register(id, key))
-            this.options.notices.notice(`${shortcutLabel(id)} shortcut is unavailable. Choose another in Settings.`, true, "info", "action");
+         else if (!this.register(id, key)) this.report(id, shortcutTaken(id), "action");
       }
    }
 
@@ -118,13 +122,23 @@ export class GlobalShortcuts {
       clear();
       for (const [id, key] of desired) {
          if (this.register(id, key)) this.installed.set(id, key);
-         else if (!current) this.options.notices.notice(`${shortcutLabel(id)} shortcut is unavailable. Choose another in Settings.`, true);
+         else if (!current) this.report(id, shortcutTaken(id));
          else if (globalBindings(current).get(id) !== key) {
             restore();
-            throw new Error(`${shortcutLabel(id)} shortcut isn't available. Choose another key combination.`);
+            throw new Error(shortcutTaken(id));
          }
       }
+      for (const id of this.reported)
+         if (this.installed.has(id) || !desired.has(id)) {
+            this.reported.delete(id);
+            this.options.notices.send({ type: "notice-clear", key: `shortcut:${id}` });
+         }
       return restore;
+   }
+
+   private report(id: GlobalBinding, message: string, surface: NoticeSurface = "background"): void {
+      this.reported.add(id);
+      this.options.notices.notice(message, true, "info", surface, { key: `shortcut:${id}` });
    }
 
    /** Installs the saved shortcuts at launch and names the ones the system can't offer. */
@@ -132,11 +146,11 @@ export class GlobalShortcuts {
       this.install(preferences, null);
       for (const item of shortcutRegistry.filter((entry) => entry.scope === "global")) {
          const problem = globalShortcutProblem(bindingFor(preferences, item.id));
-         if (problem) this.options.notices.notice(`${item.label}: ${problem} Change it in Settings.`, true);
+         if (problem) this.report(item.id, `${item.label}: ${problem} Change it in Settings.`);
       }
-      for (const length of preferences.extraClips) {
+      for (const [index, length] of preferences.extraClips.entries()) {
          const problem = globalShortcutProblem(length.shortcut);
-         if (problem) this.options.notices.notice(`${clipLengthLabel(length.seconds)}: ${problem} Change it in Settings.`, true);
+         if (problem) this.report(`clipLength:${index}`, `${clipLengthLabel(length.seconds)}: ${problem} Change it in Settings.`);
       }
    }
 

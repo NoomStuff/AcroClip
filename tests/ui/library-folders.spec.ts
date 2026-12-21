@@ -1,6 +1,6 @@
 import { mediaTool } from "./media-tool";
 import { test, expect, _electron as electron } from "@playwright/test";
-import { anyTitle, emptyTitles } from "../../src/renderer/src/empty-flavor";
+import { emptyTitles } from "../../src/renderer/src/empty-flavor";
 import { execFile } from "node:child_process";
 import { copyFile, mkdir, mkdtemp, writeFile, stat, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -87,7 +87,7 @@ test("folder browsing keeps the real hierarchy and empty directories accessible"
                   if (!element) throw new Error(`Missing sidebar control: ${selector}`);
                   return element.getBoundingClientRect();
                };
-               const action = rect(".collection-home .header-actions button");
+               const action = rect(".collection-home .menu-wrap button");
                const title = rect(".collection-home .context-header-title");
                const category = rect(".sidebar-group-title .icon-button");
                const count = rect(".sidebar-scroll > .sidebar-row > .sidebar-item > .count");
@@ -132,7 +132,7 @@ test("folder browsing keeps the real hierarchy and empty directories accessible"
       await expect(page.getByRole("treeitem", { name: "Highlights", exact: true })).toHaveAttribute("aria-selected", "true");
       await page.getByRole("navigation", { name: "Folder path" }).getByRole("button", { name: "Games", exact: false }).click();
       await page.getByRole("button", { name: "Open folder Games/Empty", exact: true }).click();
-      await expect(page.getByRole("heading", { name: anyTitle(emptyTitles.folder) })).toBeVisible();
+      await expect(page.getByRole("heading", { name: emptyTitles.folder })).toBeVisible();
       await page.locator('.library-sidebar [role="treeitem"][data-path="Games"]').click();
       await page.locator('.library-sidebar [role="treeitem"][data-path="Other"]').click();
       await page.dispatchEvent("body", "mouseup", { button: 3 });

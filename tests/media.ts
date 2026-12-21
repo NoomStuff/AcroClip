@@ -715,7 +715,7 @@ try {
    const damaged = new CollectionService();
    await damaged.open(moved);
    assert.ok(damaged.clips.length > 0, "damaged metadata never makes ordinary videos inaccessible");
-   await assert.rejects(damaged.createCategory("Do not overwrite recovery data"), /locked while collection info is damaged/);
+   await assert.rejects(damaged.createCategory("Do not overwrite recovery data"), /collection info is damaged/);
    assert.equal(await readFile(movedMetadataPath, "utf8"), "broken", "unrecoverable metadata remains untouched");
 
    const taggedRoot = join(workspace, "tagged-collection");

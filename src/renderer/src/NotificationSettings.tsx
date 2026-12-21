@@ -23,46 +23,49 @@ export function NotificationSettings({
 }) {
    return (
       <div className="notification-settings" role="group" aria-label="Notification preferences">
-         <div className="notification-columns">
+         <header>
             <h2>Choose how you're notified</h2>
-            <span className="notification-column-label" aria-hidden="true">
+            <span aria-hidden="true">
                <PanelTop size={18} />
                Banner
             </span>
-            <span className="notification-column-label" aria-hidden="true">
+            <span aria-hidden="true">
                <Volume2 size={18} />
                Sound
             </span>
+         </header>
+         <div className="rows">
+            {rows.map(({ action, label, detail, icon: Icon }) => {
+               const keys: { banner: NotificationPreferenceKey; sound?: NotificationEditableKey } = notificationActions[action];
+               const banner = keys.banner;
+               const sound = keys.sound;
+               const locked = banner === "notificationErrorBanner";
+               return (
+                  <div className="settings-row settings-surface" key={action}>
+                     <Icon className="settings-row-icon" size={21} aria-hidden="true" />
+                     <div className="settings-row-copy">
+                        <span className="field-label">{label}</span>
+                        <p className="field-detail">{detail}</p>
+                     </div>
+                     <div className="notification-switch" {...(locked ? { "data-tooltip": "Error banners are always on" } : {})}>
+                        <Toggle
+                           labelHidden
+                           label={`${label} banner`}
+                           checked={locked || value[banner]}
+                           disabled={locked}
+                           onChange={(enabled) => {
+                              if (banner !== "notificationErrorBanner") onChange(banner, enabled);
+                           }}
+                        />
+                     </div>
+                     {/* Source changes and pauses can happen mid-game, so they never make a sound. */}
+                     <div className="notification-switch">
+                        {sound && <Toggle labelHidden label={`${label} sound`} checked={value[sound]} onChange={(enabled) => onChange(sound, enabled)} />}
+                     </div>
+                  </div>
+               );
+            })}
          </div>
-         {rows.map(({ action, label, detail, icon: Icon }) => {
-            const keys: { banner: NotificationPreferenceKey; sound?: NotificationEditableKey } = notificationActions[action];
-            const banner = keys.banner;
-            const sound = keys.sound;
-            const locked = banner === "notificationErrorBanner";
-            return (
-               <div className="settings-row settings-surface notification-settings-row" key={action}>
-                  <Icon className="settings-row-icon" size={21} aria-hidden="true" />
-                  <div className="settings-row-copy">
-                     <span className="field-label">{label}</span>
-                     <p className="field-detail">{detail}</p>
-                  </div>
-                  <div className="notification-switch" {...(locked ? { "data-tooltip": "Error banners are always on" } : {})}>
-                     <Toggle
-                        label={`${label} banner`}
-                        checked={locked || value[banner]}
-                        disabled={locked}
-                        onChange={(enabled) => {
-                           if (banner !== "notificationErrorBanner") onChange(banner, enabled);
-                        }}
-                     />
-                  </div>
-                  {/* Source changes and pauses can happen mid-game, so they never make a sound. */}
-                  <div className="notification-switch">
-                     {sound && <Toggle label={`${label} sound`} checked={value[sound]} onChange={(enabled) => onChange(sound, enabled)} />}
-                  </div>
-               </div>
-            );
-         })}
       </div>
    );
 }

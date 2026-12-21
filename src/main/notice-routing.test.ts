@@ -14,7 +14,7 @@ describe("capture action errors", () => {
 
    it("does not claim a timed-out save failed, because it may still land", () => {
       const report = captureErrorReport("Capture didn't respond in time.", { save: true, timedOut: true }, healthy);
-      expect(report).toMatchObject({ type: "critical", detail: "", key: "save" });
+      expect(report).toMatchObject({ type: "critical", detail: "", key: "save-timeout" });
       expect(report).not.toMatchObject({ title: expect.stringMatching(/couldn't save/i) });
    });
 });

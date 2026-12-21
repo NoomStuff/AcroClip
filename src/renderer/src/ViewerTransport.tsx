@@ -216,9 +216,7 @@ export function ViewerTransport({
                      left: `${previewLeft}px`,
                   }}
                >
-                  <span className="player-preview-frame" style={{ width: previewSize.width, height: previewSize.height }}>
-                     <canvas ref={scrub.canvas} />
-                  </span>
+                  <canvas ref={scrub.canvas} style={{ width: previewSize.width, height: previewSize.height }} />
                   <time className="tabular" data-covered={previewCovered || undefined}>
                      {formatTime(scrub.position * duration)}
                   </time>
@@ -271,18 +269,13 @@ export function ViewerTransport({
                <span>/</span>
                <time>{formatTime(duration)}</time>
                {queueLabel && (
-                  <span className="player-queue" title={queueLabel}>
+                  <span className="player-queue truncate" title={queueLabel}>
                      {queueLabel}
                   </span>
                )}
             </span>
             <div className="player-playback">
-               <IconButton
-                  label={time > restartThreshold || !previousTitle ? "Restart" : "Previous"}
-                  className="player-skip-button"
-                  disabled={disabled}
-                  onClick={onPrevious}
-               >
+               <IconButton label={time > restartThreshold || !previousTitle ? "Restart" : "Previous"} disabled={disabled} onClick={onPrevious}>
                   <SkipBack size={15} fill="currentColor" />
                </IconButton>
                <IconButton
@@ -294,31 +287,23 @@ export function ViewerTransport({
                >
                   {playing ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" />}
                </IconButton>
-               <IconButton label="Next" className="player-skip-button" disabled={!nextTitle} onClick={onNext}>
+               <IconButton label="Next" disabled={!nextTitle} onClick={onNext}>
                   <SkipForward size={15} fill="currentColor" />
                </IconButton>
             </div>
-            <div className="player-volume-controls">
-               <IconButton
-                  label="Play the next clip automatically"
-                  className="player-auto-advance"
-                  aria-pressed={autoAdvance}
-                  onClick={() => onAutoAdvance(!autoAdvance)}
-               >
+            <div className="player-options">
+               <IconButton label="Play the next clip automatically" aria-pressed={autoAdvance} onClick={() => onAutoAdvance(!autoAdvance)}>
                   <ListVideo size={16} />
                </IconButton>
                <DropdownSelect
                   label="Playback speed"
-                  className="player-speed-picker"
                   menuWidth={112}
                   iconOnly
                   triggerContent={
                      <>
                         <Gauge size={16} />
-                        <b>
-                           {speed}
-                           {"\u00d7"}
-                        </b>
+                        {speed}
+                        {"\u00d7"}
                      </>
                   }
                   placement="up"
@@ -329,7 +314,6 @@ export function ViewerTransport({
                />
                <DropdownSelect
                   label="Audio tracks"
-                  className="player-audio-picker"
                   iconOnly
                   placement="up"
                   options={tracks.map((item, index) => ({ value: String(item.index), label: item.title || `Track ${index + 1}` }))}
@@ -342,12 +326,12 @@ export function ViewerTransport({
                   triggerContent={
                      <>
                         <Headphones size={14} aria-busy={tracksPending || undefined} />
-                        <b>{audioLabel}</b>
+                        {audioLabel}
                      </>
                   }
                />
                <ViewerVolume volume={volume} muted={muted} onVolume={onVolume} onMute={onMute} disabled={disabled} />
-               <span className="player-control-divider" />
+               <hr />
                <IconButton label={fullscreen ? "Exit fullscreen" : "Fullscreen"} disabled={disabled} onClick={onFullscreen}>
                   {fullscreen ? <Minimize size={16} /> : <Maximize size={16} />}
                </IconButton>

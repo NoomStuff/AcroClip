@@ -53,7 +53,7 @@ export function parsePacketListing(text: string): PacketListing {
          if (header[1] === "media_type") kinds.set(index, value);
          if (header[1] === "tb") {
             const [num, den] = value.split("/").map(Number);
-            if (!num || !den) throw new Error("The clip's packet listing has an unreadable time base.");
+            if (!num || !den) throw new Error("The clip's timestamps couldn't be read.");
             timeBases.set(index, num / den);
          }
          continue;
@@ -70,7 +70,7 @@ export function parsePacketListing(text: string): PacketListing {
    return {
       streams: indexes.map((index) => {
          const timeBase = timeBases.get(index);
-         if (!timeBase) throw new Error("The clip's packet listing is missing a time base.");
+         if (!timeBase) throw new Error("The clip's timestamps couldn't be read.");
          return {
             index,
             kind: kinds.get(index) ?? "unknown",
@@ -293,7 +293,7 @@ export async function mergeClips(older: string, newer: string, output: string, w
       if (problem) throw new Error(problem);
       const [info, newerInfo] = [await probe(output), await probe(newer)];
       if (info.tracks.map((track) => track.title).join("\n") !== newerInfo.tracks.map((track) => track.title).join("\n"))
-         throw new Error("The merged clip lost its audio track names.");
+         throw new Error("The combined clip lost its audio track names.");
       return { kind: "merged", duration: plan.duration, info };
    } catch (error) {
       await rm(output, { force: true });

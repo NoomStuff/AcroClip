@@ -1,7 +1,8 @@
-import { useCallback, useId, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Check, X } from "lucide-react";
+import { X } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import { Button, Checkbox, IconButton } from "./ui";
 
 type DialogAnswer = string | boolean | string[] | null;
@@ -16,6 +17,8 @@ export interface DialogRequest {
    title: string;
    detail?: string;
    confirm: string;
+   /** Shows what confirming does. */
+   icon: LucideIcon;
    cancel?: string;
    // A second, safer way forward next to a destructive confirm, which answers "alternate".
    alternate?: string;
@@ -68,7 +71,7 @@ export function Dialog({ request, close }: { request: DialogRequest; close: () =
                <input data-dialog-initial="" aria-label={request.title} value={value} onChange={(event) => setValue(event.target.value)} maxLength={150} />
             )}
             {request.choices && (
-               <fieldset className="dialog-choices">
+               <fieldset className="dialog-choices rows">
                   <legend className="visually-hidden">{request.title}</legend>
                   {request.choices.map((choice, index) => (
                      <label key={choice.id} className="dialog-choice">
@@ -107,7 +110,7 @@ export function Dialog({ request, close }: { request: DialogRequest; close: () =
                   className={request.danger ? "destructive" : "primary"}
                   disabled={blocked}
                >
-                  <Check size={16} />
+                  <request.icon size={16} />
                   {request.confirm}
                </Button>
             </div>
@@ -120,7 +123,7 @@ export function DialogPanel({
    title,
    close,
    children,
-   className = "dialog-panel",
+   className = "",
    label,
    closeLabel,
    initialFocus,
@@ -190,6 +193,19 @@ export function DialogPanel({
          if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true });
       };
    }, [focusable, initialFocus]);
+   // Removing the focused control drops focus on the page behind, where the dialog's own key handling can't hear it.
+   useEffect(() => {
+      const recover = (event: KeyboardEvent) => {
+         if (event.target !== document.body || [...document.querySelectorAll('[role="dialog"]')].at(-1) !== backdrop.current) return;
+         if (event.key === "Escape") close();
+         else if (event.key === "Tab") {
+            event.preventDefault();
+            focusable()[0]?.focus();
+         }
+      };
+      document.addEventListener("keydown", recover);
+      return () => document.removeEventListener("keydown", recover);
+   }, [close, focusable]);
    const panel = (
       <div ref={card} className={`dialog ${className}`} onClick={(event) => event.stopPropagation()}>
          <h2 id={titleId} className={titleHidden ? "visually-hidden" : undefined}>

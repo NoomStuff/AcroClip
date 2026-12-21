@@ -107,8 +107,6 @@ test("onboarding UI persists choices without starting recording or OS startup", 
       await page.getByRole("group", { name: "Frame rate choices", exact: true }).getByRole("button", { name: "Custom", exact: true }).click();
       await page.getByRole("spinbutton", { name: "Capture frame rate" }).fill("48");
       await page.getByRole("slider", { name: "Capture compression" }).fill("25");
-      await expect(page.getByRole("checkbox", { name: /Allow software encoding/ })).toBeHidden();
-      await page.getByRole("button", { name: "Advanced", exact: true }).click();
       await expect(page.getByRole("checkbox", { name: /Allow software encoding/ })).toBeVisible();
       await expect(page.getByRole("combobox", { name: "Replay memory" })).toHaveAttribute("data-value", "0");
       await selectOption(page, "Replay memory", "1024");

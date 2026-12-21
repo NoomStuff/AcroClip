@@ -8,6 +8,7 @@ import type { CollectionFiles } from "./collection-files";
 import type { MetadataStore, StoredFile } from "./collection-metadata";
 import type { JobRunner } from "./collection-jobs";
 import { normal, publishWithoutOverwrite } from "./file-ops";
+import { libraryMessages } from "./library-messages";
 
 export interface EditHost {
    files: CollectionFiles;
@@ -24,14 +25,14 @@ const collectionPath = (root: string, path: string) => relative(root, path).repl
 /** A clip name that is also a valid file name on every platform. */
 function clipName(name: string): string {
    const cleaned = name.trim();
-   if (!cleaned || cleaned.length > 200) throw new Error("Choose a clip name between 1 and 200 characters.");
+   if (!cleaned || cleaned.length > 200) throw new Error("Clip names need 1 to 200 characters.");
    if (
       /[<>:"/\\|?*]/.test(cleaned) ||
       [...cleaned].some((character) => character.charCodeAt(0) < 32) ||
       /[. ]$/.test(cleaned) ||
       /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(cleaned)
    )
-      throw new Error("That name contains characters reserved for files. Choose another name.");
+      throw new Error("File names can't contain that. Leave out characters like / \\ : * ? and try again.");
    return cleaned;
 }
 
@@ -46,15 +47,15 @@ export class CollectionEdits {
       const { files, store } = this.host;
       const folder = await collectionFolder(files.root, path, allowRoot);
       if (relative(files.root, folder).split(sep)[0]?.toLowerCase() === "shareables" && (await files.shareablesOwned(store.data.collectionId)))
-         throw new Error("AcroClip manages this shareables folder. Choose another folder.");
+         throw new Error("AcroClip keeps shareables in this folder. Choose another one.");
       return folder;
    }
    private checkFolderJobs(): void {
       this.host.beforeFolderChange?.();
-      if (this.host.jobs.pending.length) throw new Error("Finish or cancel shareable exports before changing folders.");
+      if (this.host.jobs.pending.length) throw new Error(libraryMessages.shareablesPending);
    }
-   private checkClipJobs(id: string, action: string): void {
-      if (this.host.jobs.busy(id)) throw new Error(`Wait for the shareable to finish, or cancel it, before ${action} this clip.`);
+   private checkClipJobs(id: string): void {
+      if (this.host.jobs.busy(id)) throw new Error(libraryMessages.shareablePending);
    }
 
    createFolder(parent: string, name: string): Promise<string> {
@@ -63,7 +64,7 @@ export class CollectionEdits {
          try {
             await mkdir(destination);
          } catch (error) {
-            if ((error as NodeJS.ErrnoException).code === "EEXIST") throw new Error("A file or folder with that name already exists.", { cause: error });
+            if ((error as NodeJS.ErrnoException).code === "EEXIST") throw new Error(libraryMessages.nameTaken, { cause: error });
             throw error;
          }
          return collectionPath(this.host.files.root, destination);
@@ -76,15 +77,14 @@ export class CollectionEdits {
          const root = files.root;
          this.checkFolderJobs();
          const source = await this.checkedFolder(path, false);
-         if (fingerprint && (await folderContents(source, supportedVideos)).fingerprint !== fingerprint)
-            throw new Error("The folder contents changed. Review the folder and try moving it again.");
+         if (fingerprint && (await folderContents(source, supportedVideos)).fingerprint !== fingerprint) throw new Error(libraryMessages.folderChanged);
          const targetParent = parent === undefined ? dirname(source) : await this.checkedFolder(parent);
          if (withinRoot(source, targetParent)) throw new Error("A folder can't move into itself or one of its subfolders.");
          const destination = join(targetParent, name === undefined ? basename(source) : folderName(name));
          if (normal(source) === normal(destination)) return collectionPath(root, source);
          try {
             await lstat(destination);
-            throw new Error("A file or folder with that name already exists. Choose another name or destination.");
+            throw new Error(libraryMessages.nameTaken);
          } catch (error) {
             if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
          }
@@ -108,8 +108,7 @@ export class CollectionEdits {
          const { files, store } = this.host;
          this.checkFolderJobs();
          const directory = await this.checkedFolder(path, false);
-         if ((await folderContents(directory, supportedVideos)).fingerprint !== fingerprint)
-            throw new Error("The folder contents changed. Review the folder and try deleting it again.");
+         if ((await folderContents(directory, supportedVideos)).fingerprint !== fingerprint) throw new Error(libraryMessages.folderChanged);
          await trash(directory);
          store.data.clips = store.data.clips.filter((clip) => {
             clip.shareables = clip.shareables.filter((share) => !withinRoot(directory, resolve(files.root, share.relativePath)));
@@ -122,17 +121,16 @@ export class CollectionEdits {
       return this.host.changeFiles(async () => {
          const { files, store } = this.host;
          const target = await this.checkedFolder(destination);
-         this.checkClipJobs(id, "moving");
+         this.checkClipJobs(id);
          const stored = store.stored(id);
          const source = await files.resolve(stored);
-         if (!source) throw new Error("The original video moved or changed. Refresh the library and try again.");
+         if (!source) throw new Error(libraryMessages.clipChanged);
          const moved = join(target, basename(source));
          if (normal(moved) === normal(source)) return false;
          try {
             await publishWithoutOverwrite(source, moved);
          } catch (error) {
-            if ((error as NodeJS.ErrnoException).code === "EEXIST")
-               throw new Error("A file with this name already exists in the destination.", { cause: error });
+            if ((error as NodeJS.ErrnoException).code === "EEXIST") throw new Error(libraryMessages.nameTaken, { cause: error });
             throw error;
          }
          try {
@@ -150,15 +148,15 @@ export class CollectionEdits {
    /** Renames the clip's video and its shareables together, or none of them. */
    async renameClip(id: string, name: string): Promise<void> {
       const cleaned = clipName(name);
-      if (!this.host.store.writable) throw new Error("Renaming clips is locked while collection info is damaged.");
-      this.checkClipJobs(id, "renaming");
+      if (!this.host.store.writable) throw new Error(libraryMessages.locked);
+      this.checkClipJobs(id);
       // Through the file queue, so a scan can't list both names midway and take the new one for another clip.
       return this.host.changeFiles(async () => {
          const { files, store } = this.host;
-         this.checkClipJobs(id, "renaming");
+         this.checkClipJobs(id);
          const stored = store.stored(id);
          const original = await files.resolve(stored);
-         if (!original) throw new Error("The original video moved or changed. Try again after the library updates.");
+         if (!original) throw new Error(libraryMessages.clipChanged);
          const moves: { file: StoredFile; source: string; destination: string; removed: boolean }[] = [];
          const addMove = (file: StoredFile, source: string, filename: string) => {
             const destination = join(dirname(source), filename);
@@ -167,7 +165,7 @@ export class CollectionEdits {
          addMove(stored, original, `${cleaned}${extname(original)}`);
          for (const share of stored.shareables) {
             const source = await files.resolve(share);
-            if (!source) throw new Error("A shareable moved or changed. Try renaming again after the library updates.");
+            if (!source) throw new Error(libraryMessages.shareableChanged);
             addMove(share, source, `${cleaned}-${share.targetMB}MB-${share.id.slice(0, 8)}${extname(source)}`);
          }
          // Publish every destination before removing any source, so a collision leaves the group intact.
@@ -179,8 +177,7 @@ export class CollectionEdits {
             }
          } catch (error) {
             for (const move of published) await rm(move.destination, { force: true });
-            if ((error as NodeJS.ErrnoException).code === "EEXIST")
-               throw new Error("A video with that name already exists. Choose another name.", { cause: error });
+            if ((error as NodeJS.ErrnoException).code === "EEXIST") throw new Error(libraryMessages.nameTaken, { cause: error });
             throw error;
          }
          try {
@@ -204,14 +201,14 @@ export class CollectionEdits {
    /** The files to delete for a clip, one of its shareables, or all of its shareables. */
    async filesForDeletion(id: string, shareableId?: string, scope?: "shareables"): Promise<string[]> {
       const { files, store, trims } = this.host;
-      this.checkClipJobs(id, "deleting");
+      this.checkClipJobs(id);
       const stored = store.stored(id);
       const targets: StoredFile[] = shareableId
          ? stored.shareables.filter((share) => share.id === shareableId)
          : scope === "shareables"
            ? stored.shareables
            : [stored, ...stored.shareables];
-      if (shareableId && !targets.length) throw new Error("That shareable no longer exists.");
+      if (shareableId && !targets.length) throw new Error("That shareable was already deleted.");
       const result: string[] = [];
       for (const file of targets) {
          const path = await files.resolve(file);

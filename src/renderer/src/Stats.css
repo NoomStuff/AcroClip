@@ -1,23 +1,44 @@
-/* Runs to the workspace edges like settings, so content scrolls out at the window's edge. */
 .stats-page {
-   --stats-ease: cubic-bezier(0.16, 1, 0.3, 1);
-   container-type: inline-size;
-   height: calc(100% + 2 * var(--workspace-padding));
-   margin: calc(-1 * var(--workspace-padding)) calc(-1 * var(--workspace-padding)) 0 0;
-   display: flex;
-   flex-direction: column;
+   --column: 67.5rem;
 }
 
-.stats-scroll {
-   flex: 1;
-   overflow-y: auto;
+/* Shared text: captions, small labels, and the big figures the page is about. */
+.stats-page :is(small, .stats-muted, .stats-section-heading > span, .stats-hero-note, .stats-facts dt),
+.stats-blank > span {
+   color: var(--subtle);
+   font-size: 0.75rem;
+}
+.stats-tile-text > span,
+.stats-spot-label,
+.stats-page figcaption {
+   color: var(--muted);
+   font-size: 0.75rem;
+   font-weight: 650;
+}
+.stats-page
+   :is(
+      .stats-bars-scale,
+      .stats-bars-axis,
+      .stats-heatmap-month,
+      .stats-heatmap-day,
+      .stats-heatmap-legend,
+      .stats-punch-day,
+      .stats-punch-axis,
+      .stats-replay-axis
+   ) {
+   color: var(--subtle);
+   font-size: 0.6875rem;
+   font-variant-numeric: tabular-nums;
+}
+.stats-hero-number,
+.stats-page :is(.stats-tile-text, .stats-rhythm-text, .stats-fates > li, .stats-style-main, .stats-spot, .stats-shelf-text) > strong {
+   font-weight: 750;
+   letter-spacing: -0.02em;
+   line-height: 1.15;
+   font-variant-numeric: tabular-nums;
 }
 
 /* A part of the page in one of the tag colors: everything inside that draws with the accent takes it. */
-[data-tone] {
-   --accent-soft: color-mix(in srgb, var(--accent) 16%, transparent);
-   --accent-hover: color-mix(in srgb, var(--accent) 80%, #fff);
-}
 [data-tone="lavender"] {
    --accent: var(--tone-lavender);
 }
@@ -48,51 +69,24 @@
    animation: none !important;
 }
 
-/* Centers a 1080px column while the header's backdrop and the scroll area keep the full width. */
+/* The column stays centered while the header's blur runs the full width. */
 .stats-heading,
 .stats-body {
-   padding-right: max(calc(44px - var(--scrollbar-size) + var(--workspace-padding)), calc((100% - 1080px) / 2));
-   padding-left: max(44px, calc((100% - 1080px) / 2));
+   padding-inline: max(2rem, (100% - var(--column)) / 2);
 }
-
+.stats-heading > .page-title {
+   flex: none;
+}
 .stats-heading {
-   position: sticky;
-   top: 0;
-   z-index: 3;
-   display: flex;
-   align-items: center;
    flex-wrap: wrap;
-   gap: 12px 20px;
-   padding-top: calc(20px + var(--workspace-padding));
-   padding-bottom: 16px;
-}
-
-/* Blurred and fading out like the library's and settings' headers. */
-.stats-heading::before {
-   content: "";
-   position: absolute;
-   z-index: -1;
-   inset: 0 0 -64px;
-   background: linear-gradient(to bottom, var(--base) 10px, color-mix(in srgb, var(--base) 68%, transparent) 72px);
-   backdrop-filter: blur(6px);
-   mask-image: linear-gradient(to bottom, #000 0%, #000e 20%, #000a 40%, #0005 65%, #0001 85%, transparent 100%);
-   pointer-events: none;
-}
-
-.stats-heading h1 {
-   font-size: 23px;
-   text-shadow: var(--overlay-text-shadow);
-}
-
-.stats-heading .segmented button {
-   white-space: nowrap;
+   gap: 0.75rem 1.25rem;
 }
 
 .stats-range {
    margin-left: auto;
    transition:
-      opacity 220ms var(--stats-ease),
-      translate 320ms var(--stats-ease),
+      opacity 220ms var(--ease-out),
+      translate 320ms var(--ease-out),
       visibility 0ms;
 }
 
@@ -102,14 +96,13 @@
    visibility: hidden;
    transition:
       opacity 160ms ease-out,
-      translate 240ms var(--stats-ease),
+      translate 240ms var(--ease-out),
       visibility 0ms 240ms;
 }
 
 .stats-body {
-   padding-top: 20px;
-   padding-bottom: calc(48px + var(--workspace-padding));
-   transition: opacity 240ms var(--stats-ease);
+   padding-bottom: 3rem;
+   transition: opacity 240ms var(--ease-out);
 }
 
 /* Only a slow load dims the page; a quick one would just blink. */
@@ -121,8 +114,8 @@
 .stats-view {
    display: flex;
    flex-direction: column;
-   gap: 48px;
-   animation: stats-view-in 480ms var(--stats-ease) both;
+   gap: 3rem;
+   animation: stats-view-in 480ms var(--ease-out) both;
 }
 
 .stats-view[data-direction="back"] {
@@ -136,33 +129,22 @@
    }
 }
 
-.stats-section {
-   min-width: 0;
-}
-
 .stats-section-heading {
    display: flex;
    align-items: baseline;
    justify-content: space-between;
-   gap: 12px;
-   margin-bottom: 16px;
+   gap: 0.75rem;
+   margin-bottom: 1rem;
 }
 
 .stats-section-heading h2 {
-   font-size: 16px;
+   font-size: 1rem;
    font-weight: 650;
-}
-
-.stats-section-heading > span,
-.stats-muted {
-   color: var(--subtle);
-   font-size: 12px;
 }
 
 .stats-sentence {
    color: var(--muted);
-   font-size: 13px;
-   line-height: 1.5;
+   font-size: 0.8125rem;
 }
 
 .stats-sentence strong {
@@ -170,13 +152,13 @@
 }
 
 .stats-link {
-   margin: 12px -8px 0;
-   padding: 6px 8px;
-   border-radius: 8px;
+   margin: 0.75rem -0.5rem 0;
+   padding: 0.375rem 0.5rem;
+   border-radius: 0.5rem;
    color: var(--accent);
-   font-size: 12px;
-   font-weight: 600;
-   transition: background 150ms var(--stats-ease);
+   font-size: 0.75rem;
+   font-weight: 650;
+   transition: background 150ms var(--ease-out);
 }
 
 .stats-link:hover {
@@ -186,8 +168,8 @@
 /* Hero: the page's main number next to its chart */
 .stats-hero {
    display: grid;
-   grid-template-columns: minmax(200px, 260px) minmax(0, 1fr);
-   gap: 48px;
+   grid-template-columns: minmax(13rem, 16rem) minmax(0, 1fr);
+   gap: 3rem;
    align-items: center;
 }
 
@@ -199,47 +181,41 @@
 }
 
 .stats-hero-number {
-   font-size: 64px;
-   font-weight: 750;
-   line-height: 1;
-   letter-spacing: -0.035em;
-   font-variant-numeric: tabular-nums;
+   font-size: 4rem;
 }
 
 .stats-hero-label {
-   margin-top: 8px;
+   margin-top: 0.5rem;
    color: var(--muted);
-   font-size: 14px;
+   font-size: 0.875rem;
 }
 
 /* A new kind of chart fades in place; the same kind keeps its marks and moves them. */
 .stats-hero-note {
-   margin-top: 10px;
-   color: var(--subtle);
-   font-size: 12px;
-   line-height: 1.5;
+   margin-top: 0.5rem;
 }
 
 .stats-blocks-legend {
    display: flex;
    flex-wrap: wrap;
    justify-content: flex-end;
-   gap: 4px 12px;
+   gap: 0.25rem 0.75rem;
    color: var(--muted);
-   font-size: 11px;
+   font-size: 0.6875rem;
 }
 
 .stats-blocks-legend > span {
    display: inline-flex;
    align-items: center;
-   gap: 5px;
+   gap: 0.375rem;
 }
 
 .stats-blocks-legend > span:not(.stats-blocks-per)::before {
    content: "";
-   width: 8px;
-   height: 8px;
-   border-radius: 2px;
+   width: 0.5rem;
+   height: 0.5rem;
+   border-radius: 9999px;
+   corner-shape: round;
    background: var(--color);
 }
 
@@ -253,8 +229,8 @@
    flex-direction: column;
    justify-content: center;
    min-width: 0;
-   height: 276px;
-   animation: stats-fade 420ms var(--stats-ease) both;
+   height: 17rem;
+   animation: stats-fade 420ms var(--ease-out) both;
 }
 
 @keyframes stats-fade {
@@ -264,25 +240,24 @@
 }
 
 .stats-quiet {
-   min-height: 320px;
-   padding: 32px;
+   min-height: 20rem;
+   padding: 2rem;
    color: var(--subtle);
 }
 
 .stats-quiet > strong {
-   margin-top: 10px;
+   margin-top: 0.5rem;
    color: var(--text);
-   font-size: 16px;
+   font-size: 1rem;
 }
 
 .stats-quiet > span {
-   max-width: 420px;
-   line-height: 1.5;
+   max-width: 26rem;
 }
 
 .stats-quiet-actions {
    display: flex;
-   gap: 8px;
+   gap: 0.5rem;
 }
 
 .stats-blank {
@@ -290,26 +265,25 @@
    flex-direction: column;
    align-items: center;
    justify-content: center;
-   gap: 4px;
-   min-height: 200px;
+   gap: 0.25rem;
+   min-height: 13rem;
    border: 1px dashed var(--line);
    border-radius: var(--radius-panel);
-   corner-shape: squircle;
    text-align: center;
 }
 
 .stats-blank > strong {
-   font-size: 14px;
+   font-size: 0.875rem;
    font-weight: 650;
 }
 
 .stats-blank > span {
    color: var(--subtle);
-   font-size: 12px;
+   font-size: 0.75rem;
 }
 
 .stats-blank .stats-link {
-   margin: 4px 0 0;
+   margin: 0.25rem 0 0;
 }
 
 /* Bar charts */
@@ -321,25 +295,22 @@
 .stats-bars figcaption {
    display: flex;
    justify-content: space-between;
-   gap: 12px;
-   margin-bottom: 14px;
-   color: var(--muted);
-   font-size: 12px;
-   font-weight: 600;
+   gap: 0.75rem;
+   margin-bottom: 1rem;
 }
 
 .stats-bars-key {
    display: flex;
    align-items: center;
-   gap: 6px;
+   gap: 0.375rem;
    color: var(--subtle);
-   font-weight: 500;
+   font-weight: 550;
 }
 
 .stats-bars > .stats-bars-key {
    justify-content: flex-end;
-   margin-top: 10px;
-   font-size: 12px;
+   margin-top: 0.5rem;
+   font-size: 0.75rem;
 }
 
 .stats-bars-dash {
@@ -350,16 +321,13 @@
 .stats-bars-frame {
    display: grid;
    grid-template-columns: auto minmax(0, 1fr);
-   column-gap: 10px;
+   column-gap: 0.75rem;
 }
 
 .stats-bars-scale {
    position: relative;
-   height: 180px;
-   min-width: 18px;
-   color: var(--subtle);
-   font-size: 11px;
-   font-variant-numeric: tabular-nums;
+   height: 11rem;
+   min-width: 1.125rem;
    text-align: right;
 }
 
@@ -374,8 +342,8 @@
    position: relative;
    display: flex;
    align-items: stretch;
-   gap: 3px;
-   height: 180px;
+   gap: 0.25rem;
+   height: 11rem;
    border-bottom: 1px solid var(--line);
 }
 
@@ -394,7 +362,7 @@
 .stats-bars-mean {
    z-index: 1;
    border-top: 1.5px dashed color-mix(in srgb, var(--muted) 70%, transparent);
-   transition: bottom 520ms var(--stats-ease);
+   transition: bottom 520ms var(--ease-out);
 }
 
 .stats-bar {
@@ -406,16 +374,16 @@
 
 .stats-bar > span {
    width: 100%;
-   max-width: 56px;
+   max-width: 3.5rem;
    margin: 0 auto;
    height: calc(var(--fill) * 100%);
-   border-radius: 4px 4px 1px 1px;
+   border-radius: 0.25rem 0.25rem 0 0;
    background: color-mix(in srgb, var(--accent) 38%, var(--raised));
    transform-origin: bottom;
    transition:
-      height 520ms var(--stats-ease) calc(var(--index) * 8ms),
-      background 150ms var(--stats-ease);
-   animation: stats-grow 720ms var(--stats-ease) both;
+      height 520ms var(--ease-out) calc(var(--index) * 8ms),
+      background 150ms var(--ease-out);
+   animation: stats-grow 720ms var(--ease-out) both;
    animation-delay: calc(var(--index) * 12ms);
 }
 
@@ -429,7 +397,7 @@
 
 .stats-bar[data-stacked] > span > span {
    min-height: 1px;
-   transition: filter 150ms var(--stats-ease);
+   transition: filter 150ms var(--ease-out);
 }
 
 .stats-bar[data-stacked]:hover > span {
@@ -457,10 +425,8 @@
 .stats-bars-axis {
    grid-column: 2;
    display: grid;
-   gap: 3px;
-   margin-top: 8px;
-   color: var(--subtle);
-   font-size: 11px;
+   gap: 0.25rem;
+   margin-top: 0.5rem;
 }
 
 .stats-bars-axis > span {
@@ -472,31 +438,27 @@
 /* The padding leaves room for a hovered cell to grow without making the box scroll. */
 .stats-heatmap-scroll {
    overflow-x: auto;
-   padding: 6px;
-   margin: -6px;
+   padding: 0.375rem;
+   margin: -0.375rem;
 }
 
 .stats-heatmap {
    display: grid;
-   grid-template-columns: auto repeat(53, minmax(8px, 1fr));
-   gap: 3px;
-   min-width: 520px;
+   grid-template-columns: auto repeat(53, minmax(0.5rem, 1fr));
+   gap: 0.25rem;
+   min-width: 33rem;
 }
 
 .stats-heatmap-month {
    grid-row: 1;
-   padding-bottom: 4px;
-   color: var(--subtle);
-   font-size: 11px;
+   padding-bottom: 0.25rem;
    white-space: nowrap;
    width: 0;
 }
 
 .stats-heatmap-day {
    grid-column: 1;
-   padding-right: 8px;
-   color: var(--subtle);
-   font-size: 10px;
+   padding-right: 0.5rem;
    align-self: center;
    line-height: 1;
 }
@@ -504,14 +466,14 @@
 .stats-heatmap-cell {
    aspect-ratio: 1;
    border-radius: 24%;
-   background: #ffffff0a;
+   background: var(--tint);
    transition:
       scale 260ms var(--spring),
-      background 150ms var(--stats-ease);
+      background 150ms var(--ease-out);
 }
 
 .stats-heatmap > .stats-heatmap-cell {
-   animation: stats-cell-in 420ms var(--stats-ease) both;
+   animation: stats-cell-in 420ms var(--ease-out) both;
    animation-delay: calc(var(--column) * 6ms);
 }
 
@@ -546,91 +508,71 @@
    display: flex;
    align-items: center;
    justify-content: flex-end;
-   gap: 3px;
-   margin-top: 10px;
+   gap: 0.25rem;
+   margin-top: 0.5rem;
    width: max-content;
    min-width: 100%;
-   color: var(--subtle);
-   font-size: 11px;
 }
 
 .stats-heatmap-legend > .stats-heatmap-cell {
-   width: 10px;
+   width: 0.625rem;
 }
 
 .stats-heatmap-legend > span:first-child {
-   margin-right: 4px;
+   margin-right: 0.25rem;
 }
 .stats-heatmap-legend > span:last-child {
-   margin-left: 4px;
+   margin-left: 0.25rem;
 }
 
 /* Tiles */
 .stats-tiles {
    display: grid;
    grid-template-columns: repeat(3, minmax(0, 1fr));
-   gap: 12px;
+   gap: 0.75rem;
 }
 
 .stats-tile {
    display: flex;
    flex-direction: column;
-   gap: 16px;
+   gap: 1rem;
    min-width: 0;
-   padding: 18px 18px 16px;
+   padding: 1.25rem 1.25rem 1rem;
    border-radius: var(--radius-panel);
-   corner-shape: squircle;
    background: var(--surface);
 }
 
 .stats-tile-text {
    display: flex;
    flex-direction: column;
-   gap: 2px;
+   gap: 0.125rem;
    min-width: 0;
 }
 
-.stats-tile-text > span {
-   color: var(--muted);
-   font-size: 12px;
-   font-weight: 600;
-}
-
 .stats-tile-text > strong {
-   font-size: 24px;
-   font-weight: 750;
-   letter-spacing: -0.02em;
-   font-variant-numeric: tabular-nums;
-   white-space: nowrap;
-   overflow: hidden;
-   text-overflow: ellipsis;
-}
-
-.stats-tile-text > small {
-   color: var(--subtle);
-   font-size: 12px;
+   font-size: 1.5rem;
 }
 
 .stats-tile-visual {
    display: flex;
    align-items: flex-end;
-   height: 40px;
+   height: 2.5rem;
    margin-top: auto;
 }
 
 .stats-tile-none {
    color: var(--subtle);
-   font-size: 12px;
+   font-size: 0.75rem;
 }
 
 /* Rises as one, revealed from the baseline, so no bar moves on its own. */
 .stats-spark {
    display: flex;
    align-items: stretch;
-   gap: 2px;
+   gap: 0.125rem;
    width: 100%;
    height: 100%;
-   animation: stats-rise-up 720ms var(--stats-ease) 80ms both;
+   animation: stats-rise-up 720ms var(--ease-out) 80ms both;
 }
 
 @keyframes stats-rise-up {
@@ -651,11 +593,11 @@
 
 .stats-spark > span > span {
    width: 100%;
-   border-radius: 2px 2px 0 0;
+   border-radius: 0.125rem 0.125rem 0 0;
    background: color-mix(in srgb, var(--accent) 70%, var(--raised));
    transition:
-      height 600ms var(--stats-ease),
-      background 150ms var(--stats-ease);
+      height 600ms var(--ease-out),
+      background 150ms var(--ease-out);
 }
 
 .stats-spark > span:hover > span {
@@ -665,76 +607,71 @@
 /* When you clip */
 .stats-rhythm {
    display: grid;
-   grid-template-columns: minmax(0, 1fr) minmax(170px, 220px);
-   gap: 40px;
+   grid-template-columns: minmax(0, 1fr) minmax(11rem, 14rem);
+   gap: 2.5rem;
    align-items: center;
 }
 
 .stats-rhythm-text {
    display: flex;
    flex-direction: column;
-   gap: 4px;
+   gap: 0.25rem;
 }
 
 .stats-rhythm-text > span {
    color: var(--muted);
-   font-size: 13px;
+   font-size: 0.8125rem;
 }
 
 .stats-rhythm-text > strong {
-   font-size: 34px;
-   font-weight: 750;
-   line-height: 1.05;
-   letter-spacing: -0.02em;
+   font-size: 2rem;
 }
 
 .stats-rhythm-text > p {
-   margin-top: 4px;
+   margin-top: 0.25rem;
    color: var(--subtle);
-   font-size: 12px;
-   line-height: 1.5;
+   font-size: 0.75rem;
 }
 
 .stats-punch {
    display: flex;
    flex-direction: column;
-   gap: 3px;
+   gap: 0.25rem;
    min-width: 0;
 }
 
 .stats-punch-row {
    display: grid;
-   grid-template-columns: 34px repeat(24, minmax(0, 1fr));
-   gap: 3px;
+   grid-template-columns: 2.25rem repeat(24, minmax(0, 1fr));
+   gap: 0.25rem;
 }
 
 .stats-punch-day {
    align-self: center;
-   color: var(--subtle);
-   font-size: 11px;
 }
 
 .stats-punch-cell {
    display: grid;
    place-items: center;
    aspect-ratio: 1;
-   max-height: 26px;
-   border-radius: 6px;
-   background: #ffffff06;
+   max-height: 1.75rem;
+   border-radius: 0.5rem;
+   background: var(--tint-faint);
 }
 
 .stats-punch-cell > span {
    width: calc(25% + var(--size) * 75%);
    aspect-ratio: 1;
-   border-radius: 50%;
+   border-radius: 9999px;
+   corner-shape: round;
    background: color-mix(in srgb, var(--accent) calc(35% + var(--size) * 65%), var(--base));
    scale: var(--on);
-   animation: stats-cell-in 520ms var(--stats-ease) both;
+   animation: stats-cell-in 520ms var(--ease-out) both;
    animation-delay: calc(var(--index) * 8ms);
    transition:
-      width 600ms var(--stats-ease),
-      background 600ms var(--stats-ease),
-      scale 600ms var(--stats-ease);
+      width 600ms var(--ease-out),
+      background 600ms var(--ease-out),
+      scale 600ms var(--ease-out);
 }
 
 /* The busiest hour: a crown in the dot color, as large as the biggest dot. */
@@ -743,9 +680,9 @@
    height: 100%;
    color: var(--accent);
    fill: var(--accent);
-   animation: stats-cell-in 520ms var(--stats-ease) both;
+   animation: stats-cell-in 520ms var(--ease-out) both;
    animation-delay: 240ms;
-   transition: scale 200ms var(--stats-ease);
+   transition: scale 200ms var(--ease-out);
 }
 
 .stats-punch-cell:hover > .stats-punch-crown {
@@ -758,9 +695,7 @@
 }
 
 .stats-punch-axis {
-   margin-top: 4px;
-   color: var(--subtle);
-   font-size: 11px;
+   margin-top: 0.25rem;
 }
 
 .stats-punch-axis > span {
@@ -773,17 +708,17 @@
 /* Grows as one bar from the left, rather than each share on its own. */
 .stats-share {
    display: flex;
-   gap: 2px;
-   height: 14px;
-   margin-bottom: 14px;
+   gap: 0.125rem;
+   height: 0.875rem;
+   margin-bottom: 1rem;
    transform-origin: left;
-   animation: stats-reach 800ms var(--stats-ease) both;
+   animation: stats-reach 800ms var(--ease-out) both;
 }
 
 .stats-share > span {
-   min-width: 4px;
-   border-radius: 4px;
-   transition: flex-grow 600ms var(--stats-ease);
+   min-width: 0.25rem;
+   border-radius: 0.25rem;
+   transition: flex-grow 600ms var(--ease-out);
 }
 
 @keyframes stats-reach {
@@ -807,7 +742,7 @@
    opacity: 0;
    scale: 0.6;
    transition:
-      opacity 150ms var(--stats-ease),
+      opacity 150ms var(--ease-out),
       scale 300ms var(--spring);
 }
 
@@ -815,18 +750,18 @@
 .stats-blocks {
    display: grid;
    grid-template-columns: repeat(7, minmax(0, 1fr));
-   gap: 10px;
+   gap: 0.75rem;
 }
 
 .stats-blocks-day {
    display: flex;
    flex-direction: column;
    align-items: center;
-   gap: 8px;
+   gap: 0.5rem;
    min-width: 0;
-   padding: 10px 0 8px;
-   border-radius: 10px;
-   transition: background 150ms var(--stats-ease);
+   padding: 0.75rem 0 0.5rem;
+   border-radius: 0.5rem;
+   transition: background 150ms var(--ease-out);
 }
 
 .stats-blocks-day:hover {
@@ -834,29 +769,29 @@
 }
 
 .stats-blocks-stack > strong {
-   margin-bottom: 4px;
+   margin-bottom: 0.25rem;
    text-align: center;
-   font-size: 13px;
-   font-weight: 700;
+   font-size: 0.8125rem;
+   font-weight: 650;
    font-variant-numeric: tabular-nums;
 }
 
 .stats-blocks-stack {
    display: flex;
    flex-direction: column-reverse;
-   gap: 3px;
-   width: min(100%, 52px);
-   height: 180px;
-   padding-inline: 6px;
+   gap: 0.25rem;
+   width: min(100%, 3.25rem);
+   height: 11rem;
+   padding-inline: 0.375rem;
    border-bottom: 1px solid var(--line);
 }
 
 /* Blocks grow to fill the plot on a quiet week, up to a tall but still countable size. */
 .stats-blocks-stack > span {
    flex: none;
-   height: clamp(10px, calc(150px / var(--blocks) - 3px), 26px);
-   border-radius: 3px;
-   animation: stats-drop 520ms var(--stats-ease) both;
+   height: clamp(0.625rem, calc(9.5rem / var(--blocks) - 0.25rem), 1.75rem);
+   border-radius: 0.25rem;
+   animation: stats-drop 520ms var(--ease-out) both;
    animation-delay: calc(var(--index) * 14ms);
 }
 
@@ -872,14 +807,13 @@
    flex-direction: column;
    align-items: center;
    color: var(--muted);
-   font-size: 12px;
-   font-weight: 600;
+   font-size: 0.75rem;
+   font-weight: 650;
 }
 
 .stats-blocks-label > small {
-   color: var(--subtle);
-   font-size: 11px;
-   font-weight: 500;
+   font-size: 0.6875rem;
+   font-weight: 550;
 }
 
 /* All time: a smooth area */
@@ -895,7 +829,7 @@
    height: 100%;
    overflow: visible;
    pointer-events: none;
-   animation: stats-wipe 1100ms var(--stats-ease) both;
+   animation: stats-wipe 1100ms var(--ease-out) both;
 }
 
 .stats-area-fill {
@@ -932,43 +866,41 @@
 
 /* Where your clips went */
 .stats-fates-bar {
-   height: 28px;
+   height: 1.75rem;
 }
 
 .stats-fates-bar > span {
-   border-radius: 6px;
+   border-radius: 0.5rem;
 }
 
 .stats-fates {
-   list-style: none;
-   margin: 0;
-   padding: 0;
    display: grid;
    grid-template-columns: repeat(var(--count, 4), minmax(0, 1fr));
-   gap: 12px;
+   gap: 0.75rem;
 }
 
 .stats-fates > li {
    display: grid;
    grid-template-columns: auto minmax(0, 1fr);
    align-items: center;
-   column-gap: 8px;
-   font-size: 12px;
-   transition: opacity 300ms var(--stats-ease);
+   column-gap: 0.5rem;
+   font-size: 0.75rem;
+   transition: opacity 300ms var(--ease-out);
 }
 
 .stats-fates > li::before {
    content: "";
-   width: 10px;
-   height: 10px;
-   border-radius: 3px;
+   width: 0.625rem;
+   height: 0.625rem;
+   border-radius: 9999px;
+   corner-shape: round;
    background: var(--color);
    box-shadow: inset 0 0 0 1px var(--line);
 }
 
 .stats-fates > li > span {
    color: var(--muted);
-   font-weight: 600;
+   font-weight: 650;
 }
 
 .stats-fates > li > strong,
@@ -977,11 +909,8 @@
 }
 
 .stats-fates > li > strong {
-   margin-top: 2px;
-   font-size: 22px;
-   font-weight: 750;
-   letter-spacing: -0.01em;
-   font-variant-numeric: tabular-nums;
+   margin-top: 0.125rem;
+   font-size: 1.5rem;
 }
 
 .stats-fates > li > small {
@@ -993,7 +922,7 @@
 }
 
 .stats-after {
-   margin-top: 12px;
+   margin-top: 0.75rem;
 }
 
 /* Chart tips: at once, and sliding from mark to mark */
@@ -1006,12 +935,12 @@
    z-index: 5;
    translate: -50% calc(-100% - 8px);
    padding: 5px 9px;
-   border-radius: 7px;
+   border-radius: 0.5rem;
    background: var(--raised);
    box-shadow: 0 6px 18px #0008;
    color: var(--text);
-   font-size: 12px;
-   font-weight: 600;
+   font-size: 0.75rem;
+   font-weight: 650;
    white-space: nowrap;
    pointer-events: none;
    opacity: 0;
@@ -1025,8 +954,8 @@
 .stats-tip[data-glide] {
    transition:
       opacity 120ms ease-out,
-      left 140ms var(--stats-ease),
-      top 140ms var(--stats-ease);
+      left 140ms var(--ease-out),
+      top 140ms var(--ease-out);
 }
 
 /* All time: the cursor that follows the pointer */
@@ -1040,9 +969,9 @@
    position: absolute;
    pointer-events: none;
    transition:
-      left 260ms var(--stats-ease),
-      bottom 260ms var(--stats-ease),
-      opacity 200ms var(--stats-ease);
+      left 260ms var(--ease-out),
+      bottom 260ms var(--ease-out),
+      opacity 200ms var(--ease-out);
 }
 
 .stats-area-guide {
@@ -1065,7 +994,7 @@
    top: 0;
    left: 6px;
    color: var(--muted);
-   font-size: 11px;
+   font-size: 0.6875rem;
    white-space: nowrap;
 }
 
@@ -1080,7 +1009,7 @@
 
 .stats-area-cursor[data-away] {
    opacity: 0;
-   transition: opacity 160ms var(--stats-ease);
+   transition: opacity 160ms var(--ease-out);
 }
 
 .stats-area-cursor {
@@ -1088,7 +1017,8 @@
    width: 12px;
    height: 12px;
    border: 2px solid var(--base);
-   border-radius: 50%;
+   border-radius: 9999px;
+   corner-shape: round;
    background: var(--accent);
    translate: -50% 50%;
    box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 25%, transparent);
@@ -1097,7 +1027,7 @@
 /* Your style */
 .stats-style {
    display: grid;
-   gap: 12px;
+   gap: 0.75rem;
 }
 
 .stats-style-main {
@@ -1105,19 +1035,18 @@
    display: flex;
    flex-direction: column;
    justify-content: center;
-   padding: 28px 32px;
+   padding: 1.75rem 2rem;
    border-radius: var(--radius-panel);
-   corner-shape: squircle;
    background: radial-gradient(circle at 0% 0%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 60%), var(--surface);
    overflow: hidden;
-   animation: stats-rise 560ms var(--stats-ease) both;
+   animation: stats-rise 560ms var(--ease-out) both;
 }
 
 /* The trait's icon, large and faint, marks the card without a badge. */
 .stats-style-mark {
    position: absolute;
    top: 50%;
-   right: 28px;
+   right: 1.75rem;
    translate: 0 -50%;
    color: var(--accent);
    opacity: 0.16;
@@ -1125,46 +1054,38 @@
 
 .stats-style-label {
    color: var(--accent);
-   font-size: 12px;
+   font-size: 0.75rem;
    font-weight: 650;
 }
 
 .stats-style-main strong {
-   margin: 2px 0 6px;
-   font-size: 30px;
-   font-weight: 750;
-   letter-spacing: -0.02em;
-   line-height: 1.1;
+   margin: 0.125rem 0 0.375rem;
+   font-size: 2rem;
 }
 
 .stats-style-main p {
    position: relative;
    max-width: 46ch;
    color: var(--muted);
-   font-size: 13px;
-   line-height: 1.5;
+   font-size: 0.8125rem;
 }
 
 .stats-style-more {
-   list-style: none;
-   margin: 0;
-   padding: 0;
    display: grid;
    grid-template-columns: repeat(var(--count), minmax(0, 1fr));
-   gap: 12px;
+   gap: 0.75rem;
 }
 
 .stats-style-more > li {
    display: grid;
    grid-template-columns: auto minmax(0, 1fr);
    align-items: center;
-   column-gap: 12px;
-   row-gap: 2px;
-   padding: 16px 18px;
+   column-gap: 0.75rem;
+   row-gap: 0.125rem;
+   padding: 1rem 1.25rem;
    border-radius: var(--radius-panel);
-   corner-shape: squircle;
    background: linear-gradient(to right, color-mix(in srgb, var(--accent) 12%, transparent), transparent 70%), var(--surface);
-   animation: stats-rise 560ms var(--stats-ease) both;
+   animation: stats-rise 560ms var(--ease-out) both;
    animation-delay: calc(80ms + var(--index) * 60ms);
 }
 
@@ -1174,13 +1095,13 @@
 }
 
 .stats-style-more strong {
-   font-size: 14px;
+   font-size: 0.875rem;
    font-weight: 650;
 }
 
 .stats-style-more span {
    color: var(--subtle);
-   font-size: 12px;
+   font-size: 0.75rem;
    line-height: 1.4;
 }
 
@@ -1188,13 +1109,12 @@
 .stats-feature {
    display: grid;
    grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
-   gap: 28px;
+   gap: 1.75rem;
    align-items: center;
-   padding: 16px;
+   padding: 1rem;
    border-radius: var(--radius-panel);
-   corner-shape: squircle;
    background: var(--surface);
-   animation: stats-rise 560ms var(--stats-ease) both;
+   animation: stats-rise 560ms var(--ease-out) both;
 }
 
 .stats-thumb {
@@ -1202,8 +1122,7 @@
    display: grid;
    place-items: center;
    aspect-ratio: 16 / 9;
-   border-radius: 16px;
-   corner-shape: squircle;
+   border-radius: var(--radius-card);
    background: var(--raised);
    color: var(--subtle);
    overflow: hidden;
@@ -1216,8 +1135,8 @@
    height: 100%;
    object-fit: cover;
    transition:
-      scale 400ms var(--stats-ease),
-      filter 200ms var(--stats-ease);
+      scale 400ms var(--ease-out),
+      filter 200ms var(--ease-out);
 }
 
 .stats-clip:hover .stats-thumb > img {
@@ -1234,37 +1153,26 @@
 .stats-clip {
    display: flex;
    flex-direction: column;
-   gap: 2px;
+   gap: 0.125rem;
    min-width: 0;
    padding: 0;
    text-align: left;
 }
 
 .stats-clip > .stats-thumb {
-   margin-bottom: 8px;
+   margin-bottom: 0.5rem;
 }
 
 .stats-clip > strong {
    max-width: 100%;
-   overflow: hidden;
-   font-size: 13px;
-   font-weight: 600;
-   white-space: nowrap;
-   text-overflow: ellipsis;
-}
-
-.stats-clip > small {
-   color: var(--subtle);
-   font-size: 12px;
+   font-size: 0.8125rem;
+   font-weight: 650;
 }
 
 .stats-clips {
-   list-style: none;
-   margin: 0;
-   padding: 0;
    display: grid;
    grid-template-columns: repeat(5, minmax(0, 1fr));
-   gap: 16px;
+   gap: 1rem;
 }
 
 .stats-clips > li {
@@ -1278,7 +1186,7 @@
 
 .stats-clips > *,
 .stats-clips > li > .stats-clip {
-   animation: stats-rise 560ms var(--stats-ease) both;
+   animation: stats-rise 560ms var(--ease-out) both;
    animation-delay: calc(var(--index) * 50ms);
 }
 
@@ -1286,29 +1194,26 @@
    display: flex;
    flex-direction: column;
    align-items: flex-start;
-   gap: 16px;
+   gap: 1rem;
    min-width: 0;
-   padding-right: 8px;
+   padding-right: 0.5rem;
 }
 
 .stats-feature-text > div {
    display: flex;
    flex-direction: column;
-   gap: 2px;
+   gap: 0.125rem;
    max-width: 100%;
 }
 
 .stats-feature-name {
-   overflow: hidden;
-   font-size: 18px;
-   font-weight: 700;
-   white-space: nowrap;
-   text-overflow: ellipsis;
+   font-size: 1.125rem;
+   font-weight: 650;
 }
 
 .stats-feature-meta {
    color: var(--muted);
-   font-size: 13px;
+   font-size: 0.8125rem;
 }
 
 .stats-replay {
@@ -1319,15 +1224,12 @@
 .stats-replay figcaption {
    display: flex;
    justify-content: space-between;
-   margin-bottom: 8px;
-   color: var(--muted);
-   font-size: 12px;
-   font-weight: 600;
+   margin-bottom: 0.5rem;
 }
 
 .stats-replay-plot {
    position: relative;
-   height: 56px;
+   height: 3.5rem;
    border-bottom: 1px solid var(--line);
 }
 
@@ -1337,7 +1239,7 @@
    width: 100%;
    height: 100%;
    overflow: visible;
-   animation: stats-wipe 1000ms var(--stats-ease) both;
+   animation: stats-wipe 1000ms var(--ease-out) both;
 }
 
 .stats-replay-peak {
@@ -1351,28 +1253,25 @@
 .stats-replay-axis {
    display: flex;
    justify-content: space-between;
-   margin-top: 6px;
-   color: var(--subtle);
-   font-size: 11px;
-   font-variant-numeric: tabular-nums;
+   margin-top: 0.375rem;
 }
 
 .stats-feature-play {
-   gap: 6px;
+   gap: 0.375rem;
 }
 
 /* Most watched: the runners-up */
 .stats-runners {
    grid-template-columns: repeat(4, minmax(0, 1fr));
-   margin-top: 20px;
+   margin-top: 1.25rem;
 }
 
 .stats-playing-bar {
    position: relative;
-   height: 6px;
-   border-radius: 3px;
+   height: 0.375rem;
+   border-radius: 0.25rem;
    background: var(--raised);
-   transition: background 150ms var(--stats-ease);
+   transition: background 150ms var(--ease-out);
 }
 
 .stats-playing-bar::after {
@@ -1383,8 +1282,8 @@
    border-radius: inherit;
    background: var(--color, var(--accent));
    transform-origin: left;
-   transition: width 600ms var(--stats-ease);
-   animation: stats-reach 800ms var(--stats-ease) both;
+   transition: width 600ms var(--ease-out);
+   animation: stats-reach 800ms var(--ease-out) both;
    animation-delay: calc(100ms + var(--index) * 50ms);
 }
 
@@ -1392,11 +1291,11 @@
 .stats-spotlight {
    display: grid;
    grid-template-columns: repeat(4, minmax(0, 1fr));
-   gap: 12px;
+   gap: 0.75rem;
 }
 
 .stats-spot[data-big] > strong {
-   font-size: 44px;
+   font-size: 3rem;
 }
 
 /* The best day among the days around it. */
@@ -1408,8 +1307,8 @@
    flex: 1;
    display: grid;
    grid-template-columns: repeat(7, minmax(0, 1fr));
-   gap: 6px;
-   min-height: 110px;
+   gap: 0.375rem;
+   min-height: 7rem;
 }
 
 .stats-spot-week > span {
@@ -1417,17 +1316,17 @@
    flex-direction: column;
    justify-content: flex-end;
    align-items: center;
-   gap: 6px;
+   gap: 0.375rem;
    min-width: 0;
 }
 
 .stats-spot-week > span > span {
    width: 100%;
    height: calc(max(var(--fill), 0.03) * 100%);
-   border-radius: 4px 4px 1px 1px;
+   border-radius: 0.25rem 0.25rem 0 0;
    background: color-mix(in srgb, var(--accent) 30%, var(--raised));
    transform-origin: bottom;
-   animation: stats-grow 720ms var(--stats-ease) both;
+   animation: stats-grow 720ms var(--ease-out) both;
    animation-delay: calc(150ms + var(--index) * 40ms);
 }
 
@@ -1436,8 +1335,7 @@
 }
 
 .stats-spot-week small {
-   color: var(--subtle);
-   font-size: 11px;
+   font-size: 0.6875rem;
 }
 
 .stats-spot {
@@ -1445,66 +1343,40 @@
    flex-direction: column;
    align-items: flex-start;
    min-width: 0;
-   padding: 20px;
+   padding: 1.25rem;
    border-radius: var(--radius-panel);
-   corner-shape: squircle;
    background: var(--surface);
-   animation: stats-rise 560ms var(--stats-ease) both;
+   animation: stats-rise 560ms var(--ease-out) both;
    animation-delay: calc(var(--index) * 60ms);
-}
-
-.stats-spot-label {
-   color: var(--muted);
-   font-size: 12px;
-   font-weight: 600;
 }
 
 .stats-spot > strong {
    display: flex;
    align-items: center;
-   gap: 10px;
+   gap: 0.75rem;
    max-width: 100%;
-   margin: 4px 0 2px;
-   font-size: 30px;
-   font-weight: 750;
-   letter-spacing: -0.02em;
-   font-variant-numeric: tabular-nums;
+   margin: 0.25rem 0 0.125rem;
+   font-size: 2rem;
 }
 
 .stats-spot[data-game] > strong {
-   font-size: 24px;
-}
-
-.stats-spot > strong > span {
-   overflow: hidden;
-   white-space: nowrap;
-   text-overflow: ellipsis;
-}
-
-.stats-spot > small {
-   color: var(--subtle);
-   font-size: 12px;
+   font-size: 1.5rem;
 }
 
 /* The record against what's usual: the track is the record, the fill is a normal day, session or rate. */
 .stats-spot-usual {
    display: flex;
    flex-direction: column;
-   gap: 8px;
+   gap: 0.5rem;
    align-self: stretch;
    margin-top: auto;
-   padding-top: 18px;
-}
-
-.stats-spot-usual > small {
-   color: var(--subtle);
-   font-size: 12px;
+   padding-top: 1.25rem;
 }
 
 .stats-versus {
    position: relative;
-   height: 8px;
-   border-radius: 4px;
+   height: 0.5rem;
+   border-radius: 0.25rem;
    background: color-mix(in srgb, var(--color, var(--accent)) 25%, var(--raised));
    overflow: hidden;
 }
@@ -1517,22 +1389,22 @@
    border-radius: inherit;
    background: var(--color, var(--accent));
    transform-origin: left;
-   animation: stats-reach 800ms var(--stats-ease) both;
+   animation: stats-reach 800ms var(--ease-out) both;
    animation-delay: calc(200ms + var(--index) * 60ms);
 }
 
 .stats-streak {
    display: flex;
    flex-wrap: wrap;
-   gap: 4px;
+   gap: 0.25rem;
 }
 
 .stats-streak > span {
-   width: 12px;
-   height: 8px;
-   border-radius: 3px;
+   width: 0.75rem;
+   height: 0.5rem;
+   border-radius: 0.25rem;
    background: color-mix(in srgb, var(--accent) 30%, var(--raised));
-   animation: stats-cell-in 420ms var(--stats-ease) both;
+   animation: stats-cell-in 420ms var(--ease-out) both;
    animation-delay: calc(200ms + var(--index) * 40ms);
 }
 
@@ -1543,12 +1415,11 @@
 /* Library: the banner */
 .stats-banner {
    display: grid;
-   grid-template-columns: minmax(220px, 300px) minmax(0, 1fr);
-   gap: 40px;
+   grid-template-columns: minmax(14rem, 19rem) minmax(0, 1fr);
+   gap: 2.5rem;
    align-items: center;
-   padding: 28px;
+   padding: 1.75rem;
    border-radius: var(--radius-panel);
-   corner-shape: squircle;
    background: radial-gradient(circle at 100% 0%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 55%), var(--surface);
 }
 
@@ -1560,28 +1431,23 @@
 }
 
 .stats-banner-label {
-   margin-bottom: 6px;
+   margin-bottom: 0.375rem;
    color: var(--accent);
-   font-size: 12px;
+   font-size: 0.75rem;
    font-weight: 650;
 }
 
 .stats-facts {
    display: grid;
    grid-template-columns: repeat(2, auto);
-   gap: 28px;
-   margin: 22px 0 0;
-}
-
-.stats-facts dt {
-   color: var(--subtle);
-   font-size: 11px;
+   gap: 1.75rem;
+   margin: 1.5rem 0 0;
 }
 
 .stats-facts dd {
    margin: 0;
-   font-size: 16px;
-   font-weight: 700;
+   font-size: 1rem;
+   font-weight: 650;
    white-space: nowrap;
 }
 
@@ -1597,8 +1463,8 @@
 .stats-shelves {
    display: grid;
    grid-template-columns: repeat(5, minmax(0, 1fr));
-   grid-auto-rows: 132px;
-   gap: 12px;
+   grid-auto-rows: 8.5rem;
+   gap: 0.75rem;
 }
 
 .stats-shelf {
@@ -1608,19 +1474,18 @@
    justify-content: flex-end;
    min-width: 0;
    border-radius: var(--radius-panel);
-   corner-shape: squircle;
    background: var(--surface);
    overflow: hidden;
-   animation: stats-rise 560ms var(--stats-ease) both;
+   animation: stats-rise 560ms var(--ease-out) both;
    animation-delay: calc(var(--index) * 50ms);
 }
 
 .stats-shelf[data-big] .stats-shelf-text > strong {
-   font-size: 30px;
+   font-size: 2rem;
 }
 
 .stats-shelf[data-big] .stats-shelf-name {
-   font-size: 15px;
+   font-size: 1rem;
 }
 
 .stats-shelf-more {
@@ -1630,7 +1495,7 @@
 }
 
 .stats-shelf-more .stats-shelf-text {
-   padding: 0 18px;
+   padding: 0 1.25rem;
 }
 
 .stats-shelf > img {
@@ -1647,39 +1512,26 @@
    position: relative;
    display: flex;
    flex-direction: column;
-   padding: 0 18px 16px;
+   padding: 0 1.25rem 1rem;
 }
 
 .stats-shelf-name {
    display: flex;
    align-items: center;
-   gap: 8px;
+   gap: 0.5rem;
    min-width: 0;
-   font-size: 13px;
+   font-size: 0.8125rem;
    font-weight: 650;
 }
 
-.stats-shelf-name > span:last-child {
-   overflow: hidden;
-   white-space: nowrap;
-   text-overflow: ellipsis;
-}
-
 .stats-shelf-text > strong {
-   margin-top: 6px;
-   font-size: 22px;
-   font-weight: 750;
-   letter-spacing: -0.01em;
-}
-
-.stats-shelf-text > small {
-   color: var(--muted);
-   font-size: 12px;
+   margin-top: 0.375rem;
+   font-size: 1.5rem;
 }
 
 .stats-shelf-bar {
    position: relative;
-   height: 6px;
+   height: 0.375rem;
    background: color-mix(in srgb, var(--color) 20%, transparent);
 }
 
@@ -1690,34 +1542,31 @@
    width: calc(var(--fill) * 100%);
    background: var(--color);
    transform-origin: left;
-   animation: stats-reach 800ms var(--stats-ease) both;
+   animation: stats-reach 800ms var(--ease-out) both;
    animation-delay: calc(200ms + var(--index) * 50ms);
 }
 
 /* Library: top tags */
 .stats-top-tags {
-   list-style: none;
-   margin: 0;
-   padding: 0;
    display: grid;
-   gap: 4px;
+   gap: 0.25rem;
 }
 
 .stats-top-tags > li {
    display: grid;
-   grid-template-columns: minmax(120px, 200px) minmax(0, 1fr) 48px minmax(140px, 240px);
+   grid-template-columns: minmax(7.5rem, 13rem) minmax(0, 1fr) 3rem minmax(9rem, 15rem);
    align-items: center;
-   gap: 16px;
-   padding: 8px 12px;
-   border-radius: 12px;
-   animation: stats-rise 560ms var(--stats-ease) both;
+   gap: 1rem;
+   padding: 0.5rem 0.75rem;
+   border-radius: 0.75rem;
+   animation: stats-rise 560ms var(--ease-out) both;
    animation-delay: calc(var(--index) * 40ms);
 }
 
 .stats-top-tag-name {
    display: flex;
    align-items: center;
-   gap: 10px;
+   gap: 0.75rem;
    min-width: 0;
    color: var(--color);
 }
@@ -1727,32 +1576,29 @@
 }
 
 .stats-top-tag-name strong {
-   overflow: hidden;
    color: var(--text);
-   font-size: 13px;
+   font-size: 0.8125rem;
    font-weight: 650;
-   white-space: nowrap;
-   text-overflow: ellipsis;
 }
 
 .stats-top-tag-bar {
-   height: 22px;
+   height: 1.375rem;
    display: flex;
    align-items: center;
 }
 
 .stats-top-tag-bar > span {
    width: calc(var(--fill) * 100%);
-   height: 10px;
-   border-radius: 5px;
+   height: 0.625rem;
+   border-radius: 0.25rem;
    background: var(--color);
    transform-origin: left;
-   animation: stats-reach 800ms var(--stats-ease) both;
+   animation: stats-reach 800ms var(--ease-out) both;
    animation-delay: calc(100ms + var(--index) * 50ms);
 }
 
 .stats-top-tag-count {
-   font-size: 16px;
+   font-size: 1rem;
    font-weight: 750;
    text-align: right;
    font-variant-numeric: tabular-nums;
@@ -1761,10 +1607,10 @@
 .stats-top-tag-game {
    display: flex;
    align-items: center;
-   gap: 8px;
+   gap: 0.5rem;
    min-width: 0;
    color: var(--muted);
-   font-size: 12px;
+   font-size: 0.75rem;
 }
 
 .stats-icon-stack {
@@ -1773,12 +1619,12 @@
 }
 
 .stats-icon-stack > * + * {
-   margin-left: -6px;
+   margin-left: -0.375rem;
 }
 
 .stats-icon-stack > * {
    position: relative;
-   border-radius: 6px;
+   border-radius: 0.5rem;
    background: var(--base);
    box-shadow: 0 0 0 2px var(--base);
 }
@@ -1795,12 +1641,6 @@
    z-index: 1;
 }
 
-.stats-top-tag-game > span:last-child {
-   overflow: hidden;
-   white-space: nowrap;
-   text-overflow: ellipsis;
-}
-
 /* Library: awaiting their premiere */
 .stats-backlog {
    grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -1809,7 +1649,7 @@
 .stats-clip-status {
    display: flex;
    align-items: center;
-   gap: 5px;
+   gap: 0.375rem;
 }
 
 .stats-clip[data-watched] .stats-clip-status {
@@ -1823,7 +1663,7 @@
 /* A game that opens in the library: the whole block is the button, and an arrow slides in on hover. */
 .stats-game-link {
    position: relative;
-   transition: background 150ms var(--stats-ease);
+   transition: background 150ms var(--ease-out);
 }
 
 .stats-game-open {
@@ -1832,22 +1672,21 @@
    inset: 0;
    padding: 0;
    border-radius: inherit;
-   corner-shape: squircle;
 }
 
 .stats-game-arrow {
    position: absolute;
    z-index: 2;
-   top: 12px;
-   right: 12px;
+   top: 0.75rem;
+   right: 0.75rem;
    color: var(--text);
    filter: drop-shadow(0 1px 3px #0009);
    opacity: 0;
    translate: -5px 5px;
    pointer-events: none;
    transition:
-      opacity 150ms var(--stats-ease),
-      translate 260ms var(--stats-ease);
+      opacity 150ms var(--ease-out),
+      translate 260ms var(--ease-out);
 }
 
 .stats-game-link:hover .stats-game-arrow,
@@ -1865,13 +1704,13 @@
 }
 
 .stats-playing .stats-game-arrow {
-   top: calc(50% - 8px);
+   top: calc(50% - 0.5rem);
 }
 
 .stats-shelf.stats-game-link > img {
    transition:
-      opacity 200ms var(--stats-ease),
-      scale 400ms var(--stats-ease);
+      opacity 200ms var(--ease-out),
+      scale 400ms var(--ease-out);
 }
 
 .stats-shelf.stats-game-link:hover > img {
@@ -1881,44 +1720,35 @@
 
 /* Overview: what you've been playing */
 .stats-playing {
-   list-style: none;
-   margin: 0;
-   padding: 0;
    display: grid;
-   gap: 6px;
+   gap: 0.375rem;
 }
 
 .stats-playing > li {
    display: grid;
-   grid-template-columns: minmax(120px, 220px) minmax(0, 1fr) 150px;
+   grid-template-columns: minmax(7.5rem, 14rem) minmax(0, 1fr) 9.5rem;
    align-items: center;
-   gap: 20px;
+   gap: 1.25rem;
    /* Room for the arrow, kept on every row so the bars line up. */
-   padding: 10px 40px 10px 14px;
-   border-radius: 12px;
+   padding: 0.75rem 2.5rem 0.75rem 1rem;
+   border-radius: 0.75rem;
    background: var(--surface);
-   animation: stats-rise 560ms var(--stats-ease) both;
+   animation: stats-rise 560ms var(--ease-out) both;
    animation-delay: calc(var(--index) * 50ms);
 }
 
 .stats-playing-name {
    display: flex;
    align-items: center;
-   gap: 10px;
+   gap: 0.75rem;
    min-width: 0;
-   font-size: 13px;
+   font-size: 0.8125rem;
    font-weight: 650;
 }
 
-.stats-playing-name > span:last-child {
-   overflow: hidden;
-   white-space: nowrap;
-   text-overflow: ellipsis;
-}
-
 .stats-playing-bar {
-   height: 8px;
-   border-radius: 4px;
+   height: 0.5rem;
+   border-radius: 0.25rem;
 }
 
 .stats-playing-figures {
@@ -1928,14 +1758,9 @@
 }
 
 .stats-playing-figures > strong {
-   font-size: 14px;
-   font-weight: 700;
+   font-size: 0.875rem;
+   font-weight: 650;
    font-variant-numeric: tabular-nums;
-}
-
-.stats-playing-figures > small {
-   color: var(--subtle);
-   font-size: 11px;
 }
 
 @container (max-width: 860px) {
@@ -1962,18 +1787,18 @@
       grid-column: span 2 !important;
    }
    .stats-top-tags > li {
-      grid-template-columns: minmax(100px, 160px) minmax(0, 1fr) 40px;
+      grid-template-columns: minmax(6.5rem, 10rem) minmax(0, 1fr) 2.5rem;
    }
    .stats-top-tag-game {
       display: none;
    }
    .stats-playing > li {
-      grid-template-columns: minmax(100px, 160px) minmax(0, 1fr) 110px;
+      grid-template-columns: minmax(6.5rem, 10rem) minmax(0, 1fr) 7rem;
    }
    .stats-hero,
    .stats-rhythm {
       grid-template-columns: minmax(0, 1fr);
-      gap: 28px;
+      gap: 1.75rem;
    }
    .stats-fates {
       grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1998,7 +1823,7 @@
       margin-left: 0;
    }
    .stats-blocks {
-      gap: 4px;
+      gap: 0.25rem;
    }
 }
 
@@ -2037,6 +1862,6 @@
       transition: none;
    }
    .stats-bar > span {
-      transition: background 150ms var(--stats-ease);
+      transition: background 150ms var(--ease-out);
    }
 }

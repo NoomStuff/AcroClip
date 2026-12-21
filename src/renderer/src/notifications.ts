@@ -24,7 +24,6 @@ export interface NotificationInput {
    chip?: boolean;
    toast?: boolean;
    key?: string;
-   chipFor?: number;
 }
 
 interface NotificationState {
@@ -35,14 +34,15 @@ interface NotificationState {
 const MAX_ENTRIES = 20;
 // A resolved problem still stays this long, so a notice that flickers in and out can be read.
 const RESOLVED_SHOWN_MS = 5_000;
-const CHIP_LIFETIME: Record<NotificationTone, number | null> = { error: null, warning: 5 * 60_000, success: 30_000 };
+const CHIP_LIFETIME: Record<NotificationTone, number> = { error: 5 * 60_000, warning: 5 * 60_000, success: 30_000 };
+// Lost footage usually happens behind a game, so these stay until they're dismissed or resolved.
+const lastingKeys = new Set(["capture", "save", "save-timeout"]);
 
 let state: NotificationState = { entries: [], open: null };
 const listeners = new Set<() => void>();
 let nextId = 1;
 const dismissedConditions = new Map<string, string>();
 const conditionMessages = new Map<string, string>();
-const lifetimes = new Map<number, number>();
 const timers = new Map<number, ReturnType<typeof setTimeout>>();
 
 function commit(next: NotificationState) {
@@ -72,12 +72,12 @@ function create(input: NotificationInput, condition: boolean): NotificationEntry
       createdAt: Date.now(),
       phase: input.toast === false ? "chip" : "toast",
    };
-   const lifetime = condition ? null : (input.chipFor ?? CHIP_LIFETIME[tone]);
-   if (lifetime !== null) lifetimes.set(entry.id, lifetime);
    return entry;
 }
 
 const same = (a: NotificationEntry, b: NotificationEntry) => a.title === b.title && a.detail === b.detail;
+
+const lasting = (entry: NotificationEntry) => entry.condition || (entry.tone === "error" && lastingKeys.has(entry.key ?? ""));
 
 function schedule() {
    for (const [id, timer] of timers)
@@ -86,14 +86,12 @@ function schedule() {
          timers.delete(id);
       }
    for (const entry of state.entries) {
-      const lifetime = lifetimes.get(entry.id);
-      if (entry.phase !== "chip" || lifetime === undefined || timers.has(entry.id)) continue;
+      if (entry.phase !== "chip" || lasting(entry) || timers.has(entry.id)) continue;
       timers.set(
          entry.id,
-         setTimeout(() => expireChip(entry.id), lifetime)
+         setTimeout(() => expireChip(entry.id), CHIP_LIFETIME[entry.tone])
       );
    }
-   for (const id of lifetimes.keys()) if (!state.entries.some((entry) => entry.id === id)) lifetimes.delete(id);
 }
 
 function expireChip(id: number) {
@@ -118,7 +116,10 @@ export function notify(input: NotificationInput): void {
    const entry = create(input, false);
    if (!entry) return;
    if (state.entries.some((item) => item.condition && same(item, entry))) return;
-   update([entry, ...state.entries.filter((item) => item.condition || (entry.key ? item.key !== entry.key : !same(item, entry)))]);
+   // The main process and the window can both report one failure, and only one of them may know what resolves it.
+   const twin = state.entries.find((item) => !item.condition && same(item, entry));
+   const merged = twin ? { ...entry, key: entry.key ?? twin.key, chip: entry.chip || twin.chip } : entry;
+   update([merged, ...state.entries.filter((item) => item.condition || (item !== twin && (!merged.key || item.key !== merged.key)))]);
 }
 
 export function clearNotification(key: string): void {
@@ -213,6 +214,5 @@ export function resetNotifications(): void {
    conditionMessages.clear();
    for (const timer of timers.values()) clearTimeout(timer);
    timers.clear();
-   lifetimes.clear();
    commit({ entries: [], open: null });
 }

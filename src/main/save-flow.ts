@@ -275,7 +275,8 @@ export class SaveFlow {
 
    private report(outcome: SaveOutcome, details: FeedbackDetails = {}): void {
       const correction = outcome.kind === "kept-both" || outcome.kind === "extended-previous-kept";
-      if (!correction) this.options.notices.send({ type: "notice-clear", key: "save" });
+      // A failed save stays up, because this clip doesn't bring that footage back. A slow one may be this clip.
+      if (!correction) this.options.notices.send({ type: "notice-clear", key: "save-timeout" });
       const { message, detail } = saveOutcomeNotice(outcome);
       const keptBoth = outcome.kind === "kept-both";
       this.options.notices.notice(

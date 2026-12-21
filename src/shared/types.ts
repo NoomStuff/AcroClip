@@ -330,7 +330,6 @@ export interface NoticeOptions {
    chip?: boolean;
    toast?: boolean;
    key?: string;
-   chipFor?: number;
 }
 
 export interface ClipChanges {

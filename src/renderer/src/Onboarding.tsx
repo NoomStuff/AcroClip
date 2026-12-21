@@ -23,7 +23,7 @@ import { Field, Toggle as SettingToggle } from "./SettingsControls";
 import type { Run } from "./desktop";
 import { ShortcutInput } from "./ShortcutInput";
 import { applyRecordingPreset } from "../../shared/recording-presets";
-import { HardwareHint } from "./RecordingPresets";
+import { ChoiceDot, HardwareHint } from "./RecordingPresets";
 import { FolderPicker } from "./FolderPicker";
 import { WarningIcon } from "./WarningIcon";
 import { clipLengthWarning, useInstalledMemory } from "./replay-estimate";
@@ -205,11 +205,11 @@ export function Onboarding({ state, run }: { state: AppState; run: Run }) {
                <h1 id="setup-heading" ref={heading} tabIndex={-1}>
                   {step === 0 ? "How should clips look and sound?" : step === 1 ? "Pick your clip shortcut" : "How should it start?"}
                </h1>
-               <fieldset className="setup-fields" disabled={busy}>
+               <fieldset disabled={busy}>
                   {step === 0 ? (
-                     <div className="settings-body setup-body">
-                        <section className="settings-group">
-                           <div className="setup-choices" role="radiogroup" aria-label="Quality">
+                     <div className="setup-body">
+                        <section>
+                           <div className="rows" role="radiogroup" aria-label="Quality">
                               {qualityChoices.map(({ quality, title, detail, icon: QualityIcon }, index) => {
                                  const selected = draft.quality === quality;
                                  return (
@@ -240,15 +240,13 @@ export function Onboarding({ state, run }: { state: AppState; run: Run }) {
                                           </span>
                                           <p className="field-detail">{detail}</p>
                                        </div>
-                                       <span className="setup-radio" aria-hidden="true">
-                                          <Check size={13} strokeWidth={3} />
-                                       </span>
+                                       <ChoiceDot />
                                     </div>
                                  );
                               })}
                            </div>
                         </section>
-                        <section className="settings-group">
+                        <section className="rows">
                            <Field
                               icon={Mic}
                               label="Microphone"
@@ -276,7 +274,7 @@ export function Onboarding({ state, run }: { state: AppState; run: Run }) {
                            </Field>
                         </section>
                         {capabilities?.supported && capabilities.hardwareEncoders.length === 0 && (
-                           <section className="settings-group">
+                           <section className="rows">
                               <SettingToggle
                                  icon={Cpu}
                                  label="Allow software encoding"
@@ -288,11 +286,9 @@ export function Onboarding({ state, run }: { state: AppState; run: Run }) {
                         )}
                      </div>
                   ) : step === 1 ? (
-                     <div className="settings-body setup-body">
-                        <div className="setup-shortcut">
-                           <ShortcutInput global value={draft.shortcut} onChange={(value) => change("shortcut", value)} />
-                        </div>
-                        <section className="settings-group">
+                     <div className="setup-body">
+                        <ShortcutInput global value={draft.shortcut} onChange={(value) => change("shortcut", value)} />
+                        <section className="rows">
                            <Field icon={Clock} label="Clip length" detail={lengthValid ? "How far back each clip reaches." : "Choose 5 to 1800 whole seconds."}>
                               <div className="clip-length-control">
                                  <WarningIcon message={lengthWarning?.message ?? ""} error={!!lengthWarning?.error} id="setup-length-message" />
@@ -319,12 +315,12 @@ export function Onboarding({ state, run }: { state: AppState; run: Run }) {
                                  <option value="merge">Extend previous clip</option>
                               </Select>
                            </Field>
-                           <FolderPicker path={draft.collection} onChoose={choose} className="settings-surface" />
+                           <FolderPicker path={draft.collection} onChoose={choose} />
                         </section>
                      </div>
                   ) : (
-                     <div className="settings-body setup-body">
-                        <section className="settings-group">
+                     <div className="setup-body">
+                        <section className="rows">
                            <SettingToggle
                               icon={Power}
                               label={settingCopy.startWithOS.label}
@@ -354,18 +350,18 @@ export function Onboarding({ state, run }: { state: AppState; run: Run }) {
                </fieldset>
             </div>
             {(capabilityError || (capabilities && !capabilities.supported)) && (
-               <p className="setup-note" role="status">
+               <p className="field-detail" role="status">
                   {capabilityError || capabilities?.message || "Capture is unavailable. You can set it up later."}
                </p>
             )}
-            <footer className="onboarding-actions">
+            <footer>
                {step === 0 ? (
                   <Button className="quiet" disabled={busy || transitioning || micPending || !lengthValid || !draft.collection} onClick={() => void finish()}>
                      Skip setup
                   </Button>
                ) : (
                   <Button className="quiet" disabled={busy || transitioning} onClick={() => void navigate(step - 1)}>
-                     <ArrowLeft size={15} />
+                     <ArrowLeft size={16} />
                      Back
                   </Button>
                )}
@@ -376,7 +372,7 @@ export function Onboarding({ state, run }: { state: AppState; run: Run }) {
                      onClick={() => void navigate(step + 1)}
                   >
                      Continue
-                     <ArrowRight size={15} />
+                     <ArrowRight size={16} />
                   </Button>
                ) : (
                   <Button

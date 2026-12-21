@@ -4,6 +4,7 @@ import { useSliderMotion } from "./useSliderMotion";
 import { readoutKick, useValueKick } from "./value-kick";
 import { useHandleReset } from "./slider-handle";
 import type { InputHTMLAttributes } from "react";
+import { NumberField } from "./NumberField";
 
 type SliderProps = Omit<InputHTMLAttributes<HTMLInputElement>, "type" | "value" | "defaultValue" | "min" | "max" | "step" | "onChange"> & {
    value: number;
@@ -88,7 +89,7 @@ export function Slider({
    const handleReset = useHandleReset(".slider-thumb", reset);
    return (
       <span
-         className={`slider ${variant === "compact" ? "slider-compact" : ""} ${numeric ? "slider-with-number" : ""} ${className}`}
+         className={`slider ${variant === "compact" ? "slider-compact" : ""} ${className}`}
          data-disabled={disabled || undefined}
          data-default={(defaultValue !== undefined && Math.abs(value - defaultValue) < step / 2) || undefined}
          data-bipolar={origin > 0 || undefined}
@@ -159,7 +160,7 @@ export function Slider({
                         {markers.map((point) => (
                            <span
                               key={point}
-                              className={`slider-marker ${point === defaultValue ? "default" : ""}`}
+                              className={point === defaultValue ? "default" : undefined}
                               style={{ left: `${max > min ? ((point - min) / (max - min)) * 100 : 0}%` }}
                            />
                         ))}
@@ -169,45 +170,42 @@ export function Slider({
             </span>
          </span>
          {numeric && (
-            <label className="slider-number">
-               <span className="slider-number-content" ref={numberContent}>
-                  <input
-                     type="number"
-                     inputMode="decimal"
-                     aria-label={`${props["aria-label"]} value`}
-                     aria-describedby={description}
-                     min={min * displayScale}
-                     max={max * displayScale}
-                     step={step * displayScale}
-                     value={editing ? draft : display}
-                     disabled={disabled}
-                     onFocus={(event) => {
-                        setEditing(true);
-                        setDraft(display);
-                        event.currentTarget.select();
-                     }}
-                     onChange={(event) => {
-                        const text = event.currentTarget.value;
-                        setDraft(text);
-                        const next = Number(text) / displayScale;
-                        if (text.trim() && Number.isFinite(next) && next >= min && next <= max) change(rounded(next));
-                     }}
-                     onBlur={(event) => commitNumber(event.currentTarget.value)}
-                     onKeyDown={(event) => {
-                        if (event.key === "Enter") {
-                           event.preventDefault();
-                           event.currentTarget.blur();
-                        }
-                        if (event.key === "Escape") {
-                           event.preventDefault();
-                           event.currentTarget.value = display;
-                           event.currentTarget.blur();
-                        }
-                     }}
-                  />
-                  {unit && <span aria-hidden="true">{unit}</span>}
-               </span>
-            </label>
+            <NumberField content={numberContent} unit={unit}>
+               <input
+                  type="number"
+                  inputMode="decimal"
+                  aria-label={`${props["aria-label"]} value`}
+                  aria-describedby={description}
+                  min={min * displayScale}
+                  max={max * displayScale}
+                  step={step * displayScale}
+                  value={editing ? draft : display}
+                  disabled={disabled}
+                  onFocus={(event) => {
+                     setEditing(true);
+                     setDraft(display);
+                     event.currentTarget.select();
+                  }}
+                  onChange={(event) => {
+                     const text = event.currentTarget.value;
+                     setDraft(text);
+                     const next = Number(text) / displayScale;
+                     if (text.trim() && Number.isFinite(next) && next >= min && next <= max) change(rounded(next));
+                  }}
+                  onBlur={(event) => commitNumber(event.currentTarget.value)}
+                  onKeyDown={(event) => {
+                     if (event.key === "Enter") {
+                        event.preventDefault();
+                        event.currentTarget.blur();
+                     }
+                     if (event.key === "Escape") {
+                        event.preventDefault();
+                        event.currentTarget.value = display;
+                        event.currentTarget.blur();
+                     }
+                  }}
+               />
+            </NumberField>
          )}
       </span>
    );

@@ -58,6 +58,7 @@ export function onFilterLevels(filter: string, listener: (peak: number, rms: num
       stopMeters();
    };
 }
+/** Pass a key when the failure stays true until this action works: it then waits as a pill that the next success clears. */
 export type Run = (action: () => Promise<unknown>, options?: { feedback?: "external"; key?: string }) => Promise<boolean>;
 export function describeError(error: unknown): string {
    const message =

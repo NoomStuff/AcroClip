@@ -424,7 +424,8 @@ export async function writeTrim(
             },
          });
          // FFmpeg succeeds even when nothing passed the trim. Name the problem before the join hides it.
-         if (!((await stat(path).catch(() => null))?.size ?? 0)) throw new Error("No video was produced at a cut. Try moving the handle slightly.");
+         if (!((await stat(path).catch(() => null))?.size ?? 0))
+            throw new Error("One of the cuts landed between frames. Move the handle a little and try again.");
          done[index] = weight(span);
          return path;
       }),

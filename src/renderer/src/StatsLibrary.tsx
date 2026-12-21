@@ -110,7 +110,7 @@ export function StatsLibrary({
          <GameShelves shelves={shelves} total={clips.length} icons={icons} looks={looks} openGame={openGame} />
          <TopTags clips={clips} categories={categories} icons={icons} looks={looks} />
          {waiting.length >= backlogSize && (
-            <section className="stats-section">
+            <section>
                <SectionHeading title="Not watched yet">
                   {unwatched > 0 && (
                      <span>
@@ -130,7 +130,7 @@ export function StatsLibrary({
                            onClick={() => openClip(clip)}
                         >
                            <ClipThumb clip={clip} />
-                           <strong data-tooltip={clipTitle(clip)} data-tooltip-overflow="">
+                           <strong className="truncate" data-tooltip={clipTitle(clip)} data-tooltip-overflow="">
                               {clipTitle(clip)}
                            </strong>
                            {clip.watched ? (
@@ -246,7 +246,7 @@ function GameShelves({
    if (!tiles.length) return null;
    const largest = shelves[0]!.clips.length;
    return (
-      <section className="stats-section">
+      <section>
          <SectionHeading title="Games">
             <span>{plural(shelves.length, "game")}</span>
          </SectionHeading>
@@ -277,7 +277,7 @@ function GameShelves({
                      <span className="stats-shelf-text">
                         <span className="stats-shelf-name">
                            <ApplicationIcon src={icons[shelf.key]} size={big ? 22 : 18} />
-                           <span data-tooltip={shelf.name} data-tooltip-overflow="">
+                           <span className="truncate" data-tooltip={shelf.name} data-tooltip-overflow="">
                               {shelf.name}
                            </span>
                         </span>
@@ -320,7 +320,7 @@ function TopTags({ clips, categories, icons, looks }: { clips: Clip[]; categorie
    // Three always show; past that a tag earns a row by being at least a quarter the size of the top one.
    const shown = tags.filter((tag, index) => index < 3 || tag.count >= largest * 0.25).slice(0, 6);
    return (
-      <section className="stats-section">
+      <section>
          <SectionHeading title="Top tags" />
          <ol className="stats-top-tags">
             {shown.map(({ category, count, games }, index) => {
@@ -329,7 +329,7 @@ function TopTags({ clips, categories, icons, looks }: { clips: Clip[]; categorie
                   <li key={category.id} style={{ "--color": colors.ink, "--tint": colors.tint, "--fill": count / largest, "--index": index } as CSSProperties}>
                      <span className="stats-top-tag-name">
                         <CategoryMark category={category} size={16} />
-                        <strong data-tooltip={category.name} data-tooltip-overflow="">
+                        <strong className="truncate" data-tooltip={category.name} data-tooltip-overflow="">
                            {category.name}
                         </strong>
                      </span>
@@ -368,7 +368,7 @@ function TagGames({ games, total, icons, looks }: { games: TagGame[]; total: num
                <ApplicationIcon key={game.key} src={icons[looks.iconKey(game.name, game.key)]} size={18} />
             ))}
          </span>
-         <span data-tooltip={text} data-tooltip-overflow="">
+         <span className="truncate" data-tooltip={text} data-tooltip-overflow="">
             {text}
          </span>
       </span>

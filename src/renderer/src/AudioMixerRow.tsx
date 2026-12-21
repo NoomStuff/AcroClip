@@ -89,43 +89,43 @@ export function AudioMixerRow({
    if (vertical)
       return (
          <div className="mixer-channel mixer-strip" data-disabled={!enabled || undefined} data-issue={shownIssue ? "" : undefined}>
-            <div className="mixer-strip-head">
+            <header>
                {!enabled && (
                   <span className="mixer-channel-status" role="img" tabIndex={0} aria-label="Not recorded" data-tooltip="Not recorded">
                      <CircleOff size={14} />
                   </span>
                )}
                {issueIcon}
-               <span className="mixer-channel-name" data-tooltip={name}>
+               <span className="mixer-channel-name truncate" data-tooltip={name}>
                   {name}
                </span>
-            </div>
+            </header>
             {meter}
             {fader}
             {listen}
             {muteButton}
-            <div className="mixer-strip-foot">
-               <span className="mixer-strip-slot">{filterButton}</span>
+            <footer>
+               {filterButton}
                {handle}
-               <span className="mixer-strip-slot">{menu}</span>
-            </div>
+               {menu}
+            </footer>
          </div>
       );
    return (
       <div className="mixer-channel" data-disabled={!enabled || undefined} data-issue={shownIssue ? "" : undefined}>
-         <div className="mixer-channel-header">
+         <header>
             {handle}
-            <span className="mixer-channel-name">{name}</span>
+            <span className="mixer-channel-name truncate">{name}</span>
             {!enabled && <span className="mixer-channel-status">Not recorded</span>}
             {issueIcon}
             {filterButton}
             {menu}
-         </div>
+         </header>
          <div className="mixer-channel-gain">
             {muteButton}
             {fader}
          </div>
-         <div className="audio-meter-controls">
+         <div className="mixer-channel-level">
             {listen}
             {meter}
          </div>

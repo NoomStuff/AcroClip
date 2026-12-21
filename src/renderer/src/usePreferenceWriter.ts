@@ -1,14 +1,17 @@
-import { useCallback, useLayoutEffect, useRef } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Preferences, RecorderState } from "../../shared/types";
 import { savePreferencesConfirmed } from "./capture-restart";
 import type { Run } from "./desktop";
 import type { Ask } from "./Dialog";
 
+type SourceChoice = Partial<Pick<Preferences, "sourceKind" | "sourceId" | "desktopFallback">>;
+const sourceChoice = ({ sourceKind, sourceId, desktopFallback }: Preferences): SourceChoice => ({ sourceKind, sourceId, desktopFallback });
+
 type PreferencePatch = Partial<Preferences> | ((current: Preferences) => Partial<Preferences>);
 
 /**
  * Saves Capture's preference changes one write at a time. Changes made while a write is out are merged onto its result,
- * so quick clicks build on each other instead of overwriting.
+ * so quick clicks build on each other instead of overwriting. `shown` has the source just picked, which takes the recorder a moment to switch to.
  */
 export function usePreferenceWriter(preferences: Preferences, recorder: RecorderState["state"], run: Run, ask: Ask) {
    const latest = useRef(preferences);
@@ -19,6 +22,9 @@ export function usePreferenceWriter(preferences: Preferences, recorder: Recorder
    useLayoutEffect(() => {
       recorderState.current = recorder;
    }, [recorder]);
+   const [choice, setChoice] = useState<SourceChoice | null>(null);
+   const picked = useRef<SourceChoice | null>(null);
+   const shown = useMemo(() => (choice ? { ...preferences, ...choice } : preferences), [preferences, choice]);
    const writes = useRef(Promise.resolve());
    const pending = useRef<PreferencePatch[]>([]);
    const writing = useRef(false);
@@ -33,6 +39,12 @@ export function usePreferenceWriter(preferences: Preferences, recorder: Recorder
    const save = useCallback(
       (patch: PreferencePatch) => {
          pending.current.push(patch);
+         const before = { ...latest.current, ...picked.current };
+         const after = sourceChoice({ ...before, ...(typeof patch === "function" ? patch(before) : patch) });
+         if (JSON.stringify(after) !== JSON.stringify(sourceChoice(before))) {
+            picked.current = after;
+            setChoice(after);
+         }
          if (!writing.current) {
             writing.current = true;
             writes.current = (async () => {
@@ -50,6 +62,8 @@ export function usePreferenceWriter(preferences: Preferences, recorder: Recorder
                   }
                } finally {
                   writing.current = false;
+                  picked.current = null;
+                  setChoice(null);
                }
             })();
          }
@@ -57,5 +71,5 @@ export function usePreferenceWriter(preferences: Preferences, recorder: Recorder
       },
       [run, saveValue]
    );
-   return { save, saveValue };
+   return { shown, save, saveValue };
 }

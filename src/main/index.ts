@@ -145,7 +145,9 @@ const collections: CollectionService = new CollectionService({
    },
    onChange: () => emitState(),
    onJob: (job) => {
-      if (job.state === "failed") notice(job.message, true, "info", job.automatic ? "background" : "action");
+      const key = `shareable:${job.clipId}`;
+      if (job.state === "failed") notice(job.message, true, "info", job.automatic ? "background" : "action", { key });
+      if (job.state === "complete") notices.send({ type: "notice-clear", key });
       if (job.state === "running" && !jobStarts.has(job.id)) jobStarts.set(job.id, Date.now());
       if (job.state !== "complete" && job.state !== "failed" && job.state !== "cancelled") return;
       const started = jobStarts.get(job.id);

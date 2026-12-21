@@ -65,8 +65,8 @@ function Toast({ entry, pinned }: { entry: NotificationEntry; pinned: boolean })
             <NotificationIcon tone={entry.tone} size={15} />
          </span>
          <div className="toast-text">
-            <span className="toast-title">{entry.title}</span>
-            {entry.detail && <p className="toast-detail">{entry.detail}</p>}
+            <strong>{entry.title}</strong>
+            {entry.detail && <p>{entry.detail}</p>}
          </div>
          <IconButton label="Dismiss" onClick={() => leave(element.current, () => dismiss(entry.id))}>
             <X size={14} />

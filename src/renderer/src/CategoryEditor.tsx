@@ -55,6 +55,8 @@ import {
    Video,
    WandSparkles,
    Zap,
+   Check,
+   Plus,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { Category } from "../../shared/types";
@@ -174,7 +176,7 @@ export function CategoryEditor({
                   required
                />
             </label>
-            <div className="category-icon-choices" role="group" aria-label="Tag icon">
+            <div className="category-choices" role="group" aria-label="Tag icon">
                {Object.entries(icons)
                   .slice(0, 6)
                   .map(([id, Icon]) => (
@@ -198,14 +200,14 @@ export function CategoryEditor({
                   ))}
                </Menu>
             </div>
-            <div className="category-color-choices" role="group" aria-label="Tag color">
+            <div className="category-choices" role="group" aria-label="Tag color">
                {colors.map((value) => (
                   <button type="button" key={value} aria-label={`Color ${colorNames[value]}`} aria-pressed={color === value} onClick={() => setColor(value)}>
-                     <span aria-hidden="true" style={{ background: value }} />
+                     <span className="category-swatch" aria-hidden="true" style={{ background: value }} />
                   </button>
                ))}
-               <label className="category-custom-swatch" data-selected={!colors.includes(color) || undefined}>
-                  <span aria-hidden="true" style={{ background: color }}>
+               <label data-selected={!colors.includes(color) || undefined}>
+                  <span className="category-swatch" aria-hidden="true" style={{ background: color }}>
                      <Pipette size={16} />
                   </span>
                   <input type="color" aria-label="Custom tag color" value={color} onChange={(event) => setColor(event.target.value)} />
@@ -216,6 +218,7 @@ export function CategoryEditor({
                   Cancel
                </Button>
                <Button className="primary" busy={busy} disabled={!name.trim()} type="submit">
+                  {category ? <Check size={16} /> : <Plus size={16} />}
                   {category ? "Save" : "Create"}
                </Button>
             </div>

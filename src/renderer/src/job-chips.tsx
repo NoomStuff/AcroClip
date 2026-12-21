@@ -1,6 +1,7 @@
 import { Check, LoaderCircle } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Job } from "../../shared/types";
+import { taskHoldMs } from "./tasks";
 
 export interface JobChipItem {
    key: string;
@@ -10,8 +11,6 @@ export interface JobChipItem {
    state: "active" | "done";
 }
 
-/** How long a done chip shows its outcome before it leaves. */
-const holdMs = 1800;
 const ease = "cubic-bezier(0.22, 0.8, 0.3, 1)";
 const active = (job: Job) => job.state === "queued" || job.state === "running";
 const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -24,7 +23,7 @@ export function useJobChips(jobs: readonly Job[] | undefined): JobChipItem[] {
    const list = jobs ?? [];
    for (const job of list) {
       if (active(job)) seen.current.add(job.id);
-      else if (seen.current.delete(job.id) && job.state === "complete") finished.current.set(job.id, Date.now() + holdMs);
+      else if (seen.current.delete(job.id) && job.state === "complete") finished.current.set(job.id, Date.now() + taskHoldMs);
    }
    const next = Math.min(Infinity, ...finished.current.values());
    useEffect(() => {

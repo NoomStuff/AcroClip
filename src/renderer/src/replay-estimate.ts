@@ -52,7 +52,7 @@ export function clipLengthWarning(value: Preferences, memoryBytes: number | unde
       : `Clips over ${durationText(current.fullQualitySeconds)} may lower the quality of busy scenes to fit replay memory (${memory}).`;
    const remedy = error ? "shorten the clip or lower the quality" : "shorten the clip for full quality";
    const advice = enough
-      ? `Raise it to ${memoryLabel(enough.memoryMB)} under Quality > Advanced${error ? ", or shorten the clip." : " for full quality."}`
+      ? `Raise it to ${memoryLabel(enough.memoryMB)} in the Recording settings${error ? ", or shorten the clip." : " for full quality."}`
       : largest
         ? `Even ${memoryLabel(largest.memoryMB)}, the most this PC allows, only holds about ${durationText(holds(largest))}, so ${remedy}.`
         : `That's already the most replay memory this PC allows, so ${remedy}.`;

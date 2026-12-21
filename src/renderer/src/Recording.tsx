@@ -37,9 +37,10 @@ export function Recording({
    ask: Ask;
 }) {
    const layout = useRef<HTMLDivElement>(null);
+   const { shown, save: preferences, saveValue } = usePreferenceWriter(state.preferences, state.recorder.state, run, ask);
    const sourceContent = useRef<HTMLDivElement>(null);
-   const sourceIndex = ["screen", "app", "auto"].indexOf(state.preferences.sourceKind);
-   useDirectionalContent(sourceContent, state.preferences.sourceKind, sourceIndex, visible);
+   const sourceIndex = ["screen", "app", "auto"].indexOf(shown.sourceKind);
+   useDirectionalContent(sourceContent, shown.sourceKind, sourceIndex, visible);
    const verticalMixer = useVerticalMixer();
    const minimums = useMemo(() => (verticalMixer ? { ...panelMinimum, mixer: { width: 200, height: 250 } } : panelMinimum), [verticalMixer]);
    const dock = useDock(layout, minimums);
@@ -49,14 +50,13 @@ export function Recording({
    const [sources, setSources] = useState<CaptureSource[]>([]);
    const knownSources = useRef<CaptureSource[]>([]);
    const [capabilities, setCapabilities] = useState<RecordingCapabilities | null>(null);
-   const gameScope = JSON.stringify([state.preferences.sourceKind, visible, state.preferences.customGames]);
+   const gameScope = JSON.stringify([shown.sourceKind, visible, state.preferences.customGames]);
    const [gameScan, setGameScan] = useState<{ scope: string; games: GameCandidate[]; loaded: boolean }>({ scope: gameScope, games: [], loaded: false });
    if (gameScan.scope !== gameScope) setGameScan({ scope: gameScope, games: [], loaded: false });
    const games = gameScan.scope === gameScope ? gameScan.games : [];
    const gamesLoaded = gameScan.scope === gameScope && gameScan.loaded;
    const [saving, setSaving] = useState(false);
    const [pulsing, setPulsing] = useState(false);
-   const { save: preferences, saveValue } = usePreferenceWriter(state.preferences, state.recorder.state, run, ask);
    const [monitorError, setMonitorError] = useState("");
    const [monitorSetupError, setMonitorSetupError] = useState("");
    const active = state.recorder.state === "recording" || state.recorder.state === "waiting";
@@ -80,33 +80,33 @@ export function Recording({
    const detectedSource = detectedGame ? sources.find((item) => item.id.split(":")[1] === detectedGame.id.split(":")[1]) : undefined;
    const detectedName = auto.name;
    const captureAudioKind =
-      state.preferences.sourceKind === "auto"
+      shown.sourceKind === "auto"
          ? active
             ? (state.recorder.bufferedSourceKind ?? state.recorder.sourceKind)
             : detectedGame
               ? "app"
-              : state.preferences.desktopFallback
+              : shown.desktopFallback
                 ? "screen"
                 : "waiting"
          : // The desktop shares a window without saying whose it is, so it records with all desktop audio.
-           state.preferences.sourceId === portalWindowId && state.preferences.sourceKind === "app"
+           shown.sourceId === portalWindowId && shown.sourceKind === "app"
            ? "screen"
-           : state.preferences.sourceKind;
+           : shown.sourceKind;
    const source =
-      state.preferences.sourceKind === "auto" && (findingGames || (state.recorder.sourceKind === "app" && !auto.previewApplication))
+      shown.sourceKind === "auto" && (findingGames || (state.recorder.sourceKind === "app" && !auto.previewApplication))
          ? undefined
-         : previewCaptureSource(sources, state.preferences, state.recorder);
+         : previewCaptureSource(sources, shown, state.recorder);
    const sourceIcons = useMemo(
       () => Object.fromEntries(sources.filter((item) => item.applicationId && item.appIcon).map((item) => [item.applicationId!, item.appIcon!])),
       [sources]
    );
    const sourceColors = useApplicationColors(sourceIcons, visible);
    const sourceColor = sourceColors[source?.applicationId ?? ""];
-   const fallbackScreen = captureSourceFor(sources, { ...state.preferences, sourceKind: "screen" });
-   const kindSources = useMemo(() => sources.filter((item) => item.kind === state.preferences.sourceKind), [sources, state.preferences.sourceKind]);
+   const fallbackScreen = captureSourceFor(sources, { ...shown, sourceKind: "screen" });
+   const kindSources = useMemo(() => sources.filter((item) => item.kind === shown.sourceKind), [sources, shown.sourceKind]);
    const selectableSources = useMemo(() => kindSources.filter((item) => !item.picker), [kindSources]);
    const shared = kindSources.find((item) => item.picker);
-   const captureAvailable = state.preferences.sourceKind === "auto" || !!source;
+   const captureAvailable = shown.sourceKind === "auto" || !!source;
    const recordShortcut = bindingFor(state.preferences, active ? "stopRecording" : "startRecording") || bindingFor(state.preferences, "toggleRecording");
    const wayland = !!capabilities?.captureBackend;
    const recorderPreview = wayland && capabilities?.nativePreview === true;
@@ -141,7 +141,7 @@ export function Recording({
       recorderPreview
    );
    useEffect(() => {
-      if (!live || state.preferences.sourceKind !== "auto" || !state.recorder.supported) return;
+      if (!live || shown.sourceKind !== "auto" || !state.recorder.supported) return;
       let disposed = false;
       const update = async () => {
          try {
@@ -163,7 +163,7 @@ export function Recording({
          disposed = true;
          window.clearInterval(timer);
       };
-   }, [live, state.preferences.sourceKind, state.preferences.customGames, state.recorder.supported, gameScope]);
+   }, [live, shown.sourceKind, state.preferences.customGames, state.recorder.supported, gameScope]);
    useEffect(() => {
       if (!visible) return;
       let gone = false;
@@ -286,7 +286,7 @@ export function Recording({
          });
          if (chosen) {
             setSourceRequest((value) => value + 1);
-            await preferences(state.preferences.sourceKind === "auto" ? { sourceId: id, desktopFallback: true } : { sourceKind: kind, sourceId: id });
+            await preferences(shown.sourceKind === "auto" ? { sourceId: id, desktopFallback: true } : { sourceKind: kind, sourceId: id });
          }
       } finally {
          setChoosing(null);
@@ -300,136 +300,129 @@ export function Recording({
       window.setTimeout(() => setPulsing(false), 550);
    };
    return (
-      <div className="recording-page">
+      <div
+         className="recording-page"
+         ref={layout}
+         data-dragging={dock.drag ? dock.drag.panel : undefined}
+         data-settling={dock.settling || undefined}
+         data-resizing={dock.resizing.length > 0 || undefined}
+      >
          <div
-            className="recording-layout"
-            ref={layout}
-            data-dragging={dock.drag ? dock.drag.panel : undefined}
-            data-settling={dock.settling || undefined}
-            data-resizing={dock.resizing.length > 0 || undefined}
+            className="preview-surface"
+            style={dock.style("preview")}
+            data-preview={source ? preview.status : undefined}
+            data-paused={previewPaused || undefined}
          >
-            <div className="recording-main">
-               <div
-                  className="preview-surface"
-                  style={dock.style("preview")}
-                  data-preview={source ? preview.status : undefined}
-                  data-paused={previewPaused || undefined}
-               >
-                  <DockGrip dock={dock} panel="preview" label="Preview" />
-                  <CapturePreview
-                     preview={preview}
-                     source={source}
-                     sourceKind={state.preferences.sourceKind}
-                     pickerPrompt={pickerPrompt}
-                     unavailable={previewUnavailable}
-                     waiting={previewWaiting}
-                     paused={previewPaused}
-                     nativeScreen={nativeScreenPreview}
-                     fromRecorder={recorderPreview}
-                     active={active}
-                     findingSources={sourcePhase === "loading"}
-                     findingGames={findingGames}
-                     gameFound={!!detectedGame}
-                  />
-               </div>
-               <div className="recording-bottom">
-                  <div className="mixer" data-vertical={verticalMixer || undefined} style={dock.style("mixer")}>
-                     <DockGrip dock={dock} panel="mixer" label="Audio" />
-                     <div className="mixer-scroll">
-                        <AudioListening
-                           active={active || state.recorder.state === "starting"}
-                           visible={visible}
-                           preferences={state.preferences}
-                           platform={state.platform}
-                        >
-                           <AdditionalAudio
-                              captureKind={captureAudioKind}
-                              captureAvailable={captureAvailable}
-                              preferences={state.preferences}
-                              visible={live}
-                              issues={state.recorder.audioIssues}
-                              save={preferences}
-                              saveValue={saveValue}
-                              nvidiaAudio={capabilities?.nvidiaAudio}
-                              ask={ask}
-                           />
-                        </AudioListening>
-                     </div>
-                  </div>
-                  <div className="capture-actions" style={dock.style("actions")}>
-                     <DockGrip dock={dock} panel="actions" label="Capture buttons" />
-                     <button
-                        className={`record-action ${active ? "is-recording" : ""}`}
-                        aria-label={active ? "Stop capturing" : state.recorder.state === "starting" ? "Starting capture" : "Start capturing"}
-                        aria-busy={state.recorder.state === "starting"}
-
-                        aria-description={active ? "Stopping clears footage you haven't saved." : undefined}
-                        disabled={state.recorder.state === "starting" || !state.recorder.supported || (!active && !captureAvailable)}
-                        onClick={() => void run(active ? () => api.stopRecording() : () => api.startRecording(), { feedback: "external" })}
-                     >
-                        {active ? (
-                           <CircleStop size={50} strokeWidth={1.7} />
-                        ) : state.recorder.state === "starting" ? (
-                           <LoaderCircle className="spin" size={32} />
-                        ) : (
-                           <Circle size={50} strokeWidth={1.7} />
-                        )}
-                        <span>{active ? "Stop capturing" : state.recorder.state === "starting" ? "Starting…" : "Start capturing"}</span>
-                        {recordShortcut && <kbd>{formatBinding(recordShortcut, state.platform === "darwin")}</kbd>}
-                     </button>
-                     <button
-                        className={`clip-action ${pulsing ? "shortcut-pulse" : ""}`}
-                        aria-label={saving ? "Saving clip" : "Save clip"}
-                        aria-busy={saving}
-                        disabled={!active || state.recorder.availableSeconds < 1 || saving}
-                        onClick={() => void save()}
-                     >
-                        {saving ? <LoaderCircle className="spin" size={30} /> : <Clapperboard size={48} strokeWidth={1.65} />}
-                        <span>{saving ? "Saving…" : "Save clip"}</span>
-                        {state.preferences.shortcut && <kbd>{formatBinding(state.preferences.shortcut, state.platform === "darwin")}</kbd>}
-                     </button>
-                     {state.preferences.extraClips.length > 0 && (
-                        <Menu label="Save a different length" className="clip-action-menu" trigger={<MoreHorizontal size={18} />}>
-                           {[state.preferences.clipSeconds, ...state.preferences.extraClips.map((clip) => clip.seconds)].map((seconds, index) => (
-                              <MenuItem key={index} disabled={!active || state.recorder.availableSeconds < 1 || saving} onClick={() => void save(seconds)}>
-                                 {clipLengthLabel(seconds)}
-                              </MenuItem>
-                           ))}
-                        </Menu>
-                     )}
-                  </div>
-               </div>
-            </div>
-            <aside className="source-panel" style={dock.style("sources")}>
-               <DockGrip dock={dock} panel="sources" label="Sources" />
-               <CaptureSourcePanel
-                  contentRef={sourceContent}
-                  preferences={state.preferences}
-                  sources={sources}
-                  capabilities={capabilities}
-                  autoTitle={auto.title}
-                  detectedName={detectedName}
-                  detectedIcon={detectedSource?.appIcon}
-                  findingGames={findingGames}
-                  fallbackScreen={fallbackScreen}
-                  shared={shared}
-                  selectable={selectableSources}
-                  kindSources={kindSources}
-                  source={source}
-                  picking={picking}
-                  active={active}
-                  sourceColor={sourceColor}
-                  phase={sourcePhase}
-                  switchKind={switchKind}
-                  save={preferences}
-                  choose={(kind, id, reuse) => void choose(kind, id, reuse)}
-                  forget={(kind) => void run(() => api.forgetPortal(kind))}
-                  retry={() => setSourceRequest((value) => value + 1)}
-                  openGames={openGames}
-               />
-            </aside>
-            <DockOverlay dock={dock} />
+            <DockGrip dock={dock} panel="preview" label="Preview" />
+            <CapturePreview
+               preview={preview}
+               source={source}
+               sourceKind={shown.sourceKind}
+               pickerPrompt={pickerPrompt}
+               unavailable={previewUnavailable}
+               waiting={previewWaiting}
+               paused={previewPaused}
+               nativeScreen={nativeScreenPreview}
+               fromRecorder={recorderPreview}
+               active={active}
+               findingSources={sourcePhase === "loading"}
+               findingGames={findingGames}
+               gameFound={!!detectedGame}
+            />
          </div>
+         <div className="mixer" data-vertical={verticalMixer || undefined} style={dock.style("mixer")}>
+            <DockGrip dock={dock} panel="mixer" label="Audio" />
+            <div className="mixer-scroll">
+               <AudioListening
+                  active={active || state.recorder.state === "starting"}
+                  visible={visible}
+                  preferences={state.preferences}
+                  platform={state.platform}
+               >
+                  <AdditionalAudio
+                     captureKind={captureAudioKind}
+                     captureAvailable={captureAvailable}
+                     preferences={state.preferences}
+                     visible={live}
+                     issues={state.recorder.audioIssues}
+                     save={preferences}
+                     saveValue={saveValue}
+                     nvidiaAudio={capabilities?.nvidiaAudio}
+                     ask={ask}
+                  />
+               </AudioListening>
+            </div>
+         </div>
+         <div className="capture-actions" style={dock.style("actions")}>
+            <DockGrip dock={dock} panel="actions" label="Capture buttons" />
+            <button
+               className={`record-action ${active ? "is-recording" : ""}`}
+               aria-label={active ? "Stop capturing" : state.recorder.state === "starting" ? "Starting capture" : "Start capturing"}
+               aria-busy={state.recorder.state === "starting"}
+               aria-description={active ? "Stopping clears footage you haven't saved." : undefined}
+               disabled={state.recorder.state === "starting" || !state.recorder.supported || (!active && !captureAvailable)}
+               onClick={() => void run(active ? () => api.stopRecording() : () => api.startRecording(), { feedback: "external" })}
+            >
+               {active ? (
+                  <CircleStop size={50} strokeWidth={1.7} />
+               ) : state.recorder.state === "starting" ? (
+                  <LoaderCircle className="spin" size={32} />
+               ) : (
+                  <Circle size={50} strokeWidth={1.7} />
+               )}
+               <span>{active ? "Stop capturing" : state.recorder.state === "starting" ? "Starting…" : "Start capturing"}</span>
+               {recordShortcut && <kbd>{formatBinding(recordShortcut, state.platform === "darwin")}</kbd>}
+            </button>
+            <button
+               className={`clip-action ${pulsing ? "shortcut-pulse" : ""}`}
+               aria-label={saving ? "Saving clip" : "Save clip"}
+               aria-busy={saving}
+               disabled={!active || state.recorder.availableSeconds < 1 || saving}
+               onClick={() => void save()}
+            >
+               {saving ? <LoaderCircle className="spin" size={30} /> : <Clapperboard size={48} strokeWidth={1.65} />}
+               <span>{saving ? "Saving…" : "Save clip"}</span>
+               {state.preferences.shortcut && <kbd>{formatBinding(state.preferences.shortcut, state.platform === "darwin")}</kbd>}
+            </button>
+            {state.preferences.extraClips.length > 0 && (
+               <Menu label="Save a different length" className="clip-action-menu" trigger={<MoreHorizontal size={18} />}>
+                  {[state.preferences.clipSeconds, ...state.preferences.extraClips.map((clip) => clip.seconds)].map((seconds, index) => (
+                     <MenuItem key={index} disabled={!active || state.recorder.availableSeconds < 1 || saving} onClick={() => void save(seconds)}>
+                        {clipLengthLabel(seconds)}
+                     </MenuItem>
+                  ))}
+               </Menu>
+            )}
+         </div>
+         <aside className="source-panel" style={dock.style("sources")}>
+            <DockGrip dock={dock} panel="sources" label="Sources" />
+            <CaptureSourcePanel
+               contentRef={sourceContent}
+               preferences={shown}
+               sources={sources}
+               capabilities={capabilities}
+               autoTitle={auto.title}
+               detectedName={detectedName}
+               detectedIcon={detectedSource?.appIcon}
+               findingGames={findingGames}
+               fallbackScreen={fallbackScreen}
+               shared={shared}
+               selectable={selectableSources}
+               kindSources={kindSources}
+               source={source}
+               picking={picking}
+               active={active}
+               sourceColor={sourceColor}
+               phase={sourcePhase}
+               switchKind={switchKind}
+               save={preferences}
+               choose={(kind, id, reuse) => void choose(kind, id, reuse)}
+               forget={(kind) => void run(() => api.forgetPortal(kind))}
+               retry={() => setSourceRequest((value) => value + 1)}
+               openGames={openGames}
+            />
+         </aside>
+         <DockOverlay dock={dock} />
       </div>
    );
 }
