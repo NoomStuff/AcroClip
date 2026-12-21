@@ -35,9 +35,11 @@ export interface PresenceSituation {
 }
 
 export const GAME_HOLD_MS = 10_000;
+export const GAME_RETURN_MS = 5 * 60_000;
 
-// One status per capture session, so source switches and pauses keep the timer, clip count and game.
+// Clips count per capture session and time counts per game. A game back within GAME_RETURN_MS keeps its time, so alt-tabs, pauses and capture restarts don't reset it.
 export class PresenceSession {
+   private readonly played = new Map<string, { startedAt: number; seenAt: number }>();
    private current: { startedAt: number; clips: number; game: PresenceGame | undefined; unnamedSince: number | undefined } | undefined;
    update(state: "stopped" | "starting" | "recording" | "waiting" | "error", named: PresenceGame | undefined, now: number): Omit<PresenceSituation, "level"> {
       if (state === "stopped" || state === "error") this.current = undefined;
@@ -45,11 +47,16 @@ export class PresenceSession {
       const session = this.current;
       if (!session) return { capturing: false, paused: false, game: undefined, startedAt: undefined, clips: 0 };
       if (state === "recording") {
-         if (named) session.game = named;
+         if (named) {
+            session.game = named;
+            const played = this.played.get(named.name);
+            this.played.set(named.name, { startedAt: played && now - played.seenAt < GAME_RETURN_MS ? played.startedAt : now, seenAt: now });
+         }
          session.unnamedSince = named ? undefined : (session.unnamedSince ?? now);
          if (session.unnamedSince !== undefined && now - session.unnamedSince >= GAME_HOLD_MS) session.game = undefined;
       }
-      return { capturing: true, paused: state === "waiting", game: session.game, startedAt: session.startedAt, clips: session.clips };
+      const startedAt = (session.game && this.played.get(session.game.name)?.startedAt) ?? session.startedAt;
+      return { capturing: true, paused: state === "waiting", game: session.game, startedAt, clips: session.clips };
    }
    countClip(): boolean {
       if (!this.current) return false;
