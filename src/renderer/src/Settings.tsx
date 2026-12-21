@@ -327,7 +327,7 @@ export function Settings({
                               : filenamePatterns[preset],
                      })
                   }
-                  example={previewFilename(draft, "Desktop", new Date(2026, 9, 8, 19, 42, 10))}
+                  example={filenameError ? null : previewFilename(draft, "Desktop", new Date(2026, 9, 8, 19, 42, 10))}
                />
             );
          case "shareSize":

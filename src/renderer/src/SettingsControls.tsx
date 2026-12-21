@@ -119,7 +119,7 @@ export function FilenameEditor({
    onPreset,
 }: {
    value: string;
-   example: string;
+   example: string | null;
    preset: Preferences["filenamePreset"];
    onChange: (value: string) => void;
    onPreset: (value: Preferences["filenamePreset"]) => void;
@@ -180,7 +180,7 @@ export function FilenameEditor({
                </button>
             ))}
          </div>
-         {!error && (
+         {example && (
             <div className="filename-preview">
                Example
                <output htmlFor="filename-pattern">{example}</output>
