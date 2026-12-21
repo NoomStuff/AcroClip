@@ -21,6 +21,7 @@ import {
 } from "./notifications";
 import { closePinned, glide, chipTargets, popIn, sweepOut } from "./notification-motion";
 import { NotificationIcon } from "./NotificationToast";
+import { recorderCondition } from "./recorder-condition";
 import { useTasks } from "./tasks";
 import { JobChips, slideChildren, useJobChips } from "./job-chips";
 import type { JobChipItem } from "./job-chips";
@@ -82,14 +83,7 @@ export function RecordingStatus({ state, audioMessage = "" }: { state: AppState 
                      : "Not capturing";
    const pauseReason = restarting ? "" : picking ? "In the system picker" : paused ? recorder?.message || "Waiting for the app" : "";
    const captureName = isApplication ? capturedApplicationName(recorder.sourceName) : recorder?.sourceName || "Desktop";
-   useCondition(
-      "recorder",
-      recorder && !recorder.supported
-         ? { message: "Recorder unavailable", detail: "Reinstall AcroClip to capture clips.", tone: "error" }
-         : recorder && !active && recorder.state !== "waiting" && recorder.message && recorder.message !== status
-           ? { message: recorder.message, tone: "error" }
-           : null
-   );
+   useCondition("recorder", recorderCondition(recorder));
    useCondition("audio", audioWarning ? { message: audioWarning, tone: "warning" } : null);
    useCondition("history", active && recorder?.historyWarning ? { message: recorder.historyWarning, tone: "warning" } : null);
    useCondition("storage", state?.storageWarning ? { message: state.storageWarning, tone: "warning" } : null);

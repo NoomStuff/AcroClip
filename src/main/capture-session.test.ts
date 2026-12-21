@@ -166,7 +166,7 @@ describe("CaptureSession", () => {
       await settle();
       halts[0]?.resolve();
       await restarting;
-      expect(session.view().restarting).toBe("capture");
+      expect(session.view()).toMatchObject({ state: "starting", restarting: "capture" });
       expect(session.active).toBe(true);
       session.finishRestart();
       expect(announce).toHaveBeenLastCalledWith({ quiet: true, restart: true });
@@ -189,6 +189,7 @@ describe("CaptureSession", () => {
       await session.stop();
       expect(notices.stoppingRequested).toHaveBeenLastCalledWith(false);
       expect(session.view().restarting).toBeUndefined();
+      expect(session.view().state).toBe("stopped");
       session.finishRestart();
       expect(launches).toHaveLength(1);
 

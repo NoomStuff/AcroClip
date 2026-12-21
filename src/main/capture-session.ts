@@ -198,9 +198,11 @@ export class CaptureSession {
    view(): RecorderState {
       const current = this.options.status();
       const phase = this.current();
-      const exposed: RecorderState = this.starting && current.state === "stopped" ? { ...current, state: "starting", message: "Starting capture" } : current;
+      const between = phase.name === "restarting" && !phase.cancelled && current.state === "stopped";
+      const exposed: RecorderState =
+         between || (this.starting && current.state === "stopped") ? { ...current, state: "starting", message: "Starting capture" } : current;
       const { startingDetail, restartKind } = this.options.notices;
-      const restarting = restartKind ?? (phase.name === "restarting" && !phase.cancelled && exposed.state === "stopped" ? "capture" : undefined);
+      const restarting = restartKind ?? (between ? "capture" : undefined);
       return { ...exposed, ...(startingDetail === undefined ? {} : { startingDetail }), ...(restarting ? { restarting } : {}) };
    }
 
