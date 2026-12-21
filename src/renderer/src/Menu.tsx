@@ -163,7 +163,7 @@ export function Menu({
             createPortal(
                <div
                   ref={menu}
-                  className={`menu floating-menu ${className ? `${className}-popup` : ""}`}
+                  className={`menu ${className ? `${className}-popup` : ""}`}
                   style={position}
                   role="menu"
                   data-menu-family={familyId}

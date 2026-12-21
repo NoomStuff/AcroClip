@@ -10,7 +10,6 @@ export function FolderPicker({
    revealDisabled = false,
    navigationHighlighted = false,
    disabled = false,
-   className = "",
    ref,
 }: {
    path: string;
@@ -19,25 +18,24 @@ export function FolderPicker({
    revealDisabled?: boolean;
    navigationHighlighted?: boolean;
    disabled?: boolean;
-   className?: string;
    ref?: Ref<HTMLDivElement>;
 }) {
    return (
       <div
-         className={`folder-picker ${className}`}
+         className="settings-row settings-surface"
          ref={ref}
          role="group"
          aria-label="Collection folder"
          tabIndex={-1}
          data-navigation-highlight={navigationHighlighted || undefined}
       >
-         <Folder size={21} aria-hidden="true" />
-         <div className="folder-picker-copy">
-            <span className="folder-picker-name">{path ? folderName(path) : "No folder selected"}</span>
+         <Folder className="settings-row-icon" size={21} aria-hidden="true" />
+         <div className="settings-row-copy">
+            <p className="field-label truncate">{path ? folderName(path) : "No folder selected"}</p>
             {path && (
-               <span className="folder-picker-path" data-tooltip={path} data-tooltip-overflow="">
+               <p className="field-detail truncate" data-tooltip={path} data-tooltip-overflow="">
                   {path}
-               </span>
+               </p>
             )}
          </div>
          {onReveal && (

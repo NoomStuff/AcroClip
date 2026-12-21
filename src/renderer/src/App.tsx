@@ -145,7 +145,7 @@ export function App() {
          return true;
       } catch (error) {
          if (options?.feedback !== "external")
-            notify({ message: describeError(error), tone: "error", chip: true, ...(options?.key ? { key: options.key } : {}) });
+            notify({ message: describeError(error), tone: "error", ...(options?.key ? { key: options.key, chip: true } : {}) });
          return false;
       }
    }, []);
@@ -408,7 +408,6 @@ export function App() {
                <span>AcroClip</span>
             </div>
             <span className="window-page">{pageTitle(page)}</span>
-            <div className="titlebar-drag" />
             {state?.update.version && state.update.mode && !["idle", "checking"].includes(state.update.state) && <UpdateChip state={state.update} run={run} />}
             {state?.platform === "win32" && (
                <div className="window-controls">

@@ -4,8 +4,17 @@ import { useVideoReveal } from "./useVideoReveal";
 
 type PreviewStatus = "idle" | "connecting" | "live" | "error";
 
+// The main process only shares the saved source, so a source that is still being saved shows as connecting until `saved`.
 // The recorder's frames replace getDisplayMedia on Wayland, so no second portal picker opens.
-export function useSourcePreview(sourceId: string | undefined, visible: boolean, nativeScreen = false, scope = "", identity = "", fromRecorder = false) {
+export function useSourcePreview(
+   sourceId: string | undefined,
+   visible: boolean,
+   nativeScreen = false,
+   scope = "",
+   identity = "",
+   fromRecorder = false,
+   saved = true
+) {
    const video = useRef<HTMLVideoElement>(null);
    const canvas = useRef<HTMLCanvasElement>(null);
    const still = useRef<HTMLCanvasElement>(null);
@@ -152,7 +161,7 @@ export function useSourcePreview(sourceId: string | undefined, visible: boolean,
       // A stream that arrives after navigation is stopped before reaching the player.
       void (async () => {
          try {
-            if (disposed || !visible || !sourceId || document.hidden) return;
+            if (disposed || !visible || !sourceId || !saved || document.hidden) return;
             await api.previewSource(sourceId, owner);
             if (disposed) {
                await api.previewSource(null, owner);
@@ -257,7 +266,7 @@ export function useSourcePreview(sourceId: string | undefined, visible: boolean,
          media.removeEventListener("change", reduce);
          void api.previewSource(null, owner).catch(() => undefined);
       };
-   }, [sourceId, visible, retry, nativeScreen, scope, cacheKey, fromRecorder]);
+   }, [sourceId, visible, retry, nativeScreen, scope, cacheKey, fromRecorder, saved]);
 
    const currentStatus: PreviewStatus = statusSource.current === cacheKey ? status : sourceId && visible ? "connecting" : "idle";
    useVideoReveal(nativeScreen || fromRecorder ? canvas : video, currentStatus === "live", cacheKey, () => {

@@ -7,7 +7,7 @@ import type { LogLevel } from "./diagnostics";
 import { errorMessage } from "./error-message";
 import type { BannerTarget, Feedback, FeedbackDetails } from "./feedback";
 import type { MainWindow } from "./main-window";
-import { bannerOpen, captureErrorReport, feedbackRequest, routeNotice, type NoticeKind, type NoticeSurface } from "./notice-routing";
+import { bannerOpen, captureErrorReport, feedbackRequest, routeNotice, type NoticeKind, type NoticeSurface, type CaptureNoticeKey } from "./notice-routing";
 import { CaptureTimeout } from "./recorder";
 import { RecordingNotices, type RecordingNoticeKind } from "./recording-notices";
 import { samePath } from "./safety";
@@ -108,7 +108,7 @@ export class AppNotices {
       this.options.window.send(event);
    }
 
-   critical(title: string, detail: string, key: "capture" | "save" = "capture"): void {
+   critical(title: string, detail: string, key: CaptureNoticeKey = "capture"): void {
       this.notice(title, true, "critical-error", "background", { key, ...(detail ? { detail } : {}) }, { errorTitle: title, recordingStatus: "error" });
    }
 

@@ -71,7 +71,7 @@ export function runMedia(name: "ffmpeg" | "ffprobe", args: string[], options: Me
          arm();
          stdout += data;
          if (stdout.length > (options.maxOutput ?? 16 * 1024 * 1024)) {
-            error = new Error("Media analysis returned too much data.");
+            error = new Error("This video's details couldn't be read.");
             stop();
          }
          pending += data;
@@ -87,9 +87,7 @@ export function runMedia(name: "ffmpeg" | "ffprobe", args: string[], options: Me
          stderr = (stderr + data).slice(-8000);
       });
       child.on("error", (failure: Error) => {
-         error = failure.message.includes("ENOENT")
-            ? new Error(`${name} is missing. Install the bundled media tools or configure its executable path.`)
-            : failure;
+         error = failure.message.includes("ENOENT") ? new Error(`${name} is missing from this install. Reinstall AcroClip to get it back.`) : failure;
       });
       child.on("close", (code) => {
          if (idleTimer) clearTimeout(idleTimer);
@@ -271,7 +269,7 @@ export async function createThumbnail(source: string, output: string, duration: 
 }
 async function ffprobeResult(path: string, options: Pick<MediaOptions, "signal" | "belowNormal">): Promise<ProbeResult> {
    const value: unknown = JSON.parse(await runMedia("ffprobe", ["-v", "error", "-show_format", "-show_streams", "-of", "json", path], options));
-   if (!value || typeof value !== "object") throw new Error("Couldn't read the video's metadata.");
+   if (!value || typeof value !== "object") throw new Error("This video's details couldn't be read.");
    return value as ProbeResult;
 }
 export async function probe(path: string, options: Pick<MediaOptions, "signal" | "belowNormal"> = {}): Promise<MediaInfo> {
@@ -285,7 +283,7 @@ export async function probeWithFfprobe(path: string, options: Pick<MediaOptions,
    return mediaInfo(path, await ffprobeResult(path, options), options);
 }
 async function mediaInfo(path: string, result: ProbeResult, options: Pick<MediaOptions, "signal" | "belowNormal">): Promise<MediaInfo> {
-   if (!Array.isArray(result.streams)) throw new Error("The file contains no readable media streams.");
+   if (!Array.isArray(result.streams)) throw new Error("This file has no video in it.");
    const video = result.streams.find((stream) => stream.codec_type === "video");
    let duration = Number(result.format?.duration);
    const durationFromPackets = !Number.isFinite(duration) || duration <= 0;
@@ -297,7 +295,7 @@ async function mediaInfo(path: string, result: ProbeResult, options: Pick<MediaO
       });
       duration = Math.max(0, ...Array.from(progress.matchAll(/^out_time_us=(\d+)$/gm), (match) => Number(match[1]) / 1e6));
    }
-   if (!video || !Number.isFinite(duration) || duration <= 0 || !video.width || !video.height) throw new Error("The file contains no playable video.");
+   if (!video || !Number.isFinite(duration) || duration <= 0 || !video.width || !video.height) throw new Error("This file has no video in it.");
    const rate = video.avg_frame_rate?.split("/").map(Number);
    const frameRate = rate?.[1] ? (rate[0] ?? 30) / rate[1] : 30;
    const tag = parseClipTag(result.format?.tags?.["acroclip"]);
@@ -428,7 +426,7 @@ export async function encodeShareable(
    const maximum = Math.floor(targetMB * 1_000_000);
    const audioRate = info.tracks.length ? Math.min(128000, Math.max(32000, Math.floor(((maximum * 8) / info.duration) * 0.12))) : 0;
    const videoRate = Math.floor(((maximum * 8) / info.duration) * 0.94 - audioRate - 8000);
-   if (videoRate < 25000) throw new Error("That size limit is too small for the complete clip. Choose a larger limit.");
+   if (videoRate < 25000) throw new Error("This clip can't get that small. Choose a larger size.");
    const threads = String(Math.max(0, Math.floor(options.threads ?? 2)));
    const filterThreads = String(options.threads === 0 ? 4 : Math.max(1, Math.min(4, Math.floor((options.threads ?? 2) / 2))));
    const measured = measuredRung(info);

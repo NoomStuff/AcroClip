@@ -1,221 +1,193 @@
 .onboarding-backdrop {
-   position: fixed;
-   inset: 42px 0 0;
+   inset: var(--titlebar-height) 0 0;
    z-index: 80;
-   display: grid;
-   place-items: center;
-   padding: 24px;
-   overflow: auto;
-   background: var(--panel-backdrop);
-   backdrop-filter: blur(var(--panel-blur));
-   animation: setup-reveal 260ms var(--ease) both;
 }
 .onboarding {
-   position: relative;
-   width: min(640px, 100%);
-   margin: auto;
-   padding: 38px 36px 26px;
    --slot: var(--surface);
-   border: 1px solid var(--panel-border);
-   border-radius: var(--panel-radius);
-   corner-shape: squircle;
-   background: var(--panel-background);
-   box-shadow: 0 24px 80px #0005;
-   animation: setup-arrive 420ms var(--ease) both;
+   position: relative;
+   width: min(40rem, 100%);
+   padding: 2.5rem 2.5rem 2rem;
 }
+.onboarding .settings-row {
+   --slot: var(--base);
+}
+
+/* ===== Step progress ===== */
+
+.setup-progress {
+   display: flex;
+   align-items: center;
+   margin-bottom: 2rem;
+}
+.setup-progress li {
+   display: flex;
+   align-items: center;
+   flex: 1;
+}
+.setup-progress li:last-child {
+   flex: 0;
+}
+.setup-progress-line {
+   height: 0.125rem;
+   flex: 1;
+   background: var(--line);
+   margin-inline: 0.75rem;
+   border-radius: 9999px;
+   corner-shape: round;
+   overflow: hidden;
+}
+.setup-progress-line > span {
+   display: block;
+   height: 100%;
+   background: var(--accent);
+   transform: scaleX(0);
+   transform-origin: left;
+   transition: transform 480ms var(--ease-out);
+}
+.setup-progress .complete .setup-progress-line > span {
+   transform: scaleX(1);
+}
+.setup-progress button {
+   display: flex;
+   align-items: center;
+   gap: 0.5rem;
+   padding: 0;
+   color: var(--subtle);
+   font-size: 0.75rem;
+   white-space: nowrap;
+}
+.setup-progress button:disabled {
+   opacity: 1;
+}
+.setup-progress button > span {
+   display: grid;
+   place-items: center;
+   width: 1.5rem;
+   height: 1.5rem;
+   border: 1px solid var(--line);
+   border-radius: 9999px;
+   corner-shape: round;
+   transition:
+      transform 380ms var(--spring),
+      color 250ms,
+      background 250ms,
+      border-color 250ms;
+}
+.setup-progress .current button {
+   color: var(--text);
+}
+.setup-progress .current button > span {
+   color: var(--on-accent);
+   background: var(--accent);
+   border-color: var(--accent);
+   transform: scale(1.08);
+}
+.setup-progress .complete button > span {
+   color: var(--accent);
+   border-color: var(--accent-border);
+}
+.setup-progress .complete button:hover {
+   color: var(--accent);
+}
+
+/* ===== Steps ===== */
+
+/* Every step has the same height, so the buttons stay put. The padding keeps focus rings from being clipped. */
 .setup-page {
-   height: 440px;
-   padding: 3px;
-   margin: -3px;
+   height: 28rem;
+   padding: 0.25rem;
+   margin: -0.25rem;
    overflow-y: auto;
-   animation: setup-page-forward 350ms var(--ease) both;
+   animation: setup-page 350ms var(--ease) both;
 }
 .onboarding[data-direction="-1"] .setup-page {
-   animation-name: setup-page-back;
+   --from: -1.75rem;
 }
-.onboarding h1 {
-   margin: 4px 0 26px;
-   font-size: 23px;
-   font-weight: 600;
+@keyframes setup-page {
+   from {
+      opacity: 0;
+      transform: translateX(var(--from, 1.75rem));
+   }
+}
+.setup-page > h1 {
+   margin-bottom: 1.5rem;
    outline: none;
 }
-.setup-fields {
-   border: 0;
-   padding: 0;
-   margin: 0;
-   min-width: 0;
-}
-.settings-body.setup-body {
-   width: auto;
-   max-width: none;
-   padding: 0;
-}
-.setup-body .settings-group + .settings-group {
-   margin-top: 18px;
+.setup-body {
+   display: grid;
+   gap: 1.25rem;
 }
 .setup-choice {
    cursor: pointer;
    transition: background 180ms;
+   &:hover {
+      background: var(--row-hover);
+   }
+   &[aria-checked="true"] {
+      background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+   }
+   &[aria-checked="true"] :is(.settings-row-icon, .quality-hardware-hint) {
+      color: var(--accent);
+   }
+   .field-label {
+      display: flex;
+      align-items: center;
+      gap: 0.375rem;
+   }
 }
-.setup-choice:hover {
-   background: var(--row-hover);
-}
-.setup-choice[aria-checked="true"] {
-   background: color-mix(in srgb, var(--accent) 12%, var(--surface));
-}
-.setup-choice[aria-checked="true"] .settings-row-icon {
-   color: var(--accent);
-}
-.setup-radio {
-   display: grid;
-   place-items: center;
-   width: 22px;
-   height: 22px;
-   flex-shrink: 0;
-   border: 1.5px solid var(--border-control);
-   border-radius: 50%;
-   color: var(--base);
-   transition:
-      background 180ms,
-      border-color 180ms;
-}
-.setup-radio svg {
-   opacity: 0;
-   transform: scale(0.4);
-   transition:
-      opacity 160ms,
-      transform 280ms var(--spring);
-}
-.setup-choice[aria-checked="true"] .setup-radio {
-   border-color: var(--accent);
-   background: var(--accent);
-}
-.setup-choice[aria-checked="true"] .setup-radio svg {
-   opacity: 1;
-   transform: scale(1);
-}
-.setup-choice .field-label {
-   display: flex;
-   align-items: center;
-   gap: 6px;
-}
-.setup-choice[aria-checked="true"] .quality-hardware-hint {
-   color: var(--accent);
-}
-
-.setup-shortcut {
-   margin-bottom: 18px;
-}
-.setup-shortcut .shortcut-input {
-   width: 100%;
-   min-height: 64px;
-   justify-content: center;
-   padding: 16px;
-   font-size: 19px;
-   font-weight: 550;
-   border: 1px solid #ffffff20;
+/* The clip shortcut is a big key you press. */
+.setup-body > .shortcut-input {
+   min-height: 4rem;
+   border-radius: var(--radius-card);
+   font-size: 1.25rem;
+   border: 1px solid var(--tint-strong);
    border-bottom-width: 4px;
-   border-radius: 14px;
-   corner-shape: squircle;
    transition:
       transform 220ms var(--spring),
       background 180ms,
       border-color 180ms;
-}
-.setup-shortcut .shortcut-input:hover {
-   border-color: var(--accent-border);
-   transform: translateY(-2px);
-}
-.setup-shortcut .shortcut-input:active,
-.setup-shortcut .shortcut-input.editing {
-   transform: translateY(1px);
-   background: var(--accent-soft);
-   border-color: var(--accent);
-}
-.setup-note {
-   font-size: 11px;
-   color: var(--muted);
-   margin: 6px 0;
-}
-.onboarding-actions {
-   display: flex;
-   align-items: center;
-   justify-content: space-between;
-   gap: 16px;
-   padding-top: 24px;
-   margin-top: 20px;
-   border-top: 1px solid var(--line);
+   > kbd {
+      font-size: 1rem;
+   }
+   &:hover {
+      border-color: var(--accent-border);
+      transform: translateY(-2px);
+   }
+   &:active,
+   &.editing {
+      transform: translateY(1px);
+      background: var(--accent-soft);
+      border-color: var(--accent);
+   }
 }
 
-.onboarding-actions .button {
-   min-height: 40px;
-}
-.onboarding-actions .primary {
-   padding-inline: 20px;
-   transition:
-      transform 250ms var(--spring),
-      background 180ms;
-}
-.onboarding-actions .primary:hover {
-   transform: translateY(-2px);
-}
-.onboarding-actions .primary:active {
-   transform: translateY(1px) scale(0.98);
-}
-.permission-note {
-   font-size: 11px !important;
-   color: var(--muted) !important;
-}
-@keyframes setup-reveal {
-   from {
-      opacity: 0;
-   }
-   to {
-      opacity: 1;
+.onboarding > footer {
+   display: flex;
+   justify-content: space-between;
+   gap: 1rem;
+   margin-top: 1.5rem;
+   padding-top: 1.5rem;
+   border-top: 1px solid var(--line);
+   > .primary {
+      padding-inline: 1.25rem;
+      transition:
+         transform 250ms var(--spring),
+         background 180ms;
+      &:hover {
+         transform: translateY(-2px);
+      }
+      &:active {
+         transform: translateY(1px) scale(0.98);
+      }
    }
 }
-@keyframes setup-arrive {
-   from {
-      opacity: 0;
-      transform: translateY(14px) scale(0.96);
-   }
-   to {
-      opacity: 1;
-      transform: translateY(0) scale(1);
-   }
-}
-@keyframes setup-page-forward {
-   from {
-      opacity: 0;
-      transform: translateX(28px);
-   }
-   to {
-      opacity: 1;
-      transform: translateX(0);
-   }
-}
-@keyframes setup-page-back {
-   from {
-      opacity: 0;
-      transform: translateX(-28px);
-   }
-   to {
-      opacity: 1;
-      transform: translateX(0);
-   }
-}
+
 @media (max-width: 480px) {
-   .onboarding-backdrop {
-      padding: 16px;
-   }
    .onboarding {
-      padding: 34px 22px 22px;
-   }
-   .onboarding h1 {
-      font-size: 20px;
+      padding: 2rem 1.5rem 1.5rem;
    }
    .setup-progress-line {
-      margin-inline: 6px;
+      margin-inline: 0.375rem;
    }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -227,80 +199,4 @@
       animation-delay: 0ms !important;
       transition-duration: 1ms !important;
    }
-}
-.setup-progress {
-   display: flex;
-   align-items: center;
-   list-style: none;
-   padding: 0;
-   margin: 0 0 30px;
-}
-.setup-progress li {
-   display: flex;
-   align-items: center;
-   flex: 1;
-}
-.setup-progress li:last-child {
-   flex: 0;
-}
-.setup-progress-line {
-   height: 2px;
-   flex: 1;
-   background: var(--border-control);
-   margin: 0 13px;
-   border-radius: 2px;
-   overflow: hidden;
-}
-.setup-progress-line > span {
-   display: block;
-   height: 100%;
-   background: var(--accent);
-   transform: scaleX(0);
-   transform-origin: left;
-   transition: transform 480ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-.setup-progress .complete .setup-progress-line > span {
-   transform: scaleX(1);
-}
-.setup-progress button {
-   display: flex;
-   align-items: center;
-   gap: 8px;
-   padding: 2px;
-   color: var(--subtle);
-   font-size: 11px;
-   white-space: nowrap;
-}
-.setup-progress button:disabled {
-   opacity: 1;
-}
-.setup-progress button > span {
-   display: grid;
-   place-items: center;
-   width: 22px;
-   height: 22px;
-   border: 1px solid var(--border-control);
-   border-radius: 50%;
-   font-size: 10px;
-   transition:
-      transform 380ms var(--spring),
-      color 250ms,
-      background 250ms,
-      border-color 250ms;
-}
-.setup-progress .current button {
-   color: var(--text);
-}
-.setup-progress .current button > span {
-   color: var(--base);
-   background: var(--accent);
-   border-color: var(--accent);
-   transform: scale(1.08);
-}
-.setup-progress .complete button > span {
-   color: var(--accent);
-   border-color: var(--accent-border);
-}
-.setup-progress .complete button:hover {
-   color: var(--accent);
 }

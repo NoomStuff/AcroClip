@@ -24,9 +24,9 @@ export interface PreferenceFlowOptions {
    session: Pick<CaptureSession, "starting" | "settled" | "capturing" | "beginRestart" | "finishRestart">;
    recorder: Pick<Recorder, "status" | "setAudio" | "updatePreferences" | "close" | "switchSource">;
    collections: Pick<CollectionService, "root" | "pendingJobs" | "open">;
-   sources: Pick<CaptureSources, "cached" | "list" | "invalidate">;
+   sources: Pick<CaptureSources, "cached" | "recent" | "list" | "invalidate">;
    shortcuts: Pick<GlobalShortcuts, "install">;
-   notices: Pick<AppNotices, "notice" | "refreshVisibility" | "recording">;
+   notices: Pick<AppNotices, "notice" | "send" | "refreshVisibility" | "recording">;
    presence: Pick<CapturePresence, "update">;
    usage: Pick<UsageTracking, "endCapture" | "windowVisible">;
    stats: Pick<StatsLog, "flush" | "record">;
@@ -125,7 +125,7 @@ export class PreferenceFlow {
                   await this.options.session.beginRestart();
                }
                if (openCollection) await this.openCollection(next.collection);
-               if (this.options.session.capturing && sourceChanged) await this.switchSource(next, await this.options.sources.list());
+               if (this.options.session.capturing && sourceChanged) await this.switchSource(next, await this.sourcesFor(next));
                if (next.startWithOS !== previous.startWithOS) await this.options.applyStartup(next.startWithOS);
                if (this.options.session.capturing) await this.applyAudio(next);
                await writePreferences(this.options.path, next);
@@ -178,12 +178,15 @@ export class PreferenceFlow {
       this.applyingPending = true;
       void this.autosave(value, keys)
          .then(({ deferred }) => {
+            this.options.notices.send({ type: "notice-clear", key: "held-settings" });
             if (!deferred.length) this.options.log(`preferences: applied ${keys.join(", ")} once capture allowed them`);
          })
          .catch((error: unknown) => {
             this.pending = {};
             this.options.changed();
-            this.options.notices.notice(`Couldn't apply settings changed during capture. ${errorMessage(error)}`, true, "info", "action");
+            this.options.notices.notice(`Couldn't apply settings changed during capture. ${errorMessage(error)}`, true, "info", "action", {
+               key: "held-settings",
+            });
          })
          .finally(() => {
             this.applyingPending = false;
@@ -274,6 +277,12 @@ export class PreferenceFlow {
       await stats.flush();
       await this.options.collections.open(collection);
       usage.windowVisible(this.options.windowShown());
+   }
+
+   /** Listing starts a helper process, so a switch reuses the list the choice was made from. */
+   private async sourcesFor(value: Preferences): Promise<CaptureSource[]> {
+      const { recent } = this.options.sources;
+      return value.sourceKind !== "auto" && captureSourceFor(recent, value) ? recent : this.options.sources.list();
    }
 
    private async switchSource(value: Preferences, sources: CaptureSource[]): Promise<void> {

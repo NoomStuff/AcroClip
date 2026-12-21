@@ -46,7 +46,7 @@ export function Highlights({
       <>
          <Style traits={traits} />
          {top.length > 0 && (
-            <section className="stats-section">
+            <section>
                <SectionHeading title="Most watched" />
                <>
                   <TopClip clip={top[0]!.clip} entry={top[0]!.entry} openClip={openClip} />
@@ -55,9 +55,9 @@ export function Highlights({
                      <ol className="stats-clips stats-runners">
                         {runners.map(({ entry, clip }, index) => (
                            <li key={clip.id} style={{ "--index": index } as CSSProperties}>
-                              <button className="stats-clip" onClick={() => openClip(clip, undefined, playFrom(entry))}>
+                              <button className="stats-clip" onClick={() => openClip(clip, undefined, playFrom(entry, clip.duration))}>
                                  <ClipThumb clip={clip} />
-                                 <strong data-tooltip={clipTitle(clip)} data-tooltip-overflow="">
+                                 <strong className="truncate" data-tooltip={clipTitle(clip)} data-tooltip-overflow="">
                                     {clipTitle(clip)}
                                  </strong>
                                  <small>
@@ -72,7 +72,7 @@ export function Highlights({
             </section>
          )}
          {showRecords && (
-            <section className="stats-section">
+            <section>
                <SectionHeading title="Records" />
                <div className="stats-spotlight">
                   {records.map((insight, index) => {
@@ -98,7 +98,7 @@ export function Highlights({
                            <span className="stats-spot-label">{insight.label}</span>
                            <strong data-tooltip={insight.value} data-tooltip-overflow="">
                               {insight.game && <ApplicationIcon src={icons[looks.iconKey(insight.value, insight.game)]} size={24} />}
-                              <span>{insight.value}</span>
+                              <span className="truncate">{insight.value}</span>
                            </strong>
                            {insight.detail && <small>{insight.detail}</small>}
                            {insight.usual && (
@@ -189,9 +189,12 @@ function Style({ traits }: { traits: Trait[] }) {
    );
 }
 type TopEntry = StatsSummary["watching"]["topClips"][number];
-const playFrom = (entry: TopEntry) => (entry.replayPeak === null ? undefined : { play: Math.max(0, entry.replayPeak - 2) });
+const leadInSeconds = 5;
+/** Starts ahead of the most replayed stretch, so what leads up to it plays too. The peak is the middle of that stretch. */
+const playFrom = (entry: TopEntry, duration: number) =>
+   entry.replayPeak === null ? undefined : { play: Math.max(0, entry.replayPeak - duration / entry.heat.length / 2 - leadInSeconds) };
 function TopClip({ clip, entry, openClip }: { clip: Clip; entry: TopEntry; openClip: OpenClip }) {
-   const play = () => openClip(clip, undefined, playFrom(entry));
+   const play = () => openClip(clip, undefined, playFrom(entry, clip.duration));
    return (
       <div className="stats-feature">
          <button className="stats-clip" onClick={play} aria-label={`Play ${clipTitle(clip)}`}>
@@ -199,7 +202,7 @@ function TopClip({ clip, entry, openClip }: { clip: Clip; entry: TopEntry; openC
          </button>
          <div className="stats-feature-text">
             <div>
-               <strong className="stats-feature-name" data-tooltip={clipTitle(clip)} data-tooltip-overflow="">
+               <strong className="stats-feature-name truncate" data-tooltip={clipTitle(clip)} data-tooltip-overflow="">
                   {clipTitle(clip)}
                </strong>
                <span className="stats-feature-meta">
@@ -209,7 +212,7 @@ function TopClip({ clip, entry, openClip }: { clip: Clip; entry: TopEntry; openC
             {Math.max(...entry.heat) > 0 && clip.duration > 0 && <ReplayChart heat={entry.heat} duration={clip.duration} peak={entry.replayPeak} />}
             {entry.replayPeak !== null && (
                <Button className="stats-feature-play" onClick={play}>
-                  <Play size={14} aria-hidden="true" />
+                  <Play size={16} aria-hidden="true" />
                   Play the best part
                </Button>
             )}

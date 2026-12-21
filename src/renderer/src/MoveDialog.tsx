@@ -3,6 +3,7 @@ import { Folder, FolderInput } from "lucide-react";
 import { DialogPanel } from "./Dialog";
 import { groupFolders } from "./library-index";
 import { FolderTree } from "./FolderTree";
+import { SelectionIndicator } from "./SelectionIndicator";
 import { SidebarTab } from "./SidebarTab";
 import { Button } from "./ui";
 import { describeError } from "./desktop";
@@ -47,14 +48,18 @@ export function MoveDialog({
          close={() => {
             if (!busy) close();
          }}
-         className="move-dialog"
       >
-         <div className="move-folders" inert={busy}>
+         <div className="move-folders moving-selection" inert={busy}>
+            <SelectionIndicator value={destination} />
             <SidebarTab icon={<Folder size={16} />} label="Collection" selected={destination === ""} onSelect={() => setDestination("")} />
             <FolderTree childrenByParent={available} selected={destination} onSelect={setDestination} />
          </div>
-         <p className="move-destination">{destination || "Collection"}</p>
-         {error && <p role="alert">{error}</p>}
+         <p className="move-destination">Moving to {destination || "Collection"}</p>
+         {error && (
+            <p className="danger" role="alert">
+               {error}
+            </p>
+         )}
          <div className="dialog-actions">
             <Button disabled={busy} onClick={close}>
                Cancel

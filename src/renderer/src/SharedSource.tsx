@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import { AppWindow, LoaderCircle, Monitor, ScreenShare } from "lucide-react";
+import { AppWindow, LoaderCircle, Monitor, RefreshCw, ScreenShare, X } from "lucide-react";
 import type { CaptureSource } from "../../shared/types";
 import { Button } from "./ui";
 
@@ -68,9 +68,15 @@ export function SharedSource({
                </button>
                <div className="shared-source-actions">
                   <Button aria-label={`Choose another ${what}`} onClick={() => choose(false)}>
+                     <RefreshCw size={16} />
                      Change
                   </Button>
-                  {!capturing && <Button onClick={forget}>Stop sharing</Button>}
+                  {!capturing && (
+                     <Button onClick={forget}>
+                        <X size={16} />
+                        Stop sharing
+                     </Button>
+                  )}
                </div>
             </div>
          )}

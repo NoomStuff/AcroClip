@@ -1,5 +1,4 @@
 import {
-   AlertCircle,
    AudioLines,
    BrushCleaning,
    CircleDot,
@@ -7,17 +6,13 @@ import {
    Share2,
    Zap,
    Bug,
-   Check,
    ChevronRight,
-   Download,
    Eraser,
    FileArchive,
-   FolderOpen,
    FolderTree,
    History,
    Info,
    Keyboard,
-   LoaderCircle,
    PanelBottomClose,
    Power,
    Radio,
@@ -37,12 +32,13 @@ import type { ShortcutAction } from "../../shared/shortcuts";
 import { bindingFor, extraClipClashes, formatBinding, shortcutClashes, shortcutConflict, shortcutRegistry } from "../../shared/shortcuts";
 import type { AppState, DiscordPresenceLevel, OverlapClips, Preferences, RecorderState } from "../../shared/types";
 import type { Run } from "./desktop";
-import { api, reportFeedback } from "./desktop";
+import { api } from "./desktop";
 import type { Ask } from "./Dialog";
 import { FolderPicker } from "./FolderPicker";
 import { formatTime } from "./format";
 import { GameManagement } from "./GameManagement";
-import { PaneDivider, usePaneSize } from "./layout";
+import { useCondition } from "./notifications";
+import { PageHeader, PaneDivider, usePaneSize } from "./layout";
 import { MotionList } from "./MotionList";
 import type { NavigationLocation } from "./navigation-history";
 import { initialLocation, reportLocation } from "./navigation-history";
@@ -78,6 +74,8 @@ export interface SettingsTarget {
    request: number;
 }
 const sectionOrder = settingSections.map((item) => item.id);
+const ownLayout = new Set(["games", "notifications"]);
+
 export function Settings({
    state,
    run,
@@ -96,7 +94,7 @@ export function Settings({
    const layout = useRef<HTMLDivElement>(null);
    const content = useRef<HTMLDivElement>(null);
    const searchInput = useRef<HTMLInputElement>(null);
-   const sidebar = usePaneSize(layout, { key: "settings.sidebar", initial: 270, min: 210, max: 400, reserve: 520, axis: "x" });
+   const sidebar = usePaneSize(layout, { key: "settings.sidebar", initial: 272, min: 210, max: 400, reserve: 520, axis: "x" });
    const [section, setShownSection] = useState<SettingSection>(
       () => settingSections.find((item) => item.id === initialLocation("settings", "essentials"))?.id ?? "essentials"
    );
@@ -148,7 +146,7 @@ export function Settings({
       return () => window.removeEventListener("acroclip-shortcut", command);
    }, []);
    useDirectionalContent(content, section, sectionOrder.indexOf(section), true, "", "y");
-   const { draft, write: autosave, status, error: saveError, retrying, flush } = useSettingsAutosave(state.preferences, state.pendingPreferences);
+   const { draft, write: autosave, error: saveError, retrying, flush } = useSettingsAutosave(state.preferences, state.pendingPreferences);
    const write = (next: Preferences) => {
       const restarts = captureRunning(state.captureState) && (requiresCaptureRestart(draft, next) || next.collection !== draft.collection);
       if (!restarts) return autosave(next);
@@ -193,10 +191,10 @@ export function Settings({
    const lengthWarning = clipLengthWarning(draft, memoryBytes);
    const filenamePattern = draft.filenamePreset === "custom" ? draft.filenameTemplate : filenamePatterns[draft.filenamePreset];
    const filenameError = filenameTemplateError(filenamePattern);
-   useEffect(() => {
-      if (saveError && !retrying && !filenameError && !inlineClash)
-         reportFeedback({ kind: "notice", error: true, message: `Settings not saved. ${saveError}` });
-   }, [saveError, retrying, filenameError, inlineClash]);
+   useCondition(
+      "settings",
+      saveError && !retrying && !filenameError && !inlineClash ? { message: "Settings not saved", detail: saveError, tone: "error" } : null
+   );
    const change = <K extends keyof Preferences>(key: K, value: Preferences[K]) => write({ ...draft, [key]: value });
    const chooseFolder = async () => {
       await run(async () => {
@@ -259,24 +257,13 @@ export function Settings({
                </Field>
             );
          case "quality":
-            return (
-               <div className="settings-quality">
-                  <RecordingPresets compact value={draft} onChange={write} />
-               </div>
-            );
+            return <RecordingPresets value={draft} onChange={write} />;
          case "qualityPreset":
-            return (
-               <div className="settings-quality">
-                  <QualityPresets value={draft} onChange={write} />
-               </div>
-            );
+            return <QualityPresets value={draft} onChange={write} />;
          case "sources":
             return (
                <Field icon={AudioLines} label={settingCopy.sources.label} detail={settingCopy.sources.detail}>
-                  <Button onClick={openCapture}>
-                     Open
-                     <ChevronRight size={15} aria-hidden="true" />
-                  </Button>
+                  <Button onClick={openCapture}>Open</Button>
                </Field>
             );
          case "systemPicker":
@@ -306,7 +293,6 @@ export function Settings({
                <FolderPicker
                   path={draft.collection}
                   ref={collectionFolder}
-                  className="settings-surface"
                   navigationHighlighted={collectionHighlighted}
                   onChoose={() => void chooseFolder()}
                   revealDisabled={draft.collection !== state.preferences.collection}
@@ -325,31 +311,24 @@ export function Settings({
             );
          case "filename":
             return (
-               <fieldset className="settings-surface settings-filename-row">
-                  <FilenameEditor
-                     preset={draft.filenamePreset}
-                     value={filenamePattern}
-                     onChange={(value) => write({ ...draft, filenamePreset: "custom", filenameTemplate: value })}
-                     onPreset={(preset) =>
-                        write({
-                           ...draft,
-                           filenamePreset: preset,
-                           filenameTemplate:
-                              preset === "custom"
-                                 ? draft.filenamePreset === "custom"
-                                    ? draft.filenameTemplate
-                                    : filenamePatterns[draft.filenamePreset]
-                                 : filenamePatterns[preset],
-                        })
-                     }
-                  />
-                  {!filenameError && (
-                     <div className="filename-preview">
-                        <span>Example</span>
-                        <code>{previewFilename(draft, "Desktop", new Date(2026, 9, 8, 19, 42, 10))}</code>
-                     </div>
-                  )}
-               </fieldset>
+               <FilenameEditor
+                  preset={draft.filenamePreset}
+                  value={filenamePattern}
+                  onChange={(value) => write({ ...draft, filenamePreset: "custom", filenameTemplate: value })}
+                  onPreset={(preset) =>
+                     write({
+                        ...draft,
+                        filenamePreset: preset,
+                        filenameTemplate:
+                           preset === "custom"
+                              ? draft.filenamePreset === "custom"
+                                 ? draft.filenameTemplate
+                                 : filenamePatterns[draft.filenamePreset]
+                              : filenamePatterns[preset],
+                     })
+                  }
+                  example={filenameError ? null : previewFilename(draft, "Desktop", new Date(2026, 9, 8, 19, 42, 10))}
+               />
             );
          case "shareSize":
             return (
@@ -440,7 +419,6 @@ export function Settings({
                      onChange={(updateCheck) => change("updateCheck", updateCheck)}
                   />
                   <Field
-                     className="update-panel"
                      icon={Info}
                      label={`AcroClip ${state.version}`}
                      detail={
@@ -453,16 +431,10 @@ export function Settings({
                   >
                      {update ? (
                         <Button className="primary" onClick={() => void run(() => api[update.method]())}>
-                           {update.method === "revealUpdate" ? <FolderOpen size={16} /> : <Download size={16} />}
                            {update.label}
                         </Button>
                      ) : (
-                        <Button
-                           busy={state.update.state === "checking" || downloading}
-                           busyIndicator="content"
-                           onClick={() => void run(() => api.checkUpdate())}
-                        >
-                           <RefreshCw size={15} className={state.update.state === "checking" ? "spin" : undefined} />
+                        <Button busy={state.update.state === "checking" || downloading} onClick={() => void run(() => api.checkUpdate())}>
                            {downloading ? updateDownloadLabel(state.update) : "Check for updates"}
                         </Button>
                      )}
@@ -535,7 +507,7 @@ export function Settings({
       return (
          <section className={`settings-group${group.danger ? " settings-danger" : ""}`} key={group.id}>
             {(title || more) && (
-               <div className="settings-group-heading">
+               <header>
                   {title && <h2>{title}</h2>}
                   {more && (
                      <button type="button" className="settings-more" onClick={() => setSection(more)}>
@@ -543,14 +515,16 @@ export function Settings({
                         <ChevronRight size={14} aria-hidden="true" />
                      </button>
                   )}
-               </div>
+               </header>
             )}
-            {group.detail && <p className="section-description">{group.detail}</p>}
-            {items.map((id) => (
-               <div className="settings-item" key={id} data-setting={id} data-unmatched={(matched && !matched.has(id)) || undefined}>
-                  {setting(id)}
-               </div>
-            ))}
+            {group.detail && <p>{group.detail}</p>}
+            <div className={ownLayout.has(group.id) ? undefined : "rows"}>
+               {items.map((id) => (
+                  <div className="settings-item" key={id} data-setting={id} data-unmatched={(matched && !matched.has(id)) || undefined}>
+                     {setting(id)}
+                  </div>
+               ))}
+            </div>
          </section>
       );
    };
@@ -559,26 +533,24 @@ export function Settings({
    return (
       <div className="settings-page" ref={layout}>
          <aside className="settings-sidebar" style={{ width: sidebar.size }}>
-            <div className="settings-sidebar-heading">
-               <SearchInput
-                  label="Search settings"
-                  className="settings-search"
-                  value={query}
-                  onChange={setQuery}
-                  inputRef={searchInput}
-                  onKeyDown={(event) => {
-                     if (event.key === "Escape" && query) {
-                        event.preventDefault();
-                        setQuery("");
-                     } else if (event.key === "Enter" && searching) {
-                        event.preventDefault();
-                        content.current
-                           ?.querySelector<HTMLElement>(".settings-item:not([data-unmatched]) :is(input, button, [tabindex='0']):not(:disabled)")
-                           ?.focus();
-                     }
-                  }}
-               />
-            </div>
+            <SearchInput
+               label="Search settings"
+               className="settings-search"
+               value={query}
+               onChange={setQuery}
+               inputRef={searchInput}
+               onKeyDown={(event) => {
+                  if (event.key === "Escape" && query) {
+                     event.preventDefault();
+                     setQuery("");
+                  } else if (event.key === "Enter" && searching) {
+                     event.preventDefault();
+                     content.current
+                        ?.querySelector<HTMLElement>(".settings-item:not([data-unmatched]) :is(input, button, [tabindex='0']):not(:disabled)")
+                        ?.focus();
+                  }
+               }}
+            />
             <div className="settings-nav moving-selection">
                <SelectionIndicator value={searching ? "search" : section} />
                <MotionList items={settingSections}>
@@ -595,30 +567,12 @@ export function Settings({
                   )}
                </MotionList>
             </div>
-            <div className="settings-sidebar-bottom">
-               <span>AcroClip {state.version}</span>
-               <span
-                  role="status"
-                  aria-label={
-                     status === "saving" ? "Saving settings" : status === "saved" ? "Settings saved" : status === "error" ? "Settings not saved" : undefined
-                  }
-               >
-                  {status === "saving" ? (
-                     <LoaderCircle size={17} className="spin" />
-                  ) : status === "saved" ? (
-                     <Check size={17} />
-                  ) : status === "error" ? (
-                     <AlertCircle size={17} />
-                  ) : null}
-               </span>
-            </div>
+            <footer>AcroClip {state.version}</footer>
          </aside>
          <PaneDivider label="Settings sidebar width" pane={sidebar} />
-         <div className="settings-main" key={section} ref={content}>
-            <div className="settings-scroll">
-               <header className="settings-heading">
-                  <h1>{title}</h1>
-               </header>
+         <div className="page-main page-bleed" key={section} ref={content}>
+            <PageHeader title={title} />
+            <div className="page-scroll">
                <div className="settings-body">
                   {searching && !results.length && (
                      <Empty

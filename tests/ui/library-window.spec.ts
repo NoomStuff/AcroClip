@@ -129,7 +129,7 @@ test("a large library mounts only the rows in view and still behaves like the wh
          await settle(page);
          await page.waitForTimeout(60);
       }
-      await expect(page.getByText("This page crashed")).toHaveCount(0);
+      await expect(page.getByText("The page crashed")).toHaveCount(0);
       await audit(page, "resized list");
       await expect(last).toBeVisible();
       await page.getByRole("slider", { name: "List thumbnail size", exact: true }).press("End");

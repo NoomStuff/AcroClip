@@ -8,7 +8,7 @@ export function WarningIcon({ message, error, id }: { message: string; error: bo
    }, [message]);
    return (
       <span
-         className="filename-warning-icon"
+         className="warning-icon"
          data-state={message ? "visible" : hasAppeared ? "leaving" : "hidden"}
          data-tone={error ? "danger" : "warning"}
          role="img"

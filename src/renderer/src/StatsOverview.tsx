@@ -271,7 +271,7 @@ function Rhythm({ summary }: { summary: StatsSummary }) {
    }, [summary.week]);
    if (sparse || !peak) return null;
    return (
-      <section className="stats-section">
+      <section>
          <SectionHeading title="When you clip" />
          <div className="stats-rhythm" data-tone="red">
             <div className="stats-punch" role="img" aria-label="Clips saved by weekday and hour">
@@ -327,7 +327,7 @@ function Fates({ summary }: { summary: StatsSummary }) {
    const shown = fates.filter((fate) => summary.fates[fate.key] / Math.max(1, total) >= 0.01);
    if (total < minimums.fates) return null;
    return (
-      <section className="stats-section">
+      <section>
          <SectionHeading title="Where your clips went" />
          <>
             <ShareBar
@@ -433,7 +433,7 @@ function Playing({ summary, icons, looks, openGame }: { summary: StatsSummary; i
    if (!rows.length) return null;
    const longest = Math.max(1, rows[0]!.captureSeconds);
    return (
-      <section className="stats-section">
+      <section>
          <SectionHeading title="What you've been capturing">{games.length > 0 && <span>{plural(games.length, "game")}</span>}</SectionHeading>
          <ol className="stats-playing">
             {rows.slice(0, 5).map((row, index) => {
@@ -460,7 +460,7 @@ function Playing({ summary, icons, looks, openGame }: { summary: StatsSummary; i
                         ) : (
                            <ApplicationIcon src={icons[looks.iconKey(row.name, row.key)]} size={20} />
                         )}
-                        <span data-tooltip={name} data-tooltip-overflow="">
+                        <span className="truncate" data-tooltip={name} data-tooltip-overflow="">
                            {name}
                         </span>
                      </span>

@@ -52,7 +52,7 @@ export function useFolderActions({
    );
    const create = useCallback(
       async (parent: string) => {
-         const name = await ask({ title: "New folder", initial: "", confirm: "Create" });
+         const name = await ask({ title: "New folder", initial: "", confirm: "Create", icon: FolderPlus });
          if (typeof name !== "string" || !name) return;
          await run(async () => {
             setFilter(`folder:${await api.createFolder(parent, name)}`);
@@ -62,7 +62,7 @@ export function useFolderActions({
    );
    const actions = useMemo((): FolderActions => {
       const rename = async (path: string) => {
-         const name = await ask({ title: "Rename folder", initial: path.split("/").at(-1)!, confirm: "Rename" });
+         const name = await ask({ title: "Rename folder", initial: path.split("/").at(-1)!, confirm: "Rename", icon: Pencil });
          if (typeof name !== "string" || !name) return;
          await run(async () => followFolder(path, await api.renameFolder(path, name)));
       };

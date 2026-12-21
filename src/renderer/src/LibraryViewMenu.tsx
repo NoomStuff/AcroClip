@@ -19,7 +19,7 @@ export function LibraryViewMenu({
    const field = sortFields.find((option) => option.value === sort.field)!;
    const Direction = sort.reversed ? ArrowUpNarrowWide : ArrowDownWideNarrow;
    return (
-      <Menu label="Sort and group" title={viewSummary(sort, grouping)} className="library-view-menu" trigger={<Direction size={17} />}>
+      <Menu label="Sort and group" title={viewSummary(sort, grouping)} trigger={<Direction size={17} />}>
          <MenuRadioGroup label="Sort by">
             {sortFields.map(({ value, label, icon: Icon }) => (
                <MenuRadioItem

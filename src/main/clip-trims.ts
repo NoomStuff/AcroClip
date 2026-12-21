@@ -6,6 +6,7 @@ import type { Clip, Job, TrimResult } from "../shared/types";
 import type { Metadata, StoredClip, StoredFile } from "./collection-metadata";
 import { asideName, errorMessage, fileIdentity, keepOriginal, normal, pathExists, publishWithoutOverwrite, replaceFile, safeRelative } from "./file-ops";
 import { packetsAround, planTrim, probeTrimSource, writeTrim } from "./trim";
+import { libraryMessages } from "./library-messages";
 
 const untrimmedName = z.string().regex(/^(?!\.\.?$)[^\\/]+$/);
 export const untrimmedSchema = z.object({
@@ -92,8 +93,8 @@ export class ClipTrims {
    async trim(id: string, start: number, end: number, mode: "copy" | "replace"): Promise<TrimResult | null> {
       const host = this.host;
       if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start) throw new Error("Choose a part of the clip to keep.");
-      if (!host.metadataWritable()) throw new Error("Trimming is locked while collection info is damaged.");
-      if (host.visible(id).originalMissing) throw new Error("The original is missing. Existing shareables are still available.");
+      if (!host.metadataWritable()) throw new Error(libraryMessages.locked);
+      if (host.visible(id).originalMissing) throw new Error(libraryMessages.originalMissing);
       host.stored(id).editedAt ??= Date.now();
       await host.writeMetadata();
       let result: TrimResult | null = null;
@@ -110,7 +111,7 @@ export class ClipTrims {
             job.update({ state: "running", message: "Trimming clip" });
             const stored = host.stored(id);
             const original = await host.resolveFile(stored);
-            if (!original) throw new Error("The clip moved or changed. Try again after the library updates.");
+            if (!original) throw new Error(libraryMessages.clipChanged);
             const identity = stored.identity;
             const before = stored.untrimmed;
             const untrimmed = before && (await this.verified(before));
@@ -134,7 +135,7 @@ export class ClipTrims {
                const space = await statfs(dirname(original), { bigint: true })
                   .then((value) => value.bavail * value.bsize)
                   .catch(() => undefined);
-               if (space !== undefined && space < needed) throw new Error("Not enough free storage to trim this clip.");
+               if (space !== undefined && space < needed) throw new Error("There isn't enough free space to trim this clip. Free some up and try again.");
                await host.safeDirectory(join(host.root(), ".acroclip"));
                await mkdir(work, { recursive: true });
                await writeTrim(source, plan, staged, work, {
@@ -164,7 +165,7 @@ export class ClipTrims {
                   host.stored(id).identity !== identity ||
                   host.stored(id).untrimmed?.file !== before?.file
                )
-                  throw new Error("The clip changed while trimming. It was kept as it is.");
+                  throw new Error("The clip changed while it was being trimmed, so it was left as it is. Try again.");
                if (mode === "copy") return this.publishCopy(id, original, output, untrimmed ? kept : undefined);
                await this.swap(host.stored(id), original, output, { after: kept, create: !untrimmed, release: whole ? before?.file : undefined });
                return id;
@@ -424,7 +425,7 @@ export class ClipTrims {
                const progress = (fraction: number, text = "Updating shareables") =>
                   job.update({ progress: Math.min(0.99, (index + fraction) / stale.length), message: text });
                const path = await host.resolveFile(share);
-               if (!path) throw new Error("A shareable moved or changed while the clip was trimmed.");
+               if (!path) throw new Error(libraryMessages.shareableChanged);
                const temporary = join(dirname(path), `.acroclip-${job.id}-${index}.mp4`);
                temporaryFiles.push(temporary);
                let ready = same;
@@ -446,7 +447,7 @@ export class ClipTrims {
                if (!ready) {
                   await rm(temporary, { force: true });
                   const original = await host.resolveFile(host.stored(id));
-                  if (!original) throw new Error("The clip moved or changed. Create the shareable again.");
+                  if (!original) throw new Error(libraryMessages.clipChanged);
                   await host.encodeShareable(original, temporary, share.targetMB, `${job.id}-${index}`, signal, (fraction, adjusting) =>
                      progress(fraction, adjusting ? "Adjusting to fit size limit" : "Updating shareables")
                   );

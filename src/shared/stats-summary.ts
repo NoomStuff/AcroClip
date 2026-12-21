@@ -1,7 +1,7 @@
 import { capturedApplicationName, isGameLabel, normalizeApplicationLabel } from "./application-label";
 import { saveTriggers, statsActions, watchedBuckets } from "./stats";
 import type { SaveTrigger, StatsAction } from "./stats";
-import type { StatsEvent } from "./stats-log";
+import type { CaptureShare, StatsEvent } from "./stats-log";
 import type { Clip } from "./types";
 
 interface DayStats {
@@ -178,6 +178,34 @@ function assumeCapture(event: StatsEvent, assume: CaptureAssumption | undefined,
    return { ...event, ...(mode ? { mode } : {}), ...(screen ? { screen } : {}) };
 }
 
+type CaptureEvent = Extract<StatsEvent, { type: "capture" }>;
+type SaveEvent = Extract<StatsEvent, { type: "save" }>;
+const NEAR_SAVE_MS = 15 * 60_000;
+
+/**
+ * Splits a session's time between what was on screen. Sessions logged before that was recorded name only their last source,
+ * so the time around each save is a naive guess: it goes to the saved clip's game, and the rest to the logged source.
+ */
+function captureShares(event: CaptureEvent, saves: SaveEvent[]): CaptureShare[] {
+   if (event.played) return event.played;
+   const end = event.startedAt + event.seconds * 1000;
+   const inside = saves.filter((save) => save.at >= event.startedAt && save.at <= end);
+   let rest = event.seconds;
+   const shares: CaptureShare[] = [];
+   inside.forEach((save, index) => {
+      if (!save.application) return;
+      const before = inside[index - 1]?.at,
+         after = inside[index + 1]?.at;
+      const from = Math.max(event.startedAt, save.at - NEAR_SAVE_MS, before === undefined ? 0 : (before + save.at) / 2);
+      const to = Math.min(end, save.at + NEAR_SAVE_MS, after === undefined ? Infinity : (save.at + after) / 2);
+      const seconds = (to - from) / 1000;
+      rest -= seconds;
+      shares.push({ application: save.application, seconds, ...(save.source ? { source: save.source } : {}) });
+   });
+   const { application, source, screen } = event;
+   return [...shares, { ...(application ? { application } : {}), ...(source ? { source } : {}), ...(screen ? { screen } : {}), seconds: Math.max(0, rest) }];
+}
+
 const pad = (value: number) => String(value).padStart(2, "0");
 const dayKey = (at: number) => {
    const date = new Date(at);
@@ -247,6 +275,7 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
       .filter((event) => (from === undefined || event.at >= from) && event.at <= now)
       .map((event) => assumeCapture(event, options.assume, clipById))
       .sort((a, b) => a.at - b.at);
+   const saves = events.filter((event) => event.type === "save").sort((a, b) => a.at - b.at);
    const days = new Map<string, DayStats>();
    const day = (at: number) => {
       const key = dayKey(at);
@@ -388,8 +417,9 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
             summary.capture.longestSessionSeconds = Math.max(summary.capture.longestSessionSeconds, event.seconds);
             if (event.ended === "error") summary.capture.endedByError++;
             if (event.sourceKind) summary.capture.bySourceKind[event.sourceKind] += event.seconds;
-            const owner = event.application || event.source ? application(event.application, event.source, event.screen) : undefined;
-            if (owner) owner.captureSeconds += event.seconds;
+            for (const share of captureShares(event, saves))
+               if (share.seconds > 0 && (share.application || share.source))
+                  application(share.application, share.source, share.screen ?? event.screen).captureSeconds += share.seconds;
             forEachHour(event.startedAt, event.startedAt + event.seconds * 1000, (at, seconds) => {
                day(at).captureSeconds += seconds;
                const date = new Date(at);

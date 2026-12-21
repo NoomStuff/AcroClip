@@ -46,7 +46,7 @@ export function LibrarySection({
          >
             <button
                ref={control}
-               className="sidebar-section-control"
+               className="fold-control sidebar-section-control"
                data-list-control=""
                aria-expanded={empty ? undefined : expanded}
                aria-controls={empty ? undefined : id}
@@ -61,7 +61,7 @@ export function LibrarySection({
             </Menu>
          </div>
          <div
-            className="sidebar-section-fold"
+            className="fold"
             data-open={expanded || undefined}
             id={id}
             inert={!expanded}
@@ -69,7 +69,7 @@ export function LibrarySection({
             onTransitionRun={followFold}
             onTransitionEnd={followFold}
          >
-            <div className="sidebar-section-body">{children}</div>
+            <div>{children}</div>
          </div>
       </section>
    );

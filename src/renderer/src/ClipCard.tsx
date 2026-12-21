@@ -231,7 +231,7 @@ export const ClipCard = memo(function ClipCard({
                   {job ? (
                      <>
                         <LoaderCircle size={12} className="spin" />
-                        <span>{job.state === "queued" ? "Queued" : job.label}</span>
+                        <span className="truncate">{job.state === "queued" ? "Queued" : job.label}</span>
                         <span className="tabular">{Math.round(job.progress * 100)}%</span>
                      </>
                   ) : (
@@ -239,7 +239,7 @@ export const ClipCard = memo(function ClipCard({
                         {showSource && sourceName && (
                            <span className="clip-source-label">
                               {clip.applicationId && appIcon && <ApplicationIcon src={appIcon} size={14} />}
-                              <span>{sourceName}</span>
+                              <span className="truncate">{sourceName}</span>
                            </span>
                         )}
                         <span className="clip-age">{ageText}</span>
@@ -290,7 +290,7 @@ export const ClipCard = memo(function ClipCard({
                   canCreate={shareableTargetAllowed(clip.size, shareSizeMB)}
                   ask={ask}
                   run={run}
-                  create={() => void run(() => api.createShareable(clip.id))}
+                  create={() => void run(() => api.createShareable(clip.id), { key: `shareable:${clip.id}` })}
                   trim={() => trimClip(clip)}
                   move={() => moveClip(clip.id)}
                />
@@ -314,26 +314,16 @@ const detailWidths = [42, 50, 36, 46];
 
 export function ClipPlaceholder({ index }: { index: number }) {
    return (
-      <div
-         className="clip-placeholder"
-         aria-hidden="true"
-         style={
-            {
-               "--placeholder-title": `${titleWidths[index % titleWidths.length]}%`,
-               "--placeholder-detail": `${detailWidths[index % detailWidths.length]}%`,
-            } as CSSProperties
-         }
-      >
-         <span className="clip-placeholder-thumbnail skeleton" />
-         <span className="clip-placeholder-info">
-            <span className="clip-placeholder-title">
-               <span className="skeleton" />
-            </span>
-            <span className="clip-placeholder-detail">
-               <span className="skeleton" />
-            </span>
+      <div className="clip-placeholder" aria-hidden="true">
+         <span className="clip-thumbnail skeleton" />
+         <span className="clip-card-info">
+            {[titleWidths, detailWidths].map((widths, line) => (
+               <span key={line}>
+                  <span className="skeleton" style={{ "--placeholder-width": `${widths[index % widths.length]}%` } as CSSProperties} />
+               </span>
+            ))}
          </span>
-         <span className="clip-placeholder-facts">
+         <span className="clip-file-facts">
             <span className="skeleton" />
             <span className="skeleton" />
          </span>

@@ -11,7 +11,7 @@ import { clipFiles, copiedMessage } from "./clip-files";
 import { api, describeError, fileDragProps, reportFeedback } from "./desktop";
 import type { Run } from "./desktop";
 import type { Ask } from "./Dialog";
-import { dailyLine, emptyTitles } from "./empty-flavor";
+import { emptyTitles } from "./empty-flavor";
 import { markShortcut } from "./keyboard-mode";
 import { ApplicationIcon } from "./ApplicationIcon";
 import { PaneDivider, usePaneSize } from "./layout";
@@ -24,7 +24,7 @@ import { SeekQueue } from "./seek-queue";
 import { useStoredState } from "./stored-state";
 import { lastKeptTime, trimChanged, trimNotice } from "./trim-range";
 import type { TrimEdge, TrimRange } from "./trim-range";
-import { Empty, HeaderActions, Segmented } from "./ui";
+import { Empty, Segmented } from "./ui";
 import { Menu } from "./Menu";
 import type { ContextMenuRequest } from "./Menu";
 import { useDirectionalContent } from "./useDirectionalContent";
@@ -555,33 +555,36 @@ export function Viewer({
          mode = trimMode;
       savingRef.current = true;
       setSavingTrim({ clipId, path });
-      void run(async () => {
-         const result = await api
-            .trimClip(clipId, trim.start, trim.end, mode)
-            .catch((error: unknown) => {
-               setSavingTrim(null);
-               throw error;
-            })
-            .finally(() => (savingRef.current = false));
-         // Cleared with the rest of the trim's state, so the player switches files once.
-         setSavingTrim(null);
-         if (!result || currentClip.current !== clipId) return;
-         const media = video.current;
-         const position = media?.currentTime ?? seek.current;
-         const at = result.restored ? position : Math.max(0, position - result.start);
-         const playing = !!media && !media.paused;
-         setTrim(null);
-         const notice = trimNotice(result);
-         if (notice) reportFeedback({ kind: "notice", message: notice, error: false });
-         if (mode === "copy") showClip(result.clipId, { time: at, play: playing });
-         else {
-            seek.current = at;
-            resume.current = playing;
-            setTime(at);
-            setDuration(0);
-            setRevision((value) => value + 1);
-         }
-      });
+      void run(
+         async () => {
+            const result = await api
+               .trimClip(clipId, trim.start, trim.end, mode)
+               .catch((error: unknown) => {
+                  setSavingTrim(null);
+                  throw error;
+               })
+               .finally(() => (savingRef.current = false));
+            // Cleared with the rest of the trim's state, so the player switches files once.
+            setSavingTrim(null);
+            if (!result || currentClip.current !== clipId) return;
+            const media = video.current;
+            const position = media?.currentTime ?? seek.current;
+            const at = result.restored ? position : Math.max(0, position - result.start);
+            const playing = !!media && !media.paused;
+            setTrim(null);
+            const notice = trimNotice(result);
+            if (notice) reportFeedback({ kind: "notice", message: notice, error: false });
+            if (mode === "copy") showClip(result.clipId, { time: at, play: playing });
+            else {
+               seek.current = at;
+               resume.current = playing;
+               setTime(at);
+               setDuration(0);
+               setRevision((value) => value + 1);
+            }
+         },
+         { key: `trim:${clipId}` }
+      );
    };
    const copyShown = useCallback(
       (notify: boolean): Promise<boolean> => {
@@ -689,7 +692,7 @@ export function Viewer({
    useEffect(() => {
       if (!visible || !trim || trimJob) return;
       const key = (event: KeyboardEvent) => {
-         if (event.key !== "Escape" || event.defaultPrevented || document.querySelector(".select-menu,.floating-menu,[role=dialog]")) return;
+         if (event.key !== "Escape" || event.defaultPrevented || document.querySelector(".select-menu,.menu,[role=dialog]")) return;
          if (document.fullscreenElement) return;
          stopTrim();
       };
@@ -728,7 +731,7 @@ export function Viewer({
          else if (id === "fullscreen" && player.current)
             void run(() => (document.fullscreenElement ? document.exitFullscreen() : player.current!.requestFullscreen()));
          else if (id === "createShareable" && targetAllowed && !clip.originalMissing && !job && !trimJob && !trimRef.current)
-            void run(() => api.createShareable(clip.id, override ? target : undefined));
+            void run(() => api.createShareable(clip.id, override ? target : undefined), { key: `shareable:${clip.id}` });
          else if (id === "showFile" && path) void run(() => api.reveal(path));
          else if (id === "copyFile" && path && !window.getSelection()?.toString()) void copyShown(true);
       };
@@ -773,7 +776,7 @@ export function Viewer({
    const hideControls = useCallback(() => {
       const root = player.current;
       const keyboardFocus = document.documentElement.hasAttribute("data-keyboard") && root?.querySelector(".player-controls")?.contains(document.activeElement);
-      const popup = root?.querySelector(".select-menu,.floating-menu,[role=dialog],.player-volume-control[data-open]");
+      const popup = root?.querySelector(".select-menu,.menu,[role=dialog],.player-volume-control[data-open]");
       if (!keyboardFocus && !popup) setControlsShown(false);
    }, []);
    const wakeControls = useCallback(() => {
@@ -824,7 +827,7 @@ export function Viewer({
    }, [clip?.id, visible]);
    const create = () => {
       if (clip && targetAllowed && !clip.originalMissing && !job && !trimJob && !trim)
-         void run(() => api.createShareable(clip.id, override ? target : undefined));
+         void run(() => api.createShareable(clip.id, override ? target : undefined), { key: `shareable:${clip.id}` });
    };
    const remove = async (shareableId?: string, scope?: "shareables") => {
       if (!clip) return;
@@ -842,7 +845,7 @@ export function Viewer({
    if (!clip)
       return (
          <div className="viewer-page" ref={layout}>
-            <Empty icon={<Film size={40} />} title={dailyLine(emptyTitles.player, "player")} detail="Open a clip from the library to play it here." />
+            <Empty icon={<Film size={40} />} title={emptyTitles.player} detail="Open a clip from the library to play it here." />
          </div>
       );
    const sourceName = capturedApplicationName(clip.source);
@@ -850,37 +853,35 @@ export function Viewer({
       <div className="viewer-page" ref={layout}>
          <aside className="viewer-sidebar" style={{ width: sidebar.size }}>
             <div className="viewer-sidebar-scroll" ref={sidebarContent}>
-               <header className="viewer-title action-header">
+               <header className="viewer-title">
                   <h1>{clip.name}</h1>
-                  <HeaderActions>
-                     <Menu
-                        label="File actions"
-                        trigger={<MoreHorizontal size={17} />}
-                        contextRequest={contextMenu ?? undefined}
-                        onContextClose={() => setContextMenu(null)}
-                     >
-                        <ClipActions
-                           createTag={() => setCreatingTagFor(clip.id)}
-                           clip={clip}
-                           categories={state.categories}
-                           busy={shareableJobs.length > 0 || !!trimJob}
-                           creating={!!job}
-                           canCreate={targetAllowed && !trim}
-                           ask={ask}
-                           run={run}
-                           create={create}
-                           trim={trimAvailable && !trim ? startTrim : undefined}
-                           openPath={path}
-                           remove={(shareableId, scope) => void remove(shareableId, scope)}
-                        />
-                     </Menu>
-                  </HeaderActions>
+                  <Menu
+                     label="File actions"
+                     trigger={<MoreHorizontal size={17} />}
+                     contextRequest={contextMenu ?? undefined}
+                     onContextClose={() => setContextMenu(null)}
+                  >
+                     <ClipActions
+                        createTag={() => setCreatingTagFor(clip.id)}
+                        clip={clip}
+                        categories={state.categories}
+                        busy={shareableJobs.length > 0 || !!trimJob}
+                        creating={!!job}
+                        canCreate={targetAllowed && !trim}
+                        ask={ask}
+                        run={run}
+                        create={create}
+                        trim={trimAvailable && !trim ? startTrim : undefined}
+                        openPath={path}
+                        remove={(shareableId, scope) => void remove(shareableId, scope)}
+                     />
+                  </Menu>
                   <div className="viewer-metadata">
                      {sourceName && clip.applicationId && state.applicationIcons[clip.applicationId] && (
                         <ApplicationIcon src={state.applicationIcons[clip.applicationId]} size={14} />
                      )}
                      {sourceName && (
-                        <span className="source-label" data-tooltip={clip.source} data-tooltip-overflow="">
+                        <span className="source-label truncate" data-tooltip={clip.source} data-tooltip-overflow="">
                            {sourceName}
                         </span>
                      )}
@@ -900,7 +901,7 @@ export function Viewer({
                      ]}
                   />
                   {clip.originalMissing && (
-                     <p className="permission-note" role="status">
+                     <p className="field-detail" role="status">
                         Clip missing or changed. Your shareables are still available.
                      </p>
                   )}

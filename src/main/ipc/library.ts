@@ -10,6 +10,7 @@ import type { CollectionService } from "../collection";
 import type { StatsLog } from "../stats";
 import type { IpcRouter } from "./router";
 import type { MainWindow } from "../main-window";
+import { libraryMessages } from "../library-messages";
 
 export interface LibraryIpcOptions {
    collections: CollectionService;
@@ -46,8 +47,8 @@ export function registerLibraryIpc(router: IpcRouter, { collections, stats, pref
       const clipId = idSchema.parse(id);
       const targetMB = target === undefined ? preferences().shareSizeMB : z.number().min(1).max(2000).parse(target);
       const clip = collections.clips.find((item) => item.id === clipId);
-      if (!clip) throw new Error("This clip is no longer in the collection.");
-      if (!shareableTargetAllowed(clip.size, targetMB)) throw new Error("Choose a shareable size target no larger than the clip.");
+      if (!clip) throw new Error(libraryMessages.clipGone);
+      if (!shareableTargetAllowed(clip.size, targetMB)) throw new Error("The clip is already smaller than that. Choose a smaller size.");
       return collections.createShareable(clipId, targetMB);
    });
    router.handle("cancelJob", (id) => collections.cancelJob(idSchema.parse(id)));
@@ -111,8 +112,7 @@ export function registerLibraryIpc(router: IpcRouter, { collections, stats, pref
       const clipId = idSchema.parse(id);
       const shareableId = shareId === undefined ? undefined : idSchema.parse(shareId);
       const selection = scope === undefined ? undefined : z.literal("shareables").parse(scope);
-      if (collections.pendingJobs.some((job) => job.clipId === clipId))
-         throw new Error("Wait for the shareable to finish, or cancel it, before removing this clip.");
+      if (collections.pendingJobs.some((job) => job.clipId === clipId)) throw new Error(libraryMessages.shareablePending);
       const result = await confirm({
          type: "warning",
          message: shareableId

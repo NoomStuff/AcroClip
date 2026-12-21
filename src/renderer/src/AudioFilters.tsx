@@ -13,6 +13,7 @@ import {
    SlidersHorizontal,
    Trash2,
    WandSparkles,
+   Replace,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -35,6 +36,7 @@ import {
 } from "../../shared/audio-filters";
 import { DialogPanel } from "./Dialog";
 import { MotionList } from "./MotionList";
+import { SelectionIndicator } from "./SelectionIndicator";
 import { SidebarTab } from "./SidebarTab";
 import { Slider } from "./Slider";
 import { Button, ContextHeader, Empty, Segmented } from "./ui";
@@ -153,6 +155,7 @@ export function AudioFilters({
          title: `Use ${preset.label.toLowerCase()}?`,
          detail: `${name} already has ${count(latest.current.length)}. Replace them, or add what the preset is missing and keep the rest.`,
          confirm: "Replace",
+         icon: Replace,
          alternate: "Add missing",
          danger: true,
       });
@@ -164,6 +167,7 @@ export function AudioFilters({
          title: "Clear all filters?",
          detail: `This removes ${count(latest.current.length)} from ${name}.`,
          confirm: "Clear all",
+         icon: Trash2,
          danger: true,
       });
       if (answer === true) replace([]);
@@ -233,7 +237,7 @@ export function AudioFilters({
          title={`${name} filters`}
          titleHidden
          close={close}
-         className="dialog-panel audio-filters-panel"
+         className="audio-filters-panel"
          below={{
             className: "filter-monitor-card",
             content: (
@@ -263,13 +267,13 @@ export function AudioFilters({
          }}
       >
          <div className="audio-filters" ref={body}>
-            <div className="audio-filters-list">
+            <div className="audio-filters-list moving-selection">
+               <SelectionIndicator value={selected?.id ?? ""} />
                <ContextHeader
-                  className="audio-filters-heading"
                   title={name}
                   icon={<WandSparkles size={17} />}
                   actions={
-                     <Menu className="audio-filters-source-actions" label={`${name} filter actions`} trigger={<MoreHorizontal size={14} />}>
+                     <Menu label={`${name} filter actions`} trigger={<MoreHorizontal size={14} />}>
                         <MenuSubmenu label="Use preset" icon={<Layers size={14} />}>
                            {presets.map((preset) => (
                               <MenuItem key={preset.label} onClick={() => void choosePreset(preset)}>
@@ -373,7 +377,7 @@ export function AudioFilters({
                   label="Add filter"
                   trigger={
                      <>
-                        <Plus size={14} />
+                        <Plus size={18} />
                         Add filter
                      </>
                   }
@@ -389,14 +393,13 @@ export function AudioFilters({
                {selected && definition ? (
                   <>
                      <div className="audio-filter-settings-header">
-                        <h3>{definition.label}</h3>
+                        <h3 className="truncate">{definition.label}</h3>
                         <span className="audio-filter-info" role="img" tabIndex={0} aria-label={about} data-tooltip={about}>
                            <Info size={14} />
                         </span>
                         {definition.simple && (
                            <Segmented
                               key={selected.id}
-                              compact
                               label={`${definition.label} controls`}
                               value={selected.view}
                               values={views}
@@ -471,7 +474,7 @@ export function AudioFilters({
                   <Empty icon={<WandSparkles size={30} />} title="Add a filter to get started" detail="Filters change this source as it's captured.">
                      {sourceKind === "input" && (
                         <Button className="primary" onClick={() => replace(voiceCleanupKinds)}>
-                           <Mic size={15} />
+                           <Mic size={16} />
                            Add voice cleanup
                         </Button>
                      )}

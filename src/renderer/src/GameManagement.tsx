@@ -124,11 +124,11 @@ function AddGameDialog({ additions, add, close }: { additions: CustomGame[]; add
                }}
             />
             {game?.executable && (
-               <p className="game-add-executable" data-tooltip={game.executable} data-tooltip-overflow="">
+               <p className="truncate" data-tooltip={game.executable} data-tooltip-overflow="">
                   {game.executable}
                </p>
             )}
-            <label className="game-name">
+            <label>
                Game name
                <input
                   aria-label="Game name"
@@ -142,7 +142,7 @@ function AddGameDialog({ additions, add, close }: { additions: CustomGame[]; add
                />
             </label>
             {(error || full) && (
-               <p className="game-error" role="alert">
+               <p className="danger" role="alert">
                   {error || "You can add up to 500 applications."}
                </p>
             )}
@@ -151,11 +151,24 @@ function AddGameDialog({ additions, add, close }: { additions: CustomGame[]; add
                   Cancel
                </Button>
                <Button type="submit" className="primary" busy={saving} disabled={!game || !name.trim() || full}>
+                  <Plus size={16} />
                   Add to games
                </Button>
             </div>
          </form>
       </DialogPanel>
+   );
+}
+function EntryCopy({ name, detail }: { name: string; detail: string }) {
+   return (
+      <div className="settings-row-copy">
+         <p className="field-label truncate" data-tooltip={name} data-tooltip-overflow="">
+            {name}
+         </p>
+         <p className="field-detail truncate" data-tooltip={detail} data-tooltip-overflow="">
+            {detail}
+         </p>
+      </div>
    );
 }
 export function GameManagement({
@@ -250,22 +263,15 @@ export function GameManagement({
          ([entry]) => {
             if (entry?.isIntersecting) setLimit((current) => current + 80);
          },
-         { root: node.closest(".settings-scroll"), rootMargin: "400px" }
+         { root: node.closest(".page-scroll"), rootMargin: "400px" }
       );
       observer.observe(node);
       return () => observer.disconnect();
    }, [limit, filtered.length]);
    const renderGame = (game: (typeof entries)[number]) => (
-      <div className="game-entry settings-surface" role="listitem">
+      <div className="settings-row settings-surface game-entry" role="listitem">
          {game.added && icons[game.executables[0]!] ? <ApplicationIcon size={21} src={icons[game.executables[0]!]} /> : <Gamepad2 size={21} />}
-         <div>
-            <span className="game-entry-name" data-tooltip={game.name} data-tooltip-overflow="">
-               {game.name}
-            </span>
-            <span className="game-executables" data-tooltip={game.executables.join(", ")} data-tooltip-overflow="">
-               {game.executables.join(", ")}
-            </span>
-         </div>
+         <EntryCopy name={game.name} detail={game.executables.join(", ")} />
          {game.added && (
             <IconButton
                label={`Remove ${game.name}`}
@@ -278,7 +284,7 @@ export function GameManagement({
    );
    return (
       <div className="game-settings">
-         <div className="game-toolbar">
+         <header>
             <SearchInput
                label="Search games"
                placeholder="Search games or applications"
@@ -293,22 +299,15 @@ export function GameManagement({
                <Plus size={16} />
                Add game
             </Button>
-         </div>
+         </header>
          {suggestions.length > 0 && !query.trim() && (
             <section className="game-group" aria-label="Running games AcroClip doesn't recognize">
-               <h3 className="game-category">Running, not recognized</h3>
-               <div className="game-list" role="list" aria-label="Running games AcroClip doesn't recognize">
+               <h3>Running, not recognized</h3>
+               <div className="rows" role="list" aria-label="Running games AcroClip doesn't recognize">
                   {suggestions.map((game) => (
-                     <div className="game-entry settings-surface" role="listitem" key={game.executable}>
+                     <div className="settings-row settings-surface game-entry" role="listitem" key={game.executable}>
                         <ApplicationIcon size={21} src={running.find((item) => item.executable === game.executable)?.appIcon} />
-                        <div>
-                           <span className="game-entry-name" data-tooltip={game.suggestedName} data-tooltip-overflow="">
-                              {game.suggestedName}
-                           </span>
-                           <span className="game-executables" data-tooltip={game.executable} data-tooltip-overflow="">
-                              {game.store} · {game.executable}
-                           </span>
-                        </div>
+                        <EntryCopy name={game.suggestedName} detail={`${game.store} · ${game.executable}`} />
                         <IconButton
                            label={`Add ${game.suggestedName}`}
                            disabled={preferences.customGames.length >= 500}
@@ -321,43 +320,41 @@ export function GameManagement({
                </div>
             </section>
          )}
-         <div className="game-fold" data-open={visibleEntries.some((game) => game.added) || undefined}>
+         <div className="fold" data-open={visibleEntries.some((game) => game.added) || undefined}>
             <section className="game-group" aria-label="Added games">
-               <h3 className="game-category">Added games</h3>
-               <div className="game-list" role="list" aria-label="Added games">
+               <h3>Added games</h3>
+               <div className="rows" role="list" aria-label="Added games">
                   <MotionList items={visibleEntries.filter((game) => game.added)}>{renderGame}</MotionList>
                </div>
             </section>
          </div>
-         {catalog && (
-            <div className="game-list-summary">
-               <span>{filtered.filter((game) => !game.added).length.toLocaleString()} games</span>
-            </div>
-         )}
-         {error && (
-            <p className="game-error" role="alert">
-               {error}
-            </p>
-         )}
-         <div className="game-list" role="list" aria-label="Games">
-            <MotionList items={visibleEntries.filter((game) => !game.added)} identity={catalog ? "ready" : "loading"}>
-               {renderGame}
-            </MotionList>
-            {!catalog && !error && (
-               <div className="skeleton-reveal" aria-hidden="true">
-                  {gameSkeletonWidths.map(([name, executable], row) => (
-                     <div key={row} className="game-entry settings-surface game-skeleton">
-                        <span className="game-skeleton-icon skeleton" />
-                        <div>
-                           <span className="game-skeleton-name skeleton" style={{ width: `${name}%` }} />
-                           <span className="game-skeleton-executable skeleton" style={{ width: `${executable}%` }} />
-                        </div>
-                     </div>
-                  ))}
-               </div>
+         <section className="game-group">
+            {catalog && <p>{filtered.filter((game) => !game.added).length.toLocaleString()} games</p>}
+            {error && (
+               <p className="danger" role="alert">
+                  {error}
+               </p>
             )}
-         </div>
-         {catalog && !filtered.length && <p className="game-empty">No matching games.</p>}
+            <div className="rows" role="list" aria-label="Games">
+               <MotionList items={visibleEntries.filter((game) => !game.added)} identity={catalog ? "ready" : "loading"}>
+                  {renderGame}
+               </MotionList>
+               {!catalog && !error && (
+                  <div className="rows skeleton-reveal" aria-hidden="true">
+                     {gameSkeletonWidths.map(([name, executable], row) => (
+                        <div key={row} className="settings-row settings-surface game-skeleton">
+                           <span className="skeleton" />
+                           <div className="settings-row-copy">
+                              <span className="skeleton" style={{ width: `${name}%` }} />
+                              <span className="skeleton" style={{ width: `${executable}%` }} />
+                           </div>
+                        </div>
+                     ))}
+                  </div>
+               )}
+            </div>
+            {catalog && !filtered.length && <p>No matching games.</p>}
+         </section>
          <div ref={sentinel} aria-hidden="true" />
          {adding && (
             <AddGameDialog
@@ -365,7 +362,7 @@ export function GameManagement({
                add={(game) => {
                   change(withAddedGame(preferences.customGames, game));
                   setQuery("");
-                  searchRef.current?.closest(".settings-scroll")?.scrollTo({ top: 0, behavior: "smooth" });
+                  searchRef.current?.closest(".page-scroll")?.scrollTo({ top: 0, behavior: "smooth" });
                }}
                close={() => setAdding(false)}
             />

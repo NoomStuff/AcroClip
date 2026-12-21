@@ -10,7 +10,8 @@ export function SelectionIndicator({ value, selector = "button.selected" }: { va
          parent = element?.parentElement;
       if (!element || !parent) return;
       let selectedBefore: HTMLElement | null = null,
-         shown = false;
+         shown = false,
+         following = false;
       let lastTarget = { x: 0, y: 0 },
          lastSize = { width: 0, height: 0 };
       let resizing: ReturnType<typeof setTimeout> | undefined;
@@ -31,16 +32,23 @@ export function SelectionIndicator({ value, selector = "button.selected" }: { va
          }
          const bounds = parent.getBoundingClientRect(),
             visible = selected.getBoundingClientRect();
+         // A dialog may still be scaling in, which its settled size must ignore.
+         const scale = bounds.width / parent.offsetWidth || 1;
          const own = new DOMMatrixReadOnly(getComputedStyle(selected).transform);
-         const rect = { width: visible.width / (Math.hypot(own.a, own.b) || 1), height: visible.height / (Math.hypot(own.c, own.d) || 1) };
+         const rect = {
+            width: visible.width / scale / (Math.hypot(own.a, own.b) || 1),
+            height: visible.height / scale / (Math.hypot(own.c, own.d) || 1),
+         };
          const target = {
-            x: visible.left + visible.width / 2 - rect.width / 2 - bounds.left - parent.clientLeft + parent.scrollLeft,
-            y: visible.top + visible.height / 2 - rect.height / 2 - bounds.top - parent.clientTop + parent.scrollTop,
+            x: (visible.left + visible.width / 2 - bounds.left) / scale - rect.width / 2 - parent.clientLeft + parent.scrollLeft,
+            y: (visible.top + visible.height / 2 - bounds.top) / scale - rect.height / 2 - parent.clientTop + parent.scrollTop,
          };
          const changed = selected !== selectedBefore;
          const layoutChanged =
-            !changed && (target.x !== lastTarget.x || target.y !== lastTarget.y || rect.width !== lastSize.width || rect.height !== lastSize.height);
-         const immediate = resize || layoutChanged || !shown || media.matches;
+            !changed &&
+            [target.x - lastTarget.x, target.y - lastTarget.y, rect.width - lastSize.width, rect.height - lastSize.height].some((by) => Math.abs(by) > 0.5);
+         // A slide in progress aims again instead of jumping, so nothing that nudges the layout can cut it short.
+         const immediate = !shown || media.matches || following || (!motion.moving && (resize || layoutChanged));
          if (changed && !immediate && (rect.width !== lastSize.width || rect.height !== lastSize.height)) {
             element.dataset["resizing"] = "";
             clearTimeout(resizing);
@@ -48,7 +56,7 @@ export function SelectionIndicator({ value, selector = "button.selected" }: { va
          } else if (immediate) delete element.dataset["resizing"];
          element.style.width = `${rect.width}px`;
          element.style.height = `${rect.height}px`;
-         if (immediate || changed)
+         if (immediate || changed || layoutChanged)
             motion.to(target, { x: Math.max(0, parent.scrollWidth - rect.width), y: Math.max(0, parent.scrollHeight - rect.height) }, immediate);
          if (changed && !immediate && selectedBefore) selectionBounce(element, 0.035);
          element.style.opacity = "1";
@@ -75,7 +83,9 @@ export function SelectionIndicator({ value, selector = "button.selected" }: { va
       let followUntil = 0;
       const follow = (time: number) => {
          followFrame = 0;
+         following = true;
          update(true);
+         following = false;
          if (time < followUntil) followFrame = requestAnimationFrame(follow);
       };
       const listMotion = () => {

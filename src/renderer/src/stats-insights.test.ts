@@ -113,6 +113,28 @@ describe("stats insights", () => {
       expect(summary.days.flatMap((entry) => Object.keys(entry.games))).toEqual(["R.E.P.O.", "R.E.P.O."]);
    });
 
+   it("credits capture time to the games on screen instead of the session's last source", () => {
+      const session = { v: 1 as const, type: "capture" as const, startedAt: at(1, 10), seconds: 7200, source: "Desktop", screen: "Screen 1" };
+      const times = (events: StatsEvent[]) => {
+         const summary = summarizeStats(events, [], { now: at(2, 12) });
+         return [...summary.applications, ...summary.screens].map((entry) => [entry.name, entry.captureSeconds]);
+      };
+      const played = [
+         { application: "game", source: "Deadlock", screen: "Screen 1", seconds: 5000 },
+         { source: "Desktop", screen: "Screen 1", seconds: 2200 },
+      ];
+      const saved = saveFrom(at(1, 11), "a", "game", "Deadlock");
+      expect(times([saved, { ...session, at: at(1, 12), played }])).toEqual([
+         ["Deadlock", 5000],
+         ["Screen 1", 2200],
+      ]);
+      // Older sessions have no split, so the 15 minutes on both sides of a save count toward its game.
+      expect(times([saved, { ...session, at: at(1, 12) }])).toEqual([
+         ["Deadlock", 1800],
+         ["Screen 1", 5400],
+      ]);
+   });
+
    it("says nothing about style before a handful of saves", () => {
       expect(clipperTraits(summarizeStats([save(at(1, 23), "a")], [], { now: at(2, 0) }))).toEqual([]);
    });

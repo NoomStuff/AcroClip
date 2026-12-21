@@ -114,10 +114,12 @@ export function LastChecked({ timestamp }: { timestamp: number }) {
 export function FilenameEditor({
    value,
    preset,
+   example,
    onChange,
    onPreset,
 }: {
    value: string;
+   example: string | null;
    preset: Preferences["filenamePreset"];
    onChange: (value: string) => void;
    onPreset: (value: Preferences["filenamePreset"]) => void;
@@ -141,8 +143,8 @@ export function FilenameEditor({
       }
    };
    return (
-      <div className="filename-editor">
-         <div className="filename-heading">
+      <fieldset className="settings-surface filename-editor">
+         <header>
             <FileText className="settings-row-icon" size={21} aria-hidden="true" />
             <label htmlFor="filename-pattern">File name</label>
             <Select label="Filename preset" value={preset} onChange={(next) => onPreset(next as Preferences["filenamePreset"])}>
@@ -152,8 +154,8 @@ export function FilenameEditor({
                <option value="compact">Compact</option>
                <option value="custom">Custom</option>
             </Select>
-         </div>
-         <div className="filename-pattern-input" data-invalid={!!error || undefined}>
+         </header>
+         <div className="filename-pattern" data-invalid={!!error || undefined}>
             <input
                id="filename-pattern"
                aria-invalid={!!error || undefined}
@@ -175,10 +177,15 @@ export function FilenameEditor({
             {filenameFields.map((item) => (
                <button key={item.token} data-tooltip={item.token} onMouseDown={(event) => event.preventDefault()} onClick={() => insert(item.token)}>
                   {item.name}
-                  <span>{item.token}</span>
                </button>
             ))}
          </div>
-      </div>
+         {example && (
+            <div className="filename-preview">
+               Example
+               <output htmlFor="filename-pattern">{example}</output>
+            </div>
+         )}
+      </fieldset>
    );
 }

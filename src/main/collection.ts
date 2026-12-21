@@ -19,6 +19,7 @@ import { cachedClip, collectionStamp, scanCollection } from "./collection-scan";
 import type { Discovery } from "./collection-scan";
 import { errorMessage as message, normal, safeRelative } from "./file-ops";
 import { PlaybackCache } from "./playback";
+import { libraryMessages } from "./library-messages";
 
 export { withinRoot };
 export type { MergeOutcome, KeyframeStrip };
@@ -167,7 +168,7 @@ export class CollectionService {
    }
    private visible(id: string): Clip {
       const clip = this.clips.find((entry) => entry.id === id);
-      if (!clip) throw new Error("This video is missing.");
+      if (!clip) throw new Error(libraryMessages.clipGone);
       return clip;
    }
    private claimOutput(path: string): () => void {
@@ -175,8 +176,8 @@ export class CollectionService {
       this.activeOutputs.add(key);
       return () => this.activeOutputs.delete(key);
    }
-   private requireWritable(action: string): void {
-      if (!this.store.writable) throw new Error(`${action} is locked while collection info is damaged.`);
+   private requireWritable(): void {
+      if (!this.store.writable) throw new Error(libraryMessages.locked);
    }
 
    async open(root: string): Promise<void> {
@@ -195,7 +196,7 @@ export class CollectionService {
    }
    private async openCollection(root: string): Promise<void> {
       await this.fileChanges;
-      if (this.pendingJobs.length) throw new Error("Finish or cancel shareable creation before changing folders.");
+      if (this.pendingJobs.length) throw new Error(libraryMessages.shareablesPending);
       if (this.refreshRunning) await this.refreshRunning.catch(() => undefined);
       if (this.scanRunning) await this.scanRunning;
       await this.store.settled();
@@ -237,11 +238,11 @@ export class CollectionService {
    async clearCache(): Promise<void> {
       const root = this.root;
       if (!root) return;
-      if (this.pendingJobs.length) throw new Error("Finish or cancel shareable creation before clearing the cache.");
+      if (this.pendingJobs.length) throw new Error(libraryMessages.shareablesPending);
       await this.fileChanges;
       if (this.refreshRunning) await this.refreshRunning.catch(() => undefined);
       if (this.scanRunning) await this.scanRunning.catch(() => undefined);
-      if (root !== this.root) throw new Error("The collection changed before the cache was cleared.");
+      if (root !== this.root) throw new Error(libraryMessages.collectionChanged);
       this.playbackLifetime.abort();
       this.playbackLifetime = new AbortController();
       this.playbackCache.cancelAll();
@@ -250,7 +251,7 @@ export class CollectionService {
       await this.open(root);
    }
    async statsDirectory(root: string): Promise<string> {
-      if (root !== this.root) throw new Error("The collection changed before stats were written.");
+      if (root !== this.root) throw new Error(libraryMessages.collectionChanged);
       const directory = join(root, ".acroclip", "stats");
       await this.files.safeDirectory(directory);
       return directory;
@@ -355,8 +356,8 @@ export class CollectionService {
    private changeFiles<T>(action: () => Promise<T>): Promise<T> {
       const root = this.root;
       const result = this.fileChanges.then(async () => {
-         if (root !== this.root || this.opening || !this.scanned) throw new Error("Wait for the collection to finish opening.");
-         this.requireWritable("Changing files");
+         if (root !== this.root || this.opening || !this.scanned) throw new Error("Your collection is still opening. Try again in a moment.");
+         this.requireWritable();
          if (this.scanRunning) await this.scanRunning;
          await this.previews.pause();
          let release!: () => void;
@@ -413,7 +414,7 @@ export class CollectionService {
 
    async registerRecording(path: string, source: string, application?: ApplicationArtwork, grouped = false): Promise<Clip> {
       const actual = await realpath(path);
-      if (!withinRoot(this.root, actual)) throw new Error("The saved clip is outside the collection.");
+      if (!withinRoot(this.root, actual)) throw new Error(libraryMessages.videoOutside);
       // Registration scans publish before this returns, so pass the known source before they expose the recording.
       this.registeringSources.set(normal(actual), source);
       try {
@@ -468,7 +469,7 @@ export class CollectionService {
    }
 
    async createCategory(name: string, color = defaultTagColor, icon = "tag", clipId?: string): Promise<string> {
-      this.requireWritable("Changing tags");
+      this.requireWritable();
       const stored = clipId === undefined ? undefined : this.store.find(clipId);
       const id = this.store.createCategory(name, color, icon, stored);
       await this.store.write();
@@ -477,25 +478,25 @@ export class CollectionService {
       return id;
    }
    async updateCategory(id: string, name: string, color: string, icon: string): Promise<void> {
-      this.requireWritable("Changing tags");
+      this.requireWritable();
       this.store.updateCategory(id, name, color, icon);
       await this.store.write();
       this.notify();
    }
    async reorderCategory(id: string, beforeId: string | null): Promise<void> {
-      this.requireWritable("Changing tags");
+      this.requireWritable();
       if (!this.store.reorderCategory(id, beforeId)) return;
       await this.store.write();
       this.notify();
    }
    async deleteCategory(id: string): Promise<void> {
-      this.requireWritable("Changing tags");
+      this.requireWritable();
       this.store.deleteCategory(id);
       await this.store.write();
       this.retag();
    }
    async assignCategories(id: string, ids: string[]): Promise<void> {
-      this.requireWritable("Changing tags");
+      this.requireWritable();
       this.store.assignCategories(this.store.stored(id), ids);
       await this.store.write();
       this.retag(id);
@@ -518,9 +519,9 @@ export class CollectionService {
 
    async createShareable(id: string, targetMB: number, automatic = false): Promise<void> {
       if (!Number.isFinite(targetMB) || targetMB < 0.1 || targetMB > 10000) throw new Error("Choose a size limit between 0.1 and 10,000 MB.");
-      this.requireWritable("Creating shareables");
+      this.requireWritable();
       const clip = this.visible(id);
-      if (clip.originalMissing) throw new Error("The original is missing. Existing shareables are still available.");
+      if (clip.originalMissing) throw new Error(libraryMessages.originalMissing);
       if (!automatic) {
          this.store.stored(id).editedAt ??= Date.now();
          await this.store.write();
@@ -646,7 +647,7 @@ export class CollectionService {
       const operation = signal ? AbortSignal.any([signal, lifetime]) : lifetime;
       const root = this.root;
       const actual = await realpath(path);
-      if (root !== this.root || !withinRoot(root, actual)) throw new Error("The video is outside the current collection.");
+      if (root !== this.root || !withinRoot(root, actual)) throw new Error(libraryMessages.videoOutside);
       const key = normal(actual);
       const allowed = this.clips.some(
          (clip) =>
@@ -654,7 +655,7 @@ export class CollectionService {
             clip.shareables.some((share) => normal(share.path) === key) ||
             (!!clip.untrimmed && normal(resolve(clip.untrimmed.path)) === key)
       );
-      if (!allowed) throw new Error("That video isn't part of this collection.");
+      if (!allowed) throw new Error(libraryMessages.videoOutside);
       const info = await this.files.scannedInfo(actual);
       const directory = async () => {
          const folder = join(root, ".acroclip", "playback");
@@ -669,7 +670,7 @@ export class CollectionService {
             this.warn(`Playback preparation failed for ${basename(actual)}: ${text}`, "log");
             throw new Error("This video couldn't be prepared for playback. It may be damaged or use a format AcroClip can't convert.", { cause: error });
          });
-      if (root !== this.root) throw new Error("The collection changed while preparing playback.");
+      if (root !== this.root) throw new Error(libraryMessages.collectionChanged);
       return this.url(result);
    }
 }

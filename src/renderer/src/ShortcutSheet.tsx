@@ -61,7 +61,7 @@ export function ShortcutSheet({
                   {column.map((section) => {
                      const items = listed(section, preferences);
                      return (
-                        <section key={section.id} className="shortcut-sheet-section" data-current={section.id === page || undefined}>
+                        <section key={section.id}>
                            <h3>
                               {section.title}
                               {section.id === page && <span>This page</span>}
@@ -72,13 +72,11 @@ export function ShortcutSheet({
                                     <div key={id} data-unset={!binding || undefined}>
                                        <dt>{label}</dt>
                                        <dd>
-                                          {binding ? (
-                                             formatBinding(binding, mac)
-                                                .split(" + ")
-                                                .map((key) => <kbd key={key}>{key}</kbd>)
-                                          ) : (
-                                             <span className="shortcut-sheet-unset">Not set</span>
-                                          )}
+                                          {binding
+                                             ? formatBinding(binding, mac)
+                                                  .split(" + ")
+                                                  .map((key) => <kbd key={key}>{key}</kbd>)
+                                             : "Not set"}
                                        </dd>
                                     </div>
                                  );
@@ -90,7 +88,7 @@ export function ShortcutSheet({
                </div>
             ))}
          </div>
-         <div className="shortcut-sheet-footer">
+         <footer>
             {help ? (
                <span>
                   Press{" "}
@@ -110,10 +108,10 @@ export function ShortcutSheet({
                   openSettings();
                }}
             >
-               <Gear size={15} />
+               <Gear size={16} />
                Change shortcuts
             </Button>
-         </div>
+         </footer>
       </DialogPanel>
    );
 }

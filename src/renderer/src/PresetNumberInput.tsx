@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useFieldDescription } from "./field-accessibility";
 import { SelectionIndicator } from "./SelectionIndicator";
+import { NumberField } from "./NumberField";
 
 export function PresetNumberInput({
    label,
@@ -27,6 +28,7 @@ export function PresetNumberInput({
 }) {
    const description = useFieldDescription();
    const [chosen, setChosen] = useState(false);
+   const [switched, setSwitched] = useState(false);
    const [focusField, setFocusField] = useState(false);
    const [draft, setDraft] = useState<string | null>(null);
    const input = useRef<HTMLInputElement>(null);
@@ -38,7 +40,7 @@ export function PresetNumberInput({
       setFocusField(false);
    }, [focusField]);
    return (
-      <div className="segmented segmented-compact moving-selection preset-number" role="group" aria-label={`${label} choices`} data-row-ignore="">
+      <div className="segmented moving-selection preset-number" role="group" aria-label={`${label} choices`} data-row-ignore="">
          <SelectionIndicator value={custom ? "custom" : String(value)} selector=".selected" />
          {presets.map((preset) => (
             <button
@@ -46,6 +48,7 @@ export function PresetNumberInput({
                className={!custom && value === preset ? "selected" : ""}
                aria-pressed={!custom && value === preset}
                onClick={() => {
+                  if (custom) setSwitched(true);
                   setChosen(false);
                   onValueChange(preset);
                }}
@@ -54,12 +57,12 @@ export function PresetNumberInput({
             </button>
          ))}
          {/* The slot keeps the width of its Custom label either way, so switching never shifts the presets under the pointer. */}
-         <span className="preset-number-custom">
+         <span className="preset-number-custom" data-switched={switched || undefined}>
             <span className="preset-number-sizer" aria-hidden="true">
                Custom
             </span>
             {custom ? (
-               <label className="selected preset-number-field">
+               <NumberField className="selected" unit={unit}>
                   <input
                      ref={input}
                      type="number"
@@ -76,12 +79,12 @@ export function PresetNumberInput({
                      }}
                      onBlur={() => setDraft(null)}
                   />
-                  <span aria-hidden="true">{unit}</span>
-               </label>
+               </NumberField>
             ) : (
                <button
                   aria-pressed={false}
                   onClick={() => {
+                     setSwitched(true);
                      setChosen(true);
                      setFocusField(true);
                   }}

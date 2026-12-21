@@ -148,7 +148,7 @@ export function MenuSubmenu({
       observer.observe(panel.current);
       window.addEventListener("resize", place);
       // Opened while the parent menu still scales in, the trigger's rect was mid-animation. Place again once it lands.
-      const parent = trigger.current.closest<HTMLElement>(".floating-menu");
+      const parent = trigger.current.closest<HTMLElement>(".menu");
       const landed = (event: AnimationEvent) => {
          if (event.target === parent) place();
       };
@@ -200,7 +200,7 @@ export function MenuSubmenu({
             createPortal(
                <div
                   ref={panel}
-                  className="menu floating-menu submenu"
+                  className="menu submenu"
                   style={position}
                   role="menu"
                   aria-labelledby={id}

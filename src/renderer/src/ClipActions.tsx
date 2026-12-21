@@ -52,6 +52,7 @@ export function ClipActions({
          title: "Rename clip",
          initial: clip.name,
          confirm: "Rename",
+         icon: Pencil,
          ...(clip.shareables.length ? { detail: "Renames the clip and all its shareables." } : {}),
       });
       if (typeof name === "string" && name) await run(() => api.renameClip(clip.id, name));

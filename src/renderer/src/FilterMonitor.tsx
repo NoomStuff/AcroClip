@@ -292,7 +292,7 @@ export function FilterMonitor({
       return () => cancelAnimationFrame(frame);
    }, [tall, hasFilter, store]);
    return (
-      <div className="filter-monitor">
+      <div>
          <div className="filter-monitor-bar">
             <ListenButton id={sourceId} name={name} enabled={listenable} />
             <AudioMeter name={`${name} recorded level`} sourceId={sourceId} captureLevel={captureLevel} muted={false} enabled visible />

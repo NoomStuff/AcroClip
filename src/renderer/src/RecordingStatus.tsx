@@ -21,6 +21,7 @@ import {
 } from "./notifications";
 import { closePinned, glide, chipTargets, popIn, sweepOut } from "./notification-motion";
 import { NotificationIcon } from "./NotificationToast";
+import { useTasks } from "./tasks";
 import { JobChips, slideChildren, useJobChips } from "./job-chips";
 import type { JobChipItem } from "./job-chips";
 
@@ -94,6 +95,7 @@ export function RecordingStatus({ state, audioMessage = "" }: { state: AppState 
    useCondition("storage", state?.storageWarning ? { message: state.storageWarning, tone: "warning" } : null);
    const pendingSaves = recorder?.pendingSaves ?? 0;
    const jobs = useJobChips(state?.jobs);
+   const tasks = useTasks();
    // Job chips grow and shrink beside the notification chips, so those slide over instead of jumping.
    const right = useRef<HTMLDivElement>(null);
    const rightPlaces = useRef(new Map<string, number>());
@@ -103,6 +105,7 @@ export function RecordingStatus({ state, audioMessage = "" }: { state: AppState 
    const chips: JobChipItem[] = [
       ...(pendingSaves > 0 ? [{ key: "saving", label: `Saving ${pendingSaves > 1 ? `${pendingSaves} clips` : "clip"}`, state: "active" as const }] : []),
       ...jobs,
+      ...tasks,
    ];
    return (
       <footer className={`status-strip ${recorder?.state === "error" ? "has-error" : ""}`}>
@@ -116,7 +119,7 @@ export function RecordingStatus({ state, audioMessage = "" }: { state: AppState 
             ) : (
                <span className={`status-dot ${active ? "recording" : ""}`} aria-hidden="true" />
             )}
-            <span className="status-summary" data-tooltip={status} data-tooltip-overflow="">
+            <span className="truncate" data-tooltip={status} data-tooltip-overflow="">
                {status}
             </span>
             {pauseReason && (
@@ -150,7 +153,7 @@ export function RecordingStatus({ state, audioMessage = "" }: { state: AppState 
                      role="img"
                      aria-label={`Replay memory ${Math.round(fill * 100)}% full${fill >= 1 ? ", rolling" : ""}`}
                   >
-                     <circle cx="10" cy="10" r="8" fill="none" stroke="var(--border-control)" strokeWidth="2" />
+                     <circle cx="10" cy="10" r="8" fill="none" stroke="var(--line)" strokeWidth="2" />
                      <circle
                         className="buffer-ring-fill"
                         cx="10"
@@ -210,6 +213,16 @@ function NotificationChips({ onLayout }: { onLayout: () => void }) {
    useEffect(() => {
       if (total < 2) setLogOpen(false);
    }, [total]);
+   const opened = entries.find((entry) => entry.id === open);
+   useEffect(() => {
+      if (!opened) return;
+      const outside = (event: PointerEvent) => {
+         if (event.target instanceof Element && !event.target.closest(".toast, .notification-area, .notification-log-popover"))
+            closePinned(opened.id, opened.tone, closeOpen);
+      };
+      document.addEventListener("pointerdown", outside);
+      return () => document.removeEventListener("pointerdown", outside);
+   }, [opened]);
    if (!groups.length) return null;
    const toggle = (entry: NotificationEntry) => {
       if (open === entry.id) return closePinned(entry.id, entry.tone, closeOpen);
@@ -236,7 +249,7 @@ function NotificationChips({ onLayout }: { onLayout: () => void }) {
                   </button>
                ) : (
                   <button
-                     className="notification-chip-main notification-log-toggle"
+                     className="notification-chip-main"
                      aria-label={`${countLabel(tone, group.length)}, show all`}
                      aria-expanded={logOpen}
                      onClick={() => setLogOpen((value) => !value)}
@@ -255,18 +268,18 @@ function NotificationChips({ onLayout }: { onLayout: () => void }) {
          >
             <button
                className={`notification-chip-main${open === newest.id ? " holding" : ""}`}
-               data-tooltip={newest.detail ? `${newest.title}. ${newest.detail}` : newest.title}
+               data-tooltip={open === newest.id ? undefined : newest.detail ? `${newest.title}. ${newest.detail}` : newest.title}
                aria-label={`Notification: ${newest.title}`}
                aria-expanded={open === newest.id}
                onClick={() => toggle(newest)}
             >
                <NotificationIcon tone={newest.tone} size={12} />
-               <span>{newest.title}</span>
+               <span className="truncate">{newest.title}</span>
                <ChevronDown className="notification-chip-collapse" size={13} aria-hidden="true" />
             </button>
             {primary!.entries.length > 1 && (
                <button
-                  className="notification-chip-count notification-log-toggle"
+                  className="notification-chip-count"
                   aria-label={`${countLabel(primary!.tone, primary!.entries.length)}, show all`}
                   aria-expanded={logOpen}
                   onClick={() => setLogOpen((value) => !value)}
@@ -292,28 +305,26 @@ function NotificationLog({ entries, close, show }: { entries: NotificationEntry[
                <div key={entry.id} className={`notification-log-row ${entry.tone}`}>
                   <NotificationIcon tone={entry.tone} size={13} />
                   <button
-                     className="notification-log-text"
                      onClick={() => {
                         close();
                         show(entry);
                      }}
                   >
-                     <span>{entry.title}</span>
+                     <strong>{entry.title}</strong>
                      {entry.detail && <p>{entry.detail}</p>}
                   </button>
-                  <span className="notification-log-age">{entry.condition ? "Ongoing" : age(entry.createdAt)}</span>
+                  <time>{entry.condition ? "Ongoing" : age(entry.createdAt)}</time>
                   <IconButton label={`Dismiss: ${entry.title}`} onClick={() => dismiss(entry.id)}>
                      <X size={12} />
                   </IconButton>
                </div>
             ))}
          </div>
-         <div className="notification-log-footer">
+         <footer>
             <span>
                {entries.length} {entries.length === 1 ? "notification" : "notifications"}
             </span>
             <button
-               className="notification-log-clear"
                onClick={() => {
                   close();
                   sweepOut(clearAll);
@@ -321,7 +332,7 @@ function NotificationLog({ entries, close, show }: { entries: NotificationEntry[
             >
                Clear all
             </button>
-         </div>
+         </footer>
       </>
    );
 }

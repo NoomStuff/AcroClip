@@ -1,6 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Download, FolderOpen, TriangleAlert } from "lucide-react";
-import type { CSSProperties } from "react";
 import type { UpdateState } from "../../shared/types";
 import { api } from "./desktop";
 import type { Run } from "./desktop";
@@ -11,13 +10,8 @@ interface Props {
    run: Run;
 }
 
-const ringLength = 53.4;
-
 export function UpdateChip({ state, run }: Props) {
    const [announce, setAnnounce] = useState(true);
-   const [expandedWidth, setExpandedWidth] = useState(160);
-   const labelRef = useRef<HTMLSpanElement>(null);
-   const downloadWidthRef = useRef<HTMLSpanElement>(null);
    const phase = state.state;
    const downloading = updateDownloading(state);
    const percent = state.indeterminate ? null : state.progress;
@@ -31,38 +25,28 @@ export function UpdateChip({ state, run }: Props) {
       return () => window.clearTimeout(timer);
    }, [state.version, phase]);
 
-   useLayoutEffect(() => {
-      const labelWidth = labelRef.current?.scrollWidth ?? 0;
-      const downloadWidth = downloadWidthRef.current?.scrollWidth ?? 0;
-      setExpandedWidth(34 + (downloading ? Math.max(labelWidth, downloadWidth) : labelWidth));
-   }, [label, downloading]);
-
    return (
       <div className={`update-chip-wrap${announce ? " announce" : ""}`}>
          <button
             type="button"
-            className={`update-chip-trigger ${phase}`}
+            className={phase}
             aria-label={label}
             aria-disabled={!action}
             data-tooltip={phase === "error" && state.message ? state.message : undefined}
             onClick={action ? () => void run(() => api[action.method]()) : undefined}
-            style={{ "--update-expanded-width": `${expandedWidth}px` } as CSSProperties}
          >
-            <span className="update-chip-icon" aria-hidden="true">
-               {downloading ? (
-                  <svg className={`update-chip-ring${percent == null ? " indeterminate" : ""}`} viewBox="0 0 24 24">
-                     <circle className="update-chip-ring-track" cx="12" cy="12" r="8.5" />
-                     <circle className="update-chip-ring-fill" cx="12" cy="12" r="8.5" style={{ strokeDashoffset: ringLength * (1 - (percent ?? 25) / 100) }} />
-                  </svg>
-               ) : (
-                  <Icon size={12} />
-               )}
-            </span>
-            <span ref={labelRef} className="update-chip-label">
-               {label}
-            </span>
-            <span ref={downloadWidthRef} className="update-chip-measure">
-               Downloading 100%
+            {downloading ? (
+               <svg className={`update-chip-ring${percent == null ? " indeterminate" : ""}`} viewBox="0 0 24 24" aria-hidden="true">
+                  <circle cx="12" cy="12" r="8.5" />
+                  <circle cx="12" cy="12" r="8.5" pathLength="100" style={{ strokeDashoffset: 100 - (percent ?? 25) }} />
+               </svg>
+            ) : (
+               <Icon size={12} aria-hidden="true" />
+            )}
+            <span>
+               <span>{label}</span>
+               {/* Holds the width of the longest percentage, so the chip stays still while it counts. */}
+               {downloading && <span aria-hidden="true">Downloading 100%</span>}
             </span>
          </button>
       </div>

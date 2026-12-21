@@ -3,6 +3,7 @@ import { useSliderMotion } from "./useSliderMotion";
 import { faderGain, faderPosition, gainText, parseGain, stepGain } from "./audio-meter";
 import { useHandleReset } from "./slider-handle";
 import { readoutKick, useValueKick } from "./value-kick";
+import { NumberField } from "./NumberField";
 export function MixerFader({
    value,
    muted,
@@ -136,36 +137,33 @@ export function MixerFader({
                <span className="mixer-fader-thumb" />
             </span>
          </span>
-         <span className="mixer-gain-value">
-            <span className="mixer-gain-content" ref={readout}>
-               <input
-                  type="text"
-                  inputMode="decimal"
-                  aria-label={`${label} in decibels`}
-                  value={draft ?? gainText(display)}
-                  disabled={disabled}
-                  onFocus={() => setDraft(gainText(display))}
-                  onChange={(event) => setDraft(event.target.value)}
-                  onBlur={accept}
-                  onKeyDown={(event) => {
-                     if (event.key === "Enter") {
-                        event.preventDefault();
-                        accept();
-                     } else if (event.key === "Escape") {
-                        setDraft(null);
-                        event.preventDefault();
-                     } else if (["ArrowUp", "ArrowDown"].includes(event.key)) {
-                        event.preventDefault();
-                        setDraft(null);
-                        const next = stepGain(latest.current, event.key === "ArrowUp" ? 1 : -1);
-                        change(next);
-                        commit(next);
-                     }
-                  }}
-               />
-               {(draft !== null || display > 0) && <span aria-hidden="true">dB</span>}
-            </span>
-         </span>
+         <NumberField content={readout} unit={draft !== null || display > 0 ? "dB" : undefined}>
+            <input
+               type="text"
+               inputMode="decimal"
+               aria-label={`${label} in decibels`}
+               value={draft ?? gainText(display)}
+               disabled={disabled}
+               onFocus={() => setDraft(gainText(display))}
+               onChange={(event) => setDraft(event.target.value)}
+               onBlur={accept}
+               onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                     event.preventDefault();
+                     accept();
+                  } else if (event.key === "Escape") {
+                     setDraft(null);
+                     event.preventDefault();
+                  } else if (["ArrowUp", "ArrowDown"].includes(event.key)) {
+                     event.preventDefault();
+                     setDraft(null);
+                     const next = stepGain(latest.current, event.key === "ArrowUp" ? 1 : -1);
+                     change(next);
+                     commit(next);
+                  }
+               }}
+            />
+         </NumberField>
       </div>
    );
 }

@@ -312,7 +312,7 @@ export class Recorder {
             if (parsed.kind === "event" && parsed.event.event === "candidates") return parsed.event.windows;
             throw new Error(parsed.kind === "invalid" ? parsed.problem : "no candidate listing");
          } catch {
-            throw new Error("Couldn't list open apps. Refresh to try again.");
+            throw new Error("Couldn't list open apps. Try again in a moment.");
          }
       }
       await this.initialize();
@@ -1036,9 +1036,9 @@ export class Recorder {
          if (this.process) await this.command({ action: "listen-audio", source: "" });
          return;
       }
-      if (this.current.state === "starting") throw new Error("Wait for capturing to start before listening.");
+      if (this.current.state === "starting") throw new Error("Capture is still starting. Try listening again in a moment.");
       await this.initialize();
-      if (!this.audioListen) throw new Error("Restart AcroClip to enable source listening.");
+      if (!this.audioListen) throw new Error("Listening isn't available right now. Restart AcroClip and try again.");
       await this.command({
          action: "listen-audio",
          source: !["recording", "waiting"].includes(this.current.state) && ["capture", "microphone"].includes(source) ? `monitor-${source}` : source,
@@ -1058,7 +1058,7 @@ export class Recorder {
          this.sourceAudioId = preferences.audioSources.find((source) => source.kind === "source")?.id ?? null;
          const audio = nativeAudioPreferences(preferences);
          await this.initialize();
-         if (!this.audioMonitor) throw new Error("Restart AcroClip to enable audio monitoring.");
+         if (!this.audioMonitor) throw new Error("Audio levels aren't available right now. Restart AcroClip and try again.");
          const candidates = await this.applicationCandidates();
          const sources: MonitorSource[] = resolveAudioSources(
             audio.audioSources.filter((source) => source.enabled),

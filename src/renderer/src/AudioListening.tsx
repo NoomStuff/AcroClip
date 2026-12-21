@@ -4,6 +4,7 @@ import { HeadphoneOff, Headphones } from "lucide-react";
 import { api, describeError, reportFeedback } from "./desktop";
 import { IconButton } from "./ui";
 import type { Preferences } from "../../shared/types";
+import { clearNotification } from "./notifications";
 const Context = createContext<{ listening: string | null; disabled: boolean; busy: boolean; reason: string; toggle: (id: string) => void }>({
    listening: null,
    disabled: true,
@@ -81,7 +82,8 @@ export function AudioListening({
          api.onEvent((event) => {
             if (event.type === "audio-monitor" && event.listeningError) {
                invalidate();
-               if (current.current) reportFeedback({ kind: "notice", error: true, chip: true, message: `Listening stopped. ${event.listeningError}` });
+               if (current.current)
+                  reportFeedback({ kind: "notice", error: true, chip: true, key: "listening", message: `Listening stopped. ${event.listeningError}` });
                setListening(null);
                setBusy(false);
                void api.listenAudio(null).catch(() => undefined);
@@ -96,11 +98,14 @@ export function AudioListening({
       setBusy(true);
       try {
          await api.listenAudio(next);
-         if (token === generation.current) setListening(next);
+         if (token === generation.current) {
+            setListening(next);
+            clearNotification("listening");
+         }
       } catch (reason) {
          if (token === generation.current) {
             setListening(null);
-            reportFeedback({ kind: "notice", error: true, chip: true, message: describeError(reason) });
+            reportFeedback({ kind: "notice", error: true, chip: true, key: "listening", message: describeError(reason) });
          }
       } finally {
          if (token === generation.current) setBusy(false);

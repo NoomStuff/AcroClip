@@ -5,6 +5,7 @@ import { z } from "zod";
 import { saveTriggers } from "../shared/stats";
 import { swapSchema, untrimmedSchema } from "./clip-trims";
 import { fileStamp, missingFile } from "./collection-files";
+import { libraryMessages } from "./library-messages";
 
 const categorySchema = z.object({ id: z.string(), name: z.string(), color: z.string(), icon: z.string().max(80).optional() });
 const fileSchema = z.object({ relativePath: z.string(), absolutePath: z.string(), identity: z.string() });
@@ -148,7 +149,7 @@ export class MetadataStore {
    }
    /** Writes the metadata as it is now, after the writes queued before it. */
    async write(): Promise<void> {
-      if (!this.writable) throw new Error("Changes are locked while collection info is damaged.");
+      if (!this.writable) throw new Error(libraryMessages.locked);
       const snapshot = JSON.stringify(this.data, null, 2);
       const path = this.path;
       const write = this.settled().then(async () => {
@@ -187,14 +188,14 @@ export class MetadataStore {
    }
    stored(id: string): StoredClip {
       const clip = this.find(id);
-      if (!clip) throw new Error("This clip is no longer in the collection.");
+      if (!clip) throw new Error(libraryMessages.clipGone);
       return clip;
    }
 
    /** Adds a tag, and gives it to `clip` when there is one. */
    createCategory(name: string, color: string, icon: string, clip: StoredClip | undefined): string {
       const cleaned = name.trim();
-      if (!cleaned || cleaned.length > 80) throw new Error("Choose a tag name between 1 and 80 characters.");
+      if (!cleaned || cleaned.length > 80) throw new Error("Tag names need 1 to 80 characters.");
       if (icon.length > 80) throw new Error("Choose a valid tag icon.");
       if (!/^#[\da-f]{6}$/i.test(color)) throw new Error("Choose a valid tag color.");
       this.uniqueName(cleaned);
@@ -205,7 +206,7 @@ export class MetadataStore {
    }
    updateCategory(id: string, name: string, color: string, icon: string): void {
       const category = this.data.categories.find((item) => item.id === id);
-      if (!category) throw new Error("That tag no longer exists.");
+      if (!category) throw new Error(libraryMessages.tagGone);
       const cleaned = name.trim();
       if (!cleaned || cleaned.length > 80 || !/^#[\da-f]{6}$/i.test(color) || icon.length > 80) throw new Error("Choose a valid tag name, color and icon.");
       this.uniqueName(cleaned, id);
@@ -215,7 +216,7 @@ export class MetadataStore {
    reorderCategory(id: string, beforeId: string | null): boolean {
       const categories = this.data.categories;
       const category = categories.find((item) => item.id === id);
-      if (!category || (beforeId !== null && !categories.some((item) => item.id === beforeId))) throw new Error("That tag no longer exists.");
+      if (!category || (beforeId !== null && !categories.some((item) => item.id === beforeId))) throw new Error(libraryMessages.tagGone);
       if (id === beforeId) return false;
       const next = categories.filter((item) => item.id !== id);
       next.splice(beforeId === null ? next.length : next.findIndex((item) => item.id === beforeId), 0, category);
@@ -227,7 +228,7 @@ export class MetadataStore {
       for (const clip of this.data.clips) clip.categories = clip.categories.filter((category) => category !== id);
    }
    assignCategories(clip: StoredClip, ids: string[]): void {
-      if (ids.some((id) => !this.data.categories.some((category) => category.id === id))) throw new Error("That tag no longer exists.");
+      if (ids.some((id) => !this.data.categories.some((category) => category.id === id))) throw new Error(libraryMessages.tagGone);
       this.assign(clip, ids);
    }
    private assign(clip: StoredClip, ids: string[]): void {

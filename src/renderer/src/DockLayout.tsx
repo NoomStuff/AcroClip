@@ -38,7 +38,7 @@ import type {
 
 const storageKey = "acroclip.layout.recording.dock";
 const dragThreshold = 4;
-const snapDistance = 8;
+const snapDistance = 24;
 const gripReach = 40;
 
 const paneKeys = ["acroclip.layout.recording.controls", "acroclip.layout.recording.lower"];
@@ -66,6 +66,12 @@ function storeLayout(layout: DockNode): void {
 export const dividerKey = (divider: Pick<DockDivider, "path" | "index">) => `${divider.path.join(".")}:${divider.index}`;
 const sameDivider = (a: Pick<DockDivider, "path" | "index">, b: Pick<DockDivider, "path" | "index">) =>
    a.index === b.index && a.path.join(".") === b.path.join(".");
+
+const nearestSpot = (spots: readonly number[], position: number) =>
+   spots
+      .filter((spot) => Math.abs(spot - position) < snapDistance)
+      .sort((a, b) => Math.abs(a - position) - Math.abs(b - position))
+      .at(0);
 
 type ResizeTarget = { line: DockLine } | { arm: DockSegment } | { crossing: DockCrossing };
 interface Move {
@@ -212,7 +218,7 @@ export function useDock(container: RefObject<HTMLElement | null>, minimums: Pane
             next = applyMoves(root, moves, (axis, index) => {
                const raw = axis === "row" ? event.clientX - clientX : event.clientY - clientY;
                const { from, spots } = snaps[index]!;
-               const snap = event.shiftKey ? undefined : spots.find((spot) => Math.abs(from + raw - spot) < snapDistance);
+               const snap = event.shiftKey ? undefined : nearestSpot(spots, from + raw);
                return snap === undefined ? raw : snap - from;
             });
             setLayout(next);
@@ -230,6 +236,8 @@ export function useDock(container: RefObject<HTMLElement | null>, minimums: Pane
             window.removeEventListener("keydown", key, true);
             stopResize.current = () => undefined;
             setResizing([]);
+            // A crossing that merged away under the pointer never reports it leaving.
+            if (!container.current?.querySelector(".dock-crossing:hover")) setLit([]);
             if (save) commit(next, false);
             else setLayout(layout);
          };
@@ -333,6 +341,19 @@ function DockLineHandle({ dock, line }: { dock: Dock; line: DockLine }) {
    const [settled, setSettled] = useState(false);
    const settle = useRef(0);
    useEffect(() => () => cancelAnimationFrame(settle.current), []);
+   const lit = lineDividers(line).some((divider) => dock.lit.includes(dividerKey(divider)));
+   // A handle growing out of a crossing's dot has a place to come from, so it moves from the first frame.
+   const root = useRef<HTMLDivElement>(null);
+   useEffect(() => {
+      if (!lit) return;
+      setSettled(true);
+      const element = root.current;
+      return () => {
+         window.setTimeout(() => {
+            if (!element?.matches(":hover")) setSettled(false);
+         }, 250);
+      };
+   }, [lit]);
    const upright = line.axis === "row";
    const [start, end] = spanOf(line.axis, line.rect);
    const middles = line.arms.map((arm) => {
@@ -353,7 +374,6 @@ function DockLineHandle({ dock, line }: { dock: Dock; line: DockLine }) {
    const dividers = lineDividers(line);
    const info = dock.describe(dividers);
    const size = dividers[0]!.sizes[dividers[0]!.index]!;
-   const lit = dividers.some((divider) => dock.lit.includes(dividerKey(divider)));
    const shown = moving.length ? moving : lit || picked === null ? line.arms : [line.arms[picked]!];
    const from = Math.min(...shown.map((arm) => spanOf(line.axis, arm.rect)[0])) - start;
    const to = Math.max(...shown.map((arm) => spanOf(line.axis, arm.rect)[1])) - start;
@@ -365,6 +385,7 @@ function DockLineHandle({ dock, line }: { dock: Dock; line: DockLine }) {
    const merging = lit && !moving.length && dots.length > 0;
    return (
       <div
+         ref={root}
          role="separator"
          tabIndex={0}
          aria-orientation={upright ? "vertical" : "horizontal"}
@@ -496,7 +517,7 @@ export function DockOverlay({ dock }: { dock: Dock }) {
    }, [lines, focusAfter]);
    return (
       <>
-         <span className="dock-status" role="status" ref={status}>
+         <span className="visually-hidden" role="status" ref={status}>
             {dock.announcement}
          </span>
          {dock.lines.map((line) => (

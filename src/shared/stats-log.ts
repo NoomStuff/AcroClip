@@ -53,6 +53,11 @@ export const statsEventSchema = z.discriminatedUnion("type", [
          screen: label.optional(),
          mode: z.enum(["screen", "app", "auto"]).optional(),
          ended: z.enum(["stopped", "error", "exit", "collection"]).optional(),
+         // How long each app was on screen, since a session can go through several. The fields above only describe the last one.
+         played: z
+            .array(z.object({ application: label.optional(), source: label.optional(), screen: label.optional(), seconds }).strict())
+            .max(200)
+            .optional(),
       })
       .strict(),
    z
@@ -117,6 +122,7 @@ export const statsEventSchema = z.discriminatedUnion("type", [
 
 export type ViewEvent = z.infer<typeof viewEventSchema>;
 export type StatsEventInput = z.infer<typeof statsEventSchema>;
+export type CaptureShare = NonNullable<Extract<StatsEventInput, { type: "capture" }>["played"]>[number];
 export type StatsEvent = StatsEventInput & { v: typeof statsVersion; at: number };
 
 export function parseStatsLog(text: string): StatsEvent[] {

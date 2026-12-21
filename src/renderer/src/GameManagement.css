@@ -1,144 +1,64 @@
-.game-toolbar {
-   display: flex;
-   align-items: center;
-   gap: 12px;
+.game-settings {
+   display: grid;
+   grid-template-columns: minmax(0, 1fr);
+   gap: 1.5rem;
 }
-.game-toolbar > .search-input {
+.game-settings > header {
+   display: flex;
+   gap: 0.75rem;
+}
+.game-settings > header > .search-input {
    flex: 1;
-   width: auto;
 }
-.game-toolbar > .button {
-   font-size: 12px;
-}
-.game-list-summary {
-   display: flex;
-   justify-content: space-between;
-   gap: 12px;
-   margin: 16px 0 8px;
+.game-group > h3,
+.game-group > p {
+   margin-bottom: 0.75rem;
    color: var(--subtle);
-   font-size: 11px;
+   font-size: 0.75rem;
 }
-.game-list {
-   list-style: none;
-   margin: 0;
-   padding: 0;
-}
-.game-list .game-entry {
-   display: flex;
-   align-items: center;
-   gap: 12px;
-   min-height: 58px;
-   padding: 10px 0;
-   content-visibility: auto;
-   contain-intrinsic-size: auto 58px;
-}
-.game-list .game-entry > :is(svg, .application-icon) {
-   flex-shrink: 0;
-   color: var(--subtle);
-}
-.game-list .game-entry > div {
-   min-width: 0;
-   flex: 1;
-   display: flex;
-   flex-direction: column;
-   gap: 3px;
-}
-.game-skeleton {
-   /* The list sits on the base colour, where the default skeleton tone is too bright. */
-   --skeleton-color: var(--surface);
-   pointer-events: none;
-}
-.game-skeleton-icon {
-   width: 20px;
-   height: 20px;
-   flex-shrink: 0;
-}
-.game-skeleton-name {
-   height: 10px;
-   margin: 4px 0;
-}
-.game-skeleton-executable {
-   height: 8px;
-   margin: 4px 0;
-}
-.game-entry-name {
-   font-size: 13px;
-   overflow: hidden;
-   text-overflow: ellipsis;
-   white-space: nowrap;
-}
-.game-executables {
-   color: var(--subtle);
-   font-size: 11px;
-   overflow: hidden;
-   text-overflow: ellipsis;
-   white-space: nowrap;
-}
-.game-empty {
+.game-group > p:last-child {
    color: var(--muted);
-   font-size: 12px;
-   padding: 20px 0;
 }
-.game-add-form {
-   display: grid;
-   gap: 14px;
-   margin-top: 16px;
+
+.game-entry {
+   content-visibility: auto;
+   contain-intrinsic-size: auto 5rem;
 }
-.game-add-form p {
-   margin: 0;
-}
-.game-add-form .dialog-actions {
-   margin-top: 6px;
-   gap: 8px;
-}
-.game-add-form .dialog-actions > .button {
-   font-size: 12px;
-   padding: 9px 11px;
-}
-.game-name {
-   display: grid;
-   gap: 7px;
-   font-size: 12px;
-}
-.game-name input {
-   font-size: 13px;
-}
-.game-add-form .game-add-executable {
-   margin-top: -8px;
-   padding-left: 12px;
-   color: var(--subtle);
-   font-size: 11px;
-   overflow: hidden;
-   text-overflow: ellipsis;
-   white-space: nowrap;
-}
-.game-error {
-   color: var(--red) !important;
-   font-size: 12px;
-}
-.game-category {
-   margin: 0 0 8px;
-   font-size: 12px;
+.game-entry > :is(svg, .application-icon) {
+   flex-shrink: 0;
    color: var(--subtle);
 }
 
-.game-fold {
+.game-skeleton {
+   /* The list sits on the base color, where the default skeleton tone is too bright. */
+   --skeleton-color: var(--raised);
+   pointer-events: none;
+}
+.game-skeleton > .skeleton {
+   flex-shrink: 0;
+   width: 1.25rem;
+   height: 1.25rem;
+}
+.game-skeleton .settings-row-copy {
    display: grid;
-   grid-template-rows: 0fr;
-   transition: grid-template-rows 240ms var(--ease);
+   gap: 0.75rem;
 }
-.game-fold[data-open] {
-   grid-template-rows: 1fr;
+.game-skeleton .settings-row-copy > .skeleton {
+   height: 0.625rem;
 }
-.game-fold > .game-group {
-   min-height: 0;
-   overflow: hidden;
-   opacity: 0;
-   transition: opacity 180ms var(--ease);
+
+.game-add-form {
+   display: grid;
+   gap: 1rem;
 }
-.game-fold[data-open] > .game-group {
-   opacity: 1;
+.game-add-form p {
+   font-size: 0.75rem;
 }
-.game-group {
-   padding-top: 20px;
+.game-add-form > label {
+   display: grid;
+   gap: 0.5rem;
+   font-size: 0.75rem;
+}
+.game-add-form .dialog-actions {
+   margin-top: 0;
 }

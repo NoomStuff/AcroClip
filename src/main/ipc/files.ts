@@ -16,6 +16,7 @@ import { OpenWith, openWithPlatform } from "../open-with";
 import { samePath } from "../safety";
 import type { StatsLog } from "../stats";
 import type { IpcRouter } from "./router";
+import { libraryMessages } from "../library-messages";
 
 export interface FilesIpcOptions {
    collections: CollectionService;
@@ -43,10 +44,9 @@ export function registerFilesIpc(router: IpcRouter, { collections, stats, notice
    };
    const trustedPath = (path: unknown): string => {
       const full = resolve(z.string().max(4096).parse(path));
-      if (!samePath(resolve(collections.root), full) && !fileOwner(full) && !collections.untrimmedOwner(full))
-         throw new Error("This file isn't part of the open collection.");
+      if (!samePath(resolve(collections.root), full) && !fileOwner(full) && !collections.untrimmedOwner(full)) throw new Error(libraryMessages.videoOutside);
       const actual = realpathSync(full);
-      if (!withinRoot(collections.root, actual)) throw new Error("This file moved outside the collection.");
+      if (!withinRoot(collections.root, actual)) throw new Error(libraryMessages.videoOutside);
       return actual;
    };
    const ownerAction = (path: string, name: StatsAction) => {

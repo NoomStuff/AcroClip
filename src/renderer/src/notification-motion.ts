@@ -22,6 +22,7 @@ export const chipTargets = new Map<NotificationTone, DOMRect>();
 interface Look {
    rect: DOMRect;
    radius: string;
+   shape: string;
    background: string;
    border: string;
    shadow: string;
@@ -32,6 +33,7 @@ function look(element: HTMLElement, rect = element.getBoundingClientRect(), radi
    return {
       rect,
       radius: radius ?? style.borderTopLeftRadius,
+      shape: style.getPropertyValue("corner-top-left-shape"),
       background: style.backgroundColor,
       border: style.borderTopColor,
       shadow: style.boxShadow === "none" ? "0 0 0 0 transparent" : style.boxShadow,
@@ -44,12 +46,13 @@ const box = (value: Look): Keyframe => ({
    width: `${value.rect.width}px`,
    height: `${value.rect.height}px`,
    borderRadius: value.radius,
+   cornerShape: value.shape,
    backgroundColor: value.background,
    borderColor: value.border,
    boxShadow: value.shadow,
 });
 
-function layer(element: HTMLElement, rect: DOMRect): HTMLElement {
+function layer(element: HTMLElement): HTMLElement {
    const copy = element.cloneNode(true) as HTMLElement;
    // Keep the copy out of class and attribute lookups meant for the real thing.
    copy.classList.remove("toast", "receiving", "awaiting", "holding");
@@ -60,8 +63,9 @@ function layer(element: HTMLElement, rect: DOMRect): HTMLElement {
    for (const node of Array.from(copy.querySelectorAll("[aria-expanded]"))) node.removeAttribute("aria-expanded");
    copy.classList.add("notification-layer");
    copy.style.opacity = "";
-   copy.style.width = `${rect.width}px`;
-   copy.style.height = `${rect.height}px`;
+   // Text styles inherited from the status bar are lost once the copy moves to the body.
+   const { font, width, height } = getComputedStyle(element);
+   Object.assign(copy.style, { font, width, height });
    return copy;
 }
 
@@ -141,13 +145,13 @@ export function flyToChip(toast: HTMLElement | null, id: number, tone: Notificat
    const midway = interrupt(id);
    if (!toast || still()) return commit();
    const from = midway?.look ?? look(toast);
-   const leaving = layer(toast, toast.getBoundingClientRect());
+   const leaving = layer(toast);
    const existed = !!document.querySelector(toneChipSelector(tone));
    flushSync(commit);
    const chip = document.querySelector<HTMLElement>(chipSelector(id));
    if (!chip) return;
    const to = chipLook(chip, chipTargets.get(tone) ?? chip.getBoundingClientRect());
-   const arriving = layer(chip, to.rect);
+   const arriving = layer(chip);
    const waiting = existed ? "receiving" : "awaiting";
    chip.classList.add(waiting);
    if (!existed) for (const animation of chip.getAnimations()) animation.cancel();
@@ -162,7 +166,7 @@ export function flyFromChip(toast: HTMLElement, id: number): void {
    const to = look(toast);
    // Opacity, not visibility, so its buttons work while the copy is still growing.
    toast.style.opacity = "0";
-   fly(id, { from, to, towards: "toast" }, { chip: layer(chip, chip.getBoundingClientRect()), toast: layer(toast, to.rect) }, midway, () => {
+   fly(id, { from, to, towards: "toast" }, { chip: layer(chip), toast: layer(toast) }, midway, () => {
       toast.style.opacity = "";
    });
 }
@@ -176,7 +180,7 @@ export function leave(toast: HTMLElement | null, commit: () => void): void {
    const midway = Number.isFinite(id) ? interrupt(id) : null;
    if (!toast || still()) return commit();
    const rect = midway?.look.rect ?? toast.getBoundingClientRect();
-   const copy = layer(toast, toast.getBoundingClientRect());
+   const copy = layer(toast);
    flushSync(commit);
    const element = ghost(copy);
    element.classList.add("leaving");

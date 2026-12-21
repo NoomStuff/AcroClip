@@ -258,7 +258,7 @@ export function MotionList<T extends { id: string }>({
             </div>
          ))}
          {onReorder && (
-            <span className="motion-list-status" role="status">
+            <span className="visually-hidden" role="status">
                {reorder.announcement}
             </span>
          )}

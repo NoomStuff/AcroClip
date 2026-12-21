@@ -49,11 +49,11 @@ export class LivePreview {
       const capabilities = process.platform === "linux" ? await recorder.capabilities() : null;
       const fromRecorder = !!capabilities?.captureBackend;
       if (fromRecorder && !capabilities?.nativePreview) throw new Error("Live preview is unavailable in this Wayland session.");
-      if (requested === portalScreenId && !fromRecorder) throw new Error("System-selected capture doesn't have a separate live preview.");
+      if (requested === portalScreenId && !fromRecorder) throw new Error("There's no preview for a screen your desktop picked.");
       const preferences = this.options.preferences();
       if (!window.shown || !preferences.setupComplete) throw new Error("Open Capture to preview the capture source.");
       const selected = previewCaptureSource(this.options.sources.cached, preferences, recorder.status);
-      if (!selected || selected.id !== requested) throw new Error("The selected preview source is unavailable.");
+      if (!selected || selected.id !== requested) throw new Error("That screen or app is gone, so there's nothing to preview.");
       this.sourceId = requested;
       this.owner = owner ?? null;
       this.fromRecorder = fromRecorder;

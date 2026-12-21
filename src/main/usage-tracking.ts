@@ -1,5 +1,6 @@
-import type { CaptureSource, GameCandidate, Preferences, RecorderState, SourceKind } from "../shared/types";
+import type { ApplicationArtwork, CaptureSource, GameCandidate, Preferences, RecorderState, SourceKind } from "../shared/types";
 import { bufferedCaptureSource } from "../shared/capture-policy";
+import type { CaptureShare } from "../shared/stats-log";
 import type { StatsLog } from "./stats";
 
 export type CaptureFootage = ReturnType<typeof bufferedCaptureSource>;
@@ -12,6 +13,7 @@ export interface UsageTrackingOptions {
    primaryDisplayId: () => string;
    capturableApplications: () => Promise<GameCandidate[]>;
    recordedApplication: () => string | undefined;
+   shownApplication: () => ApplicationArtwork | undefined;
 }
 
 interface CaptureUsage {
@@ -24,11 +26,15 @@ interface CaptureUsage {
 }
 
 const WINDOW_SCREEN_MS = 60_000;
+const MAX_SHARES = 200;
 
 /** Records capture sessions and window time in the collection's usage stats. */
 export class UsageTracking {
    private capture: CaptureUsage | null = null;
    private sessionSaves = 0;
+   private played = new Map<string, CaptureShare>();
+   private showing: { share: CaptureShare; since: number } | null = null;
+   private footage: CaptureFootage | null = null;
    // The screen a captured window sat on when last asked. Windows move rarely, so this is asked once a minute.
    private windowScreen: { sourceId: string; screen: string | undefined; at: number } | null = null;
    private locatingWindow = false;
@@ -46,6 +52,8 @@ export class UsageTracking {
             this.sessionSaves = 0;
          }
          const footage = bufferedCaptureSource(current);
+         this.footage = footage;
+         this.shownChanged();
          if (footage.kind === "screen" || footage.kind === "app") this.capture.sourceKind = footage.kind;
          this.capture.mode = this.options.preferences().sourceKind;
          if (footage.name) this.capture.source = footage.name;
@@ -53,14 +61,44 @@ export class UsageTracking {
          if (screen) this.capture.screen = screen;
          const application = this.options.recordedApplication();
          if (application) this.capture.application = application;
-      } else if (this.capture && current.state !== "waiting" && current.state !== "starting") this.endCapture(current.state === "error" ? "error" : "stopped");
+      } else {
+         this.footage = null;
+         this.shownChanged();
+         if (this.capture && current.state !== "waiting" && current.state !== "starting") this.endCapture(current.state === "error" ? "error" : "stopped");
+      }
+   }
+
+   /** Credits the time since the last call to what was on screen, then follows what is on screen now. */
+   shownChanged(): void {
+      const now = Date.now();
+      if (this.showing) this.showing.share.seconds += Math.max(0, (now - this.showing.since) / 1000);
+      const share = this.capture && this.footage ? this.shareOf(this.footage) : undefined;
+      this.showing = share ? { share, since: now } : null;
+   }
+
+   private shareOf(footage: CaptureFootage): CaptureShare | undefined {
+      const application = this.options.shownApplication();
+      const source = (footage.kind === "screen" && application?.name) || footage.name;
+      const screen = this.footageScreen(footage);
+      const key = application?.id ?? `${source}\0${footage.kind === "screen" ? (screen ?? "") : ""}`;
+      let share = this.played.get(key);
+      if (!share) {
+         if (this.played.size >= MAX_SHARES) return undefined;
+         share = { ...(application ? { application: application.id } : {}), ...(source ? { source } : {}), ...(screen ? { screen } : {}), seconds: 0 };
+         this.played.set(key, share);
+      }
+      return share;
    }
 
    endCapture(ended: CaptureEnd): void {
       if (!this.capture) return;
+      this.shownChanged();
       const { startedAt, ...rest } = this.capture;
+      const played = [...this.played.values()].filter((share) => share.seconds > 0);
       this.capture = null;
-      this.options.stats.record({ type: "capture", startedAt, seconds: Math.max(0, (Date.now() - startedAt) / 1000), ...rest, ended });
+      this.showing = null;
+      this.played = new Map();
+      this.options.stats.record({ type: "capture", startedAt, seconds: Math.max(0, (Date.now() - startedAt) / 1000), ...rest, ended, played });
    }
 
    /** Numbers a save within its capture session. A save that fails still uses its number, so the order stays honest. */

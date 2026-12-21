@@ -11,6 +11,7 @@ import {
    Grid2X2,
    List,
    LoaderCircle,
+   RefreshCw,
    SearchX,
    Tag,
    ZoomIn,
@@ -40,7 +41,7 @@ const parseCollapsedSections = parseStrings(["folders"]);
 const identity = (value: string) => value;
 import { age, folderName, formatSize } from "./format";
 import { bindingFor, formatBinding } from "../../shared/shortcuts";
-import { dailyLine, emptyTitles, noMatchTitle } from "./empty-flavor";
+import { emptyTitles, noMatchTitle } from "./empty-flavor";
 import type { Run } from "./desktop";
 import { ClipCard, ClipPlaceholder, SavingCard } from "./ClipCard";
 import { pendingSaves, useArrivals } from "./saving-clips";
@@ -49,7 +50,7 @@ import { FolderCard } from "./FolderCard";
 import { categoryColors } from "./category-color";
 import { CategoryEditor } from "./CategoryEditor";
 import { useGridMotion } from "./useGridMotion";
-import { PaneDivider, useHeightVariable, usePaneSize } from "./layout";
+import { PageHeader, PaneDivider, usePaneSize } from "./layout";
 import { useApplicationColors } from "./useApplicationColors";
 import type { ContextMenuRequest } from "./Menu";
 import { LibrarySidebar } from "./LibrarySidebar";
@@ -134,9 +135,6 @@ export function Library({
    const layout = useRef<HTMLDivElement>(null);
    const searchInput = useRef<HTMLInputElement>(null);
    const scrollArea = useRef<HTMLDivElement>(null);
-   const headingElement = useRef<HTMLElement>(null);
-   useHeightVariable(headingElement, "--library-heading-height");
-
    const [placeholderFit, setPlaceholderFit] = useState(8);
    const [view, setView] = useStoredState("acroclip.library.view", parseView, identity);
    const [gridMetrics, setGridMetrics] = useState({ width: 0, gap: 18 });
@@ -180,7 +178,7 @@ export function Library({
       observer.observe(node);
       return () => observer.disconnect();
    }, [visible, view, thumbnailSizes]);
-   const sidebar = usePaneSize(layout, { key: "library.sidebar", initial: 275, min: 200, max: 400, reserve: 440, axis: "x" });
+   const sidebar = usePaneSize(layout, { key: "library.sidebar", initial: 272, min: 200, max: 400, reserve: 440, axis: "x" });
    const pending = state.collectionStatus.phase === "loading" || state.collectionStatus.phase === "refreshing";
    const unavailable = state.collectionStatus.phase === "error";
    const initial = state.collectionStatus.phase === "loading" && !state.clips.length;
@@ -477,7 +475,7 @@ export function Library({
          />
       ) : item.type === "group" ? (
          <h2 key={item.key} className="clip-group-header" data-layout-key={item.key}>
-            <button className="clip-group-control" aria-expanded={item.open} onClick={() => toggleGroup(item.group.key)}>
+            <button className="fold-control clip-group-control" aria-expanded={item.open} onClick={() => toggleGroup(item.group.key)}>
                <ChevronRight size={12} aria-hidden="true" />
                {item.group.label}
                <span className="clip-group-count">{item.group.clips.length}</span>
@@ -601,13 +599,13 @@ export function Library({
             run={run}
          />
          <PaneDivider label="Library sidebar width" pane={sidebar} />
-         <div className="library-content" style={{ "--grid-thumbnail-size": `${thumbnailSizes.grid}px` } as CSSProperties}>
-            <header className="library-heading" ref={headingElement}>
-               <div ref={headingText}>
-                  <div className="library-title-line">
-                     <h1>{heading}</h1>
-                     {folderPath !== null && folderActions.menu(folderPath, "heading")}
-                  </div>
+         <div className="library-content page-main page-bleed" style={{ "--grid-thumbnail-size": `${thumbnailSizes.grid}px` } as CSSProperties}>
+            <PageHeader
+               className="library-heading"
+               title={heading}
+               titleRef={headingText}
+               titleActions={folderPath !== null && folderActions.menu(folderPath, "heading")}
+               detail={
                   <p className="library-count">
                      {pending && <LoaderCircle size={13} className="spin" aria-label="Loading clips" />}
                      {childFolders.length > 0 && `${childFolders.length} ${childFolders.length === 1 ? "folder" : "folders"} · `}
@@ -627,20 +625,22 @@ export function Library({
                         </>
                      )}
                   </p>
-               </div>
+               }
+            >
                <div className="library-tools">
-                  <span className="library-refresh-status">
-                     {unavailable && (
-                        <IconButton label={`Collection refresh failed: ${state.collectionStatus.error}. Retry`} onClick={() => void run(() => api.refresh())}>
-                           <AlertCircle size={16} />
-                        </IconButton>
-                     )}
-                  </span>
+                  {unavailable && (
+                     <IconButton
+                        label={`Collection refresh failed: ${state.collectionStatus.error}. Retry`}
+                        onClick={() => void run(() => api.refresh(), { key: "refresh" })}
+                     >
+                        <AlertCircle size={16} />
+                     </IconButton>
+                  )}
                   <LibraryViewMenu sort={sort} grouping={grouping} onSort={setSort} onGroup={setGrouping} />
                   <SearchInput label="Search clips" value={query} onChange={setQuery} inputRef={searchInput} />
                </div>
-            </header>
-            <div className="library-scroll" ref={scrollArea} aria-busy={pending}>
+            </PageHeader>
+            <div className="library-scroll page-scroll" ref={scrollArea} aria-busy={pending}>
                {folderPath !== null && (
                   <nav className="folder-breadcrumb" aria-label="Folder path">
                      <button onClick={() => setFilter("folder:")}>Collection</button>
@@ -688,7 +688,10 @@ export function Library({
                   </>
                ) : pending ? null : unavailable ? (
                   <Empty icon={<FolderX size={38} />} title="Can't open the collection folder" detail="It may have moved, or its drive is disconnected.">
-                     <Button onClick={() => void run(() => api.refresh())}>Retry</Button>
+                     <Button onClick={() => void run(() => api.refresh(), { key: "refresh" })}>
+                        <RefreshCw size={16} />
+                        Retry
+                     </Button>
                   </Empty>
                ) : (
                   <Empty
@@ -705,12 +708,12 @@ export function Library({
                      }
                      title={
                         folderPath !== null
-                           ? dailyLine(emptyTitles.folder, "folder")
+                           ? emptyTitles.folder
                            : selectedCategory
                              ? `Nothing tagged ${selectedCategory.name}`
                              : filter.startsWith("source:")
                                ? "No clips from this application"
-                               : dailyLine(emptyTitles.library, "library")
+                               : emptyTitles.library
                      }
                      detail={
                         folderPath !== null

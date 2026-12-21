@@ -68,7 +68,7 @@ export function PlayerCues({ cues, boost }: { cues: ReturnType<typeof usePlayerC
             </span>
          )}
          {level.value && !boost.value && (
-            <span key={level.value.streak} className={`player-badge player-level${level.closing ? " closing" : ""}`} aria-hidden="true">
+            <span key={level.value.streak} className={`player-badge${level.closing ? " closing" : ""}`} aria-hidden="true">
                {level.value.percent === 0 ? <VolumeX size={15} /> : level.value.percent < 50 ? <Volume1 size={15} /> : <Volume2 size={15} />}
                <span className="player-level-track">
                   <i style={{ width: `${level.value.percent}%` }} />
@@ -80,7 +80,7 @@ export function PlayerCues({ cues, boost }: { cues: ReturnType<typeof usePlayerC
             </span>
          )}
          {boost.value && (
-            <span className={`player-badge player-boost${boost.closing ? " closing" : ""}`} role="status" aria-label={`Playing at ${boost.value}× speed`}>
+            <span className={`player-badge${boost.closing ? " closing" : ""}`} role="status" aria-label={`Playing at ${boost.value}× speed`}>
                <span className="player-boost-arrows" aria-hidden="true">
                   <Play size={10} fill="currentColor" />
                   <Play size={10} fill="currentColor" />

@@ -98,6 +98,7 @@ export const LibrarySidebar = memo(function LibrarySidebar({
             title: `Delete ${name}?`,
             detail: "Deletes the tag. Clips and shareables are kept.",
             confirm: "Delete tag",
+            icon: Trash2,
             danger: true,
          }))
       ) {
@@ -106,12 +107,11 @@ export const LibrarySidebar = memo(function LibrarySidebar({
    };
    return (
       <aside className="library-sidebar" style={{ width, ...(selectionBackground ? { "--selection-background": selectionBackground } : {}) } as CSSProperties}>
-         <div className="collection-drop" ref={header} {...folderActions.dropProps("")}>
+         <div className="collection-drop fade-header" ref={header} {...folderActions.dropProps("")}>
             <ContextHeader
                className="collection-home"
-               label="Collection"
                title={folderName(collectionRoot)}
-               icon={<Folder size={17} />}
+               icon={<Folder size={18} />}
                hint={collectionRoot}
                onTitleClick={() => setFilter("folder:")}
                actions={
@@ -261,14 +261,13 @@ export const LibrarySidebar = memo(function LibrarySidebar({
                               {(source) => (
                                  <SidebarTab
                                     key={source.id}
-                                    className="application-row"
                                     rowAttributes={{
                                        "data-empty": !applicationCounts.get(source.id) || undefined,
                                        "data-search-miss": missed(`source:${source.id}`),
                                     }}
                                     tabClassName="application-filter"
                                     tabStyle={{ "--application-color": applicationColors[source.id] } as CSSProperties}
-                                    icon={<ApplicationIcon src={source.icon} size={16} />}
+                                    icon={<ApplicationIcon src={source.icon} size={18} />}
                                     label={source.name}
                                     selected={filter === `source:${source.id}`}
                                     onSelect={() => setFilter(`source:${source.id}`)}

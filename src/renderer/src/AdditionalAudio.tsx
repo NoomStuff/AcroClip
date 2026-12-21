@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { WandSparkles, Pencil, Plus, SlidersHorizontal, SlidersVertical, Trash2 } from "lucide-react";
+import { WandSparkles, Pencil, Plus, SlidersHorizontal, SlidersVertical, Trash2, Check } from "lucide-react";
 import type { AdditionalAudioSource, AppState, GameCandidate, Preferences } from "../../shared/types";
 import { audioFilterPresetsFor, createAudioFilter, withGainBoost, type AudioFilterPreset } from "../../shared/audio-filters";
 import type { Ask } from "./Dialog";
@@ -79,7 +79,7 @@ export function AdditionalAudio({
          }
       })()
          .catch((reason) => {
-            if (!cancelled) reportFeedback({ kind: "notice", error: true, chip: true, message: describeError(reason) });
+            if (!cancelled) reportFeedback({ kind: "notice", error: true, message: describeError(reason) });
          })
          .finally(() => {
             if (!cancelled) setLoading(false);
@@ -140,7 +140,7 @@ export function AdditionalAudio({
          });
          if (saved) setOpen(false);
       } catch (reason) {
-         reportFeedback({ kind: "notice", error: true, chip: true, message: describeError(reason) });
+         reportFeedback({ kind: "notice", error: true, message: describeError(reason) });
       } finally {
          setSaving(false);
       }
@@ -288,6 +288,7 @@ export function AdditionalAudio({
                         disabled={loading || !selected || ((kind === "input" || kind === "output") && !devices.some((item) => item.id === selected))}
                         onClick={() => void submit()}
                      >
+                        {editing ? <Check size={16} /> : <Plus size={16} />}
                         {editing ? "Save source" : "Add source"}
                      </Button>
                   </div>

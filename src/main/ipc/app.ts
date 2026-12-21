@@ -41,7 +41,7 @@ export function registerAppIpc(router: IpcRouter, { state, preferences, captureB
       const parts = preferenceResetSchema.parse(value);
       return preferences.change(() => {
          const current: Preferences = preferences.value;
-         if (parts.setup && captureBusy()) throw new Error("Stop capturing before resetting the capture setup.");
+         if (parts.setup && captureBusy()) throw new Error("Stop capturing before you reset capture settings.");
          log(`maintenance: reset ${[parts.settings ? "settings" : "", parts.setup ? "capture setup" : ""].filter(Boolean).join(" and ")}`, "warn");
          return mergePreferenceChanges(current, resetPreferenceGroups(current, parts), undefined);
       });

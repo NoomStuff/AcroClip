@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { readStored, writeStored } from "./stored-state";
-import type { RefObject } from "react";
+import type { ReactNode, Ref, RefObject } from "react";
 
 type Axis = "x" | "y";
 interface PaneOptions {
@@ -119,4 +119,34 @@ export function useHeightVariable(element: RefObject<HTMLElement | null>, name: 
       observer.observe(node);
       return () => observer.disconnect();
    }, [element, name]);
+}
+
+/** The title bar shared by every page. It floats over the .page-scroll beside it and tells it how much room to leave. */
+export function PageHeader({
+   title,
+   detail,
+   titleActions,
+   titleRef,
+   className = "",
+   children,
+}: {
+   title: string;
+   detail?: ReactNode;
+   titleActions?: ReactNode;
+   titleRef?: Ref<HTMLDivElement>;
+   className?: string;
+   children?: ReactNode;
+}) {
+   const header = useRef<HTMLElement>(null);
+   useHeightVariable(header, "--header-height");
+   return (
+      <header className={`page-header fade-header ${className}`} ref={header}>
+         <div className="page-title" ref={titleRef}>
+            <h1 className="truncate">{title}</h1>
+            {titleActions}
+            {detail}
+         </div>
+         {children}
+      </header>
+   );
 }

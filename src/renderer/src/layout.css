@@ -1,32 +1,29 @@
+/* As wide as the gap between dock panels. */
 .pane-divider {
    z-index: 5;
-   -webkit-app-region: no-drag;
-   position: relative;
-   flex: 0 0 12px;
-   align-self: stretch;
-   min-width: 12px;
-   min-height: 12px;
+   flex: 0 0 var(--workspace-padding);
+   min-width: var(--workspace-padding);
+   min-height: var(--workspace-padding);
+   display: grid;
+   place-items: center;
    touch-action: none;
    user-select: none;
    outline: none;
    cursor: col-resize;
+   -webkit-app-region: no-drag;
 }
 .pane-divider::after {
    content: "";
-   position: absolute;
-   left: 50%;
-   top: 50%;
    width: 3px;
-   height: 32px;
-   border-radius: 3px;
-   background: #ffffff20;
-   translate: -50% -50%;
+   height: 2rem;
+   border-radius: 9999px;
+   corner-shape: round;
+   background: var(--tint-strong);
    transition:
       background 150ms var(--ease),
       box-shadow 150ms var(--ease);
 }
-.pane-divider:hover::after,
-.pane-divider:active::after,
+.pane-divider:is(:hover, :active)::after,
 :root[data-keyboard] .pane-divider:focus-visible::after {
    background: var(--accent);
    box-shadow: 0 0 0 3px var(--accent-soft);
@@ -35,6 +32,6 @@
    cursor: row-resize;
 }
 .pane-divider.horizontal::after {
-   width: 32px;
+   width: 2rem;
    height: 3px;
 }

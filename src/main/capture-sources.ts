@@ -30,6 +30,10 @@ export class CaptureSources {
          this.processes.delete(id);
       }
    }
+   /** The last listing while it is fresh enough to act on. The Capture page lists every 2 seconds. */
+   get recent(): CaptureSource[] {
+      return Date.now() - this.loadedAt < 5000 ? this.sources : [];
+   }
    processOf(id: string): number | undefined {
       return this.processes.get(id);
    }

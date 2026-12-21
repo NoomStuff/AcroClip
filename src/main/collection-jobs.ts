@@ -7,6 +7,7 @@ import type { CollectionFiles } from "./collection-files";
 import type { MetadataStore } from "./collection-metadata";
 import { errorMessage, fileIdentity, publishWithoutOverwrite } from "./file-ops";
 import { encodeShareable, probe } from "./media";
+import { libraryMessages } from "./library-messages";
 
 const pendingStates: ReadonlySet<Job["state"]> = new Set(["queued", "running"]);
 
@@ -128,7 +129,7 @@ export class Shareables {
                job.signal.throwIfAborted();
                job.update({ state: "running", message: "Creating shareable" });
                const original = await files.resolve(store.stored(id));
-               if (!original) throw new Error("The original video moved or changed. Try again after the library updates.");
+               if (!original) throw new Error(libraryMessages.clipChanged);
                const sharesRoot = join(files.root, "shareables");
                const existing = await stat(sharesRoot).then(
                   () => true,
@@ -153,8 +154,7 @@ export class Shareables {
                   job.update({ progress, message: adjusting ? "Adjusting to fit size limit" : "Creating shareable" })
                );
                job.signal.throwIfAborted();
-               if ((await fileIdentity(original)) !== store.stored(id).identity)
-                  throw new Error("The original changed during export. Try creating the shareable again.");
+               if ((await fileIdentity(original)) !== store.stored(id).identity) throw new Error(libraryMessages.clipChanged);
                // Hard-link publication is atomic and cannot overwrite a pre-existing file.
                await publishWithoutOverwrite(temporary, final);
                const identity = await fileIdentity(final);
@@ -207,11 +207,12 @@ export class Shareables {
             const size = (await stat(temporary)).size;
             const outputInfo = await probe(temporary);
             if (Math.abs(outputInfo.duration - info.duration) > Math.max(0.25, 2 / info.frameRate))
-               throw new Error("The shareable came out a different length than the clip.");
-            if (outputInfo.tracks.length !== Math.min(1, info.tracks.length)) throw new Error("Couldn't verify the shareable's audio.");
+               throw new Error("The shareable came out incomplete, so it was thrown away. Try again.");
+            if (outputInfo.tracks.length !== Math.min(1, info.tracks.length))
+               throw new Error("The shareable came out without its audio, so it was thrown away. Try again.");
             if (size <= Math.floor(targetMB * 1_000_000)) return;
          }
-         throw new Error("The shareable couldn't fit the size limit. Choose a larger limit.");
+         throw new Error("This clip can't get that small. Choose a larger size.");
       } finally {
          await Promise.all([`${passLog}-0.log`, `${passLog}-0.log.mbtree`].map((path) => rm(path, { force: true }).catch(() => undefined)));
       }

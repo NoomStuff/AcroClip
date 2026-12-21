@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { lstat, readdir, realpath } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { FolderContents } from "../shared/types";
+import { libraryMessages } from "./library-messages";
 
 export function folderName(name: string): string {
    const value = name.trim();
@@ -14,7 +15,7 @@ export function folderName(name: string): string {
       /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(value) ||
       value.toLowerCase() === ".acroclip"
    )
-      throw new Error("Choose a valid folder name, without reserved characters or trailing dots.");
+      throw new Error("Folder names can't contain characters like / \\ : * ? or end in a dot.");
    return value;
 }
 
@@ -25,16 +26,16 @@ export async function collectionFolder(root: string, path: string, allowRoot = t
       parts.some((part) => part === "." || part === ".." || part.toLowerCase() === ".acroclip" || part.includes(":") || part.includes("\0")) ||
       (!allowRoot && !parts.length)
    )
-      throw new Error("Choose a folder inside this collection.");
+      throw new Error(libraryMessages.outside);
    let current = root;
    for (const part of parts) {
       current = join(current, part);
       const info = await lstat(current);
-      if (info.isSymbolicLink() || !info.isDirectory()) throw new Error("That isn't a folder in this collection.");
+      if (info.isSymbolicLink() || !info.isDirectory()) throw new Error("That isn't a folder in your collection.");
    }
    const actual = await realpath(current);
    const rel = relative(root, actual);
-   if (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) throw new Error("The folder points outside this collection.");
+   if (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) throw new Error(libraryMessages.outside);
    return actual;
 }
 
@@ -45,7 +46,7 @@ export async function folderContents(path: string, supported: ReadonlySet<string
    const hash = createHash("sha256");
    const walk = async (directory: string): Promise<void> => {
       const info = await lstat(directory, { bigint: true });
-      if (info.isSymbolicLink() || !info.isDirectory()) throw new Error("The folder changed. Refresh the library and try again.");
+      if (info.isSymbolicLink() || !info.isDirectory()) throw new Error(libraryMessages.folderChanged);
       hash.update(JSON.stringify([relative(path, directory), String(info.dev), String(info.ino), String(info.mtimeNs)]));
       for (const entry of (await readdir(directory, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name))) {
          const full = resolve(directory, entry.name);
