@@ -377,7 +377,7 @@
    max-width: 3.5rem;
    margin: 0 auto;
    height: calc(var(--fill) * 100%);
-   border-radius: 0.25rem 0.25rem 0 0;
+   border-radius: 0.75rem 0.75rem 0 0;
    background: color-mix(in srgb, var(--accent) 38%, var(--raised));
    transform-origin: bottom;
    transition:
@@ -465,7 +465,7 @@
 
 .stats-heatmap-cell {
    aspect-ratio: 1;
-   border-radius: 24%;
+   border-radius: 40%;
    background: var(--tint);
    transition:
       scale 260ms var(--spring),
@@ -593,7 +593,7 @@
 
 .stats-spark > span > span {
    width: 100%;
-   border-radius: 0.125rem 0.125rem 0 0;
+   border-radius: 0.5rem 0.5rem 0 0;
    background: color-mix(in srgb, var(--accent) 70%, var(--raised));
    transition:
       height 600ms var(--ease-out),
@@ -655,7 +655,7 @@
    place-items: center;
    aspect-ratio: 1;
    max-height: 1.75rem;
-   border-radius: 0.5rem;
+   border-radius: 9999px;
    background: var(--tint-faint);
 }
 
@@ -717,7 +717,7 @@
 
 .stats-share > span {
    min-width: 0.25rem;
-   border-radius: 0.25rem;
+   border-radius: 9999px;
    transition: flex-grow 600ms var(--ease-out);
 }
 
@@ -760,7 +760,7 @@
    gap: 0.5rem;
    min-width: 0;
    padding: 0.75rem 0 0.5rem;
-   border-radius: 0.5rem;
+   border-radius: 1rem;
    transition: background 150ms var(--ease-out);
 }
 
@@ -790,7 +790,7 @@
 .stats-blocks-stack > span {
    flex: none;
    height: clamp(0.625rem, calc(9.5rem / var(--blocks) - 0.25rem), 1.75rem);
-   border-radius: 0.25rem;
+   border-radius: 0.75rem;
    animation: stats-drop 520ms var(--ease-out) both;
    animation-delay: calc(var(--index) * 14ms);
 }
@@ -870,7 +870,7 @@
 }
 
 .stats-fates-bar > span {
-   border-radius: 0.5rem;
+   border-radius: 9999px;
 }
 
 .stats-fates {
@@ -935,7 +935,7 @@
    z-index: 5;
    translate: -50% calc(-100% - 8px);
    padding: 5px 9px;
-   border-radius: 0.5rem;
+   border-radius: 0.75rem;
    background: var(--raised);
    box-shadow: 0 6px 18px #0008;
    color: var(--text);
@@ -1269,7 +1269,8 @@
 .stats-playing-bar {
    position: relative;
    height: 0.375rem;
-   border-radius: 0.25rem;
+   border-radius: 9999px;
+   corner-shape: round;
    background: var(--raised);
    transition: background 150ms var(--ease-out);
 }
@@ -1280,6 +1281,7 @@
    inset: 0 auto 0 0;
    width: calc(var(--fill) * 100%);
    border-radius: inherit;
+   corner-shape: inherit;
    background: var(--color, var(--accent));
    transform-origin: left;
    transition: width 600ms var(--ease-out);
@@ -1323,7 +1325,7 @@
 .stats-spot-week > span > span {
    width: 100%;
    height: calc(max(var(--fill), 0.03) * 100%);
-   border-radius: 0.25rem 0.25rem 0 0;
+   border-radius: 0.75rem 0.75rem 0 0;
    background: color-mix(in srgb, var(--accent) 30%, var(--raised));
    transform-origin: bottom;
    animation: stats-grow 720ms var(--ease-out) both;
@@ -1376,7 +1378,8 @@
 .stats-versus {
    position: relative;
    height: 0.5rem;
-   border-radius: 0.25rem;
+   border-radius: 9999px;
+   corner-shape: round;
    background: color-mix(in srgb, var(--color, var(--accent)) 25%, var(--raised));
    overflow: hidden;
 }
@@ -1387,6 +1390,7 @@
    inset: 0 auto 0 0;
    width: calc(var(--fill) * 100%);
    border-radius: inherit;
+   corner-shape: inherit;
    background: var(--color, var(--accent));
    transform-origin: left;
    animation: stats-reach 800ms var(--ease-out) both;
@@ -1402,7 +1406,8 @@
 .stats-streak > span {
    width: 0.75rem;
    height: 0.5rem;
-   border-radius: 0.25rem;
+   border-radius: 9999px;
+   corner-shape: round;
    background: color-mix(in srgb, var(--accent) 30%, var(--raised));
    animation: stats-cell-in 420ms var(--ease-out) both;
    animation-delay: calc(200ms + var(--index) * 40ms);
@@ -1558,7 +1563,7 @@
    align-items: center;
    gap: 1rem;
    padding: 0.5rem 0.75rem;
-   border-radius: 0.75rem;
+   border-radius: var(--radius-panel);
    animation: stats-rise 560ms var(--ease-out) both;
    animation-delay: calc(var(--index) * 40ms);
 }
@@ -1590,7 +1595,8 @@
 .stats-top-tag-bar > span {
    width: calc(var(--fill) * 100%);
    height: 0.625rem;
-   border-radius: 0.25rem;
+   border-radius: 9999px;
+   corner-shape: round;
    background: var(--color);
    transform-origin: left;
    animation: stats-reach 800ms var(--ease-out) both;
@@ -1731,7 +1737,7 @@
    gap: 1.25rem;
    /* Room for the arrow, kept on every row so the bars line up. */
    padding: 0.75rem 2.5rem 0.75rem 1rem;
-   border-radius: 0.75rem;
+   border-radius: var(--radius-panel);
    background: var(--surface);
    animation: stats-rise 560ms var(--ease-out) both;
    animation-delay: calc(var(--index) * 50ms);
@@ -1748,7 +1754,6 @@
 
 .stats-playing-bar {
    height: 0.5rem;
-   border-radius: 0.25rem;
 }
 
 .stats-playing-figures {

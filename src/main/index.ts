@@ -198,7 +198,11 @@ const tokenStore = (file: string) => portalTokenStore(userData(file), (message) 
 let loggedCapture = "";
 const recorder: Recorder = new Recorder({
    gameCatalogPath: userData("game-catalog.json"),
-   onDesktopGameTick: () => void presence.watchDesktopGame().catch(() => undefined),
+   onDesktopGameTick: () =>
+      void presence
+         .watchDesktopGame()
+         .then(() => usage.shownChanged())
+         .catch(() => undefined),
    onCatalogWarning: (message) => log(message),
    onWarning: (message) => log(`recorder: ${message}`, "warn"),
    onAudioMonitorError: (monitorError, listeningError) =>
@@ -318,6 +322,7 @@ const usage: UsageTracking = new UsageTracking({
    primaryDisplayId: () => String(screen.getPrimaryDisplay().id),
    capturableApplications: () => recorder.capturableApplications(),
    recordedApplication: () => presence.recordedApplication?.id,
+   shownApplication: () => presence.shownApplication,
 });
 const saves: SaveFlow = new SaveFlow({
    session,

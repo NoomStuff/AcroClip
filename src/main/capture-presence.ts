@@ -24,6 +24,7 @@ const DESKTOP_WATCH_MS = 11 * 60_000;
 export class CapturePresence {
    private artwork: RecordingArtwork | undefined;
    private desktopGamePlayed: ApplicationArtwork | undefined;
+   private desktopGameInFront: ApplicationArtwork | undefined;
    private readonly session = new PresenceSession();
    private label = { sourceId: "", name: "" };
    private readonly desktopWatch = new DesktopGameWatch<ApplicationArtwork>(DESKTOP_WATCH_MS);
@@ -39,13 +40,22 @@ export class CapturePresence {
       return this.artwork?.application;
    }
 
+   /** The app on screen in the footage: the recorded one, or the game in front of a captured screen. */
+   get shownApplication(): ApplicationArtwork | undefined {
+      return this.artwork?.application ?? this.desktopGameInFront;
+   }
+
    captureStarting(): void {
       this.artwork = undefined;
       this.desktopGamePlayed = undefined;
+      this.desktopGameInFront = undefined;
    }
 
    recorderState(current: RecorderState): void {
-      if (current.state === "recording") this.refreshArtwork(bufferedCaptureSource(current));
+      if (current.state !== "recording") return;
+      const footage = bufferedCaptureSource(current);
+      this.refreshArtwork(footage);
+      this.watchingDesktop(footage);
    }
 
    countClip(): void {
@@ -82,6 +92,7 @@ export class CapturePresence {
          const games = await this.desktopGames(footage.id);
          this.desktopWatch.record(Date.now(), games.inFront);
          if (watched !== this.desktopWatchSource) return;
+         this.desktopGameInFront = games.inFront;
          this.desktopGamePlayed = presenceDesktopGame(games.inFront, this.desktopGamePlayed, games.open);
          this.update();
       } finally {
@@ -113,6 +124,7 @@ export class CapturePresence {
          this.desktopWatch.clear();
          this.desktopWatchSource = source;
          this.desktopGamePlayed = undefined;
+         this.desktopGameInFront = undefined;
       }
       return source !== "";
    }

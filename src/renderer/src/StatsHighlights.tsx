@@ -55,7 +55,7 @@ export function Highlights({
                      <ol className="stats-clips stats-runners">
                         {runners.map(({ entry, clip }, index) => (
                            <li key={clip.id} style={{ "--index": index } as CSSProperties}>
-                              <button className="stats-clip" onClick={() => openClip(clip, undefined, playFrom(entry))}>
+                              <button className="stats-clip" onClick={() => openClip(clip, undefined, playFrom(entry, clip.duration))}>
                                  <ClipThumb clip={clip} />
                                  <strong className="truncate" data-tooltip={clipTitle(clip)} data-tooltip-overflow="">
                                     {clipTitle(clip)}
@@ -189,9 +189,12 @@ function Style({ traits }: { traits: Trait[] }) {
    );
 }
 type TopEntry = StatsSummary["watching"]["topClips"][number];
-const playFrom = (entry: TopEntry) => (entry.replayPeak === null ? undefined : { play: Math.max(0, entry.replayPeak - 2) });
+const leadInSeconds = 5;
+/** Starts ahead of the most replayed stretch, so what leads up to it plays too. The peak is the middle of that stretch. */
+const playFrom = (entry: TopEntry, duration: number) =>
+   entry.replayPeak === null ? undefined : { play: Math.max(0, entry.replayPeak - duration / entry.heat.length / 2 - leadInSeconds) };
 function TopClip({ clip, entry, openClip }: { clip: Clip; entry: TopEntry; openClip: OpenClip }) {
-   const play = () => openClip(clip, undefined, playFrom(entry));
+   const play = () => openClip(clip, undefined, playFrom(entry, clip.duration));
    return (
       <div className="stats-feature">
          <button className="stats-clip" onClick={play} aria-label={`Play ${clipTitle(clip)}`}>
