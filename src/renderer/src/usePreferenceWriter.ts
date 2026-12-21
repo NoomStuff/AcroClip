@@ -24,7 +24,12 @@ export function usePreferenceWriter(preferences: Preferences, recorder: Recorder
    }, [recorder]);
    const [choice, setChoice] = useState<SourceChoice | null>(null);
    const picked = useRef<SourceChoice | null>(null);
-   const shown = useMemo(() => (choice ? { ...preferences, ...choice } : preferences), [preferences, choice]);
+   const shown = useMemo(() => {
+      if (!choice) return preferences;
+      // These describe the saved source and would match it again instead of the one just picked.
+      const unmatched = choice.sourceId === preferences.sourceId ? {} : { sourceApplicationId: "", sourceApplicationName: "", sourceScreen: "" };
+      return { ...preferences, ...choice, ...unmatched };
+   }, [preferences, choice]);
    const writes = useRef(Promise.resolve());
    const pending = useRef<PreferencePatch[]>([]);
    const writing = useRef(false);

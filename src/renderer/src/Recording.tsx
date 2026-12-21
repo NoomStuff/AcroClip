@@ -138,7 +138,8 @@ export function Recording({
       nativeScreenPreview,
       state.preferences.collection,
       String(source?.processId ?? ""),
-      recorderPreview
+      recorderPreview,
+      previewCaptureSource(sources, state.preferences, state.recorder)?.id === source?.id
    );
    useEffect(() => {
       if (!live || shown.sourceKind !== "auto" || !state.recorder.supported) return;

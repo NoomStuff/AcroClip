@@ -1191,6 +1191,12 @@ kbd {
    white-space: nowrap;
    border: 0;
 }
+input.visually-hidden {
+   z-index: 1;
+   margin: 0;
+   opacity: 0;
+   clip-path: none;
+}
 
 @media (prefers-reduced-motion: reduce) {
    .button,
