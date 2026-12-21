@@ -37,6 +37,10 @@ test("maintenance clears what each action names and leaves the clips alone", asy
    const exited = new Promise((done) => app.process().once("exit", done));
    try {
       const page = await app.firstWindow();
+      // Hovering a toast holds it open, so one landing under the cursor would cover the button being clicked.
+      await page.addLocatorHandler(page.locator(".toast").first(), (toast) => toast.getByRole("button", { name: "Dismiss", exact: true }).click(), {
+         noWaitAfter: true,
+      });
       await app.evaluate(({ dialog }) => {
          const fixture = globalThis as Fixture;
          fixture.confirmations = [];

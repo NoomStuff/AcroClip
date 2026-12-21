@@ -12,7 +12,7 @@ export async function packagedShareSource(page: Page, ffmpeg: string, recording:
          await window.acroClip.createShareable(id, 1);
          return false;
       } catch (error) {
-         return String(error).includes("size target no larger than the clip");
+         return String(error).includes("already smaller than that");
       }
    }, recording.id);
    expect(rejected).toBe(true);

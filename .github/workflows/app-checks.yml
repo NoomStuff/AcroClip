@@ -82,6 +82,8 @@ jobs:
               name: ui-verification-${{ matrix.suite }}
               path: |
                  test-results/
+                 .cache/native-monitor/**/events.json
+                 .cache/native-monitor/**/native.log
                  .cache/native-loss/**/events.json
                  .cache/native-loss/**/native.log
                  .cache/native-audio-filters/**/measurements.json
