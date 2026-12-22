@@ -1,6 +1,6 @@
 import { delimiter } from "node:path";
 
-export interface LaunchOptions {
+interface LaunchOptions {
    /** A profile folder that replaces the real one. */
    profile: string | undefined;
    /** The collection used until setup picks one. */

@@ -1,10 +1,11 @@
-import { appendFile, readdir, readFile, rm } from "node:fs/promises";
+import { appendFile, readdir, readFile, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { statsFileName, statsVersion } from "../shared/stats";
 import { parseStatsLog, statsEventSchema } from "../shared/stats-log";
 import type { StatsEvent, StatsEventInput } from "../shared/stats-log";
+import { errorText } from "./error-message";
 
-export interface StatsOptions {
+interface StatsOptions {
    root: () => string;
    directory: (root: string) => Promise<string>;
    enabled: () => boolean;
@@ -12,12 +13,17 @@ export interface StatsOptions {
    delayMs?: number;
 }
 
+// Long enough to look around the stats page, without keeping years of history in memory while a game runs.
+const keepMs = 60_000;
+
 // Stats failures must never fail a save, share or delete, so writes never throw into callers.
 export class StatsLog {
    private pending: Array<{ root: string; event: StatsEvent }> = [];
    private timer: NodeJS.Timeout | undefined;
    private writing: Promise<void> = Promise.resolve();
    private failed = false;
+   private months = new Map<string, { stamp: string; events: StatsEvent[] }>();
+   private forget: NodeJS.Timeout | undefined;
    private readonly options: StatsOptions;
    constructor(options: StatsOptions) {
       this.options = options;
@@ -56,8 +62,20 @@ export class StatsLog {
       const directory = join(root, ".acroclip", "stats");
       const names = await readdir(directory).catch(() => [] as string[]);
       const files = names.filter((name) => /^events-\d{4}-\d{2}\.jsonl$/.test(name)).sort();
-      const events = await Promise.all(files.map(async (name) => parseStatsLog(await readFile(join(directory, name), "utf8").catch(() => ""))));
-      return events.flat();
+      clearTimeout(this.forget);
+      this.forget = setTimeout(() => this.months.clear(), keepMs).unref();
+      return (await Promise.all(files.map((name) => this.month(join(directory, name))))).flat();
+   }
+
+   private async month(path: string): Promise<StatsEvent[]> {
+      const info = await stat(path).catch(() => undefined);
+      if (!info) return [];
+      const stamp = `${info.size}:${info.mtimeMs}`;
+      const known = this.months.get(path);
+      if (known?.stamp === stamp) return known.events;
+      const events = parseStatsLog(await readFile(path, "utf8").catch(() => ""));
+      this.months.set(path, { stamp, events });
+      return events;
    }
 
    private async write(batch: Array<{ root: string; event: StatsEvent }>): Promise<void> {
@@ -75,7 +93,7 @@ export class StatsLog {
             await appendFile(join(directory, file.name), `${file.lines.join("\n")}\n`, "utf8");
             this.failed = false;
          } catch (error) {
-            this.report(`stats: ${error instanceof Error ? error.message : String(error)}`);
+            this.report(`stats: ${errorText(error)}`);
          }
       }
    }

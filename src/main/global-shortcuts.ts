@@ -10,7 +10,7 @@ import { PortalShortcuts } from "./portal-shortcuts";
 import { functionKeyNames, x11Reachable } from "./x11-shortcuts";
 
 // Extra clip lengths share one desktop label, so changing a length doesn't ask the desktop about the key again.
-export type GlobalBinding = ShortcutAction | `clipLength:${number}`;
+type GlobalBinding = ShortcutAction | `clipLength:${number}`;
 
 interface GlobalKeys {
    register: (accelerator: string, callback: () => void, label?: string) => boolean;
@@ -18,7 +18,7 @@ interface GlobalKeys {
    unregisterAll: () => void;
 }
 
-export interface GlobalShortcutsOptions {
+interface GlobalShortcutsOptions {
    /** Off on a copy of someone's data, so its shortcuts don't take the real app's keys. */
    enabled: boolean;
    /** Desktop portal shortcuts, the only global keys on Wayland desktops other than Hyprland. */

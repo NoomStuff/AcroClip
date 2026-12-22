@@ -2,10 +2,10 @@ import "./interactive-test-guard";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
-import { createInterface } from "node:readline";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { windowsPowerShell } from "./windows-powershell";
+import { delay, startRecorder } from "./native-recorder";
 
 if (process.platform !== "win32") throw new Error("This loopback smoke test requires Windows and an NVENC GPU");
 const folder = path.resolve(".cache", "native-audio", randomUUID());
@@ -55,35 +55,13 @@ public class TonePlayer {
 );
 const tone = spawn(windowsPowerShell, ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", toneScript], { windowsHide: true, stdio: "pipe" });
 tone.stderr.on("data", (data: Buffer) => console.error(data.toString()));
-const runtime = path.resolve("resources/recorder");
-const helper = spawn(path.join(runtime, "acroclip-recorder.exe"), [runtime], { cwd: runtime, windowsHide: true, stdio: "pipe" });
+const { helper, events, logs: diagnostics, wait, command, pollStatus } = startRecorder<Event>();
 interface Event {
    event: string;
    id?: string;
    requestId?: string;
    message?: string;
    capture?: number;
-}
-const events: Event[] = [];
-const diagnostics: string[] = [];
-helper.stderr.on("data", (data: Buffer) => diagnostics.push(data.toString()));
-createInterface({ input: helper.stdout }).on("line", (line: string) => events.push(JSON.parse(line) as Event));
-const delay = (milliseconds: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, milliseconds));
-async function wait(predicate: (event: Event) => boolean): Promise<Event> {
-   const deadline = Date.now() + 20000;
-   while (Date.now() < deadline) {
-      const event = events.find(predicate);
-      if (event) return event;
-      if (helper.exitCode !== null) throw new Error(`Recorder exited ${helper.exitCode}`);
-      await delay(20);
-   }
-   throw new Error(`Timed out: ${JSON.stringify(events)}`);
-}
-async function command(value: Record<string, unknown>): Promise<void> {
-   const id = randomUUID();
-   helper.stdin.write(`${JSON.stringify({ ...value, id })}\n`);
-   const response = await wait((event) => event.id === id);
-   assert.equal(response.event, "response", response.message ?? "Native command failed");
 }
 function rms(file: string, track: number): number {
    const measured = spawnSync(ffmpeg, ["-hide_banner", "-i", file, "-map", `0:a:${track}`, "-af", "volumedetect", "-f", "null", "-"], {
@@ -99,9 +77,7 @@ let statusTimer: ReturnType<typeof setInterval> | undefined;
 try {
    await wait((event) => event.event === "ready");
    // Match the app's status polling, which advances capture readiness and recovery.
-   statusTimer = setInterval(() => {
-      if (helper.exitCode === null && helper.stdin.writable) helper.stdin.write(`${JSON.stringify({ action: "status" })}\n`);
-   }, 250);
+   statusTimer = pollStatus();
    await command({
       action: "start",
       allowSoftwareEncoder: process.env["ACROCLIP_NATIVE_TEST_SOFTWARE"] === "1",

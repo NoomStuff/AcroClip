@@ -3,7 +3,7 @@ import { mkdir, rm, symlink, writeFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { randomUUID } from "node:crypto";
 
-export function desktopExec(executable: string, args: string[]): string {
+function desktopExec(executable: string, args: string[]): string {
    const quote = (value: string) => {
       if (/[\r\n\0]/.test(value)) throw new Error("The app path can't be used for desktop integration.");
       // Desktop string decoding precedes Exec argument decoding.
@@ -72,7 +72,7 @@ export function removeLinuxDesktopIdentity(dataDirectory: string): void {
    rmSync(join(dataDirectory, "icons", "hicolor", "256x256", "apps", "dev.acroclip.app.png"), { force: true });
 }
 /** A systemd ExecStart line. systemd expands % specifiers and $ variables even inside quotes. */
-export function systemdExec(executable: string, args: string[]): string {
+function systemdExec(executable: string, args: string[]): string {
    return [executable, ...args]
       .map((value) => {
          if (/[\r\n\0]/.test(value)) throw new Error("The app path can't be used for desktop integration.");
@@ -82,7 +82,7 @@ export function systemdExec(executable: string, args: string[]): string {
 }
 
 // Hyprland and sway don't read ~/.config/autostart, so a systemd user unit starts AcroClip where nothing else does.
-export type LinuxAutostart = "xdg" | "systemd" | "none";
+type LinuxAutostart = "xdg" | "systemd" | "none";
 const bareCompositors = new Set(["hyprland", "sway", "niri", "river", "wayfire", "dwl", "labwc", "mango", "cosmic-comp"]);
 export function linuxAutostart(environment: NodeJS.ProcessEnv, active: (unit: string) => boolean): LinuxAutostart {
    if (active("xdg-desktop-autostart.target")) return "xdg";

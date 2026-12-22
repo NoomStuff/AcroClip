@@ -1,6 +1,6 @@
 export const BACKGROUND_AFTER_MS = 10_000;
 
-export interface WindowActivity {
+interface WindowActivity {
    visible: boolean;
    focused: boolean;
    fullscreen: boolean;

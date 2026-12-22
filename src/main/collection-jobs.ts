@@ -5,9 +5,10 @@ import type { Job } from "../shared/types";
 import type { JobControl, JobLane, JobSpec } from "./clip-trims";
 import type { CollectionFiles } from "./collection-files";
 import type { MetadataStore } from "./collection-metadata";
-import { errorMessage, fileIdentity, publishWithoutOverwrite } from "./file-ops";
+import { fileIdentity, publishWithoutOverwrite } from "./file-ops";
 import { encodeShareable, probe } from "./media";
 import { libraryMessages } from "./library-messages";
+import { errorText } from "./error-message";
 
 const pendingStates: ReadonlySet<Job["state"]> = new Set(["queued", "running"]);
 
@@ -86,13 +87,13 @@ export class JobRunner {
    }
 }
 
-export interface ShareableHost {
+interface ShareableHost {
    files: CollectionFiles;
    store: MetadataStore;
    jobs: JobRunner;
    threads(): number;
-   /** Rescans after a shareable is published. */
-   scan(): Promise<unknown>;
+   /** Shows a shareable that was published at `path`, and stores it. */
+   scan(path: string): Promise<unknown>;
 }
 
 /** Size-limited copies of clips, made in the `shareables` folder AcroClip owns. */
@@ -169,13 +170,12 @@ export class Shareables {
                   createdAt: Date.now(),
                   ...(automatic ? { automatic: true } : {}),
                });
-               await store.write();
-               await this.host.scan();
+               await this.host.scan(final);
                job.update({ state: "complete", progress: 1, message: "Shareable ready" });
             } catch (error) {
                job.update({
                   state: job.signal.aborted ? "cancelled" : "failed",
-                  message: job.signal.aborted ? "Shareable canceled" : errorMessage(error),
+                  message: job.signal.aborted ? "Shareable canceled" : errorText(error),
                });
             } finally {
                await Promise.all(temporaryFiles.map((path) => rm(path, { force: true }).catch(() => undefined)));

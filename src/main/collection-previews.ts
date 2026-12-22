@@ -5,9 +5,10 @@ import { basename, dirname, join } from "node:path";
 import type { Clip } from "../shared/types";
 import type { CollectionFiles } from "./collection-files";
 import type { Metadata, StoredClip } from "./collection-metadata";
-import { errorMessage as message } from "./file-ops";
+import { inFolder } from "./file-ops";
 import { LoudnessCache } from "./loudness-cache";
 import { createKeyframeStrip, createThumbnail, keyframeStripColumns, keyframeStripFrames, loudnessEnvelope } from "./media";
+import { errorText } from "./error-message";
 
 export type KeyframeStrip = { url: string; frames: number; columns: number };
 type StripJob = {
@@ -17,13 +18,13 @@ type StripJob = {
    run: () => Promise<KeyframeStrip | null>;
    settle: (result: Promise<KeyframeStrip | null>) => void;
 };
-type ThumbnailIndex = { directory: string; files: Set<string> };
+type ThumbnailIndex = { directory: string; files: Set<string>; urls: Map<string, { url: string; current: boolean }> };
 type ThumbnailJob = { identity: string; source: string; duration: number; order: number };
 
 const thumbnailName = (identity: string) => `${identity}.content-frame-v2.jpg`;
 const legacyThumbnailNames = (identity: string) => [`${identity}.last-keyframe-v1.jpg`, `${identity}.jpg`];
 
-export interface PreviewHost {
+interface PreviewHost {
    files: CollectionFiles;
    metadata(): Metadata;
    clips(): readonly Clip[];
@@ -109,9 +110,9 @@ export class ClipPreviews {
       try {
          await this.host.files.safeDirectory(directory);
          const entries = await readdir(directory, { withFileTypes: true });
-         listed = { directory, files: new Set(entries.filter((entry) => entry.isFile()).map((entry) => entry.name)) };
+         listed = { directory, files: new Set(entries.filter((entry) => entry.isFile()).map((entry) => entry.name)), urls: new Map() };
       } catch (error) {
-         this.host.warn(`Preview thumbnails are unavailable: ${message(error)}`, "log");
+         this.host.warn(`Preview thumbnails are unavailable: ${errorText(error)}`, "log");
       }
       if (keepKnown && listed && this.thumbnailFiles?.directory === listed.directory) for (const name of this.thumbnailFiles.files) listed.files.add(name);
       this.thumbnailFiles = listed;
@@ -126,13 +127,14 @@ export class ClipPreviews {
    want(clipId: string, identity: string, source: string, duration: number, createdAt: number): string {
       this.thumbnailSources.set(clipId, identity);
       const thumbnails = this.thumbnailFiles;
-      if (thumbnails && !thumbnails.files.has(thumbnailName(identity)) && !this.thumbnailFailed.has(identity) && !this.thumbnailsRunning.has(identity)) {
+      const known = this.thumbnail(identity);
+      if (thumbnails && !known.current && !this.thumbnailFailed.has(identity) && !this.thumbnailsRunning.has(identity)) {
          const queued = this.thumbnailJobs.get(identity);
          if (queued) Object.assign(queued, { source, duration, order: Math.max(queued.order, createdAt) });
          else this.thumbnailJobs.set(identity, { identity, source, duration, order: createdAt });
          this.makeThumbnails();
       }
-      return this.thumbnailUrl(identity);
+      return known.url;
    }
    /** Forgets clips that are no longer visible. */
    keep(visible: ReadonlySet<string>): void {
@@ -183,10 +185,18 @@ export class ClipPreviews {
    }
 
    private thumbnailUrl(identity: string | undefined): string {
+      return identity === undefined ? "" : this.thumbnail(identity).url;
+   }
+   private thumbnail(identity: string): { url: string; current: boolean } {
       const thumbnails = this.thumbnailFiles;
-      if (!thumbnails || !identity) return "";
-      const name = [thumbnailName(identity), ...legacyThumbnailNames(identity)].find((file) => thumbnails.files.has(file));
-      return name ? this.host.url(join(thumbnails.directory, name)) : "";
+      if (!thumbnails) return { url: "", current: false };
+      let known = thumbnails.urls.get(identity);
+      if (!known) {
+         const name = [thumbnailName(identity), ...legacyThumbnailNames(identity)].find((file) => thumbnails.files.has(file));
+         known = { url: name ? this.host.url(inFolder(thumbnails.directory, name)) : "", current: name === thumbnailName(identity) };
+         thumbnails.urls.set(identity, known);
+      }
+      return known;
    }
    private thumbnailLimit(): number {
       return Math.max(1, Math.min(8, this.host.thumbnailConcurrency?.() ?? 2));
@@ -220,7 +230,10 @@ export class ClipPreviews {
          // A scan listing the folder mid-job would replace this job's listing and miss the new file.
          const current = this.thumbnailFiles;
          const indexes = current && current !== thumbnails && current.directory === thumbnails.directory ? [thumbnails, current] : [thumbnails];
-         for (const index of indexes) index.files.add(name);
+         for (const index of indexes) {
+            index.files.add(name);
+            index.urls.delete(job.identity);
+         }
          for (const old of legacyThumbnailNames(job.identity)) {
             let listed = false;
             for (const index of indexes) listed = index.files.delete(old) || listed;
@@ -230,7 +243,7 @@ export class ClipPreviews {
       } catch (error) {
          if (signal.aborted || !existsSync(job.source)) return;
          this.thumbnailFailed.add(job.identity);
-         this.host.warn(`Preview thumbnail unavailable for ${basename(job.source)}: ${message(error)}`, "log");
+         this.host.warn(`Preview thumbnail unavailable for ${basename(job.source)}: ${errorText(error)}`, "log");
       } finally {
          await rm(temporary, { force: true }).catch(() => undefined);
       }
@@ -301,7 +314,7 @@ export class ClipPreviews {
       if (!this.host.background) return;
       clearTimeout(this.stripFill);
       this.stripFill = setTimeout(
-         () => void this.fillStrips().catch((error: unknown) => this.host.warn(`Hover previews could not be prepared: ${message(error)}`, "log")),
+         () => void this.fillStrips().catch((error: unknown) => this.host.warn(`Hover previews could not be prepared: ${errorText(error)}`, "log")),
          3000
       );
       this.stripFill.unref?.();
@@ -334,7 +347,7 @@ export class ClipPreviews {
             (strip) => strip || failed(output),
             (error: unknown) => {
                failed(output);
-               this.host.warn(`Hover preview unavailable for ${clip.name}: ${message(error)}`, "log");
+               this.host.warn(`Hover preview unavailable for ${clip.name}: ${errorText(error)}`, "log");
             }
          );
       }
@@ -387,7 +400,7 @@ export class ClipPreviews {
       if (!this.host.background) return;
       clearTimeout(this.loudnessFill);
       this.loudnessFill = setTimeout(
-         () => void this.fillLoudness().catch((error: unknown) => this.host.warn(`Peak moments could not be prepared: ${message(error)}`, "log")),
+         () => void this.fillLoudness().catch((error: unknown) => this.host.warn(`Peak moments could not be prepared: ${errorText(error)}`, "log")),
          delay
       );
       this.loudnessFill.unref?.();
@@ -407,14 +420,14 @@ export class ClipPreviews {
             }
             const stored = storedClips.get(clip.id);
             if (!stored || this.host.merging.has(clip.id) || clip.originalMissing || !(clip.duration > 0) || this.loudnessFailed.has(stored.identity)) continue;
-            if ((await cache.get(stored.identity)) !== undefined) continue;
+            if (await cache.has(stored.identity)) continue;
             const source = await this.host.files.resolve(stored);
             if (!source || root !== this.host.files.root) continue;
             try {
                await this.storeLoudness(stored.identity, clip.tracks.length ? await loudnessEnvelope(source, clip.duration, 240) : []);
             } catch (error) {
                this.loudnessFailed.add(stored.identity);
-               this.host.warn(`Peak moments unavailable for ${clip.name}: ${message(error)}`, "log");
+               this.host.warn(`Peak moments unavailable for ${clip.name}: ${errorText(error)}`, "log");
             }
          }
          if (root === this.host.files.root) await cache.retain(new Set(this.host.metadata().clips.map((stored) => stored.identity)));

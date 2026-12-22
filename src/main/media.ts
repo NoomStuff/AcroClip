@@ -29,6 +29,8 @@ export interface MediaOptions {
    timeoutMs?: number;
    maxOutput?: number;
 }
+/** Fixed arguments, written as in a terminal. */
+export const flags = (line: string): string[] => line.split(" ");
 export const ffmpegBase = ["-hide_banner", "-loglevel", "error", "-nostdin"];
 
 /** Wait for process close before releasing output files, including on cancellation. */
@@ -109,7 +111,7 @@ export function mediaFailure(stderr: string): string {
    return [...new Set(lines)].slice(-2).join(" ").slice(0, 500);
 }
 
-export function audioTrackTitle(tags: ProbeStream["tags"], ordinal: number): string {
+function audioTrackTitle(tags: ProbeStream["tags"], ordinal: number): string {
    // MP4 stores a track's title as its user-data "name".
    const title = tags?.title?.trim() || tags?.name?.trim();
    if (title) return title;
@@ -128,10 +130,10 @@ export interface MediaInfo {
    tag?: ClipTag;
 }
 
-export const flatSpread = 12;
+const flatSpread = 12;
 const thumbnailLookBack = 20;
 
-export function frameSpreads(stats: string): number[] {
+function frameSpreads(stats: string): number[] {
    const frames: Array<{ low?: number; high?: number }> = [];
    for (const line of stats.split(/\r?\n/)) {
       if (line.startsWith("frame:")) frames.push({});
@@ -141,7 +143,7 @@ export function frameSpreads(stats: string): number[] {
    }
    return frames.map(({ low, high }) => (low === undefined || high === undefined ? 0 : Math.max(0, high - low)));
 }
-export function pickThumbnailFrame(spreads: readonly number[]): number {
+function pickThumbnailFrame(spreads: readonly number[]): number {
    let best = -1;
    for (let index = spreads.length - 1; index >= 0; index--) {
       const spread = spreads[index] ?? 0;
@@ -159,25 +161,11 @@ async function decodeKeyframes(source: string, from: number, output: string[], s
          "-y",
          "-ss",
          String(from),
-         "-noaccurate_seek",
-         "-skip_frame",
-         "nokey",
-         "-threads",
-         "2",
-         "-i",
+         ...flags("-noaccurate_seek -skip_frame nokey -threads 2 -i"),
          source,
-         "-filter_complex",
-         "[0:v:0]scale=480:-2,format=yuvj420p,split=2[frame][probe];[probe]scale=64:36:flags=area,signalstats,metadata=mode=print:file=-,nullsink",
-         "-filter_complex_threads",
-         "1",
-         "-map",
-         "[frame]",
-         "-threads",
-         "1",
-         "-fps_mode",
-         "passthrough",
-         "-f",
-         "image2",
+         ...flags(
+            "-filter_complex [0:v:0]scale=480:-2,format=yuvj420p,split=2[frame][probe];[probe]scale=64:36:flags=area,signalstats,metadata=mode=print:file=-,nullsink -filter_complex_threads 1 -map [frame] -threads 1 -fps_mode passthrough -f image2"
+         ),
          ...output,
       ],
       { belowNormal: true, ...(signal ? { signal } : {}) }
@@ -230,26 +218,9 @@ export async function createThumbnail(source: string, output: string, duration: 
             "-y",
             "-ss",
             String(Math.min(length * 0.2, 2)),
-            "-threads",
-            "2",
-            "-i",
+            ...flags("-threads 2 -i"),
             source,
-            "-map",
-            "0:v:0",
-            "-vf",
-            "scale=480:-2",
-            "-pix_fmt",
-            "yuvj420p",
-            "-filter_threads",
-            "1",
-            "-threads",
-            "1",
-            "-frames:v",
-            "1",
-            "-f",
-            "image2",
-            "-update",
-            "1",
+            ...flags("-map 0:v:0 -vf scale=480:-2 -pix_fmt yuvj420p -filter_threads 1 -threads 1 -frames:v 1 -f image2 -update 1"),
             output,
          ],
          { ...options, belowNormal: true }
@@ -336,30 +307,16 @@ export async function createKeyframeStrip(source: string, output: string, durati
             "-y",
             // Dropping other packets in the demuxer skips reading most of the file.
             ...(discard ? ["-discard", "nokey"] : []),
-            "-skip_frame",
-            "nokey",
-            "-threads",
-            "2",
-            "-i",
+            ...flags("-skip_frame nokey -threads 2 -i"),
             source,
-            "-map",
-            "0:v:0",
-            "-an",
+            ...flags("-map 0:v:0 -an"),
             // Each slot shows the keyframe at or before its start. Cloning the last keyframe
             // past the end fills the final slots, which would otherwise flush as black padding.
             "-vf",
             `tpad=stop_mode=clone:stop_duration=${Math.ceil(duration)},fps=${(frames / duration).toFixed(6)}:round=down,scale=-2:240:flags=bilinear,tile=${columns}x${Math.ceil(frames / columns)}`,
-            "-frames:v",
-            "1",
-            "-q:v",
-            "6",
-            "-filter_threads",
-            "1",
+            ...flags("-frames:v 1 -q:v 6 -filter_threads 1"),
             // Progress lines keep the stall timeout from killing a long single-image encode.
-            "-progress",
-            "pipe:1",
-            "-f",
-            "image2",
+            ...flags("-progress pipe:1 -f image2"),
             temporary,
          ],
          { belowNormal: true }
@@ -375,22 +332,22 @@ export async function createKeyframeStrip(source: string, output: string, durati
    }
 }
 
-export interface ShareRung {
+interface ShareRung {
    height: number;
    frameRate: number;
 }
 
-export function shareHeights(height: number): number[] {
+function shareHeights(height: number): number[] {
    const top = Math.max(2, Math.floor(Math.min(height, 1080) / 2) * 2);
    return [top, ...[720, 540, 360].filter((step) => step < top)];
 }
 
-export function passQuantizer(stats: string): number | undefined {
+function passQuantizer(stats: string): number | undefined {
    const values = Array.from(stats.matchAll(/ q:(\d+(?:\.\d+)?)/g), (match) => Number(match[1]));
    return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : undefined;
 }
 
-export function measuredRung(info: Pick<MediaInfo, "height" | "frameRate">): ShareRung {
+function measuredRung(info: Pick<MediaInfo, "height" | "frameRate">): ShareRung {
    const heights = shareHeights(info.height);
    return { height: heights.find((height) => height <= 720) ?? heights[0]!, frameRate: Math.min(info.frameRate || 30, 60) };
 }
@@ -400,7 +357,7 @@ const tallerQuantizer = 29;
 const smallerQuantizer = 39;
 const halfRateQuantizer = 44;
 
-export function chooseShareRung(info: Pick<MediaInfo, "height" | "frameRate">, quantizer: number): ShareRung {
+function chooseShareRung(info: Pick<MediaInfo, "height" | "frameRate">, quantizer: number): ShareRung {
    const measured = measuredRung(info);
    const heights = shareHeights(info.height);
    const index = heights.indexOf(measured.height);
@@ -411,7 +368,7 @@ export function chooseShareRung(info: Pick<MediaInfo, "height" | "frameRate">, q
    return { height: smaller, frameRate: measured.frameRate / 2 };
 }
 
-export interface EncodeOptions extends MediaOptions {
+interface EncodeOptions extends MediaOptions {
    threads?: number;
 }
 
@@ -434,29 +391,18 @@ export async function encodeShareable(
       ...ffmpegBase,
       "-filter_threads",
       filterThreads,
-      "-filter_complex_threads",
-      "1",
-      "-y",
-      "-threads",
+      ...flags("-filter_complex_threads 1 -y -threads"),
       threads,
       "-i",
       source,
-      "-map",
-      "0:v:0",
-      "-vf",
+      ...flags("-map 0:v:0 -vf"),
       // The fps filter keeps the frames nearest each half-rate slot, where -r alone drifts by a frame.
       `scale=-2:${rung.height}:flags=lanczos${rung.frameRate < measured.frameRate ? `,fps=${rung.frameRate}` : ""}`,
       "-r",
       String(rung.frameRate),
-      "-c:v",
-      "libx264",
-      "-preset",
-      "fast",
-      "-threads",
+      ...flags("-c:v libx264 -preset fast -threads"),
       threads,
-      "-pix_fmt",
-      "yuv420p",
-      "-b:v",
+      ...flags("-pix_fmt yuv420p -b:v"),
       String(videoRate),
       "-passlogfile",
       passLog,
@@ -494,14 +440,9 @@ export async function loudnessEnvelope(path: string, duration: number, buckets =
          ...ffmpegBase,
          "-i",
          path,
-         "-map",
-         "0:a:0",
-         "-vn",
-         "-af",
+         ...flags("-map 0:a:0 -vn -af"),
          `aresample=8000,aformat=channel_layouts=mono,asetnsamples=n=${samples}:p=0,astats=metadata=1:reset=1,ametadata=print:key=lavfi.astats.Overall.RMS_level:file=-`,
-         "-f",
-         "null",
-         "-",
+         ...flags("-f null -"),
       ],
       { ...options, belowNormal: true }
    );

@@ -1,6 +1,6 @@
 import { Bits, check } from "./media-header-shared";
 
-export interface VideoSize {
+interface VideoSize {
    width: number;
    height: number;
 }
@@ -32,7 +32,7 @@ function h264Sps(avcC: Buffer): Buffer {
 const highProfiles = new Set([100, 110, 122, 244, 44, 83, 86, 118, 128, 138, 139, 134, 135]);
 
 /** The size the H.264 decoder reports: the cropped SPS size, or the container size when h264dec accepts it as container cropping. */
-export function h264Size(avcC: Buffer, container: VideoSize): VideoSize {
+function h264Size(avcC: Buffer, container: VideoSize): VideoSize {
    const bits = new Bits(h264Sps(avcC));
    const profile = bits.read(8);
    bits.skip(16);
@@ -123,7 +123,7 @@ function hevcSps(hvcC: Buffer): Buffer {
 }
 
 /** The SPS size after the conformance window, which hevcdec reports. */
-export function hevcSize(hvcC: Buffer): VideoSize {
+function hevcSize(hvcC: Buffer): VideoSize {
    const bits = new Bits(hevcSps(hvcC));
    bits.skip(4);
    const subLayers = bits.read(3);
@@ -153,7 +153,7 @@ export function hevcSize(hvcC: Buffer): VideoSize {
 }
 
 /** The largest frame size from the AV1 sequence header in av1C. */
-export function av1Size(av1C: Buffer): VideoSize {
+function av1Size(av1C: Buffer): VideoSize {
    check(av1C.length > 4 && ((av1C[0] ?? 0) & 0x7f) === 1);
    let offset = 4;
    while (offset < av1C.length) {

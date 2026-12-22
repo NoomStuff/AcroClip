@@ -1,10 +1,10 @@
 import "./interactive-test-guard";
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { createInterface } from "node:readline";
+import { assertBlueFixture, assertDecodes, delay, middlePixels, startRecorder } from "./native-recorder";
 
 if (process.platform !== "win32") throw new Error("This real fullscreen proof requires Windows");
 const mode = process.argv[2] ?? "app";
@@ -35,25 +35,7 @@ interface Event {
    id?: string;
    windows?: Array<{ id: string; executable: string; pid: number; arguments?: string }>;
 }
-const events: Event[] = [];
-const logs: string[] = [];
-const helper = spawn(path.join(runtime, "acroclip-recorder.exe"), [runtime], { cwd: runtime, stdio: "pipe", windowsHide: true });
-helper.stderr.on("data", (value: Buffer) => logs.push(value.toString()));
-createInterface({ input: helper.stdout }).on("line", (value) => events.push(JSON.parse(value) as Event));
-const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
-const send = (value: Record<string, unknown>): void => {
-   helper.stdin.write(`${JSON.stringify(value)}\n`);
-};
-async function wait(predicate: (value: Event) => boolean): Promise<Event> {
-   const deadline = Date.now() + 20_000;
-   while (Date.now() < deadline) {
-      const found = events.find(predicate);
-      if (found) return found;
-      if (helper.exitCode !== null) throw new Error(`Recorder exited ${helper.exitCode}`);
-      await delay(20);
-   }
-   throw new Error(`Timed out: ${JSON.stringify(events)}`);
-}
+const { helper, events, logs, send, wait } = startRecorder<Event>({ runtime });
 try {
    await wait((value) => value.event === "ready");
    const fixtureDeadline = Date.now() + 5000;
@@ -130,27 +112,9 @@ try {
    send({ action: "save", requestId: "game", requestedAt: Date.now(), path: file });
    const saved = await wait((value) => value.requestId === "game" && ["saved", "error"].includes(value.event));
    assert.equal(saved.event, "saved", saved.message ?? "Could not save game capture");
-   const decode = spawnSync(path.resolve("resources/media/ffmpeg.exe"), ["-v", "error", "-i", file, "-f", "null", "-"], {
-      encoding: "utf8",
-      windowsHide: true,
-   });
-   assert.equal(decode.status, 0, decode.stderr);
-   const pixel = spawnSync(
-      path.resolve("resources/media/ffmpeg.exe"),
-      ["-v", "error", "-ss", "0.4", "-i", file, "-vf", "crop=2:2:iw/2:ih/2,signalstats,metadata=print:file=-", "-frames:v", "1", "-an", "-f", "null", "-"],
-      { encoding: "utf8", windowsHide: true }
-   );
-   assert.equal(pixel.status, 0, pixel.stderr);
-   const u = Number(/lavfi.signalstats.UAVG=([\d.]+)/.exec(pixel.stdout)?.[1]);
-   const y = Number(/lavfi.signalstats.YAVG=([\d.]+)/.exec(pixel.stdout)?.[1]);
-   assert(y > 35 && y < 160 && u > 140, `Expected actual blue D3D image, got Y/U ${y}/${u}`);
-   const motion = spawnSync(
-      path.resolve("resources/media/ffmpeg.exe"),
-      ["-v", "error", "-i", file, "-vf", "crop=2:2:iw/2:ih/2,signalstats,metadata=print:file=-", "-an", "-f", "null", "-"],
-      { encoding: "utf8", windowsHide: true }
-   );
-   assert.equal(motion.status, 0, motion.stderr);
-   const lumas = [...motion.stdout.matchAll(/lavfi.signalstats.YAVG=([\d.]+)/g)].map((match) => Number(match[1]));
+   assertDecodes(file);
+   assertBlueFixture(file);
+   const { luma: lumas } = middlePixels(file);
    assert(lumas.length >= 30 && Math.max(...lumas) - Math.min(...lumas) > 5, "Saved fullscreen footage must contain moving frames");
    assert(Math.min(...lumas) > 25, "Missing capture images must not enter the saved history as black frames");
    await writeFile(path.join(folder, "proof.json"), JSON.stringify({ mode, active, fixtureLog, fullDecode: true, movingFrames: lumas.length }, null, 2));

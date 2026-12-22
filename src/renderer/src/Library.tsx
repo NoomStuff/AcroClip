@@ -70,10 +70,11 @@ import {
    selectChildFolders,
    selectLibraryClips,
    searchHits,
+   sortClips,
 } from "./library-index";
 import type { LibrarySort } from "./library-index";
 import { groupClips } from "./library-groups";
-import { indexClips, parseSearch } from "./clip-search";
+import { parseSearch, SearchIndex, searchText } from "./clip-search";
 import { LibrarySearch } from "./LibrarySearch";
 import type { ClipGroup, LibraryGrouping } from "./library-groups";
 import { LibraryGrid } from "./LibraryGrid";
@@ -208,9 +209,11 @@ export function Library({
    }, [visible]);
    const [searchUsed, startSearching] = useReducer(() => true, false);
    const today = new Date().setHours(0, 0, 0, 0);
+   const text = useMemo(() => searchText(state.categories), [state.categories]);
+   const searchable = searchUsed || query !== "";
    const searchIndex = useMemo(
-      () => (searchUsed || query ? indexClips(state.clips, state.categories, new Date(Math.max(today, Date.now()))) : null),
-      [searchUsed, query, state.clips, state.categories, today]
+      () => (searchable ? new SearchIndex(state.clips, text, new Date(Math.max(today, Date.now()))) : null),
+      [searchable, state.clips, text, today]
    );
    const typed = useMemo(() => (searchIndex ? parseSearch(query, searchIndex) : null), [query, searchIndex]);
    const search = typed?.active ? typed : null;
@@ -290,11 +293,13 @@ export function Library({
       if (filter.startsWith("category:") && !state.categories.some((category) => `category:${category.id}` === filter)) setFilter("all");
    }, [filter, sources, state.categories]);
    const folderPath = filter.startsWith("folder:") ? filter.slice(7) : null;
-   const collectionFolders = useMemo(() => summarizeFolders(state.clips, null), [state.clips]);
-   const folderSearch = folderPath === null ? null : search;
+   const sorted = useMemo(() => sortClips(state.clips, sort), [state.clips, sort]);
+   const found = useMemo(() => (search ? sorted.filter(search.matches) : sorted), [sorted, search]);
+   const collectionFolders = useMemo(() => summarizeFolders(state.clips), [state.clips]);
+   const folderFound = search && folderPath !== null ? found : null;
    const folderStats = useMemo(
-      () => (folderSearch ? summarizeFolders(state.clips, folderSearch) : collectionFolders),
-      [state.clips, folderSearch, collectionFolders]
+      () => (folderFound ? summarizeFolders(state.clips, folderFound) : collectionFolders),
+      [state.clips, folderFound, collectionFolders]
    );
    const folders = useMemo(() => {
       const found = new Set(state.folders);
@@ -345,15 +350,12 @@ export function Library({
       },
       [sections, setSectionOrder]
    );
-   const hits = useMemo(() => (search ? searchHits(state.clips, search, appKeys, folders) : null), [state.clips, search, appKeys, folders]);
+   const hits = useMemo(() => (search ? searchHits(found, search, appKeys, folders) : null), [found, search, appKeys, folders]);
    const childFolders = useMemo(
       () => (folderPath === null ? [] : selectChildFolders(children.get(folderPath) ?? [], search, folderStats, sort)),
       [children, folderPath, search, folderStats, sort]
    );
-   const clips = useMemo(
-      () => selectLibraryClips(state.clips, { search, filter, folderPath, sort, applications: appKeys }),
-      [state.clips, search, filter, folderPath, sort, appKeys]
-   );
+   const clips = useMemo(() => selectLibraryClips(found, filter, { folderPath, applications: appKeys }), [found, filter, folderPath, appKeys]);
    // Grouping by what the current view already narrows to would only repeat it.
    const activeGrouping =
       (grouping === "application" && filter.startsWith("source:")) ||
@@ -446,8 +448,8 @@ export function Library({
          ? undefined
          : folderPath === null
            ? discovery?.videos
-           : (discovery?.byFolder[folderPath] ?? (discovery?.complete ? 0 : undefined));
-   const slots = Math.min(placeholderFit, discovery && discoveredCount !== undefined && (discovery.complete || discoveredCount > 0) ? discoveredCount : 24);
+           : discovery && (discovery.byFolder[folderPath] ?? 0);
+   const slots = Math.min(placeholderFit, discoveredCount ?? 24);
    const remainingSlots = discovering && !query && discoveredCount !== undefined ? Math.max(0, discoveredCount - clips.length) : 0;
    const showPlaceholders = discovering && !clips.length && !childFolders.length && !query;
    const grid = useRef<HTMLDivElement>(null);

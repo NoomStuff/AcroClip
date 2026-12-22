@@ -11,14 +11,14 @@ interface StorageOptions {
    onUnreadable?: () => void;
    readSpace?: SpaceReader;
 }
-export const lowStorageWarning = "Low storage";
+const lowStorageWarning = "Low storage";
 
-export function lowStorageDetail(root: string, available: bigint, platform: NodeJS.Platform = process.platform): string {
+function lowStorageDetail(root: string, available: bigint, platform: NodeJS.Platform = process.platform): string {
    const megabytes = available / (1024n * 1024n);
    const drive = platform === "win32" ? win32.parse(root).root.replace(/\\$/, "") : "";
    return `Only ${megabytes.toLocaleString("en-US")} MB left on ${drive || "the collection's drive"}, so new clips may not save.`;
 }
-export async function availableSpace(directory: string): Promise<bigint> {
+async function availableSpace(directory: string): Promise<bigint> {
    for (let current = directory; ;) {
       try {
          const stats = await statfs(current, { bigint: true });

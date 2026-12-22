@@ -12,7 +12,7 @@ import { isWaylandSession } from "./linux-session";
 import { buildSystemReport } from "./system-report";
 import { createZip } from "./zip";
 
-export interface SystemDiagnosticsOptions {
+interface SystemDiagnosticsOptions {
    diagnostics: Diagnostics;
    collections: Pick<CollectionService, "root" | "phase" | "scanError" | "clips" | "folders" | "categories" | "pendingJobs">;
    recorder: () => { state: RecorderState; capabilities: RecordingCapabilities | null };

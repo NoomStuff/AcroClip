@@ -11,7 +11,7 @@ export interface Trait {
    title: string;
    detail: string;
 }
-export interface Insight {
+interface Insight {
    id: string;
    label: string;
    value: string;
@@ -30,7 +30,7 @@ const share = (values: number[], picked: number[]) => {
 const multiplier = (value: number) => `${value >= 10 ? Math.round(value) : value.toFixed(1)}×`;
 const dateFormat = new Intl.DateTimeFormat(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric" });
 const monthFormat = new Intl.DateTimeFormat(undefined, { month: "long", year: "numeric" });
-export const localDate = (date: string) => {
+const localDate = (date: string) => {
    const [year, month, day] = date.split("-").map(Number) as [number, number, number];
    return new Date(year, month - 1, day);
 };
@@ -151,9 +151,4 @@ export function statsInsights(summary: StatsSummary): Insight[] {
       });
    }
    return insights;
-}
-
-export function hourPeak(values: number[]): number | null {
-   const peak = values.reduce((best, value, index) => (value > values[best]! ? index : best), 0);
-   return values[peak] ? peak : null;
 }

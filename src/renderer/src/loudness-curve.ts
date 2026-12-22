@@ -1,4 +1,4 @@
-export interface LoudnessCurve {
+interface LoudnessCurve {
    points: number[];
    path: string;
    line: string;

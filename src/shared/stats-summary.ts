@@ -146,7 +146,7 @@ export interface StatsSummary {
    };
 }
 
-export interface SummaryOptions {
+interface SummaryOptions {
    now?: number;
    from?: number;
    topClips?: number;
@@ -156,7 +156,7 @@ export interface SummaryOptions {
    installedAt?: number;
 }
 
-export interface CaptureAssumption {
+interface CaptureAssumption {
    /** The monitor selected now, or the primary one. */
    screen?: string;
    /** Auto capture is selected now. */
@@ -172,6 +172,7 @@ export interface CaptureAssumption {
  */
 function assumeCapture(event: StatsEvent, assume: CaptureAssumption | undefined, clips: Map<string, Clip>): StatsEvent {
    if (event.type !== "save" && event.type !== "capture") return event;
+   if (event.screen && event.mode) return event;
    const known = event.type === "save" ? clips.get(event.clipId)?.capture : undefined;
    const screen = event.screen ?? known?.screen ?? assume?.screen;
    const mode = event.mode ?? known?.mode ?? (assume ? (assume.auto ? "auto" : "screen") : undefined);
@@ -182,14 +183,28 @@ type CaptureEvent = Extract<StatsEvent, { type: "capture" }>;
 type SaveEvent = Extract<StatsEvent, { type: "save" }>;
 const NEAR_SAVE_MS = 15 * 60_000;
 
+/** Where the first save at or after `at` is, in saves ordered by time. */
+function firstFrom(saves: readonly SaveEvent[], at: number): number {
+   let low = 0,
+      high = saves.length;
+   while (low < high) {
+      const middle = (low + high) >> 1;
+      if (saves[middle]!.at < at) low = middle + 1;
+      else high = middle;
+   }
+   return low;
+}
+
 /**
  * Splits a session's time between what was on screen. Sessions logged before that was recorded name only their last source,
  * so the time around each save is a naive guess: it goes to the saved clip's game, and the rest to the logged source.
  */
-function captureShares(event: CaptureEvent, saves: SaveEvent[]): CaptureShare[] {
+function captureShares(event: CaptureEvent, saves: readonly SaveEvent[]): CaptureShare[] {
    if (event.played) return event.played;
    const end = event.startedAt + event.seconds * 1000;
-   const inside = saves.filter((save) => save.at >= event.startedAt && save.at <= end);
+   const first = firstFrom(saves, event.startedAt);
+   const inside: SaveEvent[] = [];
+   for (let index = first; index < saves.length && saves[index]!.at <= end; index++) inside.push(saves[index]!);
    let rest = event.seconds;
    const shares: CaptureShare[] = [];
    inside.forEach((save, index) => {
@@ -211,22 +226,67 @@ const dayKey = (at: number) => {
    const date = new Date(at);
    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 };
-const nextMidnight = (at: number) => {
-   const date = new Date(at);
-   return new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1).getTime();
-};
-const nextHour = (at: number) => {
-   const date = new Date(at);
-   return new Date(date.getFullYear(), date.getMonth(), date.getDate(), date.getHours() + 1).getTime();
-};
+const hourMs = 3_600_000;
 
-function forEachHour(start: number, end: number, visit: (at: number, seconds: number) => void) {
-   let cursor = start;
-   while (cursor < end) {
-      const boundary = Math.min(end, nextHour(cursor), nextMidnight(cursor));
-      visit(cursor, (boundary - cursor) / 1000);
-      cursor = boundary;
-   }
+interface LocalDay {
+   stats: DayStats;
+   start: number;
+   end: number;
+   weekday: number;
+}
+/** Finds the day and hour a time falls in. Asking the system for each is slow, so days without a clock change count hours from midnight. */
+function localDays() {
+   const days = new Map<string, LocalDay>();
+   let last: LocalDay | undefined;
+   const at = (time: number): LocalDay => {
+      if (last && time >= last.start && time < last.end) return last;
+      const date = dayKey(time);
+      last = days.get(date);
+      if (!last) {
+         const on = new Date(time);
+         const midnight = (offset: number) => new Date(on.getFullYear(), on.getMonth(), on.getDate() + offset).getTime();
+         last = {
+            start: midnight(0),
+            end: midnight(1),
+            weekday: on.getDay(),
+            stats: {
+               date,
+               captureSeconds: 0,
+               appSeconds: 0,
+               moments: 0,
+               clips: 0,
+               savedSeconds: 0,
+               views: 0,
+               watchSeconds: 0,
+               shareables: 0,
+               copies: 0,
+               games: {},
+            },
+         };
+         days.set(date, last);
+      }
+      return last;
+   };
+   const hour = (day: LocalDay, time: number) => (day.end - day.start === 24 * hourMs ? Math.floor((time - day.start) / hourMs) : new Date(time).getHours());
+   const hourEnd = (day: LocalDay, time: number) => {
+      if (day.end - day.start === 24 * hourMs) return day.start + (hour(day, time) + 1) * hourMs;
+      const date = new Date(time);
+      return Math.min(day.end, new Date(date.getFullYear(), date.getMonth(), date.getDate(), date.getHours() + 1).getTime());
+   };
+   return {
+      at,
+      hour,
+      eachHour: (start: number, end: number, visit: (day: LocalDay, hour: number, seconds: number) => void) => {
+         let cursor = start;
+         while (cursor < end) {
+            const day = at(cursor);
+            const boundary = Math.min(end, hourEnd(day, cursor));
+            visit(day, hour(day, cursor), (boundary - cursor) / 1000);
+            cursor = boundary;
+         }
+      },
+      stats: () => [...days.values()].map((day) => day.stats),
+   };
 }
 
 function percentile(sorted: number[], fraction: number) {
@@ -276,28 +336,8 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
       .map((event) => assumeCapture(event, options.assume, clipById))
       .sort((a, b) => a.at - b.at);
    const saves = events.filter((event) => event.type === "save").sort((a, b) => a.at - b.at);
-   const days = new Map<string, DayStats>();
-   const day = (at: number) => {
-      const key = dayKey(at);
-      let entry = days.get(key);
-      if (!entry) {
-         entry = {
-            date: key,
-            captureSeconds: 0,
-            appSeconds: 0,
-            moments: 0,
-            clips: 0,
-            savedSeconds: 0,
-            views: 0,
-            watchSeconds: 0,
-            shareables: 0,
-            copies: 0,
-            games: {},
-         };
-         days.set(key, entry);
-      }
-      return entry;
-   };
+   const days = localDays();
+   const day = (at: number) => days.at(at).stats;
    const applications = new Map<string, ApplicationStats>();
    const current = currentApplications(events, clips, clipById);
    const application = (eventId: string | undefined, source: string | undefined, screen?: string) => {
@@ -340,7 +380,7 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
       return entry;
    };
 
-   const historyStart = events.reduce<number | null>((first, event) => (first === null || event.at < first ? event.at : first), null);
+   const historyStart = events.length ? events.reduce((first, event) => Math.min(first, event.at), Infinity) : null;
    const installedAt = options.installedAt === undefined ? historyStart : Math.min(options.installedAt, historyStart ?? Infinity);
    const summary: StatsSummary = {
       generatedAt: now,
@@ -404,7 +444,7 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
          case "window":
             summary.app.windowOpens++;
             summary.app.windowSeconds += event.seconds;
-            forEachHour(event.at - event.seconds * 1000, event.at, (at, seconds) => (day(at).appSeconds += seconds));
+            days.eachHour(event.at - event.seconds * 1000, event.at, (on, _, seconds) => (on.stats.appSeconds += seconds));
             break;
          case "settings":
             summary.app.settingsChanges++;
@@ -420,11 +460,10 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
             for (const share of captureShares(event, saves))
                if (share.seconds > 0 && (share.application || share.source))
                   application(share.application, share.source, share.screen ?? event.screen).captureSeconds += share.seconds;
-            forEachHour(event.startedAt, event.startedAt + event.seconds * 1000, (at, seconds) => {
-               day(at).captureSeconds += seconds;
-               const date = new Date(at);
-               summary.hours.captureSeconds[date.getHours()]! += seconds;
-               summary.weekdays.captureSeconds[date.getDay()]! += seconds;
+            days.eachHour(event.startedAt, event.startedAt + event.seconds * 1000, (on, hour, seconds) => {
+               on.stats.captureSeconds += seconds;
+               summary.hours.captureSeconds[hour]! += seconds;
+               summary.weekdays.captureSeconds[on.weekday]! += seconds;
             });
             break;
          }
@@ -455,7 +494,8 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
             owner.savedSeconds += event.seconds;
             clipApplication.set(event.clipId, owner);
             if (event.into) clipApplication.set(event.into, owner);
-            const entry = day(event.at);
+            const on = days.at(event.at);
+            const entry = on.stats;
             entry.moments++;
             entry.savedSeconds += event.seconds;
             if (event.outcome !== "extended") {
@@ -463,10 +503,10 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
                const game = owner.screen ? "Desktop" : owner.name;
                entry.games[game] = (entry.games[game] ?? 0) + 1;
             }
-            const date = new Date(event.at);
-            summary.hours.moments[date.getHours()]!++;
-            summary.weekdays.moments[date.getDay()]!++;
-            summary.week[date.getDay()]![date.getHours()]!++;
+            const hour = days.hour(on, event.at);
+            summary.hours.moments[hour]!++;
+            summary.weekdays.moments[on.weekday]!++;
+            summary.week[on.weekday]![hour]!++;
             break;
          }
          case "view": {
@@ -574,7 +614,8 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
          };
       });
 
-   summary.days = [...days.values()]
+   summary.days = days
+      .stats()
       .map((entry) => ({
          ...entry,
          captureSeconds: round(entry.captureSeconds),
@@ -659,40 +700,39 @@ function longestBreak(dates: string[]): number | null {
 function librarySummary(clips: Clip[]): StatsSummary["library"] {
    const applications = new Map<string, { key: string; name: string; clips: number; seconds: number }>();
    const months = new Map<string, number>();
-   let longest: Clip | undefined;
-   let largest: Clip | undefined;
-   let bytes = 0;
-   let seconds = 0;
+   const total = { bytes: 0, seconds: 0, unwatched: 0, tagged: 0, withShareables: 0, shareableBytes: 0, merged: 0 };
+   let longest = clips[0];
+   let largest = clips[0];
+   let oldest = clips[0];
+   let newest = clips[0];
    for (const clip of clips) {
-      bytes += clip.size;
-      seconds += clip.duration;
-      if (!longest || clip.duration > longest.duration) longest = clip;
-      if (!largest || clip.size > largest.size) largest = clip;
+      total.bytes += clip.size;
+      total.seconds += clip.duration;
+      if (!clip.watched) total.unwatched++;
+      if (clip.categories.length) total.tagged++;
+      if (clip.shareables.length) total.withShareables++;
+      for (const shareable of clip.shareables) total.shareableBytes += shareable.size;
+      if ((clip.mergedFrom ?? 0) > 1) total.merged++;
+      if (clip.duration > longest!.duration) longest = clip;
+      if (clip.size > largest!.size) largest = clip;
+      if (clip.createdAt < oldest!.createdAt) oldest = clip;
+      if (clip.createdAt > newest!.createdAt) newest = clip;
       const name = capturedApplicationName(clip.source);
       const key = clip.applicationId || (name ? `source:${clip.source}` : "other");
-      const entry = applications.get(key) ?? { key, name: name || clip.applicationId || "Other", clips: 0, seconds: 0 };
+      let entry = applications.get(key);
+      if (!entry) applications.set(key, (entry = { key, name: name || clip.applicationId || "Other", clips: 0, seconds: 0 }));
       entry.clips++;
       entry.seconds += clip.duration;
-      applications.set(key, entry);
       const created = new Date(clip.createdAt);
       const month = `${created.getFullYear()}-${pad(created.getMonth() + 1)}`;
       months.set(month, (months.get(month) ?? 0) + 1);
    }
-   // Reduce, not spread: a large library would overflow the argument list.
-   const created = clips.map((clip) => clip.createdAt);
-   const oldest = created.reduce<number | null>((value, at) => (value === null || at < value ? at : value), null);
-   const newest = created.reduce<number | null>((value, at) => (value === null || at > value ? at : value), null);
    return {
       clips: clips.length,
-      bytes,
-      seconds: round(seconds),
-      unwatched: clips.filter((clip) => !clip.watched).length,
-      tagged: clips.filter((clip) => clip.categories.length > 0).length,
-      withShareables: clips.filter((clip) => clip.shareables.length > 0).length,
-      shareableBytes: clips.reduce((sum, clip) => sum + clip.shareables.reduce((total, shareable) => total + shareable.size, 0), 0),
-      merged: clips.filter((clip) => (clip.mergedFrom ?? 0) > 1).length,
-      oldest,
-      newest,
+      ...total,
+      seconds: round(total.seconds),
+      oldest: oldest?.createdAt ?? null,
+      newest: newest?.createdAt ?? null,
       longestClipId: longest?.id ?? null,
       largestClipId: largest?.id ?? null,
       applications: [...applications.values()]

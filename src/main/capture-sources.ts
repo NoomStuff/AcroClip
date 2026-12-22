@@ -152,8 +152,7 @@ export class CaptureSources {
                   const value = s.appIcon.resize({ width: 32, height: 32 }).toDataURL();
                   if (value.length <= 45000) {
                      appIcon = value;
-                     if (applicationId) this.stableWindowIcons.set(applicationId, value);
-                     while (this.stableWindowIcons.size > 128) this.stableWindowIcons.delete(this.stableWindowIcons.keys().next().value!);
+                     this.keepIcon(applicationId, value);
                   }
                }
             } catch {}
@@ -213,11 +212,7 @@ export class CaptureSources {
             const applicationId = stableApplicationId(candidate.executable, candidate.gameId);
             const desktopId = candidate.desktopId ?? "";
             const [entry, icon] = await Promise.all([this.entries.find(desktopId), this.entries.icon(desktopId)]);
-            if (icon) {
-               this.stableWindowIcons.delete(applicationId);
-               this.stableWindowIcons.set(applicationId, icon);
-               while (this.stableWindowIcons.size > 128) this.stableWindowIcons.delete(this.stableWindowIcons.keys().next().value!);
-            }
+            if (icon) this.keepIcon(applicationId, icon);
             return {
                ...source,
                applicationId,
@@ -227,6 +222,11 @@ export class CaptureSources {
             };
          })
       );
+   }
+   private keepIcon(applicationId: string, icon: string): void {
+      this.stableWindowIcons.delete(applicationId);
+      this.stableWindowIcons.set(applicationId, icon);
+      if (this.stableWindowIcons.size > 128) this.stableWindowIcons.delete(this.stableWindowIcons.keys().next().value!);
    }
    // A pick or a lost source must not wait out the reuse window.
    invalidate(): void {
@@ -346,17 +346,16 @@ export class CaptureSources {
       const missingIcons = new Map(this.cached.filter((source) => source.kind === "app").map((source) => [source.id.split(":")[1], source.processId]));
       const pending = candidates.filter((candidate) => candidate.executable && missingIcons.get(candidate.id.split(":")[1]) === candidate.pid);
       void Promise.all(
-         pending.map(async (candidate) => {
-            return [stableApplicationId(candidate.executable, candidate.gameId), await this.executableIcon(candidate.executable)] as const;
-         })
-      ).then(async (entries) => {
+         pending.map(
+            async (candidate) => [stableApplicationId(candidate.executable, candidate.gameId), await this.executableIcon(candidate.executable)] as const
+         )
+      ).then((entries) => {
          const icons = new Map(entries);
          let changed = false;
          this.cached = this.cached.map((source) => {
             const appIcon = source.applicationId ? icons.get(source.applicationId) : undefined;
             if (!appIcon || source.appIcon === appIcon) return source;
-            this.stableWindowIcons.set(source.applicationId!, appIcon);
-            while (this.stableWindowIcons.size > 128) this.stableWindowIcons.delete(this.stableWindowIcons.keys().next().value!);
+            this.keepIcon(source.applicationId!, appIcon);
             changed = true;
             return { ...source, appIcon };
          });

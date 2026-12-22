@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef } from "react";
 import type { RefObject } from "react";
 import type { FrameScheduler } from "./slider-motion";
 
-export interface ValueKickOptions {
+interface ValueKickOptions {
    strength: number;
    limit: number;
    lift: number;
@@ -16,7 +16,7 @@ const stiffness = 500;
 const damping = 26;
 const unitImpulse = 44;
 
-export function createValueKick(paint: (offset: number) => void, scheduler: FrameScheduler, options: ValueKickOptions) {
+function createValueKick(paint: (offset: number) => void, scheduler: FrameScheduler, options: ValueKickOptions) {
    let position = 0,
       velocity = 0,
       frame = 0,
@@ -62,14 +62,14 @@ export function createValueKick(paint: (offset: number) => void, scheduler: Fram
    };
 }
 
-export function kickTransform(offset: number, options: Pick<ValueKickOptions, "lift" | "grow">): string {
+function kickTransform(offset: number, options: Pick<ValueKickOptions, "lift" | "grow">): string {
    if (offset === 0) return "";
    return `translateY(${(-offset * options.lift).toFixed(2)}px) scale(${(1 + Math.abs(offset) * options.grow).toFixed(4)})`;
 }
 
 const browserFrames: FrameScheduler = { request: (callback) => requestAnimationFrame(callback), cancel: (frame) => cancelAnimationFrame(frame) };
 
-export function bindValueKick(element: HTMLElement, options: ValueKickOptions) {
+function bindValueKick(element: HTMLElement, options: ValueKickOptions) {
    const motion = createValueKick(
       (offset) => {
          element.style.transform = kickTransform(offset, options);

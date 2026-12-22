@@ -40,6 +40,7 @@ import {
 import { POLL_TICK_MS, pollDue, type PollState } from "./poll-plan";
 import { PreviewFrameReader } from "./preview-frames";
 import { allowPlasmaCapture } from "./plasma-capture";
+import { errorText } from "./error-message";
 
 export type RecorderErrorContext = "capture" | "save" | "saved-clip";
 export class CaptureTimeout extends Error {
@@ -90,11 +91,13 @@ interface PortalToken {
    clear: () => Promise<void>;
 }
 type PortalKind = "screen" | "app";
-export interface PreviewTarget {
+interface PreviewTarget {
    sourceKind: "screen" | "app";
    sourceId: string;
    pid?: number;
 }
+const executableName = () => (process.platform === "win32" ? "acroclip-recorder.exe" : "acroclip-recorder");
+const nothingReported = { audioWarning: "", audioIssues: {}, historyWarning: "", bufferedSourceName: "", bufferedSourceId: "" };
 const PORTAL_IDLE_MS = 60_000;
 
 const APPLICATION_REUSE_MS = 500;
@@ -174,13 +177,16 @@ export class Recorder {
    }
    private get executable(): string {
       const resources = (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath;
-      return (
-         this.options.nativePath ??
-         path.join(resources ?? process.cwd(), "recorder", process.platform === "win32" ? "acroclip-recorder.exe" : "acroclip-recorder")
-      );
+      return this.options.nativePath ?? path.join(resources ?? process.cwd(), "recorder", executableName());
    }
    private get developmentExecutable(): string {
-      return path.join(process.cwd(), "resources", "recorder", process.platform === "win32" ? "acroclip-recorder.exe" : "acroclip-recorder");
+      return path.join(process.cwd(), "resources", "recorder", executableName());
+   }
+   private get capturing(): boolean {
+      return this.current.state === "recording" || this.current.state === "waiting";
+   }
+   private get busy(): boolean {
+      return this.capturing || this.current.state === "starting";
    }
    get status(): RecorderState {
       return { ...this.current };
@@ -204,7 +210,7 @@ export class Recorder {
          .then(
             (reply) => reply?.devices ?? [],
             (error: unknown) => {
-               this.options.onWarning?.(`audio-devices: ${error instanceof Error ? error.message : String(error)}`);
+               this.options.onWarning?.(`audio-devices: ${errorText(error)}`);
                return [];
             }
          );
@@ -253,16 +259,11 @@ export class Recorder {
       if (!this.current.supported) return [];
       await this.catalog.load();
       void this.catalog.refresh();
-      const candidates = (await this.capturableApplications()).filter((candidate) => candidate.pid !== process.pid);
-      const games = this.catalog.match(candidates, additions);
-      return candidates.map((candidate) => {
-         const game = games.find((item) => item.id === candidate.id);
-         return game ? { ...candidate, gameId: game.gameId, gameName: game.gameName } : candidate;
-      });
+      return this.identifyGames(await this.applicationCandidates(), additions);
    }
-   async identifyGames(candidates: GameCandidate[]): Promise<GameCandidate[]> {
+   async identifyGames(candidates: GameCandidate[], additions: CustomGame[] = []): Promise<GameCandidate[]> {
       await this.catalog.load();
-      const games = this.catalog.match(candidates, []);
+      const games = this.catalog.match(candidates, additions);
       return candidates.map((candidate) => {
          const game = games.find((item) => item.id === candidate.id);
          return game ? { ...candidate, gameId: game.gameId, gameName: game.gameName } : candidate;
@@ -360,7 +361,7 @@ export class Recorder {
       if ((this.previewWanted && shown) || !this.portalHeld) return;
       this.portalRelease = setTimeout(() => {
          this.portalRelease = null;
-         if (!this.portalHeld || ["starting", "recording", "waiting"].includes(this.current.state)) return;
+         if (!this.portalHeld || this.busy) return;
          this.portalHeld = null;
          if (this.process?.stdin.writable) this.send({ action: "portal-release" });
          this.options.onPortalPicks?.();
@@ -384,7 +385,7 @@ export class Recorder {
       return this.screensPending;
    }
    portalPicks(): PortalPicks {
-      const capturing = ["recording", "waiting"].includes(this.current.state) && !this.current.portalPicking ? this.current.sourceId : undefined;
+      const capturing = this.capturing && !this.current.portalPicking ? this.current.sourceId : undefined;
       const state = (kind: PortalKind, id: string, token: PortalToken | undefined): PickerState =>
          this.portalHeld === kind || capturing === id ? "shared" : !token?.read() ? "choose" : this.lostTokens.has(token.read()) ? "lost" : "remembered";
       return {
@@ -413,7 +414,7 @@ export class Recorder {
    private async autoConfiguration(preferences: Preferences, sources: CaptureSource[]): Promise<SourceConfiguration> {
       await this.catalog.load();
       void this.catalog.refresh();
-      const candidates = (await this.capturableApplications()).filter((candidate) => candidate.pid !== process.pid);
+      const candidates = await this.applicationCandidates();
       const games = this.catalog.match(candidates, preferences.customGames);
       for (const game of games) if (game.foreground) this.focused.set(game.id, Date.now());
       const foreground = games.find((game) => game.foreground);
@@ -451,7 +452,7 @@ export class Recorder {
    }
    private async followGame(): Promise<void> {
       if (!this.autoPreferences) return this.followApplication();
-      if (this.autoBusy || !this.autoPreferences || !["recording", "waiting"].includes(this.current.state)) return;
+      if (this.autoBusy || !this.capturing) return;
       const generation = this.autoGeneration;
       this.autoBusy = true;
       try {
@@ -484,11 +485,11 @@ export class Recorder {
    }
    private async followApplication(): Promise<void> {
       const preferences = this.waitingApp;
-      if (this.autoBusy || !preferences || !preferences.sourceApplicationId || !["recording", "waiting"].includes(this.current.state)) return;
+      if (this.autoBusy || !preferences || !preferences.sourceApplicationId || !this.capturing) return;
       const generation = this.autoGeneration;
       this.autoBusy = true;
       try {
-         const candidates = await this.identifyGames((await this.capturableApplications()).filter((candidate) => candidate.pid !== process.pid));
+         const candidates = await this.identifyGames(await this.applicationCandidates());
          const found = candidates.find(
             (candidate) => !!candidate.executable && applicationId(candidate.executable, candidate.gameId) === preferences.sourceApplicationId
          );
@@ -513,13 +514,13 @@ export class Recorder {
             this.autoKey = this.configurationKey(configuration);
          }
       } catch (error) {
-         this.options.onWarning?.(`Waiting for ${preferences.sourceApplicationName || "the app"}: ${error instanceof Error ? error.message : String(error)}`);
+         this.options.onWarning?.(`Waiting for ${preferences.sourceApplicationName || "the app"}: ${errorText(error)}`);
       } finally {
          this.autoBusy = false;
       }
    }
    private async attachPendingAudio(): Promise<void> {
-      if (this.attachingAudio || !this.pendingAudio.length || process.platform !== "win32" || !["recording", "waiting"].includes(this.current.state)) return;
+      if (this.attachingAudio || !this.pendingAudio.length || process.platform !== "win32" || !this.capturing) return;
       this.attachingAudio = true;
       try {
          const { sources } = resolveAudioSources(this.pendingAudio, await this.capturableApplications());
@@ -535,7 +536,7 @@ export class Recorder {
                const pause = refused?.target === target ? Math.min(refused.pause * 2, 60_000) : 2000;
                this.refusedAudio.set(source.id, { target, pause, until: Date.now() + pause });
                if (refused?.target === target) continue;
-               this.options.onWarning?.(`${source.name} opened, but its audio couldn't be added: ${error instanceof Error ? error.message : String(error)}`);
+               this.options.onWarning?.(`${source.name} opened, but its audio couldn't be added: ${errorText(error)}`);
             }
          }
          this.missingAudio = missingAudioIssues(this.pendingAudio, true);
@@ -761,11 +762,10 @@ export class Recorder {
       }, POLL_TICK_MS);
    }
    private pollState(): PollState {
-      const capturing = ["recording", "waiting"].includes(this.current.state);
       return {
          background: this.background,
          fastStatus: Date.now() < this.fastStatusUntil || (this.current.state === "waiting" && this.current.sourceKind === "screen"),
-         capturing,
+         capturing: this.capturing,
          following: !!this.autoPreferences || !!this.waitingApp,
          searching: (!!this.autoPreferences && (this.current.state === "waiting" || !!this.autoFailure)) || !!this.waitingApp,
          pendingAudio: this.pendingAudio.length > 0,
@@ -836,11 +836,7 @@ export class Recorder {
                availableSeconds: 0,
                message: "",
                supported: true,
-               audioWarning: "",
-               audioIssues: {},
-               historyWarning: "",
-               bufferedSourceName: "",
-               bufferedSourceId: "",
+               ...nothingReported,
             });
             return;
          case "stopped":
@@ -850,11 +846,7 @@ export class Recorder {
                startedAt: null,
                availableSeconds: 0,
                message: "",
-               audioWarning: "",
-               audioIssues: {},
-               historyWarning: "",
-               bufferedSourceName: "",
-               bufferedSourceId: "",
+               ...nothingReported,
             });
             return;
          case "fatal":
@@ -914,7 +906,7 @@ export class Recorder {
       this.options.onPortalPicks?.();
    }
    private audioLevels(value: RecorderEventOf<"audio-levels">): void {
-      const idle = !["starting", "recording", "waiting"].includes(this.current.state);
+      const idle = !this.busy;
       if (idle) {
          const now = Date.now();
          const capture = value.additional?.["monitor-capture"];
@@ -1041,17 +1033,16 @@ export class Recorder {
       if (!this.audioListen) throw new Error("Listening isn't available right now. Restart AcroClip and try again.");
       await this.command({
          action: "listen-audio",
-         source: !["recording", "waiting"].includes(this.current.state) && ["capture", "microphone"].includes(source) ? `monitor-${source}` : source,
+         source: !this.capturing && ["capture", "microphone"].includes(source) ? `monitor-${source}` : source,
          deviceId,
       });
    }
    async monitorAudio(preferences: Preferences | null): Promise<string[]> {
       const generation = ++this.monitorGeneration;
       try {
-         if (!this.current.supported || ["starting", "recording", "waiting"].includes(this.current.state)) return [];
+         if (!this.current.supported || this.busy) return [];
          if (!preferences) {
-            this.monitorKey = "";
-            this.monitorLevels = { capture: 0, microphone: 0 };
+            this.forgetMonitor();
             if (this.process && this.audioMonitor) await this.command({ action: "monitor-audio", enabled: false });
             return [];
          }
@@ -1112,11 +1103,10 @@ export class Recorder {
          const live = new Set(["volume", "muted", "filters", ...(process.platform === "win32" ? ["sourceId"] : [])]);
          const sent = JSON.stringify(sources);
          const key = JSON.stringify(sources.map((source) => Object.fromEntries(Object.entries(source).filter(([key]) => !live.has(key)))));
-         if (["starting", "recording", "waiting"].includes(this.current.state)) return [];
+         if (this.busy) return [];
          if (generation !== this.monitorGeneration) return [];
          if (key !== this.monitorKey) {
-            this.monitorKey = "";
-            this.monitorLevels = { capture: 0, microphone: 0 };
+            this.forgetMonitor();
             await this.command({ action: "monitor-audio", enabled: true, audioSources: sources, applicationPid: process.pid });
             if (generation !== this.monitorGeneration) return [];
             this.monitorKey = key;
@@ -1134,21 +1124,30 @@ export class Recorder {
          }
          return sources.map((source) => source.id.replace("monitor-", ""));
       } catch (error) {
-         if (generation === this.monitorGeneration && !["starting", "recording", "waiting"].includes(this.current.state)) {
-            this.monitorKey = "";
-            this.monitorLevels = { capture: 0, microphone: 0 };
+         if (generation === this.monitorGeneration && !this.busy) {
+            this.forgetMonitor();
             if (this.process && this.audioMonitor) await this.command({ action: "monitor-audio", enabled: false }).catch(() => undefined);
          }
          throw error;
       }
+   }
+   private follow(preferences: Preferences, sources: CaptureSource[], configuration: SourceConfiguration): void {
+      this.autoPreferences = preferences.sourceKind === "auto" ? preferences : null;
+      this.waitingApp = configuration.resolvedKind === "waiting" && preferences.sourceKind === "app" && preferences.sourceApplicationId ? preferences : null;
+      this.autoSources = sources;
+      this.autoKey = this.configurationKey(configuration);
+      this.chooseApp(preferences, sources);
+   }
+   private forgetMonitor(): void {
+      this.monitorKey = "";
+      this.monitorLevels = { capture: 0, microphone: 0 };
    }
    async start(preferences: Preferences, sources: CaptureSource[] = []): Promise<void> {
       this.endPortalChoice();
       this.autoFailure = "";
       this.forgetPendingAudio();
       this.monitorGeneration++;
-      this.monitorKey = "";
-      this.monitorLevels = { capture: 0, microphone: 0 };
+      this.forgetMonitor();
       this.update({ state: "starting", message: "Starting capture" });
       try {
          await this.initialize();
@@ -1171,11 +1170,7 @@ export class Recorder {
             applicationPid: process.pid,
          });
          this.autoGeneration++;
-         this.autoPreferences = preferences.sourceKind === "auto" ? preferences : null;
-         this.waitingApp = configuration.resolvedKind === "waiting" && preferences.sourceKind === "app" && preferences.sourceApplicationId ? preferences : null;
-         this.autoSources = sources;
-         this.autoKey = this.configurationKey(configuration);
-         this.chooseApp(preferences, sources);
+         this.follow(preferences, sources, configuration);
       } catch (error) {
          this.update({ state: "error", message: error instanceof Error ? error.message : "Capture couldn't start" });
          throw error;
@@ -1207,7 +1202,7 @@ export class Recorder {
       await this.initialize();
       const id = kind === "app" ? portalWindowId : portalScreenId;
       this.forgottenPortalToken = this.portalTokenOf(kind)?.read() ?? "";
-      if (["recording", "waiting"].includes(this.current.state)) {
+      if (this.capturing) {
          const uses = this.current.sourceId === id;
          await this.portalTokenOf(kind)?.clear();
          if (!uses) return true;
@@ -1236,7 +1231,7 @@ export class Recorder {
          this.endPortalChoice();
          throw error;
       }
-      if (["starting", "recording", "waiting"].includes(this.current.state)) this.endPortalChoice();
+      if (this.busy) this.endPortalChoice();
       this.fastStatusUntil = Date.now() + 10 * 60_000;
       const chosen = await answer;
       this.fastStatusUntil = Date.now() + 2000;
@@ -1259,7 +1254,7 @@ export class Recorder {
       return false;
    }
    async forgetPortal(kind: PortalKind): Promise<void> {
-      if (["starting", "recording", "waiting"].includes(this.current.state)) throw new Error("Stop capturing first.");
+      if (this.busy) throw new Error("Stop capturing first.");
       await this.portalTokenOf(kind)?.clear();
       if (this.portalHeld === kind) {
          this.portalHeld = null;
@@ -1278,11 +1273,7 @@ export class Recorder {
          const configuration = await this.configuration(preferences, sources);
          this.fastStatusUntil = Date.now() + 8000;
          await this.command({ action: "source", ...configuration });
-         this.autoPreferences = preferences.sourceKind === "auto" ? preferences : null;
-         this.waitingApp = configuration.resolvedKind === "waiting" && preferences.sourceKind === "app" && preferences.sourceApplicationId ? preferences : null;
-         this.autoSources = sources;
-         this.autoKey = this.configurationKey(configuration);
-         this.chooseApp(preferences, sources);
+         this.follow(preferences, sources, configuration);
       }
    }
    get pendingSavePaths(): readonly string[] {
@@ -1295,7 +1286,7 @@ export class Recorder {
       seconds?: number,
       details: Pick<ClipTag, "mode" | "screen" | "trigger"> = {}
    ): Promise<void> {
-      if (this.current.state !== "recording" && this.current.state !== "waiting") throw new Error("Start capturing before saving a clip");
+      if (!this.capturing) throw new Error("Start capturing before saving a clip");
       if (!file) throw new Error("A destination path is required for the clip");
       const requestId = randomUUID();
       this.requests.set(requestId, file);

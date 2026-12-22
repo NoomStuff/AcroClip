@@ -13,7 +13,7 @@ import { RecordingNotices, type RecordingNoticeKind } from "./recording-notices"
 import { samePath } from "./safety";
 import { SaveFailure } from "./save-failure";
 
-export interface AppNoticesOptions {
+interface AppNoticesOptions {
    feedback: Feedback;
    window: MainWindow;
    preferences: () => Preferences;

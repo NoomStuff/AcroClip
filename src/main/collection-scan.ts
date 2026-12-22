@@ -1,24 +1,47 @@
-import { readdir, realpath, rm, stat } from "node:fs/promises";
-import { createHash, randomUUID } from "node:crypto";
-import { basename, extname, join, relative, resolve } from "node:path";
+import { randomUUID } from "node:crypto";
+import { basename, extname, resolve } from "node:path";
 import type { CaptureDetails, Clip, Shareable } from "../shared/types";
-import { normalizeApplicationLabel } from "./application-identity";
+import { normalizeApplicationLabel } from "../shared/application-label";
 import type { ClipTrims } from "./clip-trims";
-import { fileStamp, missingFile, supportedVideos, withinRoot } from "./collection-files";
-import type { CollectionFiles } from "./collection-files";
+import type { CollectionFiles, FoundFile } from "./collection-files";
 import type { Metadata, StoredClip } from "./collection-metadata";
 import type { ClipPreviews } from "./collection-previews";
-import { mapConcurrent } from "./concurrent";
-import { errorMessage as message, normal, pathExists, safeRelative } from "./file-ops";
+import type { CollectionTree, TreeFile } from "./collection-tree";
+import { inFolder, normal, pathExists, safeRelative, withinRoot } from "./file-ops";
 import type { MediaInfo } from "./media";
+import { sameValue } from "./same-value";
+import { errorText } from "./error-message";
 
-export type Discovery = { videos: number; byFolder: Record<string, number>; complete: boolean };
+export type Discovery = { videos: number; byFolder: Record<string, number> };
 
-const outputTemporary = /^\.acroclip-(merge|trim)-[\da-f-]{36}\.(mp4|mkv|mov|m4v|webm)$/i;
-const savingName = /\.(mkv|mp4)\.saving\.(mkv|mp4)$/i;
-const listedVideo = (name: string) => supportedVideos.has(extname(name).toLowerCase()) && !name.startsWith(".acroclip-");
+const clipFields = Object.keys({
+   availability: 0,
+   id: 0,
+   path: 0,
+   relativePath: 0,
+   name: 0,
+   source: 0,
+   applicationId: 0,
+   size: 0,
+   duration: 0,
+   width: 0,
+   height: 0,
+   frameRate: 0,
+   createdAt: 0,
+   thumbnail: 0,
+   playbackUrl: 0,
+   tracks: 0,
+   categories: 0,
+   shareables: 0,
+   mergedFrom: 0,
+   watched: 0,
+   shared: 0,
+   capture: 0,
+   untrimmed: 0,
+   originalMissing: 0,
+} satisfies Record<keyof Clip, 0>) as Array<keyof Clip>;
+const sameClip = (a: Clip, b: Clip) => clipFields.every((field) => sameValue(a[field], b[field]));
 const byNewest = (a: Clip, b: Clip) => b.createdAt - a.createdAt || a.relativePath.localeCompare(b.relativePath);
-const folderKey = (root: string, path: string) => relative(root, path).replaceAll("\\", "/");
 
 function clipRecord(
    stored: StoredClip,
@@ -71,13 +94,12 @@ export function cachedClip(
 ): Clip | undefined {
    const root = files.root;
    if (stored.previewUnavailable || !safeRelative(stored.relativePath) || !/^[a-f0-9]{64}$/i.test(stored.identity)) return;
-   const path = resolve(root, stored.relativePath);
-   if (!withinRoot(root, path)) return;
+   const path = inFolder(root, stored.relativePath);
    const shares: Shareable[] = stored.shareables
-      .filter((share) => !share.stale && safeRelative(share.relativePath) && withinRoot(root, resolve(root, share.relativePath)))
+      .filter((share) => !share.stale && safeRelative(share.relativePath))
       .map((share) => ({
          id: share.id,
-         path: resolve(root, share.relativePath),
+         path: inFolder(root, share.relativePath),
          relativePath: share.relativePath,
          size: share.size,
          targetMB: share.targetMB,
@@ -100,185 +122,123 @@ export function cachedClip(
    );
 }
 
-/** A hash of every video's name and stamp, so a poll can tell whether anything changed without a full scan. */
-export async function collectionStamp(files: CollectionFiles, metadata: Metadata): Promise<string> {
-   const root = files.root;
-   if (!root) return "";
-   const hash = createHash("sha256");
-   const ownedShares = await files.shareablesOwned(metadata.collectionId);
-   const registeredPaths = new Set(metadata.clips.map((clip) => normal(resolve(root, clip.relativePath))));
-   const fileRecord = async (path: string): Promise<string> => {
-      try {
-         return JSON.stringify([relative(root, path), fileStamp(await stat(path, { bigint: true }))]);
-      } catch (error) {
-         if (!missingFile(error)) throw error;
-         return JSON.stringify([relative(root, path), "missing"]);
-      }
-   };
-   const walk = async (directory: string): Promise<void> => {
-      if (!withinRoot(root, await realpath(directory))) return;
-      hash.update(JSON.stringify([relative(root, directory), fileStamp(await stat(directory, { bigint: true }))]));
-      const entries = await readdir(directory, { withFileTypes: true });
-      entries.sort((a, b) => a.name.localeCompare(b.name));
-      const records = await mapConcurrent(entries, 4, async (entry) => {
-         if (!entry.isFile() || !listedVideo(entry.name)) return;
-         const path = join(directory, entry.name);
-         if (savingName.test(entry.name) && !registeredPaths.has(normal(path))) return;
-         return fileRecord(path);
-      });
-      for (const [index, entry] of entries.entries()) {
-         if (entry.isSymbolicLink() || entry.name === ".acroclip") continue;
-         const path = join(directory, entry.name);
-         if (entry.isDirectory()) {
-            if (directory === root && entry.name === "shareables" && ownedShares) continue;
-            try {
-               await walk(path);
-            } catch (error) {
-               if (!missingFile(error)) throw error;
-               hash.update(JSON.stringify([relative(root, path), "missing"]));
-            }
-         } else if (records[index]) hash.update(records[index]);
-      }
-   };
-   await walk(root);
-   const shares = [...new Set(metadata.clips.flatMap((clip) => clip.shareables.map((share) => share.relativePath)))].sort();
-   const records = await mapConcurrent(shares, 4, async (path) => {
-      if (!safeRelative(path)) return;
-      const full = resolve(root, path);
-      return withinRoot(root, full) ? fileRecord(full) : undefined;
-   });
-   for (const record of records) if (record) hash.update(record);
-   return hash.digest("hex");
+/** What a recording being registered is already known to come from. */
+export interface KnownRecording {
+   source: string;
+   application?: StoredClip["application"];
 }
 
-export interface ScanContext {
+interface ScanContext {
    files: CollectionFiles;
+   tree: CollectionTree;
    metadata: Metadata;
    previews: ClipPreviews;
    trims: ClipTrims;
-   /** The clips shown before this scan, kept for files that can't be read right now. */
-   prior: readonly Clip[];
+   /** The clips shown before this scan. Unchanged ones keep their object, and ones that can't be read right now stay listed. */
+   prior: Clip[];
    /** The first scan since opening, which shows what it finds as it goes. */
    first: boolean;
-   /** Files AcroClip is writing, whose leftovers the scan must not remove. */
-   activeOutputs: ReadonlySet<string>;
-   /** The source of a recording being registered, before its scan shows it. */
-   recordingSource(path: string): string | undefined;
+   /** Looks again for everything, also clips and thumbnails that were gone last time. */
+   full: boolean;
+   recording(path: string): KnownRecording | undefined;
    assumeCapture?: (() => CaptureDetails | undefined) | undefined;
    concurrency(): number;
    url(path: string): string;
    warn(text: string, level?: "log" | "warning" | "error"): void;
    discovered(discovery: Discovery, folders: string[]): void;
+   /** New or changed files have to be read, which can take a while. */
+   working(): void;
    progress(clips: Clip[]): void;
 }
-export interface ScanResult {
-   /** Newest first, with categories from the metadata. */
+interface ScanResult {
+   /** Newest first, with categories from the metadata. The prior array itself when nothing changed. */
    clips: Clip[];
    folders: string[];
    /** A file couldn't be read, so the next poll scans again even when nothing changed. */
    retry: boolean;
 }
 
+function indexBy<T>(items: readonly T[], key: (item: T) => string): Map<string, T[]> {
+   const index = new Map<string, T[]>();
+   for (const item of items) {
+      const known = index.get(key(item));
+      if (known) known.push(item);
+      else index.set(key(item), [item]);
+   }
+   return index;
+}
+
 /**
- * Matches every video in the collection to its stored clip, by path and then by identity, and adds new ones.
+ * Matches every video in the tree to its stored clip, by path and then by identity, and adds new ones.
  * Stored clips whose video is gone stay listed while a shareable of them remains.
+ * Files that look the same as last time are matched without touching the disk.
  */
 export async function scanCollection(context: ScanContext): Promise<ScanResult> {
-   const { files: collectionFiles, metadata, previews, trims, prior } = context;
+   const { files: collectionFiles, tree, metadata, previews, trims } = context;
    const root = collectionFiles.root;
    let retry = false;
-   const files: string[] = [];
-   const folders: string[] = [];
-   const ownedShares = await collectionFiles.shareablesOwned(metadata.collectionId);
-   const counts: Record<string, number> = {};
-   let discoveryPublishedAt = 0;
-   const publishDiscovery = (complete: boolean) => {
-      if (!context.first) return;
-      if (!complete && Date.now() - discoveryPublishedAt < 50) return;
-      discoveryPublishedAt = Date.now();
-      context.discovered(
-         { videos: files.length, byFolder: { ...counts }, complete },
-         [...folders].sort((a, b) => a.localeCompare(b))
-      );
-   };
+   const listing = tree.list();
+   const folders = listing.folders.sort((a, b) => a.localeCompare(b));
+   const byPath = indexBy(metadata.clips, (clip) => clip.relativePath);
+   const byIdentity = indexBy(metadata.clips, (clip) => clip.identity);
+   const priorById = new Map(context.prior.map((clip) => [clip.id, clip]));
    // A saving file is only a clip once metadata registered it there and it holds the finished recording.
-   const completedSaving = async (path: string): Promise<boolean> => {
-      const stored = metadata.clips.find((clip) => safeRelative(clip.relativePath) && normal(resolve(root, clip.relativePath)) === normal(path));
-      if (!stored) return false;
-      try {
-         const completed = await collectionFiles.resolve(stored, true);
-         return !!completed && normal(completed) === normal(await realpath(path));
-      } catch (error) {
-         // The recorder renames its saving file when it finishes, possibly mid-scan.
-         if (missingFile(error)) return false;
-         throw error;
-      }
+   const completedSaving = async (file: TreeFile): Promise<boolean> => {
+      const stored = byPath.get(file.relativePath)?.[0];
+      return !!stored && (await collectionFiles.identity(file.path, file.stamp).catch(() => undefined)) === stored.identity;
    };
-   const walk = async (directory: string): Promise<void> => {
-      const entries = await (async () => {
-         try {
-            if (!withinRoot(root, await realpath(directory))) return [];
-            const children = await readdir(directory, { withFileTypes: true });
-            if (directory !== root) folders.push(folderKey(root, directory));
-            return children;
-         } catch (error) {
-            if (directory === root || !missingFile(error)) throw error;
-            return [];
-         }
-      })();
-      const directories: string[] = [];
-      const key = folderKey(root, directory);
-      counts[key] = 0;
-      for (const entry of entries) {
-         if (entry.isSymbolicLink() || entry.name === ".acroclip") continue;
-         const path = join(directory, entry.name);
-         if (entry.isFile() && outputTemporary.test(entry.name)) {
-            if (!context.activeOutputs.has(normal(path))) await rm(path, { force: true }).catch(() => undefined);
-            continue;
-         }
-         if (entry.isDirectory()) {
-            if (directory === root && entry.name === "shareables" && ownedShares) continue;
-            directories.push(path);
-         } else if (entry.isFile() && listedVideo(entry.name)) {
-            if (savingName.test(entry.name) && !(await completedSaving(path))) continue;
-            files.push(path);
-            counts[key] = (counts[key] ?? 0) + 1;
-         }
+   const files: TreeFile[] = [];
+   for (const file of listing.files) if (!file.saving || (await completedSaving(file))) files.push(file);
+   if (context.first) {
+      const byFolder: Record<string, number> = { "": 0 };
+      for (const folder of folders) byFolder[folder] = 0;
+      for (const file of files) {
+         const folder = file.relativePath.slice(0, -basename(file.relativePath).length - 1).replaceAll("\\", "/");
+         byFolder[folder] = (byFolder[folder] ?? 0) + 1;
       }
-      publishDiscovery(false);
-      for (const child of directories) await walk(child);
-   };
-   await walk(root);
-   publishDiscovery(true);
+      context.discovered({ videos: files.length, byFolder }, folders);
+   }
 
    const result: Clip[] = [];
    const used = new Set<string>();
+   const dropped = new Set<StoredClip>();
    const retainedPaths = new Set<string>();
-   const currentRelativePaths = new Set(files.map((file) => relative(root, file)));
-   const byPath = new Map<string, StoredClip[]>();
-   const byIdentity = new Map<string, StoredClip[]>();
-   for (const clip of metadata.clips) {
-      byPath.set(clip.relativePath, [...(byPath.get(clip.relativePath) ?? []), clip]);
-      byIdentity.set(clip.identity, [...(byIdentity.get(clip.identity) ?? []), clip]);
-   }
-   await previews.index(true);
+   const filesByPath = new Map(files.map((file) => [file.relativePath, file]));
+   /** Whether the clip's own path is empty or holds another video, so an identical file elsewhere is the clip and not a copy. */
+   const leftItsPath = async (clip: StoredClip): Promise<boolean> => {
+      const there = filesByPath.get(clip.relativePath);
+      return !there || (await collectionFiles.identity(there.path, there.stamp).catch(() => clip.identity)) !== clip.identity;
+   };
+   const untrimmedKept = await trims.kept();
+   if (context.full) await previews.index(true);
+   const show = (clip: Clip) => {
+      const before = priorById.get(clip.id);
+      result.push(before && sameClip(before, clip) ? before : clip);
+   };
+   const knownShareable = (share: StoredClip["shareables"][number]): FoundFile | undefined => {
+      const file = safeRelative(share.relativePath) ? tree.file(share.relativePath) : undefined;
+      return file && collectionFiles.knownIdentity(file.path, file.stamp) === share.identity ? file : undefined;
+   };
+   const findShareable = async (share: StoredClip["shareables"][number]): Promise<FoundFile | undefined> => {
+      const located = await collectionFiles.resolve(share, true);
+      return located === undefined ? undefined : collectionFiles.look(located);
+   };
    const verifiedShareables = async (stored: StoredClip): Promise<Shareable[]> => {
       const shares: Shareable[] = [];
       for (const share of stored.shareables) {
          if (share.stale) continue;
-         const located = await collectionFiles.resolve(share, true);
-         if (!located) continue;
-         const size = await stat(located).then(
-            (info) => info.size,
-            (error: unknown) => {
-               if (missingFile(error)) return undefined;
-               throw error;
-            }
-         );
-         if (size === undefined) continue;
-         retainedPaths.add(located);
-         share.stamp = collectionFiles.stampOf(located);
-         shares.push({ id: share.id, path: located, relativePath: share.relativePath, size, targetMB: share.targetMB, createdAt: share.createdAt });
+         const file = knownShareable(share) ?? (await findShareable(share));
+         if (!file) continue;
+         retainedPaths.add(file.path);
+         share.stamp = collectionFiles.stampOf(file.path);
+         shares.push({
+            id: share.id,
+            path: file.path,
+            relativePath: share.relativePath,
+            size: file.size,
+            targetMB: share.targetMB,
+            createdAt: share.createdAt,
+         });
       }
       return shares;
    };
@@ -288,126 +248,162 @@ export async function scanCollection(context: ScanContext): Promise<ScanResult> 
       publishedAt = Date.now();
       const ids = new Set(result.map((clip) => clip.id));
       const paths = new Set(result.map((clip) => normal(clip.path)));
-      context.progress(previews.withThumbnails([...result, ...prior.filter((clip) => !ids.has(clip.id) && !paths.has(normal(clip.path)))]).sort(byNewest));
+      context.progress(
+         previews.withThumbnails([...result, ...context.prior.filter((clip) => !ids.has(clip.id) && !paths.has(normal(clip.path)))]).sort(byNewest)
+      );
    };
-   const concurrencyLimit = () => Math.max(1, Math.min(8, context.concurrency()));
-   let cursor = 0;
-   const readNext = async (worker: number) => {
-      while (cursor < files.length) {
-         if (worker >= concurrencyLimit()) return;
-         const path = files[cursor++]!;
-         let matched: { stored: StoredClip; discovered: boolean } | undefined;
-         try {
-            const actual = await realpath(path);
-            if (!withinRoot(root, actual)) continue;
-            const fileStat = await stat(actual, { bigint: true });
-            const identity = await collectionFiles.identity(actual, fileStat);
-            retainedPaths.add(actual);
-            const rel = relative(root, actual);
-            let stored = byPath.get(rel)?.find((clip) => clip.identity === identity && !used.has(clip.id));
-            stored ??= byIdentity.get(identity)?.find((clip) => !used.has(clip.id) && !currentRelativePaths.has(clip.relativePath));
-            const discovered = !stored;
-            if (!stored) {
-               stored = {
-                  id: randomUUID(),
-                  relativePath: rel,
-                  absolutePath: actual,
-                  identity,
-                  name: basename(actual, extname(actual)),
-                  source: "Unknown",
-                  createdAt: Number(fileStat.birthtimeMs || fileStat.mtimeMs),
-                  categories: [],
-                  shareables: [],
-               };
-               metadata.clips.push(stored);
-            }
-            used.add(stored.id);
-            matched = { stored, discovered };
-            const renamedFrom = stored.relativePath !== rel ? basename(stored.relativePath, extname(stored.relativePath)) : undefined;
-            if (renamedFrom !== undefined && stored.name === renamedFrom) stored.name = basename(actual, extname(actual));
-            stored.relativePath = rel;
-            stored.absolutePath = actual;
-            const scanned = await collectionFiles.mediaInfo(actual, fileStat, stored.preview);
-            const { tag, ...info } = scanned;
-            if (discovered && tag) {
-               if (tag.source) stored.source = tag.source;
-               if (tag.application) stored.application = { id: tag.application.id, ...(tag.application.name ? { name: tag.application.name } : {}) };
-               if (tag.savedAt) stored.createdAt = tag.savedAt;
-            }
-            stored.previewUnavailable = undefined;
-            stored.preview = { stamp: fileStamp(fileStat), size: Number(fileStat.size), info };
-            await trims.check(stored);
-            const recordingSource = context.recordingSource(actual);
-            if (recordingSource !== undefined) stored.source = recordingSource;
-            // The tag is the record of how a clip was captured, so it wins. AcroClip's own older clips,
-            // known by a tag or a source it set, get a one-time guess. A video from elsewhere gets none.
-            if (tag?.mode) stored.capture = captureDetails({ ...tag, mode: tag.mode });
-            else if (!stored.capture && (tag || stored.source !== "Unknown")) {
-               const guess = context.assumeCapture?.();
-               if (guess) stored.capture = guess;
-            }
-            result.push(
-               clipRecord(
-                  stored,
-                  {
-                     path: actual,
-                     relativePath: rel,
-                     size: Number(fileStat.size),
-                     thumbnail: previews.want(stored.id, identity, actual, info.duration, stored.createdAt),
-                     playbackUrl: context.url(actual),
-                     shareables: await verifiedShareables(stored),
-                     ...trims.record(stored),
-                  },
-                  scanned,
-                  metadata.viewsTrackedSince
-               )
-            );
-         } catch (error) {
-            // A video deleted or renamed since the folder was listed changes the next poll's stamp, and its
-            // stored clip is checked with the missing ones below, so it's no reason to warn or retry.
-            if (!(await pathExists(path).catch(() => true))) {
-               if (matched?.discovered) metadata.clips.splice(metadata.clips.indexOf(matched.stored), 1);
-               else if (matched) used.delete(matched.stored.id);
-               continue;
-            }
-            retry = true;
-            const previous = prior.find((clip) => normal(clip.path) === normal(path));
-            if (previous && !result.some((clip) => clip.id === previous.id)) {
-               result.push({ ...previous, availability: "unverified" });
-               used.add(previous.id);
-            }
-            context.warn(`Couldn't read ${basename(path)}. It may be damaged or still being written.`);
-            context.warn(`Could not read ${basename(path)}: ${message(error)}`, "log");
-         }
-         publishProgress();
+   /** Shows `file` as the clip `stored`, once what's in the file is known. */
+   const accept = (file: TreeFile, stored: StoredClip, identity: string, scanned: MediaInfo, discovered: boolean, shareables: Shareable[]) => {
+      const { tag, ...info } = scanned;
+      if (discovered && tag) {
+         if (tag.source) stored.source = tag.source;
+         if (tag.application) stored.application = { id: tag.application.id, ...(tag.application.name ? { name: tag.application.name } : {}) };
+         if (tag.savedAt) stored.createdAt = tag.savedAt;
       }
+      stored.previewUnavailable = undefined;
+      if (stored.preview?.stamp !== file.stamp) stored.preview = { stamp: file.stamp, size: file.size, info };
+      if (stored.untrimmed && !untrimmedKept(stored.untrimmed.file)) stored.untrimmed = undefined;
+      const recording = context.recording(file.path);
+      if (recording) Object.assign(stored, recording);
+      // The tag is the record of how a clip was captured, so it wins. AcroClip's own older clips,
+      // known by a tag or a source it set, get a one-time guess. A video from elsewhere gets none.
+      if (tag?.mode) stored.capture = captureDetails({ ...tag, mode: tag.mode });
+      else if (!stored.capture && (tag || stored.source !== "Unknown")) {
+         const guess = context.assumeCapture?.();
+         if (guess) stored.capture = guess;
+      }
+      show(
+         clipRecord(
+            stored,
+            {
+               path: file.path,
+               relativePath: file.relativePath,
+               size: file.size,
+               thumbnail: previews.want(stored.id, identity, file.path, info.duration, stored.createdAt),
+               playbackUrl: context.url(file.path),
+               shareables,
+               ...trims.record(stored),
+            },
+            scanned,
+            metadata.viewsTrackedSince
+         )
+      );
    };
-   await Promise.all(Array.from({ length: concurrencyLimit() }, (_, worker) => readNext(worker)));
-   for (const stored of metadata.clips.filter((clip) => !used.has(clip.id))) {
+   const unread: TreeFile[] = [];
+   for (const file of files) {
+      const identity = collectionFiles.knownIdentity(file.path, file.stamp);
+      const stored = byPath
+         .get(file.relativePath)
+         ?.find((clip) => !used.has(clip.id) && (identity === undefined ? clip.preview?.stamp === file.stamp : clip.identity === identity));
+      const info = stored && collectionFiles.knownInfo(file.path, file.stamp, stored.preview);
+      if (!stored || !info || file.error !== undefined) {
+         unread.push(file);
+         continue;
+      }
+      const shareables = stored.shareables.length ? await verifiedShareables(stored).catch(() => undefined) : [];
+      if (!shareables) {
+         unread.push(file);
+         continue;
+      }
+      used.add(stored.id);
+      retainedPaths.add(file.path);
+      stored.absolutePath = file.path;
+      collectionFiles.trust(file.path, file.stamp, stored.identity);
+      accept(file, stored, stored.identity, info, false, shareables);
+   }
+   publishProgress();
+   if (unread.length) context.working();
+   const read = async (file: TreeFile) => {
+      const { path, relativePath } = file;
+      let matched: { stored: StoredClip; discovered: boolean } | undefined;
+      try {
+         if (file.error !== undefined) throw file.error;
+         const identity = await collectionFiles.identity(path, file.stamp);
+         retainedPaths.add(path);
+         const name = basename(path, extname(path));
+         let stored = byPath.get(relativePath)?.find((clip) => clip.identity === identity && !used.has(clip.id));
+         if (!stored)
+            for (const clip of byIdentity.get(identity) ?? [])
+               if (!used.has(clip.id) && (await leftItsPath(clip)) && !used.has(clip.id)) {
+                  stored = clip;
+                  break;
+               }
+         const discovered = !stored;
+         if (!stored) {
+            stored = {
+               id: randomUUID(),
+               relativePath,
+               absolutePath: path,
+               identity,
+               name,
+               source: "Unknown",
+               createdAt: file.createdAt,
+               categories: [],
+               shareables: [],
+            };
+            metadata.clips.push(stored);
+         }
+         used.add(stored.id);
+         matched = { stored, discovered };
+         if (stored.relativePath !== relativePath && stored.name === basename(stored.relativePath, extname(stored.relativePath))) stored.name = name;
+         stored.relativePath = relativePath;
+         stored.absolutePath = path;
+         const info = await collectionFiles.mediaInfo(path, file.stamp, stored.preview);
+         accept(file, stored, identity, info, discovered, await verifiedShareables(stored));
+      } catch (error) {
+         // A video deleted or renamed since the folder was listed changes the next poll's stamp, and its
+         // stored clip is checked with the missing ones below, so it's no reason to warn or retry.
+         if (!(await pathExists(path).catch(() => true))) {
+            if (matched?.discovered) dropped.add(matched.stored);
+            else if (matched) used.delete(matched.stored.id);
+            return;
+         }
+         retry = true;
+         const previous = context.prior.find((clip) => normal(clip.path) === normal(path));
+         if (previous && !result.some((clip) => clip.id === previous.id)) {
+            result.push({ ...previous, availability: "unverified" });
+            used.add(previous.id);
+         }
+         context.warn(`Couldn't read ${basename(path)}. It may be damaged or still being written.`);
+         context.warn(`Could not read ${basename(path)}: ${errorText(error)}`, "log");
+      }
+      publishProgress();
+   };
+   const limit = () => Math.max(1, Math.min(8, context.concurrency()));
+   let cursor = 0;
+   await Promise.all(
+      Array.from({ length: Math.min(limit(), unread.length) }, async (_, worker) => {
+         // Capture can start midway, and then fewer workers may run.
+         while (cursor < unread.length && worker < limit()) await read(unread[cursor++]!);
+      })
+   );
+   if (dropped.size) metadata.clips = metadata.clips.filter((stored) => !dropped.has(stored));
+   for (const stored of metadata.clips) {
+      if (used.has(stored.id) || (!context.full && stored.previewUnavailable && !stored.shareables.length)) continue;
       try {
          const original = await collectionFiles.resolve(stored, true);
          const originalPath = original ?? resolve(root, stored.relativePath);
          if (!safeRelative(stored.relativePath) || !withinRoot(root, originalPath)) continue;
          const shares = await verifiedShareables(stored);
          const available = original ?? shares[0]?.path;
-         if (!available) {
+         const file = available === undefined ? undefined : await collectionFiles.look(available);
+         if (!file) {
             stored.preview = undefined;
             stored.previewUnavailable = true;
             continue;
          }
-         const actualStat = await stat(available, { bigint: true });
-         const identity = await collectionFiles.identity(available, actualStat);
-         const info = await collectionFiles.mediaInfo(available, actualStat);
-         retainedPaths.add(available);
+         const identity = await collectionFiles.identity(file.path, file.stamp);
+         const info = await collectionFiles.mediaInfo(file.path, file.stamp);
+         retainedPaths.add(file.path);
          used.add(stored.id);
-         result.push(
+         show(
             clipRecord(
                stored,
                {
                   path: originalPath,
                   relativePath: stored.relativePath,
-                  size: original ? Number(actualStat.size) : 0,
-                  thumbnail: previews.want(stored.id, identity, available, info.duration, stored.createdAt),
+                  size: original ? file.size : 0,
+                  thumbnail: previews.want(stored.id, identity, file.path, info.duration, stored.createdAt),
                   playbackUrl: original ? context.url(original) : "",
                   shareables: shares,
                   ...(!original ? { originalMissing: true } : {}),
@@ -418,14 +414,24 @@ export async function scanCollection(context: ScanContext): Promise<ScanResult> 
          );
       } catch (error) {
          retry = true;
-         const previous = prior.find((clip) => clip.id === stored.id);
+         const previous = priorById.get(stored.id);
          if (previous) result.push({ ...previous, availability: "unverified" });
-         context.warn(`Could not open retained shareables for ${stored.name}: ${message(error)}`, "log");
+         context.warn(`Could not open retained shareables for ${stored.name}: ${errorText(error)}`, "log");
       }
    }
-   const tags = new Map(metadata.clips.map((stored) => [stored.id, stored.categories]));
-   for (const clip of result) clip.categories = [...(tags.get(clip.id) ?? clip.categories)];
    previews.keep(new Set(result.map((clip) => clip.id)));
    collectionFiles.retain(retainedPaths);
-   return { clips: previews.withThumbnails(result).sort(byNewest), folders: folders.sort((a, b) => a.localeCompare(b)), retry };
+   const clips = previews.withThumbnails(result).sort(byNewest);
+   const same = clips.length === context.prior.length && clips.every((clip, index) => clip === context.prior[index]);
+   return { clips: same ? context.prior : clips, folders, retry };
+}
+
+/** The same clips with the tags metadata holds now, or a new object for each clip whose tags changed. */
+export function retag(clips: Clip[], metadata: Metadata): Clip[] {
+   const tags = new Map(metadata.clips.map((stored) => [stored.id, stored.categories]));
+   const next = clips.map((clip) => {
+      const categories = tags.get(clip.id);
+      return !categories || sameValue(categories, clip.categories) ? clip : { ...clip, categories: [...categories] };
+   });
+   return next.some((clip, index) => clip !== clips[index]) ? next : clips;
 }

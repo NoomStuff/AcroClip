@@ -6,11 +6,12 @@ import { bufferedCaptureSource } from "../shared/capture-policy";
 import { shareableTargetAllowed } from "../shared/shareable-target";
 import { saveOutcomeNotice, savingNotice, type SaveOutcome } from "../shared/save-outcome";
 import type { SaveTrigger } from "../shared/stats";
-import { normalizeApplicationLabel } from "./application-identity";
+import { normalizeApplicationLabel } from "../shared/application-label";
 import { bannerArtwork, type AppNotices } from "./app-notices";
 import type { CapturePresence } from "./capture-presence";
 import type { CaptureSession } from "./capture-session";
-import { withinRoot, type CollectionService, type MergeOutcome } from "./collection";
+import type { CollectionService, MergeOutcome } from "./collection";
+import { withinRoot } from "./file-ops";
 import type { LogLevel } from "./diagnostics";
 import { errorMessage } from "./error-message";
 import type { FeedbackDetails } from "./feedback";
@@ -25,7 +26,7 @@ import type { UsageTracking } from "./usage-tracking";
 type Collections = Pick<
    CollectionService,
    | "root"
-   | "clips"
+   | "clip"
    | "finishFileChanges"
    | "applicationFolder"
    | "registerRecording"
@@ -35,7 +36,7 @@ type Collections = Pick<
    | "createShareable"
 >;
 
-export interface SaveFlowOptions {
+interface SaveFlowOptions {
    session: Pick<CaptureSession, "saveCheck" | "closing">;
    recorder: Pick<Recorder, "status" | "save" | "pendingSavePaths">;
    collections: Collections;
@@ -255,7 +256,7 @@ export class SaveFlow {
          return;
       }
       this.report({ kind: "extended", seconds: candidate.seconds, added: candidate.added }, banner);
-      const olderName = basename(collections.clips.find((item) => item.id === previous.clipId)?.path ?? previous.clipId);
+      const olderName = basename(collections.clip(previous.clipId)?.path ?? previous.clipId);
       log(`merge: extending "${olderName}" with "${basename(path)}"${this.chain.busy ? " after the merges before it" : ""}`);
       this.chain.extend(footage, (result) => {
          const merged = !(result.outcome instanceof Error) && result.outcome.merged;
@@ -308,7 +309,7 @@ export class SaveFlow {
    private autoShare(clipId: string): void {
       if (this.options.session.closing) return;
       const preferences = this.options.preferences();
-      const clip = this.options.collections.clips.find((item) => item.id === clipId);
+      const clip = this.options.collections.clip(clipId);
       if (!clip || !preferences.autoShare || !shareableTargetAllowed(clip.size, preferences.shareSizeMB)) return;
       void this.options.collections
          .createShareable(clip.id, preferences.shareSizeMB, true)

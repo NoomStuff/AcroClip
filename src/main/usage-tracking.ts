@@ -4,9 +4,9 @@ import type { CaptureShare } from "../shared/stats-log";
 import type { StatsLog } from "./stats";
 
 export type CaptureFootage = ReturnType<typeof bufferedCaptureSource>;
-export type CaptureEnd = "stopped" | "error" | "exit" | "collection";
+type CaptureEnd = "stopped" | "error" | "exit" | "collection";
 
-export interface UsageTrackingOptions {
+interface UsageTrackingOptions {
    stats: Pick<StatsLog, "record">;
    sources: () => readonly CaptureSource[];
    preferences: () => Preferences;

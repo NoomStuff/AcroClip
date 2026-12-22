@@ -2,12 +2,11 @@ import "./interactive-test-guard";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { createInterface } from "node:readline";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
+import { assertDecodes, delay, startRecorder } from "./native-recorder";
 
 if (process.platform !== "win32") throw new Error("This real application capture test requires Windows");
-const runtime = path.resolve("resources/recorder");
 const folder = path.resolve(".cache/native-loss", randomUUID());
 await mkdir(folder, { recursive: true });
 const title = `AcroClip capture fixture ${randomUUID()}`;
@@ -77,34 +76,7 @@ interface NativeEvent {
    message?: string;
    source?: string;
 }
-const events: NativeEvent[] = [];
-const logs: string[] = [];
-const helper = spawn(path.join(runtime, "acroclip-recorder.exe"), [runtime], {
-   cwd: runtime,
-   windowsHide: true,
-   stdio: "pipe",
-   env: { ...process.env, ...(profileSwitch ? { ACROCLIP_NATIVE_TEST_WRITER_GATE: writerGate } : {}) },
-});
-helper.stderr.on("data", (value: Buffer) => logs.push(value.toString()));
-createInterface({ input: helper.stdout }).on("line", (line) => events.push(JSON.parse(line) as NativeEvent));
-const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
-async function wait(predicate: (event: NativeEvent) => boolean, after = 0): Promise<NativeEvent> {
-   const deadline = Date.now() + 20000;
-   while (Date.now() < deadline) {
-      const event = events.slice(after).find(predicate);
-      if (event) return event;
-      if (helper.exitCode !== null) throw new Error(`Recorder exited ${helper.exitCode}`);
-      await delay(20);
-   }
-   throw new Error(`Native event timed out: ${JSON.stringify(events)}`);
-}
-async function command(value: Record<string, unknown>, expected = "response"): Promise<NativeEvent> {
-   const id = randomUUID();
-   helper.stdin.write(`${JSON.stringify({ ...value, id })}\n`);
-   const result = await wait((event) => event.id === id);
-   assert.equal(result.event, expected, result.message ?? "Native command failed");
-   return result;
-}
+const { helper, events, logs, wait, command } = startRecorder<NativeEvent>({ env: profileSwitch ? { ACROCLIP_NATIVE_TEST_WRITER_GATE: writerGate } : {} });
 async function waitForHistory(): Promise<void> {
    const deadline = Date.now() + 20_000;
    while (Date.now() < deadline) {
@@ -148,11 +120,7 @@ async function verify(
    for (const audio of media.streams.slice(1))
       assert(Math.abs(videoEnd - seconds(audio.tags?.DURATION ?? "0")) < 0.15, `${name}: audio/video endpoints diverged`);
    assert(duration > minimumDuration && duration < 3.2, `${name}: wrong duration ${duration}`);
-   const decode = spawnSync(path.resolve("resources/media/ffmpeg.exe"), ["-v", "error", "-i", file, "-f", "null", "-"], {
-      encoding: "utf8",
-      windowsHide: true,
-   });
-   assert.equal(decode.status, 0, decode.stderr);
+   assertDecodes(file);
    const pixel = spawnSync(
       path.resolve("resources/media/ffmpeg.exe"),
       ["-v", "error", "-ss", "0.4", "-i", file, "-vf", "crop=2:2:iw/2:ih/2,signalstats,metadata=print:file=-", "-frames:v", "1", "-an", "-f", "null", "-"],

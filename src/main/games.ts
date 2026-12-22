@@ -2,8 +2,9 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import type { GameCandidate, CustomGame, GameCatalogSnapshot } from "../shared/types";
 import { applicationId } from "./application-identity";
+import { errorText } from "./error-message";
 
-export interface GameDefinition {
+interface GameDefinition {
    id: string;
    name: string;
    executables: { name: string; os: string; arguments?: string; is_launcher?: boolean }[];
@@ -34,7 +35,7 @@ const fallback: GameDefinition[] = [
    ["Baldur's Gate 3", "bg3_dx11.exe"],
 ].map(([name, executable]) => ({ id: `builtin:${name}`, name: name!, executables: [{ name: executable!, os: "win32" }] }));
 
-export function parseCatalog(input: unknown): GameDefinition[] {
+function parseCatalog(input: unknown): GameDefinition[] {
    if (!Array.isArray(input) || input.length > 100_000) throw new Error("The game catalog is invalid");
    const entries: GameDefinition[] = [];
    for (const item of input) {
@@ -162,9 +163,7 @@ export class GameCatalog {
             this.updated = updated;
             this.reindex();
          } catch (error) {
-            this.onWarning(
-               `Game catalog could not update (${error instanceof Error ? error.message : String(error)}). Using the saved list and your added games.`
-            );
+            this.onWarning(`Game catalog could not update (${errorText(error)}). Using the saved list and your added games.`);
          }
       })().finally(() => {
          this.loading = null;
@@ -199,7 +198,7 @@ export class GameCatalog {
    }
 }
 
-export const GAME_SWITCH_MS = 3000;
+const GAME_SWITCH_MS = 3000;
 
 // Priority: the game in front, then the captured game, then the last focused, then a fullscreen one.
 // A rival takes over a captured game only after it has been in front for GAME_SWITCH_MS.

@@ -50,7 +50,7 @@ function commit(next: NotificationState) {
    for (const listener of listeners) listener();
 }
 
-export function splitMessage(message: string): { title: string; detail: string } {
+function splitMessage(message: string): { title: string; detail: string } {
    const text = message.trim();
    const match = /^(.+?[.!?])\s+(\S[\s\S]*)$/.exec(text);
    const title = (match ? match[1]! : text).replace(/(?<!\.)\.$/, "");
@@ -130,7 +130,7 @@ export function clearNotification(key: string): void {
    if (cleared.length > waiting.length) update(state.entries.filter((item) => !cleared.includes(item) || waiting.includes(item)));
 }
 
-export function setCondition(key: string, input: NotificationInput | null): void {
+function setCondition(key: string, input: NotificationInput | null): void {
    const current = state.entries.find((item) => item.condition && item.key === key);
    if (!input || !input.message.trim()) {
       dismissedConditions.delete(key);

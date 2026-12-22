@@ -111,7 +111,7 @@ try {
    const tag = collection.categories[0]!.id;
    const tagged = collection.clips[0]!.id;
    await measure("tag toggle ms", async () => {
-      await collection.toggleCategory(tagged, tag);
+      await collection.tagClips([tagged], tag, !collection.clip(tagged)!.categories.includes(tag));
    });
    await measure(
       "cold playback preparation ms",

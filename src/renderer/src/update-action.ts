@@ -1,6 +1,6 @@
 import type { UpdateState } from "../../shared/types";
 
-export type UpdateAction = "installUpdate" | "revealUpdate" | "downloadUpdate" | "openUpdateRelease";
+type UpdateAction = "installUpdate" | "revealUpdate" | "downloadUpdate" | "openUpdateRelease";
 
 export function updateDownloading(state: UpdateState): boolean {
    return state.state === "downloading" || (state.state === "available" && state.mode === "automatic");

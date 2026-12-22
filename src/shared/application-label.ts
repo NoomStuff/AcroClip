@@ -1,3 +1,5 @@
+import { memoize } from "./memoize";
+
 const known: Record<string, string> = {
    explorer: "Explorer",
    "windows explorer": "Explorer",
@@ -12,13 +14,13 @@ const known: Record<string, string> = {
    "microsoft teams": "Microsoft Teams",
 };
 
-export function normalizeApplicationLabel(name: string): string {
+export const normalizeApplicationLabel = memoize((name: string): string => {
    const trimmed = name.trim();
    if (/^(?:screen|display|monitor)\s*\d+$/i.test(trimmed) || /^desktop$/i.test(trimmed)) return "Desktop";
    const tail = trimmed.split(/\s+[─–—|-]\s+/).at(-1) ?? trimmed;
    const key = tail.toLowerCase();
    return Object.hasOwn(known, key) ? known[key]! : trimmed;
-}
+});
 
 const placeholders = new Set([
    "",
@@ -37,10 +39,10 @@ const placeholders = new Set([
 ]);
 
 // Screen captures and unidentified files carry stand-in names that must not read as an app.
-export function capturedApplicationName(source: string | undefined): string | undefined {
+export const capturedApplicationName = memoize((source: string | undefined): string | undefined => {
    const label = normalizeApplicationLabel(source ?? "");
    return placeholders.has(label.toLowerCase()) ? undefined : label;
-}
+});
 
 export function isGameLabel(name: string): boolean {
    return capturedApplicationName(name) !== undefined;

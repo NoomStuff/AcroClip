@@ -4,14 +4,14 @@ import { dirname, extname, join, resolve } from "node:path";
 import type { Clip } from "../shared/types";
 import { mergeClips } from "./clip-merge";
 import type { MergeResult } from "./clip-merge";
-import { withinRoot } from "./collection-files";
 import type { CollectionFiles } from "./collection-files";
 import type { MetadataStore } from "./collection-metadata";
-import { errorMessage as message, fileIdentity, normal } from "./file-ops";
+import { fileIdentity, normal, withinRoot } from "./file-ops";
+import { errorText } from "./error-message";
 
 export type MergeOutcome = { merged: true; duration: number; size: number; previousKept: boolean } | { merged: false; reason: string };
 
-export interface MergeHost {
+interface MergeHost {
    files: CollectionFiles;
    store: MetadataStore;
    clips(): readonly Clip[];
@@ -66,7 +66,7 @@ export async function mergeRecordings(host: MergeHost, olderId: string, newerId:
          await files.safeDirectory(join(files.root, ".acroclip"));
          result = await mergeClips(olderPath, newerPath, temporary, join(files.root, ".acroclip", `merge-${id}.ffconcat`));
       } catch (error) {
-         return refuse(message(error));
+         return refuse(errorText(error));
       }
       const identity = result.kind === "merged" ? await fileIdentity(temporary) : undefined;
       // Antivirus, indexing or a player often holds a just-written file for a while.
@@ -83,8 +83,8 @@ export async function mergeRecordings(host: MergeHost, olderId: string, newerId:
                      await rename(temporary, newerPath);
                   } catch (error) {
                      const code = (error as NodeJS.ErrnoException).code ?? "";
-                     if (["EPERM", "EBUSY", "EACCES"].includes(code)) return { busy: message(error) };
-                     return refuse(`The newer clip couldn't be replaced: ${message(error)}`);
+                     if (["EPERM", "EBUSY", "EACCES"].includes(code)) return { busy: errorText(error) };
+                     return refuse(`The newer clip couldn't be replaced: ${errorText(error)}`);
                   }
                   stored.identity = identity;
                   stored.preview = undefined;
@@ -115,7 +115,7 @@ export async function mergeRecordings(host: MergeHost, olderId: string, newerId:
             .catch((error: unknown): MergeOutcome | { previousKept: boolean } => {
                // The replace is the step that commits. A failure after it, like a metadata write, still merged.
                if (identity && store.data.clips.some((clip) => clip.id === newerId && clip.identity === identity)) return { previousKept: true };
-               return refuse(message(error));
+               return refuse(errorText(error));
             });
          if ("busy" in outcome) {
             if (attempt >= 20) return refuse(`The newer clip is in use: ${outcome.busy}`);

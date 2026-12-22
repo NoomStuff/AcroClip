@@ -152,7 +152,7 @@ const collections: CollectionService = new CollectionService({
       if (job.state !== "complete" && job.state !== "failed" && job.state !== "cancelled") return;
       const started = jobStarts.get(job.id);
       jobStarts.delete(job.id);
-      const clip = collections.clips.find((item) => item.id === job.clipId);
+      const clip = collections.clip(job.clipId);
       const shareable = clip?.shareables.find((item) => item.id === job.id);
       if (job.state === "complete" && clip && shareable)
          stats.record({
@@ -176,7 +176,7 @@ const stats: StatsLog = new StatsLog({
    onError: (message) => log(message),
 });
 const libraryRefresh: CollectionRefresh = new CollectionRefresh({
-   refresh: () => collections.refresh(),
+   refresh: (paths) => collections.refresh(paths),
    busy: () => collections.pendingJobs.length > 0,
    log: (message) => log(message),
 });

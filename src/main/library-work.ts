@@ -1,4 +1,4 @@
-export interface LibraryWorkState {
+interface LibraryWorkState {
    capturing: boolean;
    background: boolean;
    processors: number;

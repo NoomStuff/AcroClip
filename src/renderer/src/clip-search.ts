@@ -1,9 +1,12 @@
 import { capturedApplicationName } from "../../shared/application-label";
+import { memoize } from "../../shared/memoize";
 import type { Category, Clip } from "../../shared/types";
-import { parentFolder, storedSize } from "./library-index";
+import { dateFormat, startOfDay } from "./format";
+import { clipFolder, parentFolder, storedSize } from "./library-index";
 import { parseDate } from "./search-dates";
 
 const fold = (text: string): string => text.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
+const foldName = memoize(fold);
 
 interface Entry {
    text: string;
@@ -11,44 +14,106 @@ interface Entry {
    app: string;
    folder: string;
 }
-export interface SearchIndex {
-   clips: readonly Clip[];
-   entries: ReadonlyMap<string, Entry>;
+interface SearchText {
    tags: string[];
-   apps: string[];
-   folders: string[];
-   now: Date;
    locale: string | undefined;
+   of: (clip: Clip) => Entry;
 }
 
-/** What each clip can be found by. Plain words look at names, applications, folders, tags and the written-out date. */
-export function indexClips(clips: readonly Clip[], categories: readonly Pick<Category, "id" | "name">[], now: Date, locale?: string): SearchIndex {
+/** What each clip can be found by, read once per clip. Plain words look at names, applications, folders, tags and the written-out date. */
+export function searchText(categories: readonly Pick<Category, "id" | "name">[], locale?: string): SearchText {
    const tagNames = new Map(categories.map((category) => [category.id, category.name]));
-   const format = new Intl.DateTimeFormat(locale, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
-   const days = new Map<number, string>();
-   const dayText = (time: number) => {
-      const day = new Date(time).setHours(0, 0, 0, 0);
-      if (!days.has(day)) days.set(day, format.format(day));
-      return days.get(day)!;
+   const format = dateFormat(locale, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+   const dayText = memoize((day: number) => format.format(day));
+   const read = new WeakMap<Clip, Entry>();
+   return {
+      tags: [...tagNames.values()],
+      locale,
+      of: (clip) => {
+         let entry = read.get(clip);
+         if (!entry) {
+            const tags = clip.categories.flatMap((id) => tagNames.get(id) ?? []);
+            const folder = clipFolder(clip);
+            entry = {
+               text: fold([clip.name, clip.source, folder, ...tags, dayText(startOfDay(clip.createdAt))].join("\n")),
+               tags: tags.map(foldName),
+               app: foldName(capturedApplicationName(clip.source) ?? ""),
+               folder: foldName(folder),
+            };
+            read.set(clip, entry);
+         }
+         return entry;
+      },
    };
-   const used = { apps: new Map<string, number>(), folders: new Map<string, number>() };
-   const count = (map: Map<string, number>, key: string) => key && map.set(key, (map.get(key) ?? 0) + 1);
-   const entries = new Map(
-      clips.map((clip) => {
-         const tags = clip.categories.flatMap((id) => tagNames.get(id) ?? []);
-         const app = capturedApplicationName(clip.source) ?? "";
-         const folder = parentFolder(clip.relativePath);
-         count(used.apps, app);
-         for (let path = folder; path; path = parentFolder(path)) count(used.folders, path);
-         const text = fold([clip.name, clip.source, folder, ...tags, dayText(clip.createdAt)].join("\n"));
-         return [clip.id, { text, tags: tags.map(fold), app: fold(app), folder: fold(folder) }];
-      })
-   );
-   const byUse = (map: Map<string, number>) => [...map].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([name]) => name);
-   return { clips, entries, tags: [...tagNames.values()], apps: byUse(used.apps), folders: byUse(used.folders), now, locale };
 }
 
-export const searchKeys = ["tag", "app", "folder", "date", "after", "before", "is", "duration", "size"] as const;
+const count = <K>(map: Map<K, number>, key: K, by = 1) => map.set(key, (map.get(key) ?? 0) + by);
+const byUse = (map: Map<string, number>) => [...map].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([name]) => name);
+/** Counts a value for each folder it's in, up to the top one. */
+function countFolders(leaves: ReadonlyMap<string, number>): Map<string, number> {
+   const result = new Map<string, number>();
+   for (const [folder, uses] of leaves) for (let path = folder; path; path = parentFolder(path)) count(result, path, uses);
+   return result;
+}
+
+export class SearchIndex {
+   readonly clips: readonly Clip[];
+   readonly text: SearchText;
+   readonly now: Date;
+   constructor(clips: readonly Clip[], text: SearchText, now: Date) {
+      this.clips = clips;
+      this.text = text;
+      this.now = now;
+   }
+   private usedApps: string[] | undefined;
+   /** Most used first, like the folders. */
+   get apps(): string[] {
+      if (!this.usedApps) {
+         const sources = new Map<string, number>();
+         for (const clip of this.clips) count(sources, clip.source);
+         const apps = new Map<string, number>();
+         for (const [source, uses] of sources) {
+            const app = capturedApplicationName(source);
+            if (app) count(apps, app, uses);
+         }
+         this.usedApps = byUse(apps);
+      }
+      return this.usedApps;
+   }
+   private usedFolders: string[] | undefined;
+   get folders(): string[] {
+      if (!this.usedFolders) {
+         const leaves = new Map<string, number>();
+         for (const clip of this.clips) count(leaves, clipFolder(clip));
+         this.usedFolders = byUse(countFolders(leaves));
+      }
+      return this.usedFolders;
+   }
+   private usedMonths: string[] | undefined;
+   /** Newest first, as `december` or `december-2025`. */
+   get months(): string[] {
+      if (!this.usedMonths) {
+         const month = dateFormat("en", { month: "long" });
+         const days = new Set(this.clips.map((clip) => startOfDay(clip.createdAt)));
+         this.usedMonths = [
+            ...new Set(
+               [...days]
+                  .sort((a, b) => b - a)
+                  .map((day) => {
+                     const date = new Date(day);
+                     return new Date(date.getFullYear(), date.getMonth(), 1).getTime();
+                  })
+            ),
+         ].map((start) => {
+            const year = new Date(start).getFullYear();
+            return `${month.format(start).toLowerCase()}${year === this.now.getFullYear() ? "" : `-${year}`}`;
+         });
+      }
+      return this.usedMonths;
+   }
+}
+
+const searchKeys = ["tag", "app", "folder", "date", "after", "before", "is", "duration", "size"] as const;
 export type SearchKey = (typeof searchKeys)[number];
 const aliases: Record<string, SearchKey> = { game: "app", application: "app", length: "duration", has: "is" };
 const readKey = (word: string): SearchKey | undefined => searchKeys.find((key) => key === word) ?? (Object.hasOwn(aliases, word) ? aliases[word] : undefined);
@@ -100,15 +165,15 @@ function readAmount(text: string, key: "duration" | "size"): Test | null {
 function readValue(key: SearchKey, value: string, index: SearchIndex): Test | null {
    switch (key) {
       case "tag": {
-         const exact = index.tags.some((tag) => fold(tag) === value);
+         const exact = index.text.tags.some((tag) => foldName(tag) === value);
          return (_, entry) => entry.tags.some((tag) => (exact ? tag === value : tag.includes(value)));
       }
       case "app": {
-         const exact = index.apps.some((app) => fold(app) === value);
+         const exact = index.apps.some((app) => foldName(app) === value);
          return (_, entry) => (exact ? entry.app === value : entry.app.includes(value));
       }
       case "folder": {
-         const exact = index.folders.some((folder) => fold(folder) === value);
+         const exact = index.folders.some((folder) => foldName(folder) === value);
          return (_, entry) => (exact ? entry.folder === value || entry.folder.startsWith(`${value}/`) : entry.folder.includes(value));
       }
       case "is": {
@@ -119,7 +184,7 @@ function readValue(key: SearchKey, value: string, index: SearchIndex): Test | nu
       case "size":
          return readAmount(value, key);
       default: {
-         const range = parseDate(value, index.now, index.locale);
+         const range = parseDate(value, index.now, index.text.locale);
          if (!range) return null;
          const [from, to] = range;
          if (key === "after") return (clip) => clip.createdAt >= from;
@@ -129,7 +194,7 @@ function readValue(key: SearchKey, value: string, index: SearchIndex): Test | nu
    }
 }
 
-export interface SearchTerm {
+interface SearchTerm {
    start: number;
    end: number;
    /** Where the value starts, after `-` and the filter's name. */
@@ -170,15 +235,15 @@ export function parseSearch(query: string, index: SearchIndex): ClipSearch {
       terms.push({ start, end: start + raw.length, valueStart, key, negated, unreadable: known.length < read.length });
       if (!known.length) continue;
       if (!key && !negated) words.push(...values);
-      tests.push((clip, entry) => known.some((test) => test(clip, entry)) !== negated);
+      tests.push(known.length === 1 && !negated ? known[0]! : (clip, entry) => known.some((test) => test(clip, entry)) !== negated);
    }
    return {
       active: tests.length > 0,
       terms,
       words,
       matches: (clip) => {
-         const entry = index.entries.get(clip.id);
-         return !!entry && tests.every((test) => test(clip, entry));
+         const entry = index.text.of(clip);
+         return tests.every((test) => test(clip, entry));
       },
    };
 }
@@ -190,7 +255,7 @@ export interface Suggestion {
    count?: number;
    example?: string;
 }
-export interface Suggestions {
+interface Suggestions {
    /** The part of the query a pick replaces. */
    start: number;
    end: number;
@@ -199,18 +264,12 @@ export interface Suggestions {
 
 const limits = { duration: ["<15s", ">30s", ">1m"], size: ["<10mb", ">50mb", ">100mb"] };
 function valuesOf(key: SearchKey, index: SearchIndex): string[] {
-   if (key === "tag") return index.tags;
+   if (key === "tag") return index.text.tags;
    if (key === "app") return index.apps;
    if (key === "folder") return index.folders;
    if (key === "is") return Object.keys(states);
    if (key === "duration" || key === "size") return limits[key];
-   const thisYear = index.now.getFullYear();
-   const month = new Intl.DateTimeFormat("en", { month: "long" });
-   const months = index.clips
-      .map((clip) => new Date(clip.createdAt))
-      .sort((a, b) => b.getTime() - a.getTime())
-      .map((date) => `${month.format(date).toLowerCase()}${date.getFullYear() === thisYear ? "" : `-${date.getFullYear()}`}`);
-   return ["today", "yesterday", "7d", ...new Set(months)];
+   return ["today", "yesterday", "7d", ...index.months];
 }
 const examples: Partial<Record<SearchKey, string>> = {
    date: "today, december, 2026-12-21",
@@ -222,9 +281,35 @@ const examples: Partial<Record<SearchKey, string>> = {
 
 export const quoteValue = (value: string) => (/[\s,]/.test(value) ? `"${value}"` : value);
 const wordStarts = (name: string, typed: string) => {
-   const text = fold(name);
+   const text = foldName(name);
    return text.startsWith(typed) || text.split(/[\s/_-]+/).some((word) => word.startsWith(typed));
 };
+
+/** How many of these clips each value of a filter finds. Names are counted in one pass, the first time one is asked for. */
+function valueCounts(key: SearchKey, clips: readonly Clip[], index: SearchIndex): (value: string) => number {
+   const { text } = index;
+   const matching = (test: (clip: Clip) => boolean) => clips.reduce((found, clip) => found + Number(test(clip)), 0);
+   if (key !== "tag" && key !== "app" && key !== "folder")
+      return (value) => {
+         const test = readValue(key, value, index);
+         return test ? matching((clip) => test(clip, text.of(clip))) : 0;
+      };
+   let names: Map<string, number> | undefined;
+   const countNames = () => {
+      const uses = new Map<string, number>();
+      for (const clip of clips) {
+         const entry = text.of(clip);
+         if (key === "tag") for (const tag of new Set(entry.tags)) count(uses, tag);
+         else count(uses, entry[key]);
+      }
+      return key === "folder" ? countFolders(uses) : uses;
+   };
+   // A quote can't be typed inside a value, so such a name only finds what the search makes of it.
+   return (value) =>
+      value.includes('"') || value !== value.trim()
+         ? matching(parseSearch(`${key}:${quoteValue(value)}`, index).matches)
+         : ((names ??= countNames()).get(foldName(value)) ?? 0);
+}
 
 /** Completions for the term the caret is in. Values that would leave no clips are left out, and so are filters without any value left. */
 export function suggest(query: string, caret: number, index: SearchIndex, limit = 7): Suggestions {
@@ -238,39 +323,44 @@ export function suggest(query: string, caret: number, index: SearchIndex, limit 
    const typed = fold(unquote(value.slice(segment)));
    const rest = parseSearch(term ? `${query.slice(0, term.start)} ${query.slice(term.end)}` : query, index);
    const pool = rest.active ? index.clips.filter(rest.matches) : index.clips;
-   const count = (item: Suggestion): Suggestion => {
-      const found = parseSearch(`${item.key}:${quoteValue(item.value!)}`, index).matches;
-      return { ...item, count: pool.filter(found).length };
+   const counts = memoize((key: SearchKey) => valueCounts(key, pool, index));
+   const useful = (items: Suggestion[], most: number): Suggestion[] => {
+      const found: Suggestion[] = [];
+      for (const item of items) {
+         if (found.length >= most) break;
+         const uses = counts(item.key)(item.value!);
+         if (uses) found.push({ ...item, count: uses });
+      }
+      return found;
    };
-   const useful = (items: Suggestion[]) => items.map(count).filter((item) => item.count);
+   const values = (key: SearchKey, fits: (name: string) => boolean = () => true): Suggestion[] =>
+      valuesOf(key, index)
+         .filter(fits)
+         .map((value) => ({ key, value }));
    if (typedKey)
       return {
          start,
          end,
          items: useful(
-            valuesOf(typedKey, index)
-               .filter((name) => !typed || (wordStarts(name, typed) && fold(name) !== typed))
-               .map((name) => ({ key: typedKey, value: name }))
-         ).slice(0, typedKey === "is" ? undefined : limit),
+            values(typedKey, (name) => !typed || (wordStarts(name, typed) && foldName(name) !== typed)),
+            typedKey === "is" ? Infinity : limit
+         ),
       };
    const filters = searchKeys
       .filter((key) => (typed ? key.startsWith(typed) : key !== "after" && key !== "before"))
       .flatMap((key): Suggestion[] => {
          const example =
             examples[key] ??
-            useful(valuesOf(key, index).map((name) => ({ key, value: name })))
-               .slice(0, key === "is" ? 4 : 1)
+            useful(values(key), key === "is" ? 4 : 1)
                .map((item) => item.value)
                .join(", ");
          return example ? [{ key, example }] : [];
       });
    if (!typed) return { start, end, items: filters };
-   const values = (["tag", "app", "folder", "is", "date"] as const).flatMap((key) =>
-      valuesOf(key, index)
-         .filter((name) => wordStarts(name, typed) && !(key === "folder" && index.apps.includes(name)))
-         .map((name): Suggestion => ({ key, value: name }))
+   const named = (["tag", "app", "folder", "is", "date"] as const).flatMap((key) =>
+      values(key, (name) => wordStarts(name, typed) && !(key === "folder" && index.apps.includes(name)))
    );
-   return { start, end, items: [...useful(values), ...filters].slice(0, limit) };
+   return { start, end, items: [...useful(named, limit), ...filters].slice(0, limit) };
 }
 
 /** Puts a pick in the query. A finished term gets a space after it, so typing goes straight on. */

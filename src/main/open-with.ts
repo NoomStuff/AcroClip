@@ -72,7 +72,7 @@ const helperListSchema = z
    .array(z.object({ id: z.string().min(1).max(4096), name: z.string().min(1).max(300), icon: z.string().max(400_000), default: z.boolean() }))
    .max(64);
 
-export function windowsOpenWith(helper: string, environment: NodeJS.ProcessEnv = process.env): OpenWithPlatform {
+function windowsOpenWith(helper: string, environment: NodeJS.ProcessEnv = process.env): OpenWithPlatform {
    return {
       async list(path) {
          if (!existsSync(helper)) return { apps: [], canChoose: false };
@@ -131,7 +131,7 @@ function run(argv) {
 }`;
 const launchServicesSchema = z.array(z.object({ path: z.string().min(1).max(4096), name: z.string().min(1).max(300), default: z.boolean() })).max(256);
 
-export function macOpenWith(icon: (path: string) => Promise<string>, environment: NodeJS.ProcessEnv = process.env): OpenWithPlatform {
+function macOpenWith(icon: (path: string) => Promise<string>, environment: NodeJS.ProcessEnv = process.env): OpenWithPlatform {
    return {
       async list(path) {
          const result = await run("osascript", ["-l", "JavaScript", "-e", launchServicesScript, path], environment);
@@ -162,7 +162,7 @@ const linuxVideoTypes: Record<string, string> = {
    ".flv": "video/x-flv",
 };
 
-export function parseGioMime(output: string): { defaultId: string; ids: string[] } {
+function parseGioMime(output: string): { defaultId: string; ids: string[] } {
    let defaultId = "";
    const sections: Record<string, string[]> = {};
    let section = "";
@@ -177,7 +177,7 @@ export function parseGioMime(output: string): { defaultId: string; ids: string[]
    return { defaultId, ids };
 }
 
-export function parseDesktopEntry(text: string): { name: string; icon: string } | null {
+function parseDesktopEntry(text: string): { name: string; icon: string } | null {
    let inEntry = false;
    const values: Record<string, string> = {};
    for (const raw of text.split(/\r?\n/)) {
@@ -193,13 +193,13 @@ export function parseDesktopEntry(text: string): { name: string; icon: string } 
    return { name: values["Name"], icon: values["Icon"] ?? "" };
 }
 
-export function linuxDataDirectories(environment: NodeJS.ProcessEnv, home = homedir()): string[] {
+function linuxDataDirectories(environment: NodeJS.ProcessEnv, home = homedir()): string[] {
    const user = environment["XDG_DATA_HOME"] || posix.join(home, ".local/share");
    const system = (environment["XDG_DATA_DIRS"] || "/usr/local/share:/usr/share").split(":").filter((directory) => isAbsolute(directory));
    return [...new Set([user, ...system, posix.join(home, ".local/share/flatpak/exports/share"), "/var/lib/flatpak/exports/share"])];
 }
 
-export function desktopEntryCandidates(directories: readonly string[], id: string): string[] {
+function desktopEntryCandidates(directories: readonly string[], id: string): string[] {
    const nested = id.includes("-") ? [id.replace(/-/g, "/")] : [];
    return directories.flatMap((directory) => [id, ...nested].map((name) => posix.join(directory, "applications", name)));
 }
@@ -226,7 +226,7 @@ async function linuxIcon(name: string, directories: readonly string[]): Promise<
    return "";
 }
 
-export function linuxOpenWith(environment: NodeJS.ProcessEnv = process.env): OpenWithPlatform {
+function linuxOpenWith(environment: NodeJS.ProcessEnv = process.env): OpenWithPlatform {
    const clean = launchEnvironment(environment);
    // Only the queries run in the C locale, so their output parses. Apps open in the person's own.
    const plain = { ...clean, LC_ALL: "C", LANGUAGE: "" };

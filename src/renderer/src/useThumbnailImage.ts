@@ -5,7 +5,7 @@ const shown = new Set<string>();
 // Must match the opacity transition on `.clip-thumbnail img`.
 const fadeMs = 420;
 
-export interface ThumbnailImage {
+interface ThumbnailImage {
    src: string;
    ready: boolean;
    fallback: boolean;

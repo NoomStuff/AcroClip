@@ -1,19 +1,19 @@
 import type { AppEvent, AppState, Clip, ClipChanges, RecorderState } from "../shared/types";
+import { sameValue } from "./same-value";
 
 // Compare jobs, categories and recorder status by value; their owners do not replace them whole.
 const immutableFields = new Set<keyof AppState>(["folders", "applicationIcons", "preferences"]);
 
-// Rescans replace every clip object, so clips are compared one by one, and unchanged ones keep their renderer objects for memoized cards.
+// Unchanged clips are left out, so they keep their renderer objects for memoized cards.
 export class StateChanges {
    private previous = new Map<keyof AppState, { value: unknown; json: string | undefined }>();
-   private sentClips = new Map<string, string>();
-   private sentOrder: readonly string[] = [];
-   private readonly clipJson = new WeakMap<Clip, string>();
+   private sent: readonly Clip[] = [];
+   private sentById = new Map<string, Clip>();
 
    reset(): void {
       this.previous.clear();
-      this.sentClips.clear();
-      this.sentOrder = [];
+      this.sent = [];
+      this.sentById.clear();
    }
 
    event(state: AppState): Extract<AppEvent, { type: "state" | "state-patch" }> | undefined {
@@ -47,24 +47,20 @@ export class StateChanges {
    }
 
    private clipChanges(clips: Clip[]): ClipChanges | undefined {
-      if (this.previous.get("clips")?.value === clips) return undefined;
-      this.previous.set("clips", { value: clips, json: undefined });
-      const sent = new Map<string, string>();
+      const { sent } = this;
+      if (sent === clips) return undefined;
       const upsert: Clip[] = [];
-      for (const clip of clips) {
-         let json = this.clipJson.get(clip);
-         if (json === undefined) {
-            json = JSON.stringify(clip);
-            this.clipJson.set(clip, json);
-         }
-         if (this.sentClips.get(clip.id) !== json) upsert.push(clip);
-         sent.set(clip.id, json);
-      }
-      const order = clips.map((clip) => clip.id);
-      const reordered = order.length !== this.sentOrder.length || order.some((id, index) => id !== this.sentOrder[index]);
-      this.sentClips = sent;
-      this.sentOrder = order;
-      if (reordered) return { upsert, order };
-      return upsert.length ? { upsert } : undefined;
+      let reordered = clips.length !== sent.length;
+      clips.forEach((clip, index) => {
+         if (sent[index] === clip) return;
+         if (sent[index]?.id !== clip.id) reordered = true;
+         const prior = this.sentById.get(clip.id);
+         if (!sameValue(prior, clip)) upsert.push(clip);
+         if (prior !== clip) this.sentById.set(clip.id, clip);
+      });
+      this.sent = clips;
+      if (!reordered) return upsert.length ? { upsert } : undefined;
+      if (this.sentById.size !== clips.length) this.sentById = new Map(clips.map((clip) => [clip.id, clip]));
+      return { upsert, order: clips.map((clip) => clip.id) };
    }
 }

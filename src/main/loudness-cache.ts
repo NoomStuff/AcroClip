@@ -1,6 +1,9 @@
 import { readFile, rename, writeFile } from "node:fs/promises";
 import { z } from "zod";
 
+// Each save writes the whole file, and filling a new library adds clips for minutes.
+const saveDelayMs = 15_000;
+
 export class LoudnessCache {
    private readonly entries = new Map<string, string>();
    private loaded: Promise<void> | undefined;
@@ -23,6 +26,11 @@ export class LoudnessCache {
       this.entries.delete(key);
       this.entries.set(key, stored);
       return decodeLevels(stored);
+   }
+
+   async has(key: string): Promise<boolean> {
+      await this.load();
+      return this.entries.has(key);
    }
 
    async set(key: string, levels: readonly number[]): Promise<void> {
@@ -75,7 +83,7 @@ export class LoudnessCache {
       this.saveTimer = setTimeout(() => {
          this.saveTimer = undefined;
          void this.save();
-      }, 2000);
+      }, saveDelayMs);
       this.saveTimer.unref?.();
    }
 
@@ -92,10 +100,10 @@ export class LoudnessCache {
 
 const cacheSchema = z.object({ version: z.literal(1), entries: z.array(z.tuple([z.string().max(8192), z.string().max(4096)])).max(100_000) });
 
-export function encodeLevels(levels: readonly number[]): string {
+function encodeLevels(levels: readonly number[]): string {
    return Buffer.from(levels.map((level) => Math.round(Math.min(1, Math.max(0, level)) * 255))).toString("base64");
 }
 
-export function decodeLevels(encoded: string): number[] {
+function decodeLevels(encoded: string): number[] {
    return Array.from(Buffer.from(encoded, "base64"), (byte) => byte / 255);
 }

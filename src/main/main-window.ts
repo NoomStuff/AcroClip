@@ -7,7 +7,7 @@ import { launcherPath, releaseSplash } from "./splash";
 import { trayStatus } from "./tray";
 import type { LogLevel } from "./diagnostics";
 
-export interface MainWindowOptions {
+interface MainWindowOptions {
    rendererUrl: string | undefined;
    /** Whether the first window waits in the tray, as after a login start. */
    startsInTray: () => boolean;
@@ -202,7 +202,7 @@ export function trayIcon(capturing = false): Electron.NativeImage {
    return appIcon(capturing ? "icon-recording.png" : "icon.png").resize({ width: 20, height: 20 });
 }
 
-export interface AppTrayActions {
+interface AppTrayActions {
    open: () => void;
    reveal: () => void;
    toggleRecording: () => void;

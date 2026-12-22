@@ -3,7 +3,8 @@ import { basename, resolve, join } from "node:path";
 import type { ClipTag } from "../shared/clip-tag";
 import { mkdir, symlink, mkdtemp, rm, writeFile, readFile, stat, realpath, rename } from "node:fs/promises";
 import os from "node:os";
-import { CollectionService, withinRoot } from "./collection";
+import { CollectionService } from "./collection";
+import { withinRoot } from "./file-ops";
 import { libraryMessages } from "./library-messages";
 import { previewFilename } from "../shared/filename";
 import { defaultPreferences } from "../shared/defaults";
@@ -101,7 +102,7 @@ describe("collection folder operations", () => {
          await service.open(root);
          const id = service.clips[0]!.id;
          await service.createCategory("Keep");
-         await service.assignCategories(id, [service.categories[0]!.id]);
+         await service.tagClips([id], service.categories[0]!.id, true);
          await mkdir(join(root, "Desktop"));
          await rename(join(root, "Unknown 2026-10-18 19-39-27.mp4"), join(root, "Desktop", "Desktop 2026-10-18 19-39-27.mp4"));
          await service.scan();
@@ -125,9 +126,9 @@ describe("collection folder operations", () => {
          const clip = service.clips[0]!,
             first = service.categories[0]!.id,
             second = service.categories[1]!.id;
-         await Promise.all([service.toggleCategory(clip.id, first), service.toggleCategory(clip.id, second)]);
+         await Promise.all([service.tagClips([clip.id], first, true), service.tagClips([clip.id], second, true)]);
          expect(new Set(service.clips[0]!.categories)).toEqual(new Set([first, second]));
-         await service.toggleCategory(clip.id, first);
+         await service.tagClips([clip.id], first, false);
          const reopened = new CollectionService();
          await reopened.open(root);
          expect(reopened.clips[0]!.categories).toEqual([second]);
@@ -146,12 +147,12 @@ describe("collection folder operations", () => {
          const id = service.clips[0]!.id;
          await service.createCategory("Keep");
          const category = service.categories[0]!.id;
-         await service.assignCategories(id, [category]);
+         await service.tagClips([id], category, true);
          await service.createShareable(id, 1);
          const share = service.clips[0]!.shareables[0]!;
-         const destination = await service.createFolder("", "Archive");
-         expect(await service.renameFolder("Games", "Highlights")).toBe("Highlights");
-         expect(await service.moveFolder("Highlights", destination)).toBe("Archive/Highlights");
+         const destination = await service.edits.createFolder("", "Archive");
+         expect(await service.edits.renameFolder("Games", "Highlights")).toBe("Highlights");
+         expect(await service.edits.moveFolder("Highlights", destination)).toBe("Archive/Highlights");
          expect(await readFile(join(root, "Archive", "Highlights", "notes.txt"), "utf8")).toBe("keep these notes");
          expect((await stat(join(root, "Archive", "Highlights", "Empty"))).isDirectory()).toBe(true);
          const reopened = new CollectionService();
@@ -170,12 +171,12 @@ describe("collection folder operations", () => {
          await writeFile(join(root, "Source", "notes.txt"), "original");
          const service = new CollectionService();
          await service.open(root);
-         const reviewed = await service.inspectFolder("Source");
+         const reviewed = await service.edits.inspectFolder("Source");
          await writeFile(join(root, "Source", "new.txt"), "added after review");
-         await expect(service.moveFolder("Source", "Target", reviewed.fingerprint)).rejects.toThrow("contents changed");
+         await expect(service.edits.moveFolder("Source", "Target", reviewed.fingerprint)).rejects.toThrow("contents changed");
          expect(await readFile(join(root, "Source", "notes.txt"), "utf8")).toBe("original");
-         const fresh = await service.inspectFolder("Source");
-         expect(await service.moveFolder("Source", "Target", fresh.fingerprint)).toBe("Target/Source");
+         const fresh = await service.edits.inspectFolder("Source");
+         expect(await service.edits.moveFolder("Source", "Target", fresh.fingerprint)).toBe("Target/Source");
          expect(await readFile(join(root, "Target", "Source", "new.txt"), "utf8")).toBe("added after review");
       } finally {
          await rm(root, { recursive: true, force: true });
@@ -194,14 +195,52 @@ describe("collection folder operations", () => {
          const second = service.clips.find((clip) => clip.path === join(root, "Second.mp4"))!;
          await service.createShareable(first.id, 1);
          const share = service.clips.find((clip) => clip.id === first.id)!.shareables[0]!;
-         expect(await service.moveClip(first.id, "Target")).toBe(true);
-         await expect(service.moveClip(second.id, "Target")).rejects.toThrow("already exists");
+         expect(await service.edits.moveClips([first.id], "Target")).toBe(1);
+         await expect(service.edits.moveClips([second.id], "Target")).rejects.toThrow("already exists");
          expect(await readFile(second.path, "utf8")).toBe("second original");
          expect(await readFile(join(root, "Target", "Second.mp4"), "utf8")).toBe("existing destination");
          expect(service.clips.find((clip) => clip.id === first.id)!.shareables[0]!.path).toBe(share.path);
-         expect(await service.moveClip(first.id, "Target")).toBe(false);
+         expect(await service.edits.moveClips([first.id], "Target")).toBe(0);
       } finally {
          await rm(root, { recursive: true, force: true });
+      }
+   });
+   it("moves, tags and deletes several clips, carrying on past the ones it can't", async () => {
+      const workspace = await temporaryDirectory("acroclip-several-");
+      const root = join(workspace, "collection");
+      const bin = join(workspace, "bin");
+      try {
+         await Promise.all([mkdir(join(root, "Target"), { recursive: true }), mkdir(bin)]);
+         const names = ["A", "B", "C"];
+         for (const name of names) await writeFile(join(root, `${name}.mp4`), `video ${name}`);
+         await writeFile(join(root, "Target", "B.mp4"), "already here");
+         const service = new CollectionService();
+         await service.open(root);
+         const ids = names.map((name) => service.clips.find((clip) => clip.path === join(root, `${name}.mp4`))!.id);
+         const category = await service.createCategory("Keep");
+         await service.tagClips(ids, category, true);
+         const moved: string[] = [];
+         await expect(service.edits.moveClips(ids, "Target", (id) => moved.push(id))).rejects.toThrow("already exists");
+         expect(moved).toEqual([ids[0], ids[2]]);
+         expect(ids.map((id) => service.clip(id)!.path)).toEqual([join(root, "Target", "A.mp4"), join(root, "B.mp4"), join(root, "Target", "C.mp4")]);
+
+         const trash = async (path: string) => {
+            if (path.endsWith("C.mp4")) throw new Error("The bin is full.");
+            await rename(path, join(bin, basename(path)));
+         };
+         await expect(
+            service.deleteFiles(
+               ids.map((id) => ({ id })),
+               trash
+            )
+         ).rejects.toThrow("The bin is full.");
+         const reopened = new CollectionService();
+         await reopened.open(root);
+         expect(reopened.clip(ids[2]!)).toMatchObject({ path: join(root, "Target", "C.mp4"), categories: [category] });
+         expect(reopened.clips).toHaveLength(2);
+         expect(await readFile(join(root, "Target", "B.mp4"), "utf8")).toBe("already here");
+      } finally {
+         await rm(workspace, { recursive: true, force: true });
       }
    });
    it("rechecks deletion contents and trashes the entire directory, including unsupported files", async () => {
@@ -213,14 +252,14 @@ describe("collection folder operations", () => {
          await writeFile(join(root, "Folder", "notes.txt"), "notes");
          const service = new CollectionService();
          await service.open(root);
-         const before = await service.inspectFolder("Folder");
+         const before = await service.edits.inspectFolder("Folder");
          expect(before).toMatchObject({ clips: 1, otherFiles: 1, folders: 1 });
          await writeFile(join(root, "Folder", "new.txt"), "new file after confirmation");
          const trash = vi.fn((path: string) => rename(path, join(workspace, "trashed")));
-         await expect(service.trashFolder("Folder", before.fingerprint, trash)).rejects.toThrow("contents changed");
+         await expect(service.edits.trashFolder("Folder", before.fingerprint, trash)).rejects.toThrow("contents changed");
          expect(trash).not.toHaveBeenCalled();
-         const current = await service.inspectFolder("Folder");
-         await service.trashFolder("Folder", current.fingerprint, trash);
+         const current = await service.edits.inspectFolder("Folder");
+         await service.edits.trashFolder("Folder", current.fingerprint, trash);
          expect(await readFile(join(workspace, "trashed", "notes.txt"), "utf8")).toBe("notes");
          expect(service.clips).toHaveLength(0);
          expect(service.folders).not.toContain("Folder");
@@ -238,15 +277,15 @@ describe("collection folder operations", () => {
          await symlink(join(workspace, "outside"), join(root, "Link"), process.platform === "win32" ? "junction" : "dir");
          const service = new CollectionService();
          await service.open(root);
-         await expect(service.createFolder("../outside", "New")).rejects.toThrow(libraryMessages.outside);
-         await expect(service.createFolder(".acroclip", "New")).rejects.toThrow(libraryMessages.outside);
-         await expect(service.createFolder("Link", "New")).rejects.toThrow("isn't a folder in your collection");
-         await expect(service.renameFolder("", "Root")).rejects.toThrow(libraryMessages.outside);
-         await expect(service.renameFolder("Games", "Existing")).rejects.toThrow("already exists");
-         await expect(service.renameFolder("Games", "../../escaped")).rejects.toThrow("Folder names can't");
+         await expect(service.edits.createFolder("../outside", "New")).rejects.toThrow(libraryMessages.outside);
+         await expect(service.edits.createFolder(".acroclip", "New")).rejects.toThrow(libraryMessages.outside);
+         await expect(service.edits.createFolder("Link", "New")).rejects.toThrow("isn't a folder in your collection");
+         await expect(service.edits.renameFolder("", "Root")).rejects.toThrow(libraryMessages.outside);
+         await expect(service.edits.renameFolder("Games", "Existing")).rejects.toThrow("already exists");
+         await expect(service.edits.renameFolder("Games", "../../escaped")).rejects.toThrow("Folder names can't");
          await expect(stat(join(workspace, "..", "escaped"))).rejects.toThrow();
-         await expect(service.moveFolder("Games", "Games/Nested")).rejects.toThrow("itself");
-         await expect(service.createFolder("", "Existing")).rejects.toThrow("already exists");
+         await expect(service.edits.moveFolder("Games", "Games/Nested")).rejects.toThrow("itself");
+         await expect(service.edits.createFolder("", "Existing")).rejects.toThrow("already exists");
          expect((await stat(join(root, "Games", "Nested"))).isDirectory()).toBe(true);
       } finally {
          await rm(workspace, { recursive: true, force: true });
@@ -269,7 +308,7 @@ describe("damaged metadata action identity", () => {
          expect(copyId).not.toBe(originalId);
          await collection.createCategory("Saved association");
          const categoryId = collection.categories[0]!.id;
-         await collection.assignCategories(originalId, [categoryId]);
+         await collection.tagClips([originalId], categoryId, true);
          const moved = join(root, "moved.mp4");
          await rename(original, moved);
          await collection.scan();
@@ -290,7 +329,7 @@ describe("damaged metadata action identity", () => {
          await collection.open(root);
          const id = collection.clips[0]!.id;
          await collection.createCategory("Best moments");
-         await collection.assignCategories(id, [collection.categories[0]!.id]);
+         await collection.tagClips([id], collection.categories[0]!.id, true);
          await collection.createShareable(id, 1);
          const share = collection.clips[0]!.shareables[0]!;
          const shareBytes = await readFile(share.path);
@@ -303,7 +342,7 @@ describe("damaged metadata action identity", () => {
          expect(missing.categories).toEqual([collection.categories[0]!.id]);
          expect(missing.shareables).toEqual([share]);
          expect(await collection.playback(share.path)).toMatch(/^file:/);
-         expect(await collection.filesForDeletion(id)).toEqual([share.path]);
+         expect(await collection.edits.filesForDeletion({ id: id })).toEqual([share.path]);
          await expect(collection.createShareable(id, 1)).rejects.toThrow(libraryMessages.originalMissing);
          const reopened = new CollectionService();
          await reopened.open(root);
@@ -341,16 +380,16 @@ describe("damaged metadata action identity", () => {
          const recovered = new CollectionService();
          await recovered.open(root);
          const displayedA = recovered.clips.find((clip) => clip.relativePath === "A.mp4")!;
-         expect(await recovered.filesForDeletion(displayedA.id)).toEqual([await realpath(a)]);
+         expect(await recovered.edits.filesForDeletion({ id: displayedA.id })).toEqual([await realpath(a)]);
          expect(recovered.warnings).toContain("Collection info was restored from its backup. Recent tag or shareable changes may be missing.");
          io.exported = [];
          await recovered.createShareable(displayedA.id, 1);
          expect(io.exported).toEqual([await realpath(a)]);
          expect(recovered.jobs.at(-1)?.state).toBe("complete");
-         await recovered.rename(displayedA.id, "Renamed A");
+         await recovered.edits.renameClip(displayedA.id, "Renamed A");
          expect(await readFile(join(root, "Renamed A.mp4"), "utf8")).toBe("original A");
          expect(await readFile(b, "utf8")).toBe("original B");
-         expect(await recovered.filesForDeletion(displayedA.id)).toEqual([
+         expect(await recovered.edits.filesForDeletion({ id: displayedA.id })).toEqual([
             await realpath(join(root, "Renamed A.mp4")),
             recovered.clips.find((clip) => clip.id === displayedA.id)!.shareables[0]!.path,
          ]);
@@ -377,7 +416,7 @@ describe("damaged metadata action identity", () => {
          expect(recovered.warnings).toContain(
             "Collection info is damaged. Your videos still play, but tags and shareables are locked so the backup stays intact."
          );
-         await expect(recovered.rename(recovered.clips[0]!.id, "Changed")).rejects.toThrow("collection info is damaged");
+         await expect(recovered.edits.renameClip(recovered.clips[0]!.id, "Changed")).rejects.toThrow("collection info is damaged");
          await expect(recovered.createShareable(recovered.clips[0]!.id, 1)).rejects.toThrow("collection info is damaged");
          expect(await readFile(metadata, "utf8")).toBe(bytes);
          expect(await readFile(`${metadata}.bak`, "utf8")).toBe(bytes);
@@ -415,7 +454,7 @@ describe("collection scan cost and fresh action checks", () => {
          await collection.open(root);
          expect(collection.clips.map((clip) => clip.path)).toEqual([await realpath(completed)]);
          const id = collection.clips[0]!.id;
-         await collection.rename(id, "Completed.mp4.saving");
+         await collection.edits.renameClip(id, "Completed.mp4.saving");
          expect(collection.clips).toHaveLength(1);
          expect(collection.clips[0]?.id).toBe(id);
          expect(collection.clips[0]?.path).toBe(await realpath(join(root, "Completed.mp4.saving.mp4")));
@@ -542,6 +581,39 @@ describe("collection change polling", () => {
          await rm(root, { recursive: true, force: true });
       }
    });
+   it("follows files and swapped folders when it only looks at the paths that changed", async () => {
+      const root = await temporaryDirectory("acroclip-changed-paths-");
+      try {
+         for (const folder of ["One", "Two"]) {
+            await mkdir(join(root, folder));
+            await writeFile(join(root, folder, "Moment.mp4"), `video in ${folder}`);
+         }
+         const service = new CollectionService();
+         await service.open(root);
+         const idIn = (folder: string) => service.clips.find((clip) => clip.path === join(root, folder, "Moment.mp4"))?.id;
+         const [one, two] = [idIn("One")!, idIn("Two")!];
+
+         await rename(join(root, "One"), join(root, "Spare"));
+         await rename(join(root, "Two"), join(root, "One"));
+         await rename(join(root, "Spare"), join(root, "Two"));
+         await service.refresh([join(root, "One"), join(root, "Two")]);
+         expect([idIn("One"), idIn("Two")]).toEqual([two, one]);
+
+         const deep = join(root, "New", "Deeper", "Late.mp4");
+         await mkdir(join(root, "New", "Deeper"), { recursive: true });
+         await writeFile(deep, "late");
+         await service.refresh([deep]);
+         expect(service.folders).toEqual(expect.arrayContaining(["New", "New/Deeper"]));
+         expect(service.clips.map((clip) => clip.path)).toContain(deep);
+
+         await rm(join(root, "New"), { recursive: true });
+         await service.refresh([join(root, "New")]);
+         expect(service.folders).toEqual(["One", "Two"]);
+         expect(service.clips).toHaveLength(2);
+      } finally {
+         await rm(root, { recursive: true, force: true });
+      }
+   });
    it("skips a video deleted mid-scan without warning or keeping a record of it", async () => {
       const root = await temporaryDirectory("acroclip-vanished-");
       try {
@@ -577,7 +649,7 @@ describe("collection change polling", () => {
             scanning = collection.scan();
             await new Promise((resolve) => setTimeout(resolve, 100));
          };
-         await collection.rename(id, "After");
+         await collection.edits.renameClip(id, "After");
          await scanning;
          await collection.scan();
          expect(collection.clips.map((clip) => [clip.id, clip.name])).toEqual([[id, "After"]]);

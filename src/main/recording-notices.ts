@@ -20,9 +20,9 @@ export type CaptureMode = "auto" | "app" | "screen";
 
 // Fullscreen games minimize on alt-tab, so a quick switch away is not reported as lost.
 export const PAUSE_AFTER_MS = 3000;
-export const ARMED_AFTER_MS = 1500;
+const ARMED_AFTER_MS = 1500;
 // Hooking game captures usually start within seconds, so the spinner holds longer before calling them armed.
-export const SOURCE_READY_MS = 10_000;
+const SOURCE_READY_MS = 10_000;
 
 const idle = (current: RecorderState) => current.state === "waiting" || (current.state === "recording" && current.sourceKind === "waiting");
 

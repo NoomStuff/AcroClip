@@ -6,7 +6,7 @@ import type { ZipEntry } from "./zip";
 
 export type LogLevel = "info" | "warn" | "error";
 
-export class LogFile {
+class LogFile {
    private pending: string[] = [];
    private timer: NodeJS.Timeout | undefined;
    private writing: Promise<void> = Promise.resolve();
@@ -93,7 +93,7 @@ const sessionSchema = z.object({
 });
 export type SessionRecord = z.infer<typeof sessionSchema>;
 
-export interface DiagnosticsOptions {
+interface DiagnosticsOptions {
    directory: string;
    version: string;
    pid?: number;

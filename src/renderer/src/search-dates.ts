@@ -1,15 +1,23 @@
-/** From the first moment up to, not including, the second. */
-export type TimeRange = readonly [from: number, to: number];
+import { memoize } from "../../shared/memoize";
 
-const names = (locale: string | undefined, part: "month" | "weekday"): string[] => {
-   const format = new Intl.DateTimeFormat(locale, { [part]: "long" });
-   // 1 January 2023 was a Sunday, so weekdays come out in the order getDay uses.
-   return Array.from({ length: part === "month" ? 12 : 7 }, (_, index) =>
-      format.format(part === "month" ? new Date(2023, index, 1) : new Date(2023, 0, 1 + index)).toLowerCase()
-   );
+/** From the first moment up to, not including, the second. */
+type TimeRange = readonly [from: number, to: number];
+
+type Part = "month" | "weekday";
+const namesIn = (locale: string | undefined): Record<Part, string[]> => {
+   const list = (part: Part, length: number, date: (index: number) => Date) => {
+      const format = new Intl.DateTimeFormat(locale, { [part]: "long" });
+      return Array.from({ length }, (_, index) => format.format(date(index)).toLowerCase());
+   };
+   return {
+      month: list("month", 12, (index) => new Date(2023, index, 1)),
+      // 1 January 2023 was a Sunday, so weekdays come out in the order getDay uses.
+      weekday: list("weekday", 7, (index) => new Date(2023, 0, 1 + index)),
+   };
 };
-const indexOf = (word: string, part: "month" | "weekday", locale: string | undefined): number => {
-   for (const list of [names("en", part), names(locale, part)]) {
+const names = memoize(namesIn);
+const indexOf = (word: string, part: Part, locale: string | undefined): number => {
+   for (const list of [names("en")[part], names(locale)[part]]) {
       const found = list.findIndex((name) => name.startsWith(word));
       if (found >= 0) return found;
    }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { applicationKeys, summarizeFolders, selectChildFolders, selectLibraryClips } from "./library-index";
-import { indexClips, parseSearch } from "./clip-search";
+import { applicationKeys, summarizeFolders, selectChildFolders, selectLibraryClips, sortClips } from "./library-index";
+import { parseSearch, SearchIndex, searchText } from "./clip-search";
 import type { Clip } from "../../shared/types";
 
 describe("library indexes", () => {
@@ -41,19 +41,13 @@ const sampleClip = (id: string, relativePath: string, createdAt: number): Clip =
 
 it("counts nested folders across path separators while filtering only direct clips", () => {
    const clips = [sampleClip("Root", "Root.mp4", 1), sampleClip("Warmup", "Games\\Warmup.mp4", 5), sampleClip("Winner", "Games/Finals/Winner.mp4", 10)];
-   const winner = parseSearch("winner", indexClips(clips, [], new Date(0)));
-   const summaries = summarizeFolders(clips, winner);
+   const winner = parseSearch("winner", new SearchIndex(clips, searchText([]), new Date(0)));
+   const summaries = summarizeFolders(clips, clips.filter(winner.matches));
    expect(summaries.get("Games")).toEqual({ count: 2, matchingCount: 1, matchingSize: 1000, newest: 10, oldest: 5, size: 2000, duration: 60 });
    expect(summaries.get("")?.count).toBe(3);
    expect(selectChildFolders(["Games/Finals", "Games/Empty"], winner, summaries, { field: "date", reversed: false })).toEqual(["Games/Finals"]);
    expect(selectChildFolders([], null, summaries, { field: "name", reversed: false })).toEqual([]);
-   expect(
-      selectLibraryClips(clips, {
-         search: null,
-         filter: "folder:Games",
-         folderPath: "Games",
-         sort: { field: "date", reversed: false },
-         applications: new Map(),
-      }).map(({ id }) => id)
-   ).toEqual(["Warmup"]);
+   const inGames = selectLibraryClips(clips, "folder:Games", { folderPath: "Games", applications: new Map() });
+   expect(inGames.map(({ id }) => id)).toEqual(["Warmup"]);
+   expect(sortClips(clips, { field: "date", reversed: false }).map(({ id }) => id)).toEqual(["Winner", "Warmup", "Root"]);
 });

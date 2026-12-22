@@ -2,19 +2,19 @@ import type { RecorderState } from "../shared/types";
 import type { RecordingNotices } from "./recording-notices";
 import { errorMessage } from "./error-message";
 
-export interface StartOptions {
+interface StartOptions {
    quiet?: boolean;
    restart?: boolean;
 }
 
 // A start that is still running while a stop waits for it keeps showing as starting, so the window doesn't flicker to stopped.
-export type SessionPhase =
+type SessionPhase =
    | { name: "idle" }
    | { name: "starting"; run: Promise<void>; restart: boolean }
    | { name: "stopping"; run: Promise<void>; start: Promise<void> | undefined }
    | { name: "restarting"; cancelled: boolean };
 
-export type SaveCheck = { kind: "allowed" } | { kind: "off" } | { kind: "refused"; message: string };
+type SaveCheck = { kind: "allowed" } | { kind: "off" } | { kind: "refused"; message: string };
 
 export interface CaptureSessionOptions {
    status: () => RecorderState;

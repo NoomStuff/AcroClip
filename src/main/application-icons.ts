@@ -1,13 +1,11 @@
 import { createHash } from "node:crypto";
 import { mkdir, open, readdir, realpath } from "node:fs/promises";
-import { join, resolve, relative, isAbsolute, sep } from "node:path";
+import { join } from "node:path";
 import type { ApplicationArtwork } from "../shared/types";
+import { withinRoot } from "./file-ops";
+
 const pngSignature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 const hash = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
-const inside = (root: string, file: string) => {
-   const value = relative(resolve(root), resolve(file));
-   return value !== ".." && !value.startsWith(`..${sep}`) && !isAbsolute(value);
-};
 function validPng(bytes: Buffer): boolean {
    return (
       bytes.length >= 33 &&
@@ -20,7 +18,7 @@ function validPng(bytes: Buffer): boolean {
       bytes.readUInt32BE(20) <= 64
    );
 }
-export interface StoredApplicationArtwork {
+interface StoredApplicationArtwork {
    id: string;
    name?: string | undefined;
    iconFile?: string | undefined;
@@ -35,10 +33,10 @@ export async function storeApplicationArtwork(root: string, art: ApplicationArtw
    const canonicalRoot = await realpath(root);
    const metadataDirectory = join(root, ".acroclip");
    await mkdir(metadataDirectory, { recursive: true });
-   if (!inside(canonicalRoot, await realpath(metadataDirectory))) return stored;
+   if (!withinRoot(canonicalRoot, await realpath(metadataDirectory))) return stored;
    const directory = join(metadataDirectory, "app-icons");
    await mkdir(directory, { recursive: true });
-   if (!inside(canonicalRoot, await realpath(directory))) return stored;
+   if (!withinRoot(canonicalRoot, await realpath(directory))) return stored;
    const name = `${hash(bytes)}.png`,
       file = join(directory, name);
    const entries = await readdir(directory);
@@ -59,7 +57,7 @@ export async function readApplicationArtwork(root: string, stored: StoredApplica
    if (!stored.iconFile || !/^\.acroclip\/app-icons\/[a-f0-9]{64}\.png$/.test(stored.iconFile)) return undefined;
    try {
       const file = await realpath(join(root, stored.iconFile));
-      if (!inside(await realpath(root), file)) return undefined;
+      if (!withinRoot(await realpath(root), file)) return undefined;
       const handle = await open(file, "r");
       let bytes: Buffer;
       try {

@@ -3,9 +3,9 @@ import { posix } from "node:path";
 import { z } from "zod";
 import { compareVersions, readElfVersions, runtimeLibraryManifest, type ElfVersions, type RuntimeLibraryManifest } from "./linux-libraries";
 
-export type FallbackReason = "missing" | "older" | "dependency";
+type FallbackReason = "missing" | "older" | "dependency";
 
-export interface LibraryResolution {
+interface LibraryResolution {
    readonly host: ReadonlyMap<string, string>;
    readonly fallbacks: ReadonlyMap<string, FallbackReason>;
    readonly directories: readonly string[];
@@ -55,7 +55,7 @@ export function resolveRuntimeLibraries(manifest: RuntimeLibraryManifest, system
    return { host: new Map([...chosen].map(([soname, { file }]) => [soname, file])), fallbacks, directories: [...directories] };
 }
 
-export function hostLibraryDirectories(
+function hostLibraryDirectories(
    architecture: string,
    readText: (file: string) => string | undefined,
    list: (directory: string) => readonly string[]
@@ -146,7 +146,7 @@ function inheritedLibraryPath(environment: NodeJS.ProcessEnv): string[] {
    });
 }
 
-export function hostGlibc(): string | undefined {
+function hostGlibc(): string | undefined {
    const header = (process.report.getReport() as { header?: { glibcVersionRuntime?: unknown } }).header;
    return typeof header?.glibcVersionRuntime === "string" ? header.glibcVersionRuntime : undefined;
 }

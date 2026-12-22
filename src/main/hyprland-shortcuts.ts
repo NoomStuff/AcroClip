@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { connect, type Socket } from "node:net";
 import { join } from "node:path";
+import { errorText } from "./error-message";
 
 // Hyprland has no global key grabs, so runtime binds raise custom events on its socket, which fire whatever window has focus.
 
@@ -234,7 +235,7 @@ export class HyprlandShortcuts {
       try {
          this.run(["eval", `hl.unbind(${lua(text)})`]);
       } catch (error) {
-         this.onWarning(`shortcuts: Hyprland kept ${text}: ${error instanceof Error ? error.message : String(error)}`);
+         this.onWarning(`shortcuts: Hyprland kept ${text}: ${errorText(error)}`);
       }
    }
 
@@ -250,7 +251,7 @@ export class HyprlandShortcuts {
       try {
          return this.run(["eval", `hl.bind(${lua(text)}, hl.dsp.event(${lua(event)}), { description = ${lua(description)} })`]).trim() === "ok";
       } catch (error) {
-         this.onWarning(`shortcuts: Hyprland refused ${text}: ${error instanceof Error ? error.message : String(error)}`);
+         this.onWarning(`shortcuts: Hyprland refused ${text}: ${errorText(error)}`);
          return false;
       }
    }

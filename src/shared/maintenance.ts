@@ -4,7 +4,7 @@ import type { Preferences } from "./types";
 export const resetParts = ["settings", "cache", "logs", "stats", "layout"] as const;
 export type ResetPart = (typeof resetParts)[number];
 
-export interface ResetPartCopy {
+interface ResetPartCopy {
    label: string;
    detail: string;
 }
@@ -33,7 +33,7 @@ export const resetPartCopy: Record<ResetPart, ResetPartCopy> = {
 };
 
 // Setup keys reopen setup on reset. A new preference is a plain setting unless listed here.
-export const recordingSetupKeys = [
+const recordingSetupKeys = [
    "sourceKind",
    "sourceId",
    "desktopFallback",

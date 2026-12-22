@@ -2,9 +2,10 @@ import { existsSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import type { ApplicationArtwork, Clip } from "../shared/types";
 import { safeFileStem } from "../shared/filename";
-import { normalizeApplicationLabel } from "./application-identity";
+import { normalizeApplicationLabel } from "../shared/application-label";
 import { readApplicationArtwork, storeApplicationArtwork } from "./application-icons";
 import type { Metadata } from "./collection-metadata";
+import { sameValue } from "./same-value";
 
 const genericSources = new Set(["desktop", "unknown", "game", "clip"]);
 const artworkLimit = 512;
@@ -51,7 +52,7 @@ export class ClipApplications {
          const image = images.get(file);
          if (image) icons[id] = image;
       }
-      this.icons = icons;
+      if (!sameValue(this.icons, icons)) this.icons = icons;
    }
 
    /**

@@ -8,7 +8,7 @@ import type { ProbeResult } from "./media-header-shared";
 export type { ProbeResult, ProbeStream, ProbeTags } from "./media-header-shared";
 
 /** Like readMediaHeader, but says why a file needs ffprobe. */
-export async function inspectMediaHeader(path: string): Promise<ProbeResult | Error> {
+async function inspectMediaHeader(path: string): Promise<ProbeResult | Error> {
    let handle: FileHandle | undefined;
    try {
       handle = await open(path, "r");

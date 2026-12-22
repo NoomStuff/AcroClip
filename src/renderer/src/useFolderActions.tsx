@@ -26,15 +26,7 @@ export interface FolderActions {
 }
 
 async function moveInto(ids: readonly string[], destination: string): Promise<void> {
-   let moved = 0;
-   let failure: unknown;
-   for (const id of ids)
-      try {
-         if (await api.moveClip(id, destination)) moved++;
-      } catch (error) {
-         failure ??= error;
-      }
-   if (failure) throw failure;
+   const moved = await api.moveClips([...ids], destination);
    const message =
       ids.length === 1
          ? moved

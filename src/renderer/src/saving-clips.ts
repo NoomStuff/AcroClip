@@ -19,7 +19,7 @@ export interface Arrival {
 }
 
 // A save leaves the state in the same update its clip arrives in, so its last copy is kept until then.
-export function trackArrivals(
+function trackArrivals(
    tracked: Map<string, SavingClip>,
    arrivals: Map<string, Arrival>,
    saving: readonly SavingClip[],

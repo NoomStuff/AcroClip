@@ -10,7 +10,7 @@ interface DisplayInfo {
    primary: boolean;
 }
 
-export interface SystemReportInput {
+interface SystemReportInput {
    generatedAt: number;
    app: { version: string; packaged: boolean; portable: boolean; appImage: boolean; startedAt: number; locale: string };
    runtime: { electron: string; chrome: string; node: string; v8: string };
@@ -25,7 +25,7 @@ export interface SystemReportInput {
    sessions: SessionRecord[];
 }
 
-export function collectionSummary(clips: Clip[]) {
+function collectionSummary(clips: Clip[]) {
    const extensions: Record<string, number> = {};
    let bytes = 0;
    let seconds = 0;

@@ -1,6 +1,6 @@
 export type GridItemKind = "header" | "card" | "placeholder";
 
-export interface GridRow {
+interface GridRow {
    start: number;
    end: number;
    header: boolean;

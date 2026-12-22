@@ -14,11 +14,11 @@ export function footageWindow(requestedAt: number, secondsSinceCapture: number, 
    return { start: end - Math.max(0, duration) * 1000, end };
 }
 
-export function mergeLimitSeconds(clipSeconds: number): number {
+function mergeLimitSeconds(clipSeconds: number): number {
    return Math.min(600, 5 * clipSeconds);
 }
 
-export type MergeCandidate = { merge: true; seconds: number; added: number } | { merge: false; reason: string };
+type MergeCandidate = { merge: true; seconds: number; added: number } | { merge: false; reason: string };
 
 export function mergeCandidate(
    previous: SavedFootage | undefined,

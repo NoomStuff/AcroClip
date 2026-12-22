@@ -3,23 +3,31 @@ import { basename, dirname, extname, join, relative, resolve, sep } from "node:p
 import type { FolderContents } from "../shared/types";
 import type { ClipTrims } from "./clip-trims";
 import { collectionFolder, folderContents, folderName } from "./collection-folders";
-import { supportedVideos, withinRoot } from "./collection-files";
+import { supportedVideos } from "./collection-files";
 import type { CollectionFiles } from "./collection-files";
 import type { MetadataStore, StoredFile } from "./collection-metadata";
 import type { JobRunner } from "./collection-jobs";
-import { normal, publishWithoutOverwrite } from "./file-ops";
+import { normal, publishWithoutOverwrite, withinRoot } from "./file-ops";
 import { libraryMessages } from "./library-messages";
 
-export interface EditHost {
+/** A clip with its shareables, one of its shareables, or all of them. */
+export interface Deletion {
+   id: string;
+   shareableId?: string | undefined;
+   scope?: "shareables" | undefined;
+}
+
+interface EditHost {
    files: CollectionFiles;
    store: MetadataStore;
    jobs: JobRunner;
    trims: ClipTrims;
-   /** Runs `action` alone, with thumbnails paused, then writes the metadata and scans. */
-   changeFiles<T>(action: () => Promise<T>): Promise<T>;
+   /** Runs `action` alone, with thumbnails paused, then looks at the touched files and writes the metadata. */
+   changeFiles<T>(action: (touch: (...paths: string[]) => void) => Promise<T>): Promise<T>;
    beforeFolderChange?: (() => void) | undefined;
 }
 
+const moveBatch = 25;
 const collectionPath = (root: string, path: string) => relative(root, path).replaceAll("\\", "/");
 
 /** A clip name that is also a valid file name on every platform. */
@@ -59,7 +67,8 @@ export class CollectionEdits {
    }
 
    createFolder(parent: string, name: string): Promise<string> {
-      return this.host.changeFiles(async () => {
+      return this.host.changeFiles(async (touch) => {
+         touch();
          const destination = join(await this.checkedFolder(parent), folderName(name));
          try {
             await mkdir(destination);
@@ -67,12 +76,20 @@ export class CollectionEdits {
             if ((error as NodeJS.ErrnoException).code === "EEXIST") throw new Error(libraryMessages.nameTaken, { cause: error });
             throw error;
          }
+         touch(destination);
          return collectionPath(this.host.files.root, destination);
       });
    }
+   renameFolder(path: string, name: string): Promise<string> {
+      return this.relocateFolder(path, undefined, name);
+   }
+   moveFolder(path: string, destination: string, fingerprint?: string): Promise<string> {
+      return this.relocateFolder(path, destination, undefined, fingerprint);
+   }
    /** Renames a folder, or moves it into `parent`, carrying the clips and shareables inside along. */
-   relocateFolder(path: string, parent?: string, name?: string, fingerprint?: string): Promise<string> {
-      return this.host.changeFiles(async () => {
+   private relocateFolder(path: string, parent?: string, name?: string, fingerprint?: string): Promise<string> {
+      return this.host.changeFiles(async (touch) => {
+         touch();
          const { files, store } = this.host;
          const root = files.root;
          this.checkFolderJobs();
@@ -88,6 +105,7 @@ export class CollectionEdits {
          } catch (error) {
             if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
          }
+         touch(source, destination);
          await rename(source, destination);
          for (const clip of store.data.clips)
             for (const file of [clip, ...clip.shareables]) {
@@ -104,7 +122,8 @@ export class CollectionEdits {
       return folderContents(await this.checkedFolder(path, false), supportedVideos);
    }
    trashFolder(path: string, fingerprint: string, trash: (path: string) => Promise<void>): Promise<void> {
-      return this.host.changeFiles(async () => {
+      return this.host.changeFiles(async (touch) => {
+         touch(resolve(this.host.files.root, path));
          const { files, store } = this.host;
          this.checkFolderJobs();
          const directory = await this.checkedFolder(path, false);
@@ -117,33 +136,54 @@ export class CollectionEdits {
       });
    }
 
-   moveClip(id: string, destination: string): Promise<boolean> {
-      return this.host.changeFiles(async () => {
-         const { files, store } = this.host;
-         const target = await this.checkedFolder(destination);
-         this.checkClipJobs(id);
-         const stored = store.stored(id);
-         const source = await files.resolve(stored);
-         if (!source) throw new Error(libraryMessages.clipChanged);
-         const moved = join(target, basename(source));
-         if (normal(moved) === normal(source)) return false;
-         try {
-            await publishWithoutOverwrite(source, moved);
-         } catch (error) {
-            if ((error as NodeJS.ErrnoException).code === "EEXIST") throw new Error(libraryMessages.nameTaken, { cause: error });
-            throw error;
-         }
-         try {
-            await rm(source);
-         } catch (error) {
-            await rm(moved);
-            throw error;
-         }
-         stored.relativePath = relative(files.root, moved);
-         stored.absolutePath = moved;
-         stored.editedAt ??= Date.now();
-         return true;
-      });
+   /**
+    * Moves clips into a folder and carries on past ones that can't, then reports the first failure. `moved` hears of each move.
+    * Works in batches, because saving a clip waits for file changes and its footage slips away meanwhile.
+    */
+   async moveClips(ids: readonly string[], destination: string, moved?: (id: string) => void): Promise<number> {
+      let count = 0;
+      let failure: unknown;
+      for (let start = 0; start < ids.length; start += moveBatch)
+         await this.host.changeFiles(async (touch) => {
+            touch();
+            const target = await this.checkedFolder(destination);
+            for (const id of ids.slice(start, start + moveBatch))
+               try {
+                  if (!(await this.moveClip(id, target, touch))) continue;
+                  count++;
+                  moved?.(id);
+               } catch (error) {
+                  failure ??= error;
+               }
+         });
+      if (failure) throw failure;
+      return count;
+   }
+   private async moveClip(id: string, target: string, touch: (...paths: string[]) => void): Promise<boolean> {
+      const { files, store } = this.host;
+      this.checkClipJobs(id);
+      const stored = store.stored(id);
+      const source = await files.resolve(stored);
+      if (!source) throw new Error(libraryMessages.clipChanged);
+      const moved = join(target, basename(source));
+      if (normal(moved) === normal(source)) return false;
+      touch(source, moved);
+      try {
+         await publishWithoutOverwrite(source, moved);
+      } catch (error) {
+         if ((error as NodeJS.ErrnoException).code === "EEXIST") throw new Error(libraryMessages.nameTaken, { cause: error });
+         throw error;
+      }
+      try {
+         await rm(source);
+      } catch (error) {
+         await rm(moved);
+         throw error;
+      }
+      stored.relativePath = relative(files.root, moved);
+      stored.absolutePath = moved;
+      stored.editedAt ??= Date.now();
+      return true;
    }
    /** Renames the clip's video and its shareables together, or none of them. */
    async renameClip(id: string, name: string): Promise<void> {
@@ -151,7 +191,8 @@ export class CollectionEdits {
       if (!this.host.store.writable) throw new Error(libraryMessages.locked);
       this.checkClipJobs(id);
       // Through the file queue, so a scan can't list both names midway and take the new one for another clip.
-      return this.host.changeFiles(async () => {
+      return this.host.changeFiles(async (touch) => {
+         touch();
          const { files, store } = this.host;
          this.checkClipJobs(id);
          const stored = store.stored(id);
@@ -168,6 +209,7 @@ export class CollectionEdits {
             if (!source) throw new Error(libraryMessages.shareableChanged);
             addMove(share, source, `${cleaned}-${share.targetMB}MB-${share.id.slice(0, 8)}${extname(source)}`);
          }
+         for (const move of moves) touch(move.source, move.destination);
          // Publish every destination before removing any source, so a collision leaves the group intact.
          const published: typeof moves = [];
          try {
@@ -189,8 +231,6 @@ export class CollectionEdits {
             }
          } catch (error) {
             for (const move of moves) if (!move.removed) await rm(move.destination, { force: true });
-            // Some files already have their new name, and the metadata must follow them.
-            await store.write();
             throw error;
          }
          stored.name = cleaned;
@@ -198,8 +238,7 @@ export class CollectionEdits {
       });
    }
 
-   /** The files to delete for a clip, one of its shareables, or all of its shareables. */
-   async filesForDeletion(id: string, shareableId?: string, scope?: "shareables"): Promise<string[]> {
+   async filesForDeletion({ id, shareableId, scope }: Deletion): Promise<string[]> {
       const { files, store, trims } = this.host;
       this.checkClipJobs(id);
       const stored = store.stored(id);
@@ -220,7 +259,7 @@ export class CollectionEdits {
       return [...new Set(result)];
    }
    /** Forgets deleted files, and the clip once neither its video nor a shareable is left. */
-   removeDeleted(id: string, paths: string[]): void {
+   forget(id: string, paths: string[]): void {
       const { files, store } = this.host;
       const stored = store.stored(id);
       const deleted = new Set(paths.map((path) => normal(resolve(path))));

@@ -5,7 +5,7 @@ import { basename, join } from "node:path";
 import { createInterface } from "node:readline";
 import { nativeImage } from "electron";
 
-export interface DesktopEntry {
+interface DesktopEntry {
    name: string;
    icon: string;
 }

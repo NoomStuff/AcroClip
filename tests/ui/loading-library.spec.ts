@@ -81,7 +81,7 @@ test("cached loading states, enumeration retry, and interrupted library movement
       await send({
          ...actual,
          clips: [],
-         collectionStatus: { root: collection, phase: "loading", discovery: { videos: 114, byFolder: { "": 114 }, complete: true } },
+         collectionStatus: { root: collection, phase: "loading", discovery: { videos: 114, byFolder: { "": 114 } } },
       });
       await expect(page.getByLabel("Opening collection")).toBeVisible();
       await expect(page.locator(".clip-placeholder").first()).toBeVisible();
@@ -103,7 +103,7 @@ test("cached loading states, enumeration retry, and interrupted library movement
       await page.waitForTimeout(400);
       await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(980, 680));
       await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1380, 900));
-      await send({ ...actual, collectionStatus: { root: collection, phase: "loading", discovery: { videos: 114, byFolder: { "": 114 }, complete: true } } });
+      await send({ ...actual, collectionStatus: { root: collection, phase: "loading", discovery: { videos: 114, byFolder: { "": 114 } } } });
       await expect(page.locator(".clip-card")).toHaveCount(6);
       await expect(page.locator(".clip-placeholder").first()).toBeVisible();
       expect(await page.locator(".clip-placeholder").count()).toBeLessThan(108);

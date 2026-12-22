@@ -1,16 +1,16 @@
 import type { FrameScheduler } from "./slider-motion";
 
-export interface GridPoint {
+interface GridPoint {
    left: number;
    top: number;
 }
 
-export interface GridRect extends GridPoint {
+interface GridRect extends GridPoint {
    width: number;
    height: number;
 }
-export type GridCardStyle = Pick<CSSStyleDeclaration, "transform" | "width" | "height" | "removeProperty">;
-export type GridThumbnailStyle = Pick<CSSStyleDeclaration, "width" | "height" | "flexBasis" | "removeProperty">;
+type GridCardStyle = Pick<CSSStyleDeclaration, "transform" | "width" | "height" | "removeProperty">;
+type GridThumbnailStyle = Pick<CSSStyleDeclaration, "width" | "height" | "flexBasis" | "removeProperty">;
 
 export function paintGridThumbnail(style: GridThumbnailStyle, current?: GridRect, target?: GridRect) {
    if (current && target && (current.width !== target.width || current.height !== target.height)) {

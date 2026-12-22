@@ -4,7 +4,8 @@ import { audioFilterChainSchema } from "../../shared/validation";
 import type { CaptureSource, Preferences, RecordingCapabilities } from "../../shared/types";
 import { monitoringPreferences } from "../../shared/audio-model";
 import { captureSourceFor } from "../../shared/capture-policy";
-import { applicationLabel, normalizeApplicationLabel } from "../application-identity";
+import { normalizeApplicationLabel } from "../../shared/application-label";
+import { applicationLabel } from "../application-identity";
 import type { CaptureSession } from "../capture-session";
 import type { CaptureSources } from "../capture-sources";
 import type { LogLevel } from "../diagnostics";
@@ -16,7 +17,7 @@ import type { Recorder } from "../recorder";
 import type { SaveFlow } from "../save-flow";
 import type { IpcRouter } from "./router";
 
-export interface CaptureIpcOptions {
+interface CaptureIpcOptions {
    session: CaptureSession;
    saves: Pick<SaveFlow, "save">;
    recorder: Recorder;
@@ -86,7 +87,7 @@ export function registerCaptureIpc(router: IpcRouter, options: CaptureIpcOptions
    router.handle("saveClip", (seconds) => options.saves.save("app", z.number().int().min(5).max(1800).optional().parse(seconds)));
    router.handle("choosePortal", async (value, reuse) => {
       const kind = portalKind.parse(value);
-      const chosen = await recorder.choosePortal(kind, preferences(), await sources.list(), z.boolean().parse(reuse));
+      const chosen = await recorder.choosePortal(kind, preferences(), await sources.list(), z.boolean().default(false).parse(reuse));
       sources.invalidate();
       return chosen;
    });
@@ -135,8 +136,8 @@ export function registerCaptureIpc(router: IpcRouter, options: CaptureIpcOptions
             .nullable(),
       })
       .strict();
-   router.on("previewAudio", (_event, value) => {
-      const parsed = audioPreview.safeParse(value);
+   router.on("previewAudio", (_event, sourceId, preview) => {
+      const parsed = audioPreview.safeParse({ sourceId, preview });
       if (!parsed.success) return;
       previews.set(parsed.data.sourceId, parsed.data.preview);
       void runPreviews();

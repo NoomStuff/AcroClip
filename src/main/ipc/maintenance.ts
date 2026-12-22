@@ -17,7 +17,7 @@ import type { StatsLog } from "../stats";
 import type { SystemDiagnostics } from "../system-diagnostics";
 import type { IpcRouter } from "./router";
 
-export interface MaintenanceIpcOptions {
+interface MaintenanceIpcOptions {
    collections: CollectionService;
    stats: StatsLog;
    diagnostics: Diagnostics;
@@ -35,7 +35,7 @@ export interface MaintenanceIpcOptions {
    log: (message: string, level?: LogLevel) => void;
 }
 
-export function clearBrowserCache() {
+function clearBrowserCache() {
    return Promise.all([session.defaultSession.clearCache(), session.defaultSession.clearCodeCaches({})]);
 }
 

@@ -32,16 +32,20 @@ export const copySelection = ({ clips }: ClipSelection, run: Run) =>
 
 function TagItems({ selection: { clips }, categories, run }: Omit<SelectionProps, "move">) {
    return categories.map((category) => {
-      const untagged = clips.filter((clip) => !clip.categories.includes(category.id));
+      const untagged = clips.some((clip) => !clip.categories.includes(category.id));
       return (
          <MenuCheckboxItem
             key={category.id}
             style={categoryStyle(category.color)}
-            checked={!untagged.length}
+            checked={!untagged}
             onClick={() =>
-               void run(async () => {
-                  for (const clip of untagged.length ? untagged : clips) await api.category("toggle", { clipId: clip.id, id: category.id });
-               })
+               void run(() =>
+                  api.tagClips(
+                     clips.map((clip) => clip.id),
+                     category.id,
+                     untagged
+                  )
+               )
             }
          >
             <CategoryMark category={category} size={15} />

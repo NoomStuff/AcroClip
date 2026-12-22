@@ -1,11 +1,20 @@
 import { constants } from "node:fs";
 import { copyFile, link, lstat, open, rename, rm } from "node:fs/promises";
 import { createHash, randomUUID } from "node:crypto";
-import { dirname, extname, isAbsolute, join } from "node:path";
+import { dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 export const normal = (path: string) => (process.platform === "win32" ? path.toLowerCase() : path);
-export const safeRelative = (path: string) => !isAbsolute(path) && !path.split(/[\\/]/).includes("..");
-export const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error));
+/** Whether a stored path stays inside the folder it's relative to. On Windows, `C:name` doesn't. */
+export const safeRelative = (path: string) =>
+   !isAbsolute(path) && !(process.platform === "win32" && path.includes(":")) && !(path.includes("..") && path.split(/[\\/]/).includes(".."));
+/** `resolve` for a relative path that is safe, without its cost, since this runs for every clip. */
+export const inFolder = (folder: string, path: string) =>
+   sep === "\\" && path.includes("/") ? resolve(folder, path) : folder.endsWith(sep) ? folder + path : folder + sep + path;
+export function withinRoot(root: string, path: string): boolean {
+   const rel = relative(normal(resolve(root)), normal(resolve(path)));
+   return rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+}
+export const missingFile = (error: unknown) => ["ENOENT", "ENOTDIR"].includes(errorCode(error));
 const errorCode = (error: unknown) => (error as NodeJS.ErrnoException).code ?? "";
 
 export async function publishWithoutOverwrite(source: string, destination: string): Promise<void> {
@@ -22,7 +31,7 @@ export const pathExists = (path: string) =>
    lstat(path).then(
       () => true,
       (error: unknown) => {
-         if (["ENOENT", "ENOTDIR"].includes(errorCode(error))) return false;
+         if (missingFile(error)) return false;
          throw error;
       }
    );
@@ -63,7 +72,7 @@ export async function replaceFile(source: string, destination: string, aside = a
          moved = true;
          break;
       } catch (error) {
-         if (["ENOENT", "ENOTDIR"].includes(errorCode(error))) break;
+         if (missingFile(error)) break;
          if (attempt >= 4 || !["EPERM", "EBUSY", "EACCES"].includes(errorCode(error))) throw error;
          await new Promise((resolve) => setTimeout(resolve, 250));
       }

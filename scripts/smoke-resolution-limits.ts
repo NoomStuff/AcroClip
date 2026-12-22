@@ -2,12 +2,11 @@ import "./interactive-test-guard";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
-import { createInterface } from "node:readline";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { fitResolutionLimit } from "../src/shared/recording-presets";
-const runtime = path.resolve("resources/recorder"),
-   folder = path.resolve(".cache/resolution-proof", randomUUID());
+import { assertDecodes, delay, startRecorder } from "./native-recorder";
+const folder = path.resolve(".cache/resolution-proof", randomUUID());
 await mkdir(folder, { recursive: true });
 type NativeEvent = {
    event: string;
@@ -20,33 +19,9 @@ type NativeEvent = {
    historyPackets?: number;
    windows?: Array<{ id: string; name: string; pid: number }>;
 };
-const events: NativeEvent[] = [],
-   logs: string[] = [];
-const helper = spawn(path.join(runtime, "acroclip-recorder.exe"), [runtime], {
-   cwd: runtime,
-   windowsHide: true,
-   stdio: "pipe",
-   env: { ...process.env, ACROCLIP_NATIVE_TEST_LIFECYCLE: "1" },
-});
-helper.stderr.on("data", (value) => logs.push(String(value)));
-createInterface({ input: helper.stdout }).on("line", (line) => events.push(JSON.parse(line) as NativeEvent));
-const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-async function wait(predicate: (event: NativeEvent) => boolean, after = 0) {
-   const end = Date.now() + 25000;
-   while (Date.now() < end) {
-      const result = events.slice(after).find(predicate);
-      if (result) return result;
-      await delay(50);
-   }
-   throw new Error(JSON.stringify(events.slice(-6)));
-}
-async function command(action: string, data: Record<string, unknown> = {}) {
-   const id = randomUUID();
-   helper.stdin.write(`${JSON.stringify({ action, id, ...data })}\n`);
-   const result = await wait((event) => event.id === id && ["response", "error"].includes(event.event));
-   if (result.event === "error") throw new Error(result.message);
-   return id;
-}
+const native = startRecorder<NativeEvent>({ env: { ACROCLIP_NATIVE_TEST_LIFECYCLE: "1" } });
+const { helper, events, logs, wait } = native;
+const command = (action: string, data: Record<string, unknown> = {}) => native.command({ action, ...data });
 async function ready() {
    for (let attempt = 0; attempt < 100; attempt++) {
       const mark = events.length;
@@ -69,11 +44,7 @@ async function save(name: string) {
    const video = (JSON.parse(metadata.stdout) as { streams: Array<{ codec_type: string; width: number; height: number }> }).streams.find(
       (stream) => stream.codec_type === "video"
    )!;
-   const decode = spawnSync(path.resolve("resources/media/ffmpeg.exe"), ["-v", "error", "-i", file, "-f", "null", "-"], {
-      encoding: "utf8",
-      windowsHide: true,
-   });
-   assert.equal(decode.status, 0, decode.stderr);
+   assertDecodes(file);
    return { width: video.width, height: video.height };
 }
 let fixture: ReturnType<typeof spawn> | undefined;

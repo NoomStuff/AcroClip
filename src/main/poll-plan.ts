@@ -13,7 +13,7 @@ export interface PollState {
 
 export type PollJob = "status" | "followGame" | "pendingAudio" | "desktopGame";
 
-export function pollEvery(job: PollJob, state: PollState): number | null {
+function pollEvery(job: PollJob, state: PollState): number | null {
    switch (job) {
       case "status":
          return state.fastStatus ? 1 : state.background ? 8 : 4;
@@ -31,7 +31,7 @@ export function pollEvery(job: PollJob, state: PollState): number | null {
 
 const LISTING_TICK = 2;
 const usesListing: Record<PollJob, boolean> = { status: false, followGame: true, pendingAudio: true, desktopGame: true };
-export const pollJobs: readonly PollJob[] = ["status", "followGame", "pendingAudio", "desktopGame"];
+const pollJobs: readonly PollJob[] = ["status", "followGame", "pendingAudio", "desktopGame"];
 
 export function pollDue(tick: number, state: PollState): PollJob[] {
    return pollJobs.filter((job) => {

@@ -2,13 +2,12 @@ import "./interactive-test-guard";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
-import { createInterface } from "node:readline";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { windowsPowerShell } from "./windows-powershell";
+import { delay, startRecorder } from "./native-recorder";
 
 if (process.platform !== "win32") throw new Error("The screen loss proof requires Windows");
-const runtime = path.resolve("resources/recorder");
 const folder = path.resolve(".cache/native-loss", `screen-${randomUUID()}`);
 await mkdir(folder, { recursive: true });
 
@@ -23,9 +22,6 @@ interface Event {
    availableSeconds?: number;
    audioIssues?: Record<string, string>;
 }
-const events: Event[] = [];
-const logs: string[] = [];
-const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 const powerShell = (script: string) =>
    spawn(windowsPowerShell, ["-NoProfile", "-STA", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], {
       stdio: ["ignore", "pipe", "pipe"],
@@ -73,25 +69,7 @@ try { Start-Sleep -Seconds ${seconds} } finally { [Freeze]::NtResumeProcess($pro
    const code = await new Promise<number | null>((resolve) => child.once("exit", resolve));
    assert.equal(code, 0, failure);
 }
-const helper = spawn(path.join(runtime, "acroclip-recorder.exe"), [runtime], { cwd: runtime, windowsHide: true, stdio: "pipe" });
-helper.stderr.on("data", (value: Buffer) => logs.push(value.toString()));
-createInterface({ input: helper.stdout }).on("line", (line) => events.push(JSON.parse(line) as Event));
-async function wait(predicate: (event: Event) => boolean, after = 0): Promise<Event> {
-   const deadline = Date.now() + 20_000;
-   while (Date.now() < deadline) {
-      const found = events.slice(after).find(predicate);
-      if (found) return found;
-      if (helper.exitCode !== null) throw new Error(`Recorder exited ${helper.exitCode}`);
-      await delay(20);
-   }
-   throw new Error(`Native event timed out: ${JSON.stringify(events.slice(-10))}`);
-}
-async function command(value: Record<string, unknown>): Promise<void> {
-   const id = randomUUID();
-   helper.stdin.write(`${JSON.stringify({ ...value, id })}\n`);
-   const result = await wait((event) => event.id === id && ["response", "error"].includes(event.event));
-   assert.equal(result.event, "response", result.message ?? "Native command failed");
-}
+const { helper, events, logs, wait, command } = startRecorder<Event>();
 async function status(): Promise<Event> {
    const after = events.length;
    await command({ action: "status" });

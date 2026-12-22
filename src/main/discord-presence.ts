@@ -4,12 +4,13 @@ import { connect, type Socket } from "node:net";
 import { posix } from "node:path";
 import { z } from "zod";
 import type { DiscordPresenceLevel } from "../shared/types";
+import { errorText } from "./error-message";
 
 export const DISCORD_CLIENT_ID = "1572245694125842472";
-export const DISCORD_LOGO_ASSET = "logo";
-export const DISCORD_BUTTON_URL = "https://acroclip.noomstuff.com/drpc";
+const DISCORD_LOGO_ASSET = "logo";
+const DISCORD_BUTTON_URL = "https://acroclip.noomstuff.com/drpc";
 
-export interface DiscordActivity {
+interface DiscordActivity {
    type: 0;
    name: string;
    status_display_type: 0;
@@ -25,7 +26,7 @@ export interface PresenceGame {
    icon?: string;
 }
 
-export interface PresenceSituation {
+interface PresenceSituation {
    level: DiscordPresenceLevel;
    capturing: boolean;
    paused: boolean;
@@ -114,10 +115,10 @@ export function discordIpcPaths(platform: NodeJS.Platform, env: Readonly<Record<
    return bases.flatMap((base) => socketFolders.flatMap((folder) => slots.map((slot) => posix.join(base, folder, slot))));
 }
 
-export const Op = { Handshake: 0, Frame: 1, Close: 2, Ping: 3, Pong: 4 } as const;
-export type Op = (typeof Op)[keyof typeof Op];
+const Op = { Handshake: 0, Frame: 1, Close: 2, Ping: 3, Pong: 4 } as const;
+type Op = (typeof Op)[keyof typeof Op];
 
-export function encodeFrame(op: Op, payload: unknown): Buffer {
+function encodeFrame(op: Op, payload: unknown): Buffer {
    const body = Buffer.from(JSON.stringify(payload), "utf8");
    const header = Buffer.alloc(8);
    header.writeUInt32LE(op, 0);
@@ -155,7 +156,7 @@ const messageSchema = z
    })
    .loose();
 
-export interface DiscordPresenceOptions {
+interface DiscordPresenceOptions {
    clientId: string;
    pid: number;
    paths: () => string[];
@@ -246,7 +247,7 @@ export class DiscordPresence {
          try {
             for (const frame of reader.push(chunk)) this.receive(socket, frame.op, frame.payload);
          } catch (error) {
-            this.report("bad-frame", `Discord's reply couldn't be read: ${error instanceof Error ? error.message : String(error)}`, "warn");
+            this.report("bad-frame", `Discord's reply couldn't be read: ${errorText(error)}`, "warn");
             socket.destroy();
          }
       });

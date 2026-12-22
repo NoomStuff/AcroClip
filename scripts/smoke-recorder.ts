@@ -1,12 +1,12 @@
 import "./interactive-test-guard";
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { createInterface } from "node:readline";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { fitResolutionLimit } from "../src/shared/recording-presets";
 import { windowsPowerShell } from "./windows-powershell";
+import { assertDecodes, delay, startRecorder } from "./native-recorder";
 
 if (process.platform !== "win32") throw new Error("This real capture smoke test requires Windows");
 const software = Boolean(process.env["ACROCLIP_NATIVE_TEST_SOFTWARE"]);
@@ -30,10 +30,8 @@ const bounds = JSON.parse(display.stdout) as { x: number; y: number; width: numb
 assert(Number.isInteger(bounds.width) && bounds.width > 0 && Number.isInteger(bounds.height) && bounds.height > 0);
 const screenProfile = { bounds, recordingSizeVersion: 2, resolutionLimit: 720, recordingPresetVersion: 1, customFPS: 30, customCQ: 23 };
 const expectedSize = fitResolutionLimit(bounds, screenProfile.resolutionLimit);
-const runtime = path.resolve("resources/recorder");
 const folder = path.resolve(".cache", "native-smoke", randomUUID());
 await mkdir(folder, { recursive: true });
-const log: string[] = [];
 interface Event {
    event: string;
    requestId?: string;
@@ -45,30 +43,11 @@ interface Event {
    encoder?: string;
    availableSeconds?: number;
 }
-const events: Event[] = [];
-const child = spawn(path.join(runtime, "acroclip-recorder.exe"), [runtime], { cwd: runtime, stdio: "pipe", windowsHide: true });
-child.stderr.on("data", (data: Buffer) => log.push(data.toString()));
-createInterface({ input: child.stdout }).on("line", (line) => events.push(JSON.parse(line) as Event));
-const send = (value: Record<string, unknown>): void => {
-   child.stdin.write(`${JSON.stringify(value)}\n`);
-};
-const delay = (milliseconds: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, milliseconds));
-async function wait(predicate: (event: Event) => boolean): Promise<Event> {
-   const deadline = Date.now() + 20_000;
-   while (Date.now() < deadline) {
-      const event = events.find(predicate);
-      if (event) return event;
-      if (child.exitCode !== null) throw new Error(`Native recorder exited with ${child.exitCode}`);
-      await delay(20);
-   }
-   throw new Error(`Recorder timed out. Events: ${JSON.stringify(events)}`);
-}
+const { helper: child, events, logs: log, send, wait, pollStatus } = startRecorder<Event>();
 let statusTimer: ReturnType<typeof setInterval> | undefined;
 try {
    await wait((event) => event.event === "ready");
-   statusTimer = setInterval(() => {
-      if (child.exitCode === null && child.stdin.writable) send({ action: "status" });
-   }, 250);
+   statusTimer = pollStatus();
    send({ action: "audio-devices" });
    const devices = await wait((event) => event.event === "audio-devices");
    assert(Array.isArray(devices.devices));
@@ -134,11 +113,7 @@ try {
          ["Master", "Desktop"]
       );
       assert(Number(media.format.duration) > 1.5 && Number(media.format.duration) < 3.2, `Unexpected duration: ${media.format.duration}`);
-      const decode = spawnSync(path.resolve("resources/media/ffmpeg.exe"), ["-v", "error", "-i", file, "-f", "null", "-"], {
-         encoding: "utf8",
-         windowsHide: true,
-      });
-      assert.equal(decode.status, 0, decode.stderr);
+      assertDecodes(file);
    }
    send({
       action: "start",
