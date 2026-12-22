@@ -2,10 +2,10 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 import { createPortal } from "react-dom";
 
-export type PopoverPlacement = "above" | "below";
-export type PopoverAlign = "start" | "end";
+type PopoverPlacement = "above" | "below";
+type PopoverAlign = "start" | "end";
 
-export function popoverPosition(
+function popoverPosition(
    anchor: { left: number; right: number; top: number; bottom: number },
    size: { width: number; height: number },
    viewport: { width: number; height: number },

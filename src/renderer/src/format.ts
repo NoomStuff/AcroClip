@@ -1,3 +1,4 @@
+import { memoize } from "../../shared/memoize";
 export const formatSize = (bytes: number): string => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(2)} GB` : `${(bytes / 1e6).toFixed(1)} MB`);
 export const formatTime = (seconds: number): string => {
    const whole = Math.max(0, Math.floor(seconds));
@@ -43,3 +44,22 @@ export function formatDuration(seconds: number): string {
    return hours % 24 ? `${Math.floor(hours / 24)}d ${hours % 24}h` : `${Math.floor(hours / 24)}d`;
 }
 export const countClips = (count: number): string => `${count} ${count === 1 ? "clip" : "clips"}`;
+
+let day = { start: 0, end: 0 };
+/** Midnight at the start of a local day. Clips mostly come in order, so the last day is kept. */
+export function startOfDay(time: number): number {
+   if (!(time >= day.start && time < day.end)) {
+      const date = new Date(time);
+      const [year, month, number] = [date.getFullYear(), date.getMonth(), date.getDate()];
+      day = { start: new Date(year, month, number).getTime(), end: new Date(year, month, number + 1).getTime() };
+   }
+   return day.start;
+}
+
+const formatFor = memoize((key: string) => {
+   const [locale, options] = JSON.parse(key) as [string | null, Intl.DateTimeFormatOptions];
+   return new Intl.DateTimeFormat(locale ?? undefined, options);
+});
+/** A date format from a locale and options. Making one is slow, so they're kept. */
+export const dateFormat = (locale: string | undefined, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat =>
+   formatFor(JSON.stringify([locale ?? null, options]));

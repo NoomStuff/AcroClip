@@ -16,7 +16,7 @@ const instanceHandoff = { acroclip: "handoff" };
 const instanceWait = { acroclip: "wait" };
 const instanceOwner = () => join(app.getPath("userData"), "instance-owner");
 
-export type InstanceRequest = "handoff" | "wait" | undefined;
+type InstanceRequest = "handoff" | "wait" | undefined;
 
 export function instanceRequest(data: unknown): InstanceRequest {
    const request = data && typeof data === "object" && "acroclip" in data ? data.acroclip : undefined;

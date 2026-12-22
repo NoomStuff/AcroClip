@@ -11,7 +11,7 @@ import { mergePreferenceChanges } from "../preferences";
 import type { Updates } from "../updates";
 import type { IpcRouter } from "./router";
 
-export interface AppIpcOptions {
+interface AppIpcOptions {
    state: () => AppState;
    preferences: PreferenceFlow;
    /** Capture runs or saves, which resetting the capture setup would cut off. */

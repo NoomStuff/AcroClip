@@ -1,13 +1,13 @@
 import { stat, writeFile } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { z } from "zod";
-import { ffmpegBase, runMedia } from "./media";
+import { ffmpegBase, flags, runMedia } from "./media";
 import type { MediaOptions } from "./media";
 
 const epsilon = 0.0001;
 const lengthSlack = 1;
 // Encoding a long stretch would turn a quick trim into a slow export during gameplay.
-export const maximumEncodedSeconds = 20;
+const maximumEncodedSeconds = 20;
 
 export interface TrimStream {
    index: number;
@@ -53,7 +53,7 @@ interface TrimSpan {
    encode: boolean;
    readStart: number;
 }
-export type TrimPlan =
+type TrimPlan =
    | {
         kind: "cut";
         start: number;
@@ -161,19 +161,11 @@ export async function packetsAround(source: TrimSource, time: number, signal?: A
    const output = await runMedia(
       "ffprobe",
       [
-         "-v",
-         "error",
-         "-fflags",
-         "+genpts",
-         "-select_streams",
+         ...flags("-v error -fflags +genpts -select_streams"),
          String(video.index),
          "-read_intervals",
          begin > 0 ? `${begin + source.startOffset}%+40` : "%+40",
-         "-show_packets",
-         "-show_entries",
-         "packet=pts_time,dts_time,duration_time,flags",
-         "-of",
-         "json",
+         ...flags("-show_packets -show_entries packet=pts_time,dts_time,duration_time,flags -of json"),
          source.path,
       ],
       signal ? { signal } : {}
@@ -328,24 +320,14 @@ function colorArguments(video: TrimStream): string[] {
 }
 function encoderArguments(video: TrimStream, maxBitrate: number | undefined): string[] {
    return [
-      "-c:v",
-      "libx264",
-      "-preset",
-      "fast",
-      "-crf",
-      "17",
+      ...flags("-c:v libx264 -preset fast -crf 17"),
       ...(maxBitrate ? ["-maxrate", String(Math.round(maxBitrate)), "-bufsize", String(Math.round(maxBitrate * 2))] : []),
       "-x264-params",
       ["open-gop=0", "repeat-headers=1", ...(interlaced(video) ? ["interlaced=1", ["bb", "tb"].includes(video.fieldOrder) ? "bff=1" : "tff=1"] : [])].join(":"),
       // Two threads leave the game and recorder their CPU share.
-      "-threads",
-      "2",
-      "-pix_fmt",
+      ...flags("-threads 2 -pix_fmt"),
       video.pixelFormat,
-      "-fps_mode",
-      "passthrough",
-      "-enc_time_base",
-      "1:90000",
+      ...flags("-fps_mode passthrough -enc_time_base 1:90000"),
       ...colorArguments(video),
    ];
 }
@@ -353,7 +335,7 @@ const dropOutside = (start: number, end: number) => `noise=drop='lt(pts*tb,${sta
 const concatList = (paths: string[], durations: number[]) =>
    `ffconcat version 1.0\n${paths.map((path, index) => `file '${path.replaceAll("\\", "/").replaceAll("'", "'\\''")}'\nduration ${durations[index]!}`).join("\n")}\n`;
 
-export interface TrimOptions extends Pick<MediaOptions, "signal"> {
+interface TrimOptions extends Pick<MediaOptions, "signal"> {
    onProgress?: (fraction: number) => void;
    /** Caps the bitrate of re-encoded frames, in bits per second, so a size-limited file stays near its limit. */
    maxBitrate?: number;
@@ -381,9 +363,7 @@ export async function writeTrim(
          const absoluteEnd = span.end + source.startOffset;
          const args = [
             ...ffmpegBase,
-            "-copyts",
-            "-fflags",
-            "+genpts",
+            ...flags("-copyts -fflags +genpts"),
             ...(span.readStart > 0 ? ["-ss", String(span.readStart)] : []),
             "-t",
             String(span.end - span.readStart + 2),
@@ -404,9 +384,7 @@ export async function writeTrim(
             );
          else
             args.push(
-               "-c:v",
-               "copy",
-               "-bsf:v",
+               ...flags("-c:v copy -bsf:v"),
                `${dropOutside(absoluteStart - epsilon, absoluteEnd - epsilon)},setts=pts=PTS-${absoluteStart}/TB:dts=DTS-${absoluteStart}/TB`,
                "-t",
                String(absoluteEnd)
@@ -444,10 +422,7 @@ export async function writeTrim(
    const mp4 = isMp4Container(source.extension);
    const args = [
       ...ffmpegBase,
-      "-f",
-      "concat",
-      "-safe",
-      "0",
+      ...flags("-f concat -safe 0"),
       ...(video.rotation ? ["-display_rotation:v:0", String(video.rotation)] : []),
       "-i",
       list,
@@ -459,17 +434,13 @@ export async function writeTrim(
       "-map",
       "0:v:0",
       ...audio.flatMap((stream) => ["-map", `1:${stream.index}`]),
-      "-map_metadata",
-      "1",
-      "-map_metadata:s:v:0",
+      ...flags("-map_metadata 1 -map_metadata:s:v:0"),
       `1:s:${video.index}`,
       // MP4 reads a track's name as "name" but writes it from "title", so names need restating.
       ...audio.flatMap((stream, ordinal) => (stream.title ? [`-metadata:s:a:${ordinal}`, `title=${stream.title}`] : [])),
       "-disposition:v:0",
       video.default ? "default" : "0",
-      "-c",
-      "copy",
-      "-t",
+      ...flags("-c copy -t"),
       String(duration),
       ...(mp4
          ? // Custom keys, like the clip's own "acroclip" tag, only survive as QuickTime metadata.

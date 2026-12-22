@@ -1,8 +1,10 @@
 import { normalizeApplicationLabel } from "../shared/application-label";
+import { memoize } from "../shared/memoize";
 import { open } from "node:fs/promises";
 import { createHash } from "node:crypto";
 
-const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
+// Every listed window needs its id, every few seconds.
+const sha256 = memoize((value: string) => createHash("sha256").update(value).digest("hex"));
 const executableKey = (executable: string) => {
    const path = executable.replaceAll("\\", "/");
    return process.platform === "win32" ? path.toLowerCase() : path;
@@ -37,7 +39,6 @@ export function executableLabel(executable: string): string {
          ?.replace(/\.(exe|app)$/i, "") ?? "Application";
    return known[filename.toLowerCase()] ?? filename.replace(/[_-]+/g, " ").replace(/^\w/, (value) => value.toUpperCase());
 }
-export { normalizeApplicationLabel } from "../shared/application-label";
 // Apps built on these runtimes often keep the runtime's description, so their product name is the better label.
 const runtimes = new Set(["electron", "chromium", "nw.js", "node.js", "cefsharp", "java(tm) platform se binary"]);
 const names = new Map<string, Promise<string>>();

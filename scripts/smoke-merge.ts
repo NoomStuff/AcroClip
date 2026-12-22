@@ -1,15 +1,13 @@
 import "./interactive-test-guard";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { createInterface } from "node:readline";
 import { CollectionService } from "../src/main/collection";
 import { probe, runMedia } from "../src/main/media";
+import { delay, startRecorder } from "./native-recorder";
 
 if (process.platform !== "win32") throw new Error("This capture proof requires Windows");
-const runtime = path.resolve("resources/recorder");
 const folder = path.resolve(".cache/native-merge", randomUUID());
 const collection = path.join(folder, "collection");
 const trash = path.join(folder, "trash");
@@ -21,31 +19,11 @@ interface Event {
    requestId?: string;
    message?: string;
 }
-const events: Event[] = [];
-const logs: string[] = [];
-const child = spawn(path.join(runtime, "acroclip-recorder.exe"), [runtime], { cwd: runtime, stdio: "pipe", windowsHide: true });
-child.stderr.on("data", (value: Buffer) => logs.push(value.toString()));
-createInterface({ input: child.stdout }).on("line", (value) => events.push(JSON.parse(value) as Event));
-const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
-const send = (value: Record<string, unknown>): void => {
-   child.stdin.write(`${JSON.stringify(value)}\n`);
-};
-async function wait(predicate: (value: Event) => boolean): Promise<Event> {
-   const deadline = Date.now() + 30_000;
-   while (Date.now() < deadline) {
-      const found = events.find(predicate);
-      if (found) return found;
-      if (child.exitCode !== null) throw new Error(`Recorder exited ${child.exitCode}`);
-      await delay(20);
-   }
-   throw new Error(`Timed out: ${JSON.stringify(events.slice(-5))}`);
-}
+const { helper: child, events, logs, send, wait, pollStatus } = startRecorder<Event>();
 let statusTimer: ReturnType<typeof setInterval> | undefined;
 try {
    await wait((value) => value.event === "ready");
-   statusTimer = setInterval(() => {
-      if (child.exitCode === null && child.stdin.writable) send({ action: "status" });
-   }, 250);
+   statusTimer = pollStatus();
    const saved: string[] = [];
    for (const extension of ["mp4", "mkv"]) {
       send({

@@ -4,7 +4,7 @@ export type SaveOutcome =
    | { kind: "kept-both" }
    | { kind: "extended-previous-kept" };
 
-export interface SaveNotice {
+interface SaveNotice {
    message: string;
    detail?: string;
 }

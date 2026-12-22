@@ -1,10 +1,11 @@
-import { copyFile, open, readFile, rename, rm, stat } from "node:fs/promises";
+import { copyFile, link, open, readFile, rename, rm, stat } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { dirname } from "node:path";
 import { z } from "zod";
 import { saveTriggers } from "../shared/stats";
 import { swapSchema, untrimmedSchema } from "./clip-trims";
-import { fileStamp, missingFile } from "./collection-files";
+import { fileStamp } from "./collection-files";
+import { missingFile } from "./file-ops";
 import { libraryMessages } from "./library-messages";
 
 const categorySchema = z.object({ id: z.string(), name: z.string(), color: z.string(), icon: z.string().max(80).optional() });
@@ -98,6 +99,7 @@ export class MetadataStore {
    private path = "";
    private written: { snapshot: string; stamp: string } | undefined;
    private writes: Promise<void> = Promise.resolve();
+   private queued: Promise<void> | undefined;
    private readonly prepare: (directory: string) => Promise<void>;
    constructor(prepare: (directory: string) => Promise<void>) {
       this.prepare = prepare;
@@ -115,8 +117,9 @@ export class MetadataStore {
       let broken = false;
       for (const candidate of [path, `${path}.bak`]) {
          try {
-            this.data = metadataSchema.parse(JSON.parse(await readFile(candidate, "utf8")));
-            if (candidate === path) this.written = { snapshot: JSON.stringify(this.data, null, 2), stamp: fileStamp(await stat(path, { bigint: true })) };
+            const text = await readFile(candidate, "utf8");
+            this.data = metadataSchema.parse(JSON.parse(text));
+            if (candidate === path) this.written = { snapshot: text, stamp: fileStamp(await stat(path, { bigint: true })) };
             this.data.viewsTrackedSince ??= Date.now();
             return broken ? "restored" : "loaded";
          } catch (error) {
@@ -147,40 +150,59 @@ export class MetadataStore {
          return false;
       }
    }
-   /** Writes the metadata as it is now, after the writes queued before it. */
+   /** Resolves once everything changed before this call is on disk. Calls that wait for the same write share it. */
    async write(): Promise<void> {
       if (!this.writable) throw new Error(libraryMessages.locked);
-      const snapshot = JSON.stringify(this.data, null, 2);
-      const path = this.path;
-      const write = this.settled().then(async () => {
-         const existing = await stat(path, { bigint: true }).catch(() => undefined);
-         const ours = !!existing && this.written?.stamp === fileStamp(existing);
-         if (ours && this.written?.snapshot === snapshot) return;
-         await this.prepare(dirname(path));
-         const temporary = `${path}.${randomUUID()}.tmp`;
-         try {
-            const handle = await open(temporary, "wx");
-            try {
-               await handle.writeFile(snapshot);
-               await handle.sync();
-            } finally {
-               await handle.close();
-            }
-            // Never rotate a damaged primary over the known-good recovery copy.
-            try {
-               if (!ours) metadataSchema.parse(JSON.parse(await readFile(path, "utf8")));
-               await copyFile(path, `${path}.bak`);
-            } catch (error) {
-               if ((error as NodeJS.ErrnoException).code !== "ENOENT" && !(error instanceof SyntaxError) && !(error instanceof z.ZodError)) throw error;
-            }
-            await rename(temporary, path);
-            if (this.path === path) this.written = { snapshot, stamp: fileStamp(await stat(path, { bigint: true })) };
-         } finally {
-            await rm(temporary, { force: true });
-         }
+      this.queued ??= this.writes = this.settled().then(() => {
+         this.queued = undefined;
+         return this.save();
       });
-      this.writes = write;
-      await write;
+      await this.queued;
+   }
+   private async save(): Promise<void> {
+      const path = this.path;
+      const snapshot = JSON.stringify(this.data);
+      const existing = await stat(path, { bigint: true }).catch(() => undefined);
+      const ours = !!existing && this.written?.stamp === fileStamp(existing);
+      if (ours && this.written?.snapshot === snapshot) return;
+      await this.prepare(dirname(path));
+      const temporary = `${path}.${randomUUID()}.tmp`;
+      try {
+         const handle = await open(temporary, "wx");
+         try {
+            await handle.writeFile(snapshot);
+            await handle.sync();
+         } finally {
+            await handle.close();
+         }
+         // Never rotate a damaged primary over the known-good recovery copy.
+         if (ours || (await this.readable(path))) await this.backUp(path);
+         await rename(temporary, path);
+         this.written = { snapshot, stamp: fileStamp(await stat(path, { bigint: true })) };
+      } finally {
+         await rm(temporary, { force: true });
+      }
+   }
+   private async readable(path: string): Promise<boolean> {
+      try {
+         metadataSchema.parse(JSON.parse(await readFile(path, "utf8")));
+         return true;
+      } catch (error) {
+         if (missingFile(error) || error instanceof SyntaxError || error instanceof z.ZodError) return false;
+         throw error;
+      }
+   }
+   /** The file about to be replaced lives on as the backup. A second name for it is enough where drives allow that. */
+   private async backUp(path: string): Promise<void> {
+      const spare = `${path}.${randomUUID()}.bak`;
+      try {
+         await link(path, spare);
+         await rename(spare, `${path}.bak`);
+      } catch {
+         await copyFile(path, `${path}.bak`);
+      } finally {
+         await rm(spare, { force: true });
+      }
    }
 
    find(id: string): StoredClip | undefined {
@@ -227,9 +249,12 @@ export class MetadataStore {
       this.data.categories = this.data.categories.filter((category) => category.id !== id);
       for (const clip of this.data.clips) clip.categories = clip.categories.filter((category) => category !== id);
    }
-   assignCategories(clip: StoredClip, ids: string[]): void {
-      if (ids.some((id) => !this.data.categories.some((category) => category.id === id))) throw new Error(libraryMessages.tagGone);
-      this.assign(clip, ids);
+   tagClips(ids: readonly string[], id: string, tagged: boolean): void {
+      if (!this.data.categories.some((category) => category.id === id)) throw new Error(libraryMessages.tagGone);
+      const picked = new Set(ids);
+      const clips = this.data.clips.filter((clip) => picked.has(clip.id));
+      if (!clips.length) throw new Error(libraryMessages.clipGone);
+      for (const clip of clips) this.assign(clip, tagged ? [...clip.categories, id] : clip.categories.filter((category) => category !== id));
    }
    private assign(clip: StoredClip, ids: string[]): void {
       clip.categories = [...new Set(ids)];

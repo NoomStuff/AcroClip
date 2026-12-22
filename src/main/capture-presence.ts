@@ -1,6 +1,7 @@
 import type { ApplicationArtwork, CaptureSource, GameCandidate, Preferences, RecorderState } from "../shared/types";
 import { bufferedCaptureSource } from "../shared/capture-policy";
-import { applicationId, normalizeApplicationLabel } from "./application-identity";
+import { normalizeApplicationLabel } from "../shared/application-label";
+import { applicationId } from "./application-identity";
 import { desktopGame, DesktopGameWatch, presenceDesktopGame } from "./desktop-game";
 import type { DiscordPresence } from "./discord-presence";
 import { PresenceSession, discordGameIcon, presenceActivity, type PresenceGame } from "./discord-presence";
@@ -8,7 +9,7 @@ import { recordingArtwork, type RecordingArtwork } from "./recording-artwork";
 import type { Recorder } from "./recorder";
 import type { CaptureFootage } from "./usage-tracking";
 
-export interface CapturePresenceOptions {
+interface CapturePresenceOptions {
    recorder: Pick<Recorder, "status" | "games" | "gameIcon">;
    sources: () => CaptureSource[];
    /** Undefined until preferences load, when presence stays as it is. */

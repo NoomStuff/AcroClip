@@ -20,7 +20,7 @@ const unitSeconds: Record<string, number> = {
    second: 1,
    seconds: 1,
 };
-export function parseDuration(text: string): number | null {
+function parseDuration(text: string): number | null {
    const input = text.trim().toLowerCase().replace(",", ".");
    let seconds: number;
    if (!input) return null;

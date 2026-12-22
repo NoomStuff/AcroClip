@@ -7,12 +7,13 @@ import type { StatsAction } from "../../shared/stats";
 import { viewEventSchema } from "../../shared/stats-log";
 import { categoryRequest, idSchema } from "../../shared/validation";
 import type { CollectionService } from "../collection";
+import type { Deletion } from "../collection-edits";
 import type { StatsLog } from "../stats";
 import type { IpcRouter } from "./router";
 import type { MainWindow } from "../main-window";
 import { libraryMessages } from "../library-messages";
 
-export interface LibraryIpcOptions {
+interface LibraryIpcOptions {
    collections: CollectionService;
    stats: Pick<StatsLog, "record">;
    preferences: () => Preferences;
@@ -22,6 +23,7 @@ export interface LibraryIpcOptions {
    window: MainWindow;
 }
 
+const clipIdsSchema = z.array(idSchema).min(1).max(10_000);
 const folderPathSchema = z.string().max(4096);
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 const folderName = (path: string) => path.split(/[\\/]/).at(-1);
@@ -29,64 +31,51 @@ const folderName = (path: string) => path.split(/[\\/]/).at(-1);
 export function registerLibraryIpc(router: IpcRouter, { collections, stats, preferences, assertFolderChangesAllowed, window }: LibraryIpcOptions): void {
    const confirm = (options: Electron.MessageBoxOptions) => (window.current ? dialog.showMessageBox(window.current, options) : dialog.showMessageBox(options));
    const action = (name: StatsAction, clipId?: string) => stats.record({ type: "action", action: name, ...(clipId ? { clipId } : {}) });
-   const tagsOf = (clipId: string) => new Set(collections.clips.find((clip) => clip.id === clipId)?.categories ?? []);
-   const recordTags = (clipId: string, before: Set<string>) => {
-      const after = tagsOf(clipId);
-      if ([...after].some((id) => !before.has(id))) action("tag", clipId);
-      if ([...before].some((id) => !after.has(id))) action("untag", clipId);
-   };
    const inspect = async (path: unknown) => {
       assertFolderChangesAllowed();
       const selected = folderPathSchema.parse(path);
-      const contents = await collections.inspectFolder(selected);
+      const contents = await collections.edits.inspectFolder(selected);
       const empty = !contents.clips && !contents.otherFiles && !contents.folders;
       return { selected, contents, empty };
    };
 
-   const trash = async (clipId: string, shareableId?: string, selection?: "shareables") => {
-      const before = collections.clips.find((item) => item.id === clipId);
-      const deleted: string[] = [];
-      try {
-         for (const path of await collections.filesForDeletion(clipId, shareableId, selection)) {
-            await shell.trashItem(path);
-            deleted.push(path);
-         }
-      } finally {
-         await collections.removeDeleted(clipId, deleted);
-         if (before && deleted.length)
+   const trash = (picked: Deletion[]) =>
+      collections.deleteFiles(
+         picked,
+         (path) => shell.trashItem(path),
+         (clip, { shareableId, scope }) =>
             stats.record({
                type: "delete",
-               clipId,
-               scope: shareableId ? "shareable" : selection === "shareables" ? "shareables" : "clip",
-               clipCreatedAt: before.createdAt,
-               duration: before.duration,
-               watched: !!before.watched,
-               ...(before.applicationId ? { application: before.applicationId } : {}),
-            });
-      }
-   };
+               clipId: clip.id,
+               scope: shareableId ? "shareable" : (scope ?? "clip"),
+               clipCreatedAt: clip.createdAt,
+               duration: clip.duration,
+               watched: !!clip.watched,
+               ...(clip.applicationId ? { application: clip.applicationId } : {}),
+            })
+      );
 
    router.handle("createShareable", (id, target) => {
       const clipId = idSchema.parse(id);
       const targetMB = target === undefined ? preferences().shareSizeMB : z.number().min(1).max(2000).parse(target);
-      const clip = collections.clips.find((item) => item.id === clipId);
+      const clip = collections.clip(clipId);
       if (!clip) throw new Error(libraryMessages.clipGone);
       if (!shareableTargetAllowed(clip.size, targetMB)) throw new Error("The clip is already smaller than that. Choose a smaller size.");
       return collections.createShareable(clipId, targetMB);
    });
-   router.handle("cancelJob", (id) => collections.cancelJob(idSchema.parse(id)));
+   router.handle("cancelJob", (id) => collections.runner.cancel(idSchema.parse(id)));
    router.handle("renameClip", async (id, name) => {
       const clipId = idSchema.parse(id);
-      await collections.rename(clipId, z.string().trim().min(1).max(150).parse(name));
+      await collections.edits.renameClip(clipId, z.string().trim().min(1).max(150).parse(name));
       action("rename", clipId);
    });
    router.handle("createFolder", async (parent, name) => {
-      const created = await collections.createFolder(folderPathSchema.parse(parent), z.string().max(150).parse(name));
+      const created = await collections.edits.createFolder(folderPathSchema.parse(parent), z.string().max(150).parse(name));
       action("folder-create");
       return created;
    });
    router.handle("renameFolder", async (path, name) => {
-      const renamed = await collections.renameFolder(folderPathSchema.parse(path), z.string().max(150).parse(name));
+      const renamed = await collections.edits.renameFolder(folderPathSchema.parse(path), z.string().max(150).parse(name));
       action("folder-rename");
       return renamed;
    });
@@ -104,16 +93,13 @@ export function registerLibraryIpc(router: IpcRouter, { collections, stats, pref
               cancelId: 0,
            });
       if (result.response !== 1) return null;
-      const moved = await collections.moveFolder(selected, target, contents.fingerprint);
+      const moved = await collections.edits.moveFolder(selected, target, contents.fingerprint);
       action("folder-move");
       return moved;
    });
-   router.handle("moveClip", async (id, destination) => {
-      const clipId = idSchema.parse(id);
-      const moved = await collections.moveClip(clipId, folderPathSchema.parse(destination));
-      if (moved) action("move", clipId);
-      return moved;
-   });
+   router.handle("moveClips", (ids, destination) =>
+      collections.edits.moveClips(clipIdsSchema.parse(ids), folderPathSchema.parse(destination), (clipId) => action("move", clipId))
+   );
    router.handle("deleteFolder", async (path) => {
       const { selected, contents, empty } = await inspect(path);
       const result = empty
@@ -127,7 +113,7 @@ export function registerLibraryIpc(router: IpcRouter, { collections, stats, pref
               cancelId: 0,
            });
       if (result.response !== 1) return false;
-      await collections.trashFolder(selected, contents.fingerprint, (directory) => shell.trashItem(directory));
+      await collections.edits.trashFolder(selected, contents.fingerprint, (directory) => shell.trashItem(directory));
       action("folder-delete");
       return true;
    });
@@ -147,10 +133,10 @@ export function registerLibraryIpc(router: IpcRouter, { collections, stats, pref
          defaultId: 0,
          cancelId: 0,
       });
-      if (result.response === 1) await trash(clipId, shareableId, selection);
+      if (result.response === 1) await trash([{ id: clipId, shareableId, scope: selection }]);
    });
    router.handle("deleteClips", async (ids) => {
-      const clipIds = z.array(idSchema).min(1).max(10_000).parse(ids);
+      const clipIds = clipIdsSchema.parse(ids);
       if (collections.pendingJobs.some((job) => clipIds.includes(job.clipId))) throw new Error(libraryMessages.shareablePending);
       const result = await confirm({
          type: "warning",
@@ -159,26 +145,17 @@ export function registerLibraryIpc(router: IpcRouter, { collections, stats, pref
          defaultId: 0,
          cancelId: 0,
       });
-      if (result.response !== 1) return;
-      let failure: unknown;
-      for (const clipId of clipIds)
-         try {
-            await trash(clipId);
-         } catch (error) {
-            failure ??= error;
-         }
-      if (failure) throw failure;
+      if (result.response === 1) await trash(clipIds.map((id) => ({ id })));
    });
    router.handle("reorderCategory", (id, beforeId) => collections.reorderCategory(idSchema.parse(id), idSchema.nullable().parse(beforeId)));
    router.handle("category", async (operation, value) => {
       const request = categoryRequest.parse(value);
-      switch (z.enum(["create", "update", "delete", "assign", "toggle"]).parse(operation)) {
+      switch (z.enum(["create", "update", "delete"]).parse(operation)) {
          case "create": {
             const clipId = request.clipId === undefined ? undefined : idSchema.parse(request.clipId);
-            const before = clipId === undefined ? undefined : tagsOf(clipId);
             await collections.createCategory(request.name ?? "New tag", request.color ?? defaultTagColor, request.icon ?? "tag", clipId);
             action("tag-create");
-            if (clipId !== undefined && before) recordTags(clipId, before);
+            if (clipId !== undefined) action("tag", clipId);
             return;
          }
          case "update":
@@ -188,27 +165,19 @@ export function registerLibraryIpc(router: IpcRouter, { collections, stats, pref
             await collections.deleteCategory(idSchema.parse(request.id));
             action("tag-delete");
             return;
-         case "assign": {
-            const clipId = idSchema.parse(request.clipId);
-            const before = tagsOf(clipId);
-            await collections.assignCategories(clipId, request.categoryIds ?? []);
-            recordTags(clipId, before);
-            return;
-         }
-         case "toggle": {
-            const clipId = idSchema.parse(request.clipId);
-            const before = tagsOf(clipId);
-            await collections.toggleCategory(clipId, idSchema.parse(request.id));
-            recordTags(clipId, before);
-            return;
-         }
       }
+   });
+   router.handle("tagClips", async (ids, tagId, tagged) => {
+      const [clipIds, id, on] = [clipIdsSchema.parse(ids), idSchema.parse(tagId), z.boolean().parse(tagged)];
+      const changed = clipIds.filter((clipId) => collections.clip(clipId)?.categories.includes(id) === !on);
+      await collections.tagClips(clipIds, id, on);
+      for (const clipId of changed) action(on ? "tag" : "untag", clipId);
    });
    router.handle("clipViewed", (id) => collections.markViewed(idSchema.parse(id)));
    router.handle("keyframes", (id) => collections.keyframeStrip(idSchema.parse(id)));
    router.handle("recordView", (value) => {
       const event = viewEventSchema.parse(value);
-      if (collections.clips.some((clip) => clip.id === event.clipId)) stats.record(event);
+      if (collections.clip(event.clipId)) stats.record(event);
    });
    router.handle("trimClip", async (id, start, end, mode) => {
       const clipId = idSchema.parse(id);

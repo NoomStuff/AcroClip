@@ -205,7 +205,7 @@ export function sectionLabel(id: SettingSection): string {
    return settingSections.find((section) => section.id === id)!.label;
 }
 
-export type MatchStrength = 1 | 2 | 3;
+type MatchStrength = 1 | 2 | 3;
 
 function settingTiers(id: SettingId): readonly [string, string, string] {
    if (id.startsWith("shortcut:")) {

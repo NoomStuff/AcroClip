@@ -1,6 +1,6 @@
 import { rm, writeFile } from "node:fs/promises";
 import { extname } from "node:path";
-import { ffmpegBase, probe, runMedia } from "./media";
+import { ffmpegBase, flags, probe, runMedia } from "./media";
 import type { MediaInfo, MediaOptions } from "./media";
 
 // Overlapping clips are stream copies of one encoder output, so shared packets match byte for byte.
@@ -17,7 +17,7 @@ interface ListedStream {
    description: string;
    packets: ListedPacket[];
 }
-export interface PacketListing {
+interface PacketListing {
    streams: ListedStream[];
 }
 interface ExpectedPacket {
@@ -25,7 +25,7 @@ interface ExpectedPacket {
    size: number;
    hash: string;
 }
-export type MergePlan =
+type MergePlan =
    | { kind: "contained" }
    | {
         kind: "join";
@@ -264,22 +264,9 @@ export async function mergeClips(older: string, newer: string, output: string, w
          "ffmpeg",
          [
             ...ffmpegBase,
-            "-nostats",
-            "-progress",
-            "pipe:1",
-            "-y",
-            "-f",
-            "concat",
-            "-safe",
-            "0",
-            "-auto_convert",
-            "0",
-            "-i",
+            ...flags("-nostats -progress pipe:1 -y -f concat -safe 0 -auto_convert 0 -i"),
             workFile,
-            "-map",
-            "0",
-            "-c",
-            "copy",
+            ...flags("-map 0 -c copy"),
             ...filters,
             "-map_metadata",
             "0",

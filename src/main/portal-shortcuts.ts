@@ -3,6 +3,7 @@ import { dirname } from "node:path";
 import { createInterface } from "node:readline";
 import { hyprlandBinding } from "./hyprland-shortcuts";
 import { linuxRecorderEnvironment } from "./linux-runtime";
+import { errorText } from "./error-message";
 
 interface Binding {
    id: string;
@@ -11,7 +12,7 @@ interface Binding {
    callback: () => void;
 }
 export type ShortcutChild = Pick<ChildProcessWithoutNullStreams, "stdin" | "stdout" | "stderr" | "on" | "kill">;
-export interface PortalShortcutEvents {
+interface PortalShortcutEvents {
    asking: () => void;
    refused: (labels: string[]) => void;
    missing: (labels: string[]) => void;
@@ -19,7 +20,7 @@ export interface PortalShortcutEvents {
    warning: (message: string) => void;
 }
 
-export function portalTrigger(accelerator: string): string | null {
+function portalTrigger(accelerator: string): string | null {
    const binding = hyprlandBinding(accelerator);
    // The portal has no AltGr.
    if (!binding || binding.modmask & 128) return null;
@@ -110,7 +111,7 @@ export class PortalShortcuts {
          this.missing.clear();
          child.stdin.write(`${JSON.stringify({ action: "bind", shortcuts: wanted.map(({ id, description, trigger }) => ({ id, description, trigger })) })}\n`);
       } catch (error) {
-         this.fail(error instanceof Error ? error.message : String(error));
+         this.fail(errorText(error));
          return;
       }
    }

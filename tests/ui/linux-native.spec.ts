@@ -96,7 +96,7 @@ test("Linux native decorations, exact application capture and source loss", asyn
       await expect(page.getByRole("button", { name: "Create shareable", exact: true })).toBeDisabled();
       expect((await page.evaluate(() => window.acroClip.state())).recorder.state).toBe("recording");
       const folder = await page.evaluate(() => window.acroClip.createFolder("", "Saved captures"));
-      await page.evaluate(({ id, folder }) => window.acroClip.moveClip(id, folder), { id: clip.id, folder });
+      await page.evaluate(({ id, folder }) => window.acroClip.moveClips([id], folder), { id: clip.id, folder });
       await page.evaluate(() => window.acroClip.refresh());
       expect((await page.evaluate(() => window.acroClip.state())).clips.find((item) => item.id === clip.id)?.path).toContain("Saved captures");
       const history = await page.evaluate(() => window.acroClip.statsSummary());

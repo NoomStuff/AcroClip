@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { lstat, readdir, realpath } from "node:fs/promises";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { isAbsolute, join, relative, resolve } from "node:path";
 import type { FolderContents } from "../shared/types";
+import { withinRoot } from "./file-ops";
 import { libraryMessages } from "./library-messages";
 
 export function folderName(name: string): string {
@@ -34,8 +35,7 @@ export async function collectionFolder(root: string, path: string, allowRoot = t
       if (info.isSymbolicLink() || !info.isDirectory()) throw new Error("That isn't a folder in your collection.");
    }
    const actual = await realpath(current);
-   const rel = relative(root, actual);
-   if (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) throw new Error(libraryMessages.outside);
+   if (!withinRoot(root, actual)) throw new Error(libraryMessages.outside);
    return actual;
 }
 

@@ -4,7 +4,7 @@ import type { CaptureSource, Preferences, SourceKind } from "../../shared/types"
 import { readStored, writeStored } from "./stored-state";
 
 type SourceChoice = Pick<Preferences, "sourceId" | "sourceApplicationId" | "sourceScreen">;
-export type SourceMemory = Partial<Record<SourceKind, SourceChoice>>;
+type SourceMemory = Partial<Record<SourceKind, SourceChoice>>;
 
 const memoryKey = "acroclip.capture.last-sources";
 

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
-export function audioWarningDelay(message: string): number {
+function audioWarningDelay(message: string): number {
    if (!message) return 0;
    return /(?:^|:\s*)Audio capture is (?:starting|reconnecting)\.?$/i.test(message) || /^Waiting for /i.test(message) ? 5000 : 1200;
 }

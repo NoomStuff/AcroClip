@@ -117,7 +117,7 @@ function levels(store: TapStore, target: Target, window: number): { input: numbe
    return { input, output: Math.abs(output - input) < unchangedDb ? input : output };
 }
 
-export interface MonitoredFilter {
+interface MonitoredFilter {
    input: string;
    output: string;
    bypassed: boolean;

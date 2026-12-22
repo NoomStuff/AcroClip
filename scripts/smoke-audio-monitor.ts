@@ -6,8 +6,8 @@ import { createInterface } from "node:readline";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import sharp from "sharp";
+import { delay, startRecorder } from "./native-recorder";
 if (process.platform !== "win32") throw new Error("This monitor proof requires Windows");
-const runtime = path.resolve("resources/recorder");
 const folder = path.resolve(".cache/native-monitor", randomUUID());
 await mkdir(folder, { recursive: true });
 const title = `AcroClip monitor fixture ${randomUUID()}`;
@@ -44,46 +44,19 @@ type Event = {
 let extraFixture: ReturnType<typeof spawn> | undefined;
 let idleFixture: ReturnType<typeof spawn> | undefined;
 let screenCover: ReturnType<typeof spawn> | undefined;
-const events: Event[] = [],
-   logs: string[] = [];
-const helper = spawn(path.join(runtime, "acroclip-recorder.exe"), [runtime], {
-   cwd: runtime,
-   windowsHide: true,
-   stdio: "pipe",
-   env: { ...process.env, ACROCLIP_NATIVE_TEST_LIFECYCLE: "1" },
-});
-helper.stderr.on("data", (value: Buffer) => logs.push(value.toString()));
-createInterface({ input: helper.stdout }).on("line", (line) => events.push({ ...JSON.parse(line), receivedAt: performance.now() } as Event));
-const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-async function wait(predicate: (event: Event) => boolean, after = 0): Promise<Event> {
-   const end = Date.now() + 20000;
-   while (Date.now() < end) {
-      const result = events.slice(after).find(predicate);
-      if (result) return result;
-      await delay(30);
-   }
-   throw new Error(`Native monitor timed out: ${JSON.stringify(events.slice(-8))}`);
-}
-async function command(action: string, data: Record<string, unknown> = {}) {
-   const id = randomUUID();
-   helper.stdin.write(
-      `${JSON.stringify({ ...(action === "start" ? { allowSoftwareEncoder: process.env["ACROCLIP_NATIVE_TEST_SOFTWARE"] === "1" } : {}), action, id, ...data })}\n`
-   );
-   const result = await wait((event) => event.id === id && ["response", "error"].includes(event.event));
-   if (result.event === "error") throw new Error(result.message);
-   return id;
-}
+const native = startRecorder<Event>({ env: { ACROCLIP_NATIVE_TEST_LIFECYCLE: "1" } });
+const { helper, events, logs, wait, pollStatus } = native;
+const command = (action: string, data: Record<string, unknown> = {}) =>
+   native.command({ ...(action === "start" ? { allowSoftwareEncoder: process.env["ACROCLIP_NATIVE_TEST_SOFTWARE"] === "1" } : {}), action, ...data });
 async function lifecycle() {
-   const id = await command("test-lifecycle");
+   const { id } = await command("test-lifecycle");
    return events.find((event) => event.event === "lifecycle" && event.id === id)!;
 }
 let statusTimer: ReturnType<typeof setInterval> | undefined;
 try {
    await wait((event) => event.event === "ready");
    // Poll like the app: status polling advances capture readiness and recovery.
-   statusTimer = setInterval(() => {
-      if (helper.exitCode === null && helper.stdin.writable) helper.stdin.write(`${JSON.stringify({ action: "status" })}\n`);
-   }, 250);
+   statusTimer = pollStatus();
    let target: { id: string; name: string; pid: number; pixelSize?: { width: number; height: number } } | undefined;
    for (let attempt = 0; attempt < 40 && !target; attempt++) {
       const mark = events.length;

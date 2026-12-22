@@ -21,7 +21,7 @@ import { Menu, MenuItem } from "./Menu";
 import type { ContextMenuRequest } from "./Menu";
 import type { FolderActions } from "./useFolderActions";
 
-export interface LibrarySource {
+interface LibrarySource {
    id: string;
    name: string;
    icon?: string | undefined;

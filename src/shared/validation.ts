@@ -200,7 +200,6 @@ export const categoryRequest = z
          .optional(),
       icon: z.string().max(80).optional(),
       clipId: z.string().max(200).optional(),
-      categoryIds: z.array(z.string().max(200)).max(100).optional(),
    })
    .strict();
 export const rendererErrorSchema = z

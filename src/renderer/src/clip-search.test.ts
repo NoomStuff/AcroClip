@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { Clip } from "../../shared/types";
-import { applySuggestion, indexClips, parseSearch, suggest } from "./clip-search";
+import { applySuggestion, parseSearch, SearchIndex, searchText, suggest } from "./clip-search";
 
 const clip = (id: string, values: Partial<Clip>) =>
    ({
@@ -37,7 +37,7 @@ const tags = [
    { id: "clutch", name: "Clutch" },
    { id: "friends", name: "With friends" },
 ];
-const index = indexClips(clips, tags, new Date(2026, 11, 21, 12), "en-GB");
+const index = new SearchIndex(clips, searchText(tags, "en-GB"), new Date(2026, 11, 21, 12));
 const found = (query: string) =>
    clips
       .filter(parseSearch(query, index).matches)

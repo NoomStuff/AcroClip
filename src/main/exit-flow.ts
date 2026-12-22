@@ -12,12 +12,12 @@ import { fadeForExit } from "./splash";
 import type { StatsLog } from "./stats";
 import type { UsageTracking } from "./usage-tracking";
 
-export interface ExitFlowOptions {
+interface ExitFlowOptions {
    session: Pick<CaptureSession, "beginExit" | "reopen" | "settled" | "capturing" | "active" | "start">;
    preferencesSettled: () => Promise<void>;
    saves: Pick<SaveFlow, "merging" | "mergesSettled">;
    recorder: Pick<Recorder, "status" | "stop" | "close">;
-   collections: Pick<CollectionService, "finishFileChanges" | "pendingJobs" | "cancelJob" | "jobsSettled">;
+   collections: Pick<CollectionService, "finishFileChanges" | "pendingJobs" | "runner">;
    window: MainWindow;
    usage: Pick<UsageTracking, "endCapture" | "windowVisible">;
    stats: Pick<StatsLog, "flush">;
@@ -183,17 +183,17 @@ export class ExitFlow {
                });
                if (confirm.response !== 1) return false;
             }
-            for (const job of collections.pendingJobs) collections.cancelJob(job.id);
+            for (const job of collections.pendingJobs) collections.runner.cancel(job.id);
             this.feedback(true);
             await recorder.close({ cancel: true });
-            await collections.jobsSettled();
+            await collections.runner.settled();
          } else {
             options.progress?.("Finishing work");
             this.feedback(true);
             await recorder.stop();
             await recorder.close();
             await saves.mergesSettled();
-            await collections.jobsSettled();
+            await collections.runner.settled();
          }
          phase("finished work");
          return true;

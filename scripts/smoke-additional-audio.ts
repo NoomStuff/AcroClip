@@ -1,10 +1,10 @@
 import "./interactive-test-guard";
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
-import { createInterface } from "node:readline";
 import path from "node:path";
+import { assertDecodes, delay, startRecorder, toneLevels } from "./native-recorder";
 
 if (process.platform !== "win32") throw new Error("This application-audio proof requires Windows");
 const folder = path.resolve(".cache/native-extra-audio", randomUUID());
@@ -18,8 +18,7 @@ const fixtures = [997, 577, 1234].map((frequency) => {
    const handle = new Promise<string>((resolve) => child.stdout.once("data", (value: Buffer) => resolve(value.toString().trim())));
    return { child, handle };
 });
-const runtime = path.resolve("resources/recorder");
-const helper = spawn(path.join(runtime, "acroclip-recorder.exe"), [runtime], { cwd: runtime, windowsHide: true, stdio: "pipe" });
+const { helper, events, logs, wait, command, pollStatus } = startRecorder<Event>();
 interface Event {
    event: string;
    id?: string;
@@ -31,63 +30,13 @@ interface Event {
    audioIssues?: Record<string, string>;
    additional?: Record<string, number>;
 }
-const events: Event[] = [],
-   logs: string[] = [];
-helper.stderr.on("data", (value: Buffer) => logs.push(value.toString()));
-createInterface({ input: helper.stdout }).on("line", (line) => events.push(JSON.parse(line) as Event));
-const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
-async function wait(predicate: (event: Event) => boolean): Promise<Event> {
-   const deadline = Date.now() + 20_000;
-   while (Date.now() < deadline) {
-      const found = events.find(predicate);
-      if (found) return found;
-      if (helper.exitCode !== null) throw new Error(`Recorder exited ${helper.exitCode}`);
-      await delay(20);
-   }
-   throw new Error(`Native response timed out ${JSON.stringify(events)}`);
-}
-async function command(value: Record<string, unknown>): Promise<void> {
-   const id = randomUUID();
-   helper.stdin.write(`${JSON.stringify({ ...value, id })}\n`);
-   const result = await wait((event) => event.id === id);
-   assert.equal(result.event, "response", result.message ?? "Native command failed");
-}
 const decoder = process.env["ACROCLIP_TEST_FFMPEG"] ?? process.env["FFMPEG_PATH"] ?? path.resolve("resources/media/ffmpeg.exe");
-function levels(file: string, track: number): Record<string, number> {
-   const result = spawnSync(decoder, ["-v", "error", "-i", file, "-map", `0:a:${track}`, "-ac", "1", "-ar", "48000", "-f", "s16le", "-"], {
-      windowsHide: true,
-      maxBuffer: 16 * 1024 * 1024,
-   });
-   if (result.error) throw result.error;
-   assert.equal(result.status, 0, result.stderr.toString());
-   const samples = Float32Array.from({ length: result.stdout.length / 2 }, (_, index) => result.stdout.readInt16LE(index * 2) / 32768).slice(24000, 72000);
-   assert(samples.length > 20000, "Saved audio is too short to measure");
-   return Object.fromEntries(
-      [997, 577, 1234].map((frequency) => {
-         let power = 0,
-            blocks = 0;
-         for (let offset = 0; offset + 4800 <= samples.length; offset += 4800) {
-            let a = 0,
-               b = 0;
-            for (let i = 0; i < 4800; i++) {
-               const sample = samples[offset + i]! * (0.5 - 0.5 * Math.cos((2 * Math.PI * i) / 4799));
-               a += sample * Math.cos((2 * Math.PI * frequency * i) / 48000);
-               b += sample * Math.sin((2 * Math.PI * frequency * i) / 48000);
-            }
-            power += ((4 * Math.hypot(a, b)) / 4800) ** 2;
-            blocks++;
-         }
-         return [String(frequency), 20 * Math.log10(Math.max(1e-10, Math.sqrt(power / blocks)))];
-      })
-   );
-}
+const levels = (file: string, track: number) => toneLevels(file, track, [997, 577, 1234], decoder);
 let statusTimer: ReturnType<typeof setInterval> | undefined;
 try {
    await wait((event) => event.event === "ready");
    // Match the app's status polling, which advances capture readiness and recovery.
-   statusTimer = setInterval(() => {
-      if (helper.exitCode === null && helper.stdin.writable) helper.stdin.write(`${JSON.stringify({ action: "status" })}\n`);
-   }, 250);
+   statusTimer = pollStatus();
    const handles = await Promise.all(fixtures.map((value) => value.handle));
    await command({
       action: "start",
@@ -171,8 +120,7 @@ try {
    await command({ action: "save", path: lossFile, requestId: "audio-source-lost", requestedAt: Date.now() });
    await wait((event) => event.event === "saved" && event.requestId === "audio-source-lost");
    assert(levels(lossFile, 3)["577"]! < -70, "The unavailable source's track must be silent");
-   const decode = spawnSync(decoder, ["-v", "error", "-i", lossFile, "-f", "null", "-"], { encoding: "utf8", windowsHide: true });
-   assert.equal(decode.status, 0, decode.stderr);
+   assertDecodes(lossFile, decoder);
    await command({ action: "stop" });
    if (statusTimer) clearInterval(statusTimer);
    helper.stdin.write('{"action":"exit"}\n');

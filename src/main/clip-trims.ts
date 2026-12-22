@@ -4,9 +4,10 @@ import { basename, dirname, extname, join, relative, resolve } from "node:path";
 import { z } from "zod";
 import type { Clip, Job, TrimResult } from "../shared/types";
 import type { Metadata, StoredClip, StoredFile } from "./collection-metadata";
-import { asideName, errorMessage, fileIdentity, keepOriginal, normal, pathExists, publishWithoutOverwrite, replaceFile, safeRelative } from "./file-ops";
+import { asideName, fileIdentity, keepOriginal, missingFile, normal, pathExists, publishWithoutOverwrite, replaceFile, safeRelative } from "./file-ops";
 import { packetsAround, planTrim, probeTrimSource, writeTrim } from "./trim";
 import { libraryMessages } from "./library-messages";
+import { errorText } from "./error-message";
 
 const untrimmedName = z.string().regex(/^(?!\.\.?$)[^\\/]+$/);
 export const untrimmedSchema = z.object({
@@ -32,7 +33,6 @@ export const swapSchema = z.object({
 });
 type Swap = z.infer<typeof swapSchema>;
 type TrimRange = { start: number; end: number };
-const missing = (error: unknown) => ["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "");
 
 export interface JobControl {
    id: string;
@@ -52,7 +52,7 @@ export interface JobSpec {
 }
 
 /** What trims need from the collection that owns the clips. */
-export interface TrimHost {
+interface TrimHost {
    root(): string;
    metadata(): Metadata;
    clips(): readonly Clip[];
@@ -181,7 +181,7 @@ export class ClipTrims {
          } catch (error) {
             job.update({
                state: signal.aborted ? "cancelled" : "failed",
-               message: signal.aborted ? "Trim canceled. The clip is unchanged." : errorMessage(error),
+               message: signal.aborted ? "Trim canceled. The clip is unchanged." : errorText(error),
             });
          } finally {
             if (staged) await rm(staged, { force: true }).catch(() => undefined);
@@ -193,17 +193,15 @@ export class ClipTrims {
       return result;
    }
 
+   private get directory(): string {
+      return join(this.host.root(), ".acroclip", "untrimmed");
+   }
    path(file: string): string {
-      return join(this.host.root(), ".acroclip", "untrimmed", file);
+      return join(this.directory, file);
    }
    record(stored: StoredClip): Pick<Clip, "untrimmed"> {
       const kept = stored.untrimmed;
       return kept ? { untrimmed: { path: this.path(kept.file), duration: kept.duration, start: kept.start, end: kept.end } } : {};
-   }
-   /** The clip whose untrimmed recording is at `path`, so the viewer may play it while trimming. */
-   owner(path: string): string | undefined {
-      const target = normal(resolve(path));
-      return this.host.clips().find((clip) => clip.untrimmed && normal(resolve(clip.untrimmed.path)) === target)?.id;
    }
    /** The untrimmed recording to delete along with `stored`, unless another clip still uses it. */
    async releasedBy(stored: StoredClip): Promise<string | undefined> {
@@ -211,13 +209,14 @@ export class ClipTrims {
       if (!kept || this.host.metadata().clips.some((clip) => clip !== stored && clip.untrimmed?.file === kept.file)) return undefined;
       return this.verified(kept);
    }
-   /** Forgets an untrimmed recording that is gone from disk. */
-   async check(stored: StoredClip): Promise<void> {
-      if (!stored.untrimmed) return;
+   /** Tells which untrimmed recordings are still on disk. When the folder can't be read, none are given up. */
+   async kept(): Promise<(file: string) => boolean> {
       try {
-         if (!(await stat(this.path(stored.untrimmed.file))).isFile()) stored.untrimmed = undefined;
+         const files = new Set((await readdir(this.directory)).map(normal));
+         return (file) => files.has(normal(file));
       } catch (error) {
-         if (missing(error)) stored.untrimmed = undefined;
+         const gone = missingFile(error);
+         return () => !gone;
       }
    }
 
@@ -233,7 +232,7 @@ export class ClipTrims {
       try {
          return (await fileIdentity(path)) === kept.identity ? path : undefined;
       } catch (error) {
-         if (!missing(error)) throw error;
+         if (!missingFile(error)) throw error;
          return undefined;
       }
    }
@@ -287,7 +286,7 @@ export class ClipTrims {
       const after = change.after && { ...change.after };
       let created: string | undefined;
       if (change.create && after) {
-         await host.safeDirectory(join(host.root(), ".acroclip", "untrimmed"));
+         await host.safeDirectory(this.directory);
          created = await this.newName(clipPath);
          after.file = created;
       }
@@ -318,7 +317,7 @@ export class ClipTrims {
                ? "The clip is open in another app, so it was kept as it is. Close it there, then trim again."
                : code === "ENOSPC"
                  ? "Not enough free storage to keep the untrimmed recording, so the clip was kept as it is."
-                 : `The clip couldn't be replaced, so it was kept as it is. ${errorMessage(error)}`,
+                 : `The clip couldn't be replaced, so it was kept as it is. ${errorText(error)}`,
             { cause: error }
          );
       }
@@ -380,7 +379,7 @@ export class ClipTrims {
             else if (await pathExists(resolve(host.root(), swap.staged))) await this.undoSwap(swap);
             else await this.finishSwap(swap);
          } catch (error) {
-            host.warn(`Couldn't finish an interrupted trim: ${errorMessage(error)}`, "log");
+            host.warn(`Couldn't finish an interrupted trim: ${errorText(error)}`, "log");
          }
       }
       for (const clip of metadata.clips) {
@@ -441,7 +440,7 @@ export class ClipTrims {
                      progress
                   ).catch((error: unknown) => {
                      if (signal.aborted) throw error;
-                     host.warn(`Encoding a shareable again instead of cutting it: ${errorMessage(error)}`, "log");
+                     host.warn(`Encoding a shareable again instead of cutting it: ${errorText(error)}`, "log");
                      return false;
                   });
                if (!ready) {
@@ -466,12 +465,10 @@ export class ClipTrims {
             }
             job.update({ state: "complete", progress: 1, message: "Shareables updated" });
          } catch (error) {
-            await this.dropStaleShareables(id).catch((failure: unknown) => host.warn(`Couldn't remove outdated shareables: ${errorMessage(failure)}`, "log"));
+            await this.dropStaleShareables(id).catch((failure: unknown) => host.warn(`Couldn't remove outdated shareables: ${errorText(failure)}`, "log"));
             job.update({
                state: signal.aborted ? "cancelled" : "failed",
-               message: signal.aborted
-                  ? "Shareable update canceled. Create it again to share the trim."
-                  : `Couldn't update the shareable. ${errorMessage(error)}`,
+               message: signal.aborted ? "Shareable update canceled. Create it again to share the trim." : `Couldn't update the shareable. ${errorText(error)}`,
             });
          } finally {
             await Promise.all(temporaryFiles.map((path) => rm(path, { force: true }).catch(() => undefined)));
@@ -514,7 +511,7 @@ export class ClipTrims {
       const host = this.host;
       if (days === null || !host.idle()) return;
       const cutoff = now - days * 86_400_000;
-      const directory = join(host.root(), ".acroclip", "untrimmed");
+      const directory = this.directory;
       const visible = new Map(host.clips().map((clip) => [clip.id, clip]));
       const expiredShare = (stored: StoredClip, share: StoredClip["shareables"][number]) => {
          const clip = visible.get(stored.id);

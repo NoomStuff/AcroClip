@@ -25,7 +25,7 @@ export function useInstalledMemory(): number | undefined {
    return bytes;
 }
 
-export interface ReplayEstimate extends ReplayCapacity {
+interface ReplayEstimate extends ReplayCapacity {
    memoryMB: number;
 }
 // Games are usually fullscreen, so the primary display stands in for an application's size.

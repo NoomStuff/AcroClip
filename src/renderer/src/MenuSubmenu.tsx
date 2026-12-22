@@ -5,7 +5,7 @@ import type { CSSProperties, ReactNode } from "react";
 import { Check, ChevronRight } from "lucide-react";
 import { insidePolygon, submenuAimArea, submenuPosition } from "./menu-position";
 
-export type SubmenuCoordinator = {
+type SubmenuCoordinator = {
    active: { id: string; dismiss: () => void; aiming: () => boolean } | null;
    waiting: { id: string; open: () => void } | null;
 };

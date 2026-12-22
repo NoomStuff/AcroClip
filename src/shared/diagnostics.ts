@@ -7,7 +7,7 @@ export interface RendererError {
    source?: string | undefined;
 }
 
-export interface BugReportContext {
+interface BugReportContext {
    version: string;
    archive?: string;
 }

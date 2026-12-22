@@ -1,9 +1,9 @@
 import type { BigIntStats } from "node:fs";
 import { mkdir, readFile, realpath, stat } from "node:fs/promises";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { probe } from "./media";
 import type { MediaInfo } from "./media";
-import { fileIdentity, normal, safeRelative } from "./file-ops";
+import { fileIdentity, inFolder, missingFile, safeRelative, withinRoot } from "./file-ops";
 import type { Metadata, StoredFile, StoredPreview } from "./collection-metadata";
 import { libraryMessages } from "./library-messages";
 
@@ -25,11 +25,11 @@ export const supportedVideos = new Set([
    ".ogv",
 ]);
 export const fileStamp = (value: BigIntStats) => `${value.dev}:${value.ino}:${value.size}:${value.mtimeNs}:${value.ctimeNs}:${value.birthtimeNs}`;
-export const missingFile = (error: unknown) => ["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "");
 
-export function withinRoot(root: string, path: string): boolean {
-   const rel = relative(normal(resolve(root)), normal(resolve(path)));
-   return rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+export interface FoundFile {
+   path: string;
+   stamp: string;
+   size: number;
 }
 
 /** The open collection folder: where its files are, which file is which, and what they contain. */
@@ -49,7 +49,7 @@ export class CollectionFiles {
       this.media.clear();
       for (const clip of metadata.clips)
          for (const [file, stamp] of [[clip, clip.preview?.stamp], ...clip.shareables.map((share) => [share, share.stamp] as const)] as const)
-            if (stamp && safeRelative(file.relativePath)) this.identities.set(resolve(root, file.relativePath), { stamp, identity: file.identity });
+            if (stamp && safeRelative(file.relativePath)) this.identities.set(inFolder(root, file.relativePath), { stamp, identity: file.identity });
    }
    /** Forgets cached identities and media of files a scan no longer saw. */
    retain(paths: ReadonlySet<string>): void {
@@ -58,6 +58,15 @@ export class CollectionFiles {
    }
    stampOf(path: string): string | undefined {
       return this.identities.get(path)?.stamp;
+   }
+   /** Trusts that the file at this stamp has the identity it was stored with. */
+   trust(path: string, stamp: string, identity: string): void {
+      if (this.stampOf(path) !== stamp) this.identities.set(path, { stamp, identity });
+   }
+   /** The identity, if this stamp was hashed before. */
+   knownIdentity(path: string, stamp: string): string | undefined {
+      const known = this.identities.get(path);
+      return known?.stamp === stamp ? known.identity : undefined;
    }
 
    /** Creates `path` inside the collection, refusing links that lead out of it. */
@@ -112,11 +121,20 @@ export class CollectionFiles {
       }
    }
 
+   async look(path: string): Promise<FoundFile | undefined> {
+      try {
+         const info = await stat(path, { bigint: true });
+         return { path, stamp: fileStamp(info), size: Number(info.size) };
+      } catch (error) {
+         if (missingFile(error)) return undefined;
+         throw error;
+      }
+   }
    /** The file's identity, hashed again only when its stamp changed. */
-   async identity(path: string, stamp?: BigIntStats): Promise<string> {
-      const key = fileStamp(stamp ?? (await stat(path, { bigint: true })));
-      const previous = this.identities.get(path);
-      if (previous?.stamp === key) return previous.identity;
+   async identity(path: string, stamp?: string): Promise<string> {
+      const key = stamp ?? fileStamp(await stat(path, { bigint: true }));
+      const known = this.knownIdentity(path, key);
+      if (known !== undefined) return known;
       const identity = await fileIdentity(path);
       // A changing file must not retain an identity under its earlier stamp.
       if (fileStamp(await stat(path, { bigint: true })) === key) this.identities.set(path, { stamp: key, identity });
@@ -124,15 +142,19 @@ export class CollectionFiles {
       return identity;
    }
 
+   /** What a file at this stamp holds, if a scan already looked. */
+   knownInfo(actual: string, stamp: string, preview?: StoredPreview): MediaInfo | undefined {
+      const cached = this.media.get(actual);
+      if (cached?.stamp === stamp) return cached.info;
+      if (preview?.stamp !== stamp) return undefined;
+      this.media.set(actual, { stamp, info: preview.info });
+      return preview.info;
+   }
    /** Probes the file unless the stored preview or the cache already describe it at this stamp. */
-   async mediaInfo(actual: string, fileStat: BigIntStats, preview?: StoredPreview): Promise<MediaInfo> {
-      const stamp = fileStamp(fileStat);
-      let cached = this.media.get(actual);
-      if (!cached || cached.stamp !== stamp) {
-         cached = { stamp, info: preview?.stamp === stamp ? preview.info : await probe(actual) };
-         this.media.set(actual, cached);
-      }
-      return cached.info;
+   async mediaInfo(actual: string, stamp: string, preview?: StoredPreview): Promise<MediaInfo> {
+      const info = this.knownInfo(actual, stamp, preview) ?? (await probe(actual));
+      this.media.set(actual, { stamp, info });
+      return info;
    }
    /** The scanned media info, if the file hasn't changed since. */
    async scannedInfo(actual: string): Promise<MediaInfo | undefined> {

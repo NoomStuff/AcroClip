@@ -47,7 +47,7 @@ const deviceSchema = z.object({ id: z.string(), name: z.string() });
 const windowSchema = z.object({ name: z.string(), value: z.string() });
 const issues = z.record(z.string(), z.string());
 
-export const recorderEventSchema = z.discriminatedUnion("event", [
+const recorderEventSchema = z.discriminatedUnion("event", [
    z.object({ event: z.literal("response"), id: z.string() }),
    z.object({ event: z.literal("error"), id: z.string().optional(), action: z.string().optional(), requestId: z.string().optional(), message: text }),
    z.object({
@@ -139,7 +139,7 @@ export type RecorderEventOf<Name extends RecorderEventName> = Extract<RecorderEv
 const loggedEvents = new Set(["capture-method", "encoder-failure", "lifecycle", "desktop-audio", "audio-timing", "audio-health"]);
 const knownEvents = new Set<string>(recorderEventSchema.options.map((option) => option.shape.event.value));
 
-export type ParsedLine = { kind: "event"; event: RecorderEvent } | { kind: "ignored" } | { kind: "invalid"; problem: string } | { kind: "output" };
+type ParsedLine = { kind: "event"; event: RecorderEvent } | { kind: "ignored" } | { kind: "invalid"; problem: string } | { kind: "output" };
 
 export function parseRecorderLine(line: string): ParsedLine {
    let value: unknown;
@@ -157,14 +157,14 @@ export function parseRecorderLine(line: string): ParsedLine {
    return { kind: "event", event: parsed.data };
 }
 
-export interface AudioSettings {
+interface AudioSettings {
    source: string;
    volume: number;
    muted: boolean;
    filters: AudioFilter[];
 }
 export type NativeAudioSource = AdditionalAudioSource & { pid?: number };
-export type NativePreferences = ReturnType<typeof nativeAudioPreferences>;
+type NativePreferences = ReturnType<typeof nativeAudioPreferences>;
 export type MonitorSource =
    | NativeAudioSource
    | {
@@ -178,7 +178,7 @@ export type MonitorSource =
         muted: boolean;
         filters?: AudioFilter[];
      };
-export interface ScreenBounds {
+interface ScreenBounds {
    x: number;
    y: number;
    width: number;
@@ -219,4 +219,3 @@ export type RecorderCommand =
    | { action: "monitor-audio"; enabled: false }
    | { action: "monitor-audio"; enabled: true; audioSources: MonitorSource[]; applicationPid: number }
    | { action: "save"; path: string; requestId: string; requestedAt: number; requestAgeMs: number; tag: string; seconds?: number };
-export type RecorderAction = RecorderCommand["action"];

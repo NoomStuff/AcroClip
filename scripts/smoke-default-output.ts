@@ -5,13 +5,13 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { createInterface } from "node:readline";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
+import { delay, startRecorder } from "./native-recorder";
 
 // An app stays on the output it started on, even after the default output changes.
 if (process.platform !== "win32") throw new Error("The default output proof requires Windows");
 const first = process.env["ACROCLIP_TEST_RENDER_ENDPOINT_ID"],
    second = process.env["ACROCLIP_TEST_SECOND_RENDER_ENDPOINT_ID"];
 if (!first || !second || first === second) throw new Error("The default output proof needs two private outputs");
-const runtime = path.resolve("resources/recorder");
 const fixture = path.resolve(".cache/native-tests/Release/acroclip-endpoint-tone.exe");
 const folder = path.resolve(".cache/native-default-output", randomUUID());
 await mkdir(folder, { recursive: true });
@@ -30,10 +30,7 @@ type Event = {
    totalFrames?: number;
    laggedFrames?: number;
 };
-const events: Event[] = [],
-   logs: string[] = [],
-   tones: Array<ReturnType<typeof spawn>> = [];
-const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const tones: Array<ReturnType<typeof spawn>> = [];
 const endpoint = (...args: string[]) => {
    const result = spawnSync(fixture, args, { windowsHide: true, encoding: "utf8" });
    assert.equal(result.status, 0, `${args.join(" ")}: ${result.stderr}`);
@@ -92,31 +89,10 @@ const screenCover = spawn("powershell.exe", ["-NoProfile", "-STA", "-EncodedComm
    stdio: "ignore",
    windowsHide: true,
 });
-const helper = spawn(path.join(runtime, "acroclip-recorder.exe"), [runtime], {
-   cwd: runtime,
-   windowsHide: true,
-   stdio: "pipe",
-   env: { ...process.env, ACROCLIP_NATIVE_TEST_LIFECYCLE: "1" },
-});
-helper.stderr.on("data", (value: Buffer) => logs.push(value.toString()));
-createInterface({ input: helper.stdout }).on("line", (line) => events.push(JSON.parse(line) as Event));
-async function wait(predicate: (event: Event) => boolean, after = 0): Promise<Event> {
-   const end = Date.now() + 20000;
-   while (Date.now() < end) {
-      const result = events.slice(after).find(predicate);
-      if (result) return result;
-      await delay(30);
-   }
-   throw new Error(`Native recorder timed out: ${JSON.stringify(events.slice(-8))}`);
-}
-async function command(action: string, data: Record<string, unknown> = {}) {
-   const id = randomUUID();
-   helper.stdin.write(
-      `${JSON.stringify({ ...(action === "start" ? { allowSoftwareEncoder: process.env["ACROCLIP_NATIVE_TEST_SOFTWARE"] === "1" } : {}), action, id, ...data })}\n`
-   );
-   const result = await wait((event) => event.id === id && ["response", "error"].includes(event.event));
-   if (result.event === "error") throw new Error(result.message);
-}
+const native = startRecorder<Event>({ env: { ACROCLIP_NATIVE_TEST_LIFECYCLE: "1" } });
+const { helper, events, logs, wait, pollStatus } = native;
+const command = (action: string, data: Record<string, unknown> = {}) =>
+   native.command({ ...(action === "start" ? { allowSoftwareEncoder: process.env["ACROCLIP_NATIVE_TEST_SOFTWARE"] === "1" } : {}), action, ...data });
 async function status() {
    const mark = events.length;
    await command("status");
@@ -142,9 +118,7 @@ const healthyWindow = async () => {
 let statusTimer: ReturnType<typeof setInterval> | undefined;
 try {
    await wait((event) => event.event === "ready");
-   statusTimer = setInterval(() => {
-      if (helper.exitCode === null && helper.stdin.writable) helper.stdin.write(`${JSON.stringify({ action: "status" })}\n`);
-   }, 250);
+   statusTimer = pollStatus();
    await delay(1800);
    await tone(first, 811);
    await command("start", {

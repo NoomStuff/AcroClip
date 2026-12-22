@@ -42,7 +42,7 @@ export function newestGlibc(tags: Iterable<string>): string | undefined {
    return newest;
 }
 
-export type ElfReader = (offset: number, length: number) => Buffer;
+type ElfReader = (offset: number, length: number) => Buffer;
 
 const verdef = 0x6ffffffd;
 const verneed = 0x6ffffffe;

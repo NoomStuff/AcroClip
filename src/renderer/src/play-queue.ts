@@ -1,5 +1,5 @@
 import type { Clip } from "../../shared/types";
-import { compareClips } from "./library-index";
+import { sortClips } from "./library-index";
 import type { LibrarySort } from "./library-index";
 
 export interface PlayQueue {
@@ -31,7 +31,7 @@ export function resolveQueue(clips: readonly Clip[], queue: PlayQueue | null, so
       );
    let collection: ReturnType<typeof indexQueue> | undefined;
    return (clip) => {
-      const current = captured?.positions.has(clip.id) ? captured : (collection ??= indexQueue([...clips].sort(compareClips(sort)), "All clips"));
+      const current = captured?.positions.has(clip.id) ? captured : (collection ??= indexQueue(sortClips(clips, sort), "All clips"));
       const index = current.positions.get(clip.id) ?? 0;
       return { label: current.label, index, total: current.items.length, previous: current.items[index - 1], next: current.items[index + 1] };
    };

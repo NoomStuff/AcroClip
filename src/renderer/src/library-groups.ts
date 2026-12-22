@@ -1,5 +1,7 @@
-import { parentFolder } from "./library-index";
+import { memoize } from "../../shared/memoize";
 import type { Clip } from "../../shared/types";
+import { dateFormat, startOfDay } from "./format";
+import { clipFolder } from "./library-index";
 import type { LibrarySort } from "./library-index";
 
 export type LibraryGrouping = "none" | "date" | "session" | "application" | "folder" | "tag" | "watched" | "shareable";
@@ -10,18 +12,13 @@ export interface ClipGroup {
    clips: Clip[];
 }
 
-interface Bucket {
+interface Period {
    key: string;
    label: string;
-   rank: number;
+   start: number;
 }
-const startOfDay = (time: number) => {
-   const day = new Date(time);
-   day.setHours(0, 0, 0, 0);
-   return day.getTime();
-};
 
-export function dateBucket(createdAt: number, now: Date, locale?: string): Omit<Bucket, "rank"> & { start: number } {
+export function dateBucket(createdAt: number, now: Date, locale?: string): Period {
    const today = startOfDay(now.getTime());
    const day = Math.min(startOfDay(createdAt), today);
    const daysAgo = Math.round((today - day) / 86_400_000);
@@ -29,13 +26,13 @@ export function dateBucket(createdAt: number, now: Date, locale?: string): Omit<
    const dayKey = `day:${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
    if (daysAgo === 0) return { key: dayKey, label: "Today", start: day };
    if (daysAgo === 1) return { key: dayKey, label: "Yesterday", start: day };
-   if (daysAgo < 7) return { key: dayKey, label: new Intl.DateTimeFormat(locale, { weekday: "long" }).format(date), start: day };
+   if (daysAgo < 7) return { key: dayKey, label: dateFormat(locale, { weekday: "long" }).format(date), start: day };
    const month = new Date(date.getFullYear(), date.getMonth(), 1);
    const monthsAgo = (now.getFullYear() - month.getFullYear()) * 12 + now.getMonth() - month.getMonth();
    const options: Intl.DateTimeFormatOptions = month.getFullYear() === now.getFullYear() ? { month: "long" } : { month: "long", year: "numeric" };
    return {
       key: `month:${month.getFullYear()}-${month.getMonth() + 1}`,
-      label: monthsAgo === 0 ? "Earlier this month" : monthsAgo === 1 ? "Last month" : new Intl.DateTimeFormat(locale, options).format(month),
+      label: monthsAgo === 0 ? "Earlier this month" : monthsAgo === 1 ? "Last month" : dateFormat(locale, options).format(month),
       start: month.getTime(),
    };
 }
@@ -44,7 +41,7 @@ const sessionGap = 3 * 3_600_000;
 
 /** The names a session can have, shortest first. After midnight still counts as the night of the day before. */
 function sessionNames(start: number, now: Date, locale?: string): { day: string; names: string[] } {
-   const time = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" }).format(start);
+   const time = dateFormat(locale, { hour: "2-digit", minute: "2-digit" }).format(start);
    const date = new Date(start);
    const hour = date.getHours();
    const night = hour < 5;
@@ -52,7 +49,7 @@ function sessionNames(start: number, now: Date, locale?: string): { day: string;
    if (night) evening.setDate(evening.getDate() - 1);
    const { key, label: day } = dateBucket(evening.getTime(), now, locale);
    if (!key.startsWith("day:")) {
-      const name = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" }).format(date);
+      const name = dateFormat(locale, { day: "numeric", month: "short" }).format(date);
       return { day: name, names: [name, `${name}, ${time}`] };
    }
    if (night) {
@@ -71,25 +68,27 @@ function sessionLabels(starts: readonly number[], now: Date, locale?: string): M
 }
 
 /** Clips saved within three hours of each other belong to one session, also past midnight. Sessions from before last month are grouped by month. */
-export function clipSessions(clips: readonly Clip[], now: Date, locale?: string): Map<string, Omit<Bucket, "rank"> & { start: number }> {
+export function clipSessions(clips: readonly Clip[], now: Date, locale?: string): Map<string, Period> {
    const sessions: Clip[][] = [];
    for (const clip of [...clips].sort((a, b) => a.createdAt - b.createdAt)) {
       const current = sessions.at(-1);
       if (current && clip.createdAt - current.at(-1)!.createdAt <= sessionGap) current.push(clip);
       else sessions.push([clip]);
    }
+   const lastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1).getTime();
+   const starts = sessions.map((session) => session[0]!.createdAt);
    const labels = sessionLabels(
-      sessions.map((session) => session[0]!.createdAt),
+      starts.filter((start) => start >= lastMonth),
       now,
       locale
    );
-   const result = new Map<string, Omit<Bucket, "rank"> & { start: number }>();
-   const lastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1).getTime();
-   for (const session of sessions) {
-      const start = session[0]!.createdAt;
-      const group = start < lastMonth ? dateBucket(start, now, locale) : { key: `session:${start}`, label: labels.get(start)!, start };
-      for (const clip of session) result.set(clip.id, group);
-   }
+   const result = new Map<string, Period>();
+   sessions.forEach((session, index) => {
+      const start = starts[index]!;
+      const label = labels.get(start);
+      const period = label === undefined ? dateBucket(start, now, locale) : { key: `session:${start}`, label, start };
+      for (const clip of session) result.set(clip.id, period);
+   });
    return result;
 }
 
@@ -105,58 +104,57 @@ export function groupClips(
    }
 ): ClipGroup[] {
    if (grouping === "none") return [];
-   const reversed = (field: LibrarySort["field"]) => sort.field === field && sort.reversed;
-   const dates = new Map<number, Bucket>();
-   const sessions = grouping === "session" ? clipSessions(clips, options.now, options.locale) : undefined;
-   const tagRanks = new Map(grouping === "tag" ? options.tags?.map((tag, index) => [tag.id, index]) : []);
-   const bucket = (clip: Clip): Bucket => {
+   const groups = new Map<string, ClipGroup & { rank: number }>();
+   const open = (key: string, label: string, rank: number) => {
+      let group = groups.get(key);
+      if (!group) groups.set(key, (group = { key, label, rank, clips: [] }));
+      return group;
+   };
+   const oldestFirst = sort.field === "date" && sort.reversed;
+   const openPeriod = ({ key, label, start }: Period) => open(key, label, oldestFirst ? start : -start);
+   const groupOf = (): ((clip: Clip) => ReturnType<typeof open>) => {
       switch (grouping) {
          case "date": {
-            const day = startOfDay(clip.createdAt);
-            let bucket = dates.get(day);
-            if (!bucket) {
-               const { key, label, start } = dateBucket(day, options.now, options.locale);
-               bucket = { key, label, rank: reversed("date") ? start : -start };
-               dates.set(day, bucket);
-            }
-            return bucket;
+            const onDay = memoize((day: number) => openPeriod(dateBucket(day, options.now, options.locale)));
+            return (clip) => onDay(startOfDay(clip.createdAt));
          }
          case "session": {
-            const { key, label, start } = sessions!.get(clip.id)!;
-            return { key, label, rank: reversed("date") ? start : -start };
+            const sessions = clipSessions(clips, options.now, options.locale);
+            const inSession = memoize(openPeriod);
+            return (clip) => inSession(sessions.get(clip.id)!);
          }
          case "watched":
-            return clip.watched ? { key: "watched", label: "Watched", rank: 1 } : { key: "new", label: "New", rank: 0 };
+            return (clip) => (clip.watched ? open("watched", "Watched", 1) : open("new", "New", 0));
          case "shareable":
-            return clip.shareables.length ? { key: "shareable", label: "Has shareable", rank: 0 } : { key: "no-shareable", label: "No shareable", rank: 1 };
-         case "application": {
-            const { key, label } = options.application(clip);
-            return { key: `application:${key}`, label, rank: -clip.createdAt };
-         }
+            return (clip) => (clip.shareables.length ? open("shareable", "Has shareable", 0) : open("no-shareable", "No shareable", 1));
+         case "application":
+            return (clip) => {
+               const { key, label } = options.application(clip);
+               const group = open(key, label, -clip.createdAt);
+               group.rank = Math.min(group.rank, -clip.createdAt);
+               return group;
+            };
          case "folder": {
-            const folder = parentFolder(clip.relativePath);
-            return { key: `folder:${folder}`, label: folder ? folder.split("/").join(" / ") : "Collection", rank: folder ? 1 : 0 };
+            const inFolder = memoize((folder: string) => open(`folder:${folder}`, folder ? folder.split("/").join(" / ") : "Collection", folder ? 1 : 0));
+            return (clip) => inFolder(clipFolder(clip));
          }
          case "tag": {
             const tags = options.tags ?? [];
-            let index = tags.length;
-            for (const id of clip.categories) index = Math.min(index, tagRanks.get(id) ?? tags.length);
-            return index === tags.length
-               ? { key: "tag:", label: "Untagged", rank: tags.length }
-               : { key: `tag:${tags[index]!.id}`, label: tags[index]!.name, rank: index };
+            const ranks = new Map(tags.map((tag, index) => [tag.id, index]));
+            const withTag = memoize((index: number) =>
+               tags[index] ? open(`tag:${tags[index].id}`, tags[index].name, index) : open("tag:", "Untagged", index)
+            );
+            return (clip) => {
+               let index = tags.length;
+               for (const id of clip.categories) index = Math.min(index, ranks.get(id) ?? tags.length);
+               return withTag(index);
+            };
          }
       }
    };
-   const groups = new Map<string, ClipGroup & { rank: number }>();
-   for (const clip of clips) {
-      const { key, label, rank } = bucket(clip);
-      const group = groups.get(key);
-      if (group) {
-         group.clips.push(clip);
-         if (grouping === "application") group.rank = Math.min(group.rank, rank);
-      } else groups.set(key, { key, label, rank, clips: [clip] });
-   }
+   const find = groupOf();
+   for (const clip of clips) find(clip).clips.push(clip);
    return [...groups.values()]
       .sort((a, b) => a.rank - b.rank || (grouping === "application" ? a.label.localeCompare(b.label) : grouping === "folder" ? a.key.localeCompare(b.key) : 0))
-      .map(({ key, label, clips: members }) => ({ key, label, clips: members }));
+      .map(({ key, label, clips: members }) => ({ key: grouping === "application" ? `application:${key}` : key, label, clips: members }));
 }

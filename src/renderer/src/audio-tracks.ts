@@ -1,7 +1,7 @@
 interface ToggleableTrack {
    enabled: boolean;
 }
-export interface AudioTrackToggles {
+interface AudioTrackToggles {
    readonly length: number;
    readonly [index: number]: ToggleableTrack | undefined;
 }

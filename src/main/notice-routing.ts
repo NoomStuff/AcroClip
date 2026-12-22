@@ -31,14 +31,13 @@ const feedbackSounds: Partial<Record<NoticeKind, string>> = {
 export function bannerOpen(kind: NoticeKind): BannerOpen | undefined {
    return kind.startsWith("recording-") || kind.startsWith("game-") ? { page: "recording" } : undefined;
 }
-export const feedbackSoundFiles: readonly string[] = [...new Set(Object.values(feedbackSounds))];
 
 // Warnings reuse the error banner, which can't be turned off, but play no sound.
 function noticeAction(error: boolean, kind: NoticeKind, options: NoticeOptions): NotificationAction {
    return error || options.tone === "warning" ? "error" : notificationAction[kind];
 }
 
-export interface NoticeRoute {
+interface NoticeRoute {
    app: ({ message: string; error: boolean } & NoticeOptions) | null;
    feedback: boolean;
 }
@@ -61,7 +60,7 @@ export function routeNotice(
    return { app: null, feedback };
 }
 
-export interface FeedbackRequest {
+interface FeedbackRequest {
    action: NotificationAction;
    visual: boolean;
    preserveBanner: boolean;
@@ -95,7 +94,7 @@ export function feedbackRequest(
 }
 
 export type CaptureNoticeKey = "capture" | "save" | "save-timeout";
-export type CaptureErrorReport =
+type CaptureErrorReport =
    { type: "ignore" } | { type: "log" } | { type: "critical"; title: string; detail: string; key: CaptureNoticeKey } | { type: "notice" };
 
 export function captureErrorReport(

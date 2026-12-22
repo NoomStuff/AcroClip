@@ -6,7 +6,8 @@ import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import sharp from "sharp";
-import { CollectionService, withinRoot } from "../src/main/collection";
+import { CollectionService } from "../src/main/collection";
+import { withinRoot } from "../src/main/file-ops";
 import { fileIdentity } from "../src/main/file-ops";
 import { PlaybackCache } from "../src/main/playback";
 import {
@@ -177,7 +178,7 @@ try {
    await copyFile(fallbackThumbnail, legacyThumbnail);
    const migration = new CollectionService();
    await migration.open(migrationRoot);
-   await migration.thumbnailsSettled();
+   await migration.previews.thumbnailsSettled();
    const migratedThumbnail = fileURLToPath(migration.clips[0]!.thumbnail);
    assert.ok(migratedThumbnail.endsWith(".content-frame-v2.jpg"));
    await checkColor(migratedThumbnail, "blue");
@@ -185,7 +186,7 @@ try {
    const generatedAt = (await stat(migratedThumbnail)).mtimeMs;
    const migrationReopened = new CollectionService();
    await migrationReopened.open(migrationRoot);
-   await migrationReopened.thumbnailsSettled();
+   await migrationReopened.previews.thumbnailsSettled();
    assert.equal((await stat(migratedThumbnail)).mtimeMs, generatedAt, "the migrated thumbnail is reused on reopen");
    const completedRecording = await migration.registerRecording(migrationVideo, "Completed notification fixture");
    await checkColor(fileURLToPath(completedRecording.thumbnail), "blue");
@@ -287,7 +288,7 @@ try {
          await delay(200);
       }
    }
-   await filling.flushLoudness();
+   await filling.previews.flushLoudness();
    assert.ok(existsSync(join(fillStrips, "loudness-v1.json")), "measured loudness is kept with the thumbnails");
    const filledTile = join(fillRoot, "first-tile.png");
    await sharp(join(fillStrips, expected[1]!)).extract({ left: 8, top: 8, width: 400, height: 224 }).toFile(filledTile);
@@ -488,7 +489,7 @@ try {
    }
    const service = new CollectionService();
    await service.open(root);
-   await service.thumbnailsSettled();
+   await service.previews.thumbnailsSettled();
    const folderProofRoot = join(workspace, "folder-operations");
    await mkdir(join(folderProofRoot, "Source", "Nested"), { recursive: true });
    await copyFile(original, join(folderProofRoot, "Source", "Nested", "moment.mp4"));
@@ -498,11 +499,11 @@ try {
    const folderClip = folderProof.clips[0]!;
    await folderProof.createCategory("Folder move");
    const folderCategory = folderProof.categories[0]!.id;
-   await folderProof.assignCategories(folderClip.id, [folderCategory]);
-   await folderProof.createFolder("", "Destination");
-   await folderProof.renameFolder("Source", "Renamed");
-   await folderProof.moveFolder("Renamed", "Destination");
-   assert.equal(await folderProof.moveClip(folderClip.id, "Destination"), true);
+   await folderProof.tagClips([folderClip.id], folderCategory, true);
+   await folderProof.edits.createFolder("", "Destination");
+   await folderProof.edits.renameFolder("Source", "Renamed");
+   await folderProof.edits.moveFolder("Renamed", "Destination");
+   assert.equal(await folderProof.edits.moveClips([folderClip.id], "Destination"), 1);
    const folderReopened = new CollectionService();
    await folderReopened.open(folderProofRoot);
    const folderMovedClip = folderReopened.clips.find((clip) => clip.id === folderClip.id)!;
@@ -511,8 +512,8 @@ try {
    assert.equal((await probe(folderMovedClip.path)).tracks.length, 2);
    await runMedia("ffmpeg", ["-v", "error", "-i", folderMovedClip.path, "-f", "null", "-"]);
    assert.equal(await readFile(join(folderProofRoot, "Destination", "Renamed", "notes.txt"), "utf8"), "unsupported files belong to the folder");
-   const trashedFolder = await folderReopened.inspectFolder("Destination/Renamed");
-   await folderReopened.trashFolder("Destination/Renamed", trashedFolder.fingerprint, (path) => rename(path, join(workspace, "trashed-folder")));
+   const trashedFolder = await folderReopened.edits.inspectFolder("Destination/Renamed");
+   await folderReopened.edits.trashFolder("Destination/Renamed", trashedFolder.fingerprint, (path) => rename(path, join(workspace, "trashed-folder")));
    assert.equal(await readFile(join(workspace, "trashed-folder", "notes.txt"), "utf8"), "unsupported files belong to the folder");
    assert.equal(service.clips.length, 1, "scan includes existing ordinary videos and ignores broken/symlinked files");
    const clip = service.clips[0];
@@ -521,15 +522,13 @@ try {
    assert.ok(clip.thumbnail);
    await service.createCategory("Best moments");
    await service.createCategory("Funny");
-   await service.assignCategories(
-      clip.id,
-      service.categories.map((category) => category.id)
-   );
+   await service.tagClips([clip.id], service.categories[0]!.id, true);
+   await service.tagClips([clip.id], service.categories[1]!.id, true);
    assert.equal(service.clips[0]?.categories.length, 2);
    await service.deleteCategory(service.categories[0]?.id ?? "");
    assert.equal(service.clips.length, 1, "category deletion never deletes the video");
    assert.equal(service.clips[0]?.categories.length, 1);
-   await service.rename(clip.id, "A better display name");
+   await service.edits.renameClip(clip.id, "A better display name");
    original = join(root, "Existing game", "A better display name.mp4");
    assert.equal(service.clips[0]?.name, "A better display name");
    assert.equal(await fileIdentity(original), before);
@@ -555,21 +554,21 @@ try {
    const shareIdentity = await fileIdentity(share.path);
    const renamedShare = join(root, "shareables", "Existing game", `Renamed group-1MB-${share.id.slice(0, 8)}.mp4`);
    await copyFile(share.path, renamedShare);
-   await assert.rejects(service.rename(clip.id, "Renamed group"), /already exists/);
+   await assert.rejects(service.edits.renameClip(clip.id, "Renamed group"), /already exists/);
    assert.equal(await fileIdentity(original), before, "shareable collision preserves the clip");
    assert.equal(await fileIdentity(share.path), shareIdentity, "shareable collision preserves the shareable");
    await assert.rejects(stat(join(root, "Existing game", "Renamed group.mp4")), /ENOENT/, "collision removes the prepared clip destination");
    await rm(renamedShare);
-   await service.rename(clip.id, "Renamed group");
+   await service.edits.renameClip(clip.id, "Renamed group");
    assert.equal(await fileIdentity(renamedShare), shareIdentity, "group rename preserves real shareable bytes");
    assert.equal(service.clips.find((entry) => entry.id === clip.id)?.shareables[0]?.path, renamedShare);
-   assert.deepEqual(await service.filesForDeletion(clip.id, undefined, "shareables"), [renamedShare], "bulk shareable deletion excludes the clip");
+   assert.deepEqual(await service.edits.filesForDeletion({ id: clip.id, scope: "shareables" }), [renamedShare], "bulk shareable deletion excludes the clip");
    assert.deepEqual(
-      new Set(await service.filesForDeletion(clip.id)),
+      new Set(await service.edits.filesForDeletion({ id: clip.id })),
       new Set([join(root, "Existing game", "Renamed group.mp4"), renamedShare]),
       "clip deletion includes its shareables"
    );
-   await service.rename(clip.id, "A better display name");
+   await service.edits.renameClip(clip.id, "A better display name");
    assert.equal(await fileIdentity(original), before);
    assert.equal(await fileIdentity(share.path), shareIdentity);
 
@@ -648,7 +647,7 @@ try {
    assert.equal(await fileIdentity(original), before, "audio preview mixing leaves the clip unchanged");
    const collision = join(root, "Existing game", "Collision.mp4");
    await copyFile(original, collision);
-   await assert.rejects(service.rename(clip.id, "Collision"), /already exists/);
+   await assert.rejects(service.edits.renameClip(clip.id, "Collision"), /already exists/);
    assert.equal(await fileIdentity(original), before);
    assert.equal(await fileIdentity(collision), before);
    await rm(collision);
@@ -658,7 +657,7 @@ try {
       onJob: (job) => {
          if (job.state === "running") {
             cancelledId = job.id;
-            cancelling.cancelJob(job.id);
+            cancelling.runner.cancel(job.id);
          }
       },
    });
@@ -688,7 +687,7 @@ try {
    await rename(movedClip.path, relocated);
    await reopened.refresh();
    assert.equal(reopened.clips.find((entry) => entry.id === clip.id)?.path, relocated, "external rename retains verified identity");
-   const deleteFiles = await reopened.filesForDeletion(clip.id, movedClip.shareables[0]?.id);
+   const deleteFiles = await reopened.edits.filesForDeletion({ id: clip.id, shareableId: movedClip.shareables[0]?.id });
    assert.equal(deleteFiles.length, 1);
    assert.ok(deleteFiles[0]?.includes("shareables"));
    assert.equal(await fileIdentity(relocated), before);
@@ -703,7 +702,7 @@ try {
    await writeFile(movedMetadataPath, JSON.stringify(metadata));
    const outsideRecovery = new CollectionService();
    await outsideRecovery.open(moved);
-   const remaining = await outsideRecovery.filesForDeletion(clip.id);
+   const remaining = await outsideRecovery.edits.filesForDeletion({ id: clip.id });
    assert.ok(
       remaining.every((path) => path.startsWith(moved)),
       "verified absolute fallback outside root never grants deletion ownership"
@@ -965,7 +964,7 @@ try {
    await trimming.createCategory("Highlights");
    const highlight = trimming.categories.find((category) => category.name === "Highlights")!.id;
    const momentId = trimmedId(recorderClip);
-   await trimming.assignCategories(momentId, [highlight]);
+   await trimming.tagClips([momentId], highlight, true);
    const momentBefore = await fileIdentity(recorderClip);
    const copyId = (await trimming.trimClip(momentId, 2.5, 7.25, "copy"))?.clipId;
    assert.ok(copyId && copyId !== momentId, `a trim saves a new clip: ${trimming.jobs.at(-1)?.message}`);
@@ -1007,7 +1006,7 @@ try {
    assert.equal(afterTrim?.path, importedClip, "the trim takes the original's place");
    assert.ok(afterTrim.untrimmed && Math.abs(afterTrim.untrimmed.start - 1.3) < 0.05 && Math.abs(afterTrim.untrimmed.end - 8.6) < 0.05);
    assert.ok(Math.abs(afterTrim.untrimmed.duration - 10) < 0.05, "the viewer learns the untrimmed recording's length");
-   await trimming.jobsSettled();
+   await trimming.runner.settled();
    const syncedShare = trimming.clips.find((entry) => entry.id === importedId)?.shareables[0];
    assert.equal(syncedShare?.id, shareableBefore.id, `the shareable follows the trim: ${trimming.jobs.at(-1)?.message}`);
    const syncedInfo = await probe(syncedShare.path);
@@ -1023,7 +1022,7 @@ try {
    assert.equal(widened?.restored, false, `widening a trim works from the untrimmed recording: ${trimming.jobs.at(-1)?.message}`);
    assert.ok(Math.abs((await probe(importedClip)).duration - 9) < 0.05, "the wider trim gets footage the first trim cut off");
    assert.deepEqual(await readdir(untrimmedFolder), kept, "trimming again reuses the same untrimmed recording");
-   await trimming.jobsSettled();
+   await trimming.runner.settled();
    const reencoded = trimming.clips.find((entry) => entry.id === importedId)?.shareables[0];
    assert.ok(
       reencoded && Math.abs((await probe(reencoded.path)).duration - 9) < 0.1,
@@ -1035,7 +1034,7 @@ try {
    assert.deepEqual(await readFile(importedClip), importedBytes, "a restore brings back the original bytes");
    assert.deepEqual(await readdir(untrimmedFolder), [], "a restore lets go of the untrimmed recording");
    assert.equal(trimming.clips.find((entry) => entry.id === importedId)?.untrimmed, undefined);
-   await trimming.jobsSettled();
+   await trimming.runner.settled();
 
    // A trim waits for its own clip's shareable instead of refusing, and never waits behind another clip's.
    const sharesBefore = new Set(trimming.clips.find((entry) => entry.id === importedId)?.shareables.map((share) => share.id));
@@ -1047,31 +1046,30 @@ try {
    assert.ok(encodeJob && ["queued", "running"].includes(encodeJob.state), "the other clip's trim did not wait for the shareable");
    await encoding;
    assert.equal((await queuedTrim)?.clipId, importedId, `a trim queued behind the clip's shareable still runs: ${trimming.jobs.at(-1)?.message}`);
-   await trimming.jobsSettled();
+   await trimming.runner.settled();
    const followed = trimming.clips.find((entry) => entry.id === importedId)?.shareables ?? [];
    const made = followed.find((share) => !sharesBefore.has(share.id));
    assert.ok(made && followed.length === sharesBefore.size + 1, `the new shareable is kept: ${trimming.jobs.at(-1)?.message}`);
    assert.ok(Math.abs((await probe(made.path)).duration - 8) < 0.1, "the shareable made before the queued trim follows it");
    await trimming.trimClip(importedId, 0, 10, "replace");
    await trimming.trimClip(secondCopy!, 0, 5, "replace");
-   await trimming.jobsSettled();
-   await rm(made.path, { force: true });
-   await trimming.removeDeleted(importedId, [made.path]);
+   await trimming.runner.settled();
+   await trimming.deleteFiles([{ id: importedId, shareableId: made.id }], (path) => rm(path));
 
    const twice = await trimming.trimClip(importedId, 2, 4, "replace");
-   await trimming.jobsSettled();
+   await trimming.runner.settled();
    const moment = await trimming.trimClip(importedId, 6, 8, "copy");
    assert.ok(twice && moment && moment.clipId !== importedId, `a second moment saves as a copy from the untrimmed recording: ${trimming.jobs.at(-1)?.message}`);
    const second = trimming.clips.find((entry) => entry.id === moment.clipId)!;
    assert.ok(Math.abs((await probe(second.path)).duration - 2) < 0.05, "the copy holds the second moment, which the first trim had cut off");
    assert.equal(second.untrimmed?.path, trimming.clips.find((entry) => entry.id === importedId)?.untrimmed?.path, "both clips share one untrimmed recording");
-   await trimming.jobsSettled();
+   await trimming.runner.settled();
    const shared = await readdir(untrimmedFolder);
    assert.equal(shared.length, 1);
    await trimming.trimClip(moment.clipId, 0, 10, "replace");
    assert.deepEqual(await readdir(untrimmedFolder), shared, "restoring one clip keeps the recording the other still uses");
    assert.deepEqual(await readFile(second.path), importedBytes);
-   await trimming.jobsSettled();
+   await trimming.runner.settled();
 
    // A crash between moving the original and placing the trim is undone on the next open.
    const crashClip = join(trimRoot, "Crash.mp4");
@@ -1128,7 +1126,7 @@ try {
 
    const cancelled = trimming.trimClip(momentId, 1, 9, "copy");
    while (!trimming.pendingJobs.some((job) => job.kind === "trim")) await delay(5);
-   trimming.cancelJob(trimming.pendingJobs.find((job) => job.kind === "trim")!.id);
+   trimming.runner.cancel(trimming.pendingJobs.find((job) => job.kind === "trim")!.id);
    assert.equal(await cancelled, null, "a cancelled trim saves nothing");
    assert.equal(trimming.jobs.at(-1)?.state, "cancelled");
    assert.equal((await readdir(trimRoot)).filter((name) => name.startsWith(".acroclip-trim-")).length, 0, "no trim copies remain");

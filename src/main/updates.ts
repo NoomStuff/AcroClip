@@ -9,7 +9,7 @@ import { fetchAvailableUpdate, isNewerVersion, UpdateManager } from "./update-ma
 export const BACKGROUND_CHECK_INTERVAL = 4 * 60 * 60 * 1000;
 const installRecordSchema = z.object({ fromVersion: z.string(), targetVersion: z.string(), startedAt: z.number() });
 
-export interface InstallHooks {
+interface InstallHooks {
    prepare: (progress: (message: string) => void) => Promise<boolean>;
    recover: () => void;
 }

@@ -88,7 +88,7 @@ export function ClipActions({
                   key={category.id}
                   style={categoryStyle(category.color)}
                   checked={clip.categories.includes(category.id)}
-                  onClick={() => void run(() => api.category("toggle", { clipId: clip.id, id: category.id }))}
+                  onClick={() => void run(() => api.tagClips([clip.id], category.id, !clip.categories.includes(category.id)))}
                >
                   <CategoryMark category={category} size={15} />
                   {category.name}

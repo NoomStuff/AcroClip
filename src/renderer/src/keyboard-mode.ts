@@ -6,7 +6,7 @@ export function markShortcut(event: KeyboardEvent): void {
 const navigation = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown", "Enter", " "]);
 const textEntry = 'textarea, [contenteditable="true"], input:not([type="range"], [type="checkbox"], [type="radio"], [type="button"], [type="submit"])';
 
-export function navigatesByKeyboard(event: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey">, target: Element | null, shortcut: boolean): boolean {
+function navigatesByKeyboard(event: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey">, target: Element | null, shortcut: boolean): boolean {
    if (event.key === "Tab") return true;
    if (shortcut || event.ctrlKey || event.metaKey || event.altKey || !navigation.has(event.key)) return false;
    return !target?.closest(textEntry);

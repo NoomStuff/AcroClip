@@ -9,7 +9,7 @@ import { isWaylandSession } from "./linux-session";
 import type { MainWindow } from "./main-window";
 import type { Recorder } from "./recorder";
 
-export interface LivePreviewOptions {
+interface LivePreviewOptions {
    recorder: Pick<Recorder, "status" | "setPreview" | "setMeters" | "capabilities">;
    sources: Pick<CaptureSources, "cached" | "preview">;
    preferences: () => Preferences;

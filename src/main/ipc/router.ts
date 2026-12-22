@@ -49,7 +49,8 @@ const policies: Record<InvokeMethod, ChannelPolicy> = {
    renameFolder: libraryChange,
    moveFolder: libraryChange,
    deleteFolder: libraryChange,
-   moveClip: libraryChange,
+   moveClips: libraryChange,
+   tagClips: libraryChange,
    deleteClip: libraryChange,
    deleteClips: libraryChange,
    category: libraryChange,
@@ -84,7 +85,7 @@ const policies: Record<InvokeMethod, ChannelPolicy> = {
    exit: free,
 };
 
-export interface IpcRouterOptions {
+interface IpcRouterOptions {
    contents: () => WebContents | undefined;
    collectionReady: () => Promise<void>;
    closing: () => boolean;
@@ -93,7 +94,7 @@ export interface IpcRouterOptions {
    log: (message: string, level?: LogLevel) => void;
 }
 
-export type InvokeHandler<M extends InvokeMethod> = (...args: unknown[]) => InvokeResult<M> | Promise<InvokeResult<M>>;
+type InvokeHandler<M extends InvokeMethod> = (...args: unknown[]) => InvokeResult<M> | Promise<InvokeResult<M>>;
 
 /** Registers handlers by DesktopAPI method, so each returns what the window expects, and applies every channel's policy in one place. */
 export class IpcRouter {
@@ -122,9 +123,9 @@ export class IpcRouter {
       });
    }
 
-   on(method: SendMethod, listener: (event: IpcMainEvent, value: unknown) => void): void {
-      ipcMain.on(sendChannels[method], (event, value: unknown) => {
-         if (event.sender === this.options.contents()) listener(event, value);
+   on(method: SendMethod, listener: (event: IpcMainEvent, ...args: unknown[]) => void): void {
+      ipcMain.on(sendChannels[method], (event, ...args: unknown[]) => {
+         if (event.sender === this.options.contents()) listener(event, ...args);
       });
    }
 

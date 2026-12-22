@@ -1,11 +1,10 @@
 import { nativeImage, protocol } from "electron";
 import { randomUUID } from "node:crypto";
 import { realpath } from "node:fs/promises";
-import { resolve } from "node:path";
-import { withinRoot } from "./collection";
+import { withinRoot } from "./file-ops";
 import { serveMedia } from "./serve";
 
-export const mediaScheme = "acroclip-media";
+const mediaScheme = "acroclip-media";
 
 export function registerMediaScheme(): void {
    protocol.registerSchemesAsPrivileged([
@@ -18,13 +17,13 @@ export class MediaFiles {
    private readonly files = new Map<string, string>();
    private readonly keys = new Map<string, string>();
 
+   /** `path` is absolute. */
    readonly url = (path: string): string => {
-      const full = resolve(path);
-      let id = this.keys.get(full);
+      let id = this.keys.get(path);
       if (!id) {
          id = randomUUID();
-         this.keys.set(full, id);
-         this.files.set(id, full);
+         this.keys.set(path, id);
+         this.files.set(id, path);
       }
       return `${mediaScheme}://local/${id}`;
    };

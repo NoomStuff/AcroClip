@@ -6,7 +6,8 @@ import { z } from "zod";
 import type { StatsAction } from "../../shared/stats";
 import { helperPath } from "../app-paths";
 import { copyFilesToClipboard } from "../clipboard-file";
-import { withinRoot, type CollectionService } from "../collection";
+import type { CollectionService } from "../collection";
+import { withinRoot } from "../file-ops";
 import { errorMessage } from "../error-message";
 import { openPath } from "../launch-environment";
 import { LoudnessCache } from "../loudness-cache";
@@ -18,7 +19,7 @@ import type { StatsLog } from "../stats";
 import type { IpcRouter } from "./router";
 import { libraryMessages } from "../library-messages";
 
-export interface FilesIpcOptions {
+interface FilesIpcOptions {
    collections: CollectionService;
    stats: Pick<StatsLog, "record">;
    notice: (message: string) => void;
@@ -29,22 +30,13 @@ export interface PlaybackRequests {
    cancel: () => void;
 }
 
-type FileOwner = { clipId: string; file: "clip" | "shareable" };
-
 const trackSchema = z.union([z.number().int().min(0).max(63), z.array(z.number().int().min(0).max(63)).min(1).max(64)]);
 
 /** Files the window names by path: collection clips and shareables, opened, shown, copied, dragged, played and measured. */
 export function registerFilesIpc(router: IpcRouter, { collections, stats, notice }: FilesIpcOptions): PlaybackRequests {
-   const fileOwner = (path: string): FileOwner | undefined => {
-      for (const clip of collections.clips) {
-         if (samePath(clip.path, path)) return { clipId: clip.id, file: "clip" };
-         if (clip.shareables.some((share) => samePath(share.path, path))) return { clipId: clip.id, file: "shareable" };
-      }
-      return undefined;
-   };
    const trustedPath = (path: unknown): string => {
       const full = resolve(z.string().max(4096).parse(path));
-      if (!samePath(resolve(collections.root), full) && !fileOwner(full) && !collections.untrimmedOwner(full)) throw new Error(libraryMessages.videoOutside);
+      if (!samePath(resolve(collections.root), full) && !collections.owner(full)) throw new Error(libraryMessages.videoOutside);
       const actual = realpathSync(full);
       if (!withinRoot(collections.root, actual)) throw new Error(libraryMessages.videoOutside);
       return actual;
@@ -57,19 +49,21 @@ export function registerFilesIpc(router: IpcRouter, { collections, stats, notice
          .parse(Array.isArray(paths) ? paths : [paths])
          .map(trustedPath);
    const ownerAction = (path: string, name: StatsAction) => {
-      const owner = fileOwner(path);
+      const owner = collections.owner(path);
       if (owner) stats.record({ type: "action", action: name, clipId: owner.clipId });
    };
-   const shared = (path: string, method: "clipboard" | "drag") => {
-      void collections.markShared(path).catch(() => undefined);
-      const owner = fileOwner(path);
-      if (owner) stats.record({ type: "copy", ...owner, method });
+   const shared = (paths: readonly string[], method: "clipboard" | "drag") => {
+      void collections.markShared(paths).catch(() => undefined);
+      for (const path of paths) {
+         const owner = collections.owner(path);
+         if (owner && owner.file !== "untrimmed") stats.record({ type: "copy", clipId: owner.clipId, file: owner.file, method });
+      }
    };
 
    router.handle("copyFile", async (path) => {
       const files = trustedPaths(path);
       await copyFilesToClipboard(files, process.platform === "win32" ? helperPath("acroclip-notifier") : undefined);
-      for (const file of files) shared(file, "clipboard");
+      shared(files, "clipboard");
    });
    router.handle("reveal", (path) => {
       const selected = trustedPath(path);
@@ -103,14 +97,14 @@ export function registerFilesIpc(router: IpcRouter, { collections, stats, notice
       try {
          const files = trustedPaths(path);
          event.sender.startDrag({ file: files[0]!, files, icon: trayIcon() });
-         for (const file of files) shared(file, "drag");
+         shared(files, "drag");
       } catch (error) {
          notice(errorMessage(error));
       }
    });
 
    const loudness = new Map<string, Promise<number[]>>();
-   app.once("will-quit", () => void collections.flushLoudness());
+   app.once("will-quit", () => void collections.previews.flushLoudness());
    let loudnessJob: { key: string; envelope: Promise<number[]>; controller: AbortController } | undefined;
    router.handle("loudness", async (path) => {
       const source = trustedPath(path);
@@ -129,7 +123,8 @@ export function registerFilesIpc(router: IpcRouter, { collections, stats, notice
       }
       const controller = new AbortController();
       const { signal } = controller;
-      const known = collections.clips.find((clip) => samePath(clip.path, source));
+      const owner = collections.owner(source);
+      const known = owner?.file === "clip" ? collections.clip(owner.clipId) : undefined;
       const measured =
          known && known.duration > 0 && known.tracks.length
             ? Promise.resolve({ duration: known.duration, tracks: known.tracks.length })
@@ -140,7 +135,7 @@ export function registerFilesIpc(router: IpcRouter, { collections, stats, notice
       loudness.set(key, envelope);
       try {
          const levels = await envelope;
-         if (stored) void collections.storeLoudness(stored.key, levels).catch(() => undefined);
+         if (stored) void collections.previews.storeLoudness(stored.key, levels).catch(() => undefined);
          return levels;
       } catch (error) {
          if (loudness.get(key) === envelope) loudness.delete(key);

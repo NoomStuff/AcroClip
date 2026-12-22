@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { saveTriggers } from "./stats";
 
-export const clipTagSchema = z.object({
+const clipTagSchema = z.object({
    version: z.literal(1),
    savedAt: z.number().int().nonnegative().optional(),
    source: z.string().max(256).optional(),

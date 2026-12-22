@@ -5,7 +5,7 @@ import { isPackagedApp } from "./identity";
 const here = dirname(fileURLToPath(import.meta.url));
 const executableName = (name: string) => (process.platform === "win32" ? `${name}.exe` : name);
 
-export type HelperName = "acroclip-recorder" | "acroclip-notifier";
+type HelperName = "acroclip-recorder" | "acroclip-notifier";
 
 export function helperPath(name: HelperName): string {
    return isPackagedApp() ? join(process.resourcesPath, "recorder", executableName(name)) : resolve(here, "../../resources/recorder", executableName(name));

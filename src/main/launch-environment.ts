@@ -35,7 +35,7 @@ export function launchEnvironment(environment: NodeJS.ProcessEnv = process.env):
 const openerAnswer = 600;
 
 // xdg-open runs apps in the foreground without a desktop opener, so only wait briefly for failure.
-export function openOnLinux(target: string, environment: NodeJS.ProcessEnv = process.env): Promise<boolean> {
+function openOnLinux(target: string, environment: NodeJS.ProcessEnv = process.env): Promise<boolean> {
    return new Promise((resolve) => {
       const child = spawn("xdg-open", [target], { env: launchEnvironment(environment), stdio: "ignore", detached: true });
       const timer = setTimeout(() => {

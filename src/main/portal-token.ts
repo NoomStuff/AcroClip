@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { rm, writeFile } from "node:fs/promises";
+import { errorText } from "./error-message";
 
 const valid = /^[\x21-\x7e]{1,512}$/;
 
@@ -23,9 +24,7 @@ export function portalTokenStore(
       write: (token) => {
          if (!valid.test(token) || token === cached) return;
          cached = token;
-         writeFile(file, token, { mode: 0o600 }).catch((error: unknown) =>
-            onError(`portal: couldn't keep the screen choice: ${error instanceof Error ? error.message : String(error)}`)
-         );
+         writeFile(file, token, { mode: 0o600 }).catch((error: unknown) => onError(`portal: couldn't keep the screen choice: ${errorText(error)}`));
       },
       clear: async () => {
          cached = "";

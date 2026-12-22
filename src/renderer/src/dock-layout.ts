@@ -2,7 +2,7 @@ export type DockPanel = "preview" | "sources" | "mixer" | "actions";
 export type DockAxis = "row" | "column";
 export type DockNode = { panel: DockPanel } | { split: DockAxis; children: DockNode[]; sizes: number[] };
 export type DockEdge = "left" | "right" | "top" | "bottom";
-export type DockCorner = `${"top" | "bottom"}-${"left" | "right"}`;
+type DockCorner = `${"top" | "bottom"}-${"left" | "right"}`;
 export type DockSide = DockEdge | DockCorner | "center";
 export interface Rect {
    x: number;
@@ -19,8 +19,8 @@ export interface DockDivider {
 }
 export type PanelMinimums = Record<DockPanel, { width: number; height: number }>;
 
-export const dockPanels: readonly DockPanel[] = ["preview", "sources", "mixer", "actions"];
-export const dockGap = 12;
+const dockPanels: readonly DockPanel[] = ["preview", "sources", "mixer", "actions"];
+const dockGap = 12;
 export const panelMinimum: PanelMinimums = {
    preview: { width: 220, height: 140 },
    sources: { width: 200, height: 150 },
@@ -67,13 +67,13 @@ export function isDockLayout(value: unknown): value is DockNode {
    return panels.length === dockPanels.length && dockPanels.every((panel) => panels.includes(panel));
 }
 
-export function minimumSize(node: DockNode, axis: DockAxis, minimums = panelMinimum): number {
+function minimumSize(node: DockNode, axis: DockAxis, minimums = panelMinimum): number {
    if ("panel" in node) return along(axis, minimums[node.panel]);
    const sizes = node.children.map((child) => minimumSize(child, axis, minimums));
    return node.split === axis ? sizes.reduce((total, size) => total + size, 0) + dockGap * (sizes.length - 1) : Math.max(...sizes);
 }
 
-export function resolveSizes(node: Extract<DockNode, { split: DockAxis }>, length: number, limits = panelMinimum): number[] {
+function resolveSizes(node: Extract<DockNode, { split: DockAxis }>, length: number, limits = panelMinimum): number[] {
    const available = length - dockGap * (node.children.length - 1);
    const minimums = node.children.map((child) => minimumSize(child, node.split, limits));
    const needed = minimums.reduce((total, size) => total + size, 0);
@@ -450,7 +450,7 @@ export function flatten(node: DockNode): DockNode {
    return { split: node.split, children, sizes };
 }
 
-export function dropTarget(rects: Record<DockPanel, Rect>, bounds: Rect, moving: DockPanel, x: number, y: number): DropHit | null {
+function dropTarget(rects: Record<DockPanel, Rect>, bounds: Rect, moving: DockPanel, x: number, y: number): DropHit | null {
    const edge = 22;
    const corner = 96;
    const outer: Array<[DockEdge, number]> = [

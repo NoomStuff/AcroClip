@@ -19,7 +19,7 @@ import { isValidShortcut } from "./safety";
 import type { StatsLog } from "./stats";
 import type { UsageTracking } from "./usage-tracking";
 
-export interface PreferenceFlowOptions {
+interface PreferenceFlowOptions {
    path: string;
    session: Pick<CaptureSession, "starting" | "settled" | "capturing" | "beginRestart" | "finishRestart">;
    recorder: Pick<Recorder, "status" | "setAudio" | "updatePreferences" | "close" | "switchSource">;

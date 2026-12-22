@@ -1,13 +1,12 @@
 import "./interactive-test-guard";
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { createInterface } from "node:readline";
+import { assertDecodes, delay, startRecorder } from "./native-recorder";
 
 if (process.platform !== "win32") throw new Error("This capture proof requires Windows");
-const runtime = path.resolve("resources/recorder");
 const folder = path.resolve(".cache/native-overlap", randomUUID());
 await mkdir(folder, { recursive: true });
 const gate = path.join(folder, "writer-gate");
@@ -21,30 +20,7 @@ interface Event {
    sourceId?: string;
    windows?: Array<{ id: string; executable: string; pid: number; foreground: boolean; fullscreen: boolean }>;
 }
-const events: Event[] = [];
-const logs: string[] = [];
-const child = spawn(path.join(runtime, "acroclip-recorder.exe"), [runtime], {
-   cwd: runtime,
-   stdio: "pipe",
-   windowsHide: true,
-   env: { ...process.env, ACROCLIP_NATIVE_TEST_WRITER_GATE: gate },
-});
-child.stderr.on("data", (value: Buffer) => logs.push(value.toString()));
-createInterface({ input: child.stdout }).on("line", (value) => events.push(JSON.parse(value) as Event));
-const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
-const send = (value: Record<string, unknown>): void => {
-   child.stdin.write(`${JSON.stringify(value)}\n`);
-};
-async function wait(predicate: (value: Event) => boolean): Promise<Event> {
-   const deadline = Date.now() + 20_000;
-   while (Date.now() < deadline) {
-      const found = events.find(predicate);
-      if (found) return found;
-      if (child.exitCode !== null) throw new Error(`Recorder exited ${child.exitCode}`);
-      await delay(20);
-   }
-   throw new Error(`Timed out: ${JSON.stringify(events)}`);
-}
+const { helper: child, events, logs, send, wait, pollStatus } = startRecorder<Event>({ env: { ACROCLIP_NATIVE_TEST_WRITER_GATE: gate } });
 function duration(file: string): number {
    const probe = spawnSync(
       path.resolve("resources/media/ffprobe.exe"),
@@ -63,19 +39,13 @@ function duration(file: string): number {
    const video = endpoint(media.streams[0]?.tags?.DURATION ?? "0");
    for (const audio of media.streams.slice(1))
       assert(Math.abs(video - endpoint(audio.tags?.DURATION ?? "0")) < 0.15, "Reduced clip audio and video endpoints must stay synchronized");
-   const decode = spawnSync(path.resolve("resources/media/ffmpeg.exe"), ["-v", "error", "-i", file, "-f", "null", "-"], {
-      encoding: "utf8",
-      windowsHide: true,
-   });
-   assert.equal(decode.status, 0, decode.stderr);
+   assertDecodes(file);
    return Number(media.format.duration);
 }
 let statusTimer: ReturnType<typeof setInterval> | undefined;
 try {
    await wait((value) => value.event === "ready");
-   statusTimer = setInterval(() => {
-      if (child.exitCode === null && child.stdin.writable) child.stdin.write(`${JSON.stringify({ action: "status" })}\n`);
-   }, 250);
+   statusTimer = pollStatus();
    send({ action: "candidates" });
    const candidates = await wait((value) => value.event === "candidates");
    assert(Array.isArray(candidates.windows));

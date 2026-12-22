@@ -1,7 +1,7 @@
-export const gainDb = (gain: number): number => (gain > 0 ? 20 * Math.log10(gain) : -Infinity);
+const gainDb = (gain: number): number => (gain > 0 ? 20 * Math.log10(gain) : -Infinity);
 export const gainText = (gain: number): string => (gain <= 0 ? "Off" : gainDb(gain).toFixed(1));
 // The volume only turns a source down. Boosts are a Gain filter, so they stay ahead of the limiter.
-export const boundedGain = (gain: number): number => Math.round(Math.max(0, Math.min(1, gain)) * 10000) / 10000;
+const boundedGain = (gain: number): number => Math.round(Math.max(0, Math.min(1, gain)) * 10000) / 10000;
 // A cubic taper puts -6 dB near 80% and -18 dB at half, so the fader moves in steps you hear as even.
 export const faderGain = (position: number): number => boundedGain(Math.max(0, Math.min(1, position)) ** 3);
 export const faderPosition = (gain: number): number => Math.cbrt(boundedGain(gain));

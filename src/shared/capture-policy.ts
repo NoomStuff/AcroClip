@@ -23,7 +23,7 @@ export interface PortalPicks {
    app: PickerState;
    size?: { width: number; height: number };
 }
-export function screenNames(screens: NativeScreen[]): string[] {
+function screenNames(screens: NativeScreen[]): string[] {
    const builtIn = (screen: NativeScreen) => /^(eDP|LVDS|DSI)/i.test(screen.id);
    const model = (screen: NativeScreen) => {
       const words = screen.name.trim().split(/\s+/);

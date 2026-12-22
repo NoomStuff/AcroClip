@@ -1,6 +1,6 @@
 import type { SavedFootage } from "./merge-policy";
 
-export interface ChainMerge {
+interface ChainMerge {
    merged: boolean;
    sharesCancelled: boolean;
 }

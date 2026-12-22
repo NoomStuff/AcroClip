@@ -1,5 +1,5 @@
 import type { FrameScheduler } from "./slider-motion";
-export interface SelectionPoint {
+interface SelectionPoint {
    x: number;
    y: number;
 }

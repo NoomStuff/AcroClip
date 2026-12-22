@@ -63,7 +63,7 @@ function storeLayout(layout: DockNode): void {
       /* The layout still works without storage. */
    }
 }
-export const dividerKey = (divider: Pick<DockDivider, "path" | "index">) => `${divider.path.join(".")}:${divider.index}`;
+const dividerKey = (divider: Pick<DockDivider, "path" | "index">) => `${divider.path.join(".")}:${divider.index}`;
 const sameDivider = (a: Pick<DockDivider, "path" | "index">, b: Pick<DockDivider, "path" | "index">) =>
    a.index === b.index && a.path.join(".") === b.path.join(".");
 
@@ -252,7 +252,7 @@ export function useDock(container: RefObject<HTMLElement | null>, minimums: Pane
       reset: () => commit(defaultDock, true),
    };
 }
-export type Dock = ReturnType<typeof useDock>;
+type Dock = ReturnType<typeof useDock>;
 
 export function DockGrip({ dock, panel, label }: { dock: Dock; panel: DockPanel; label: string }) {
    const grip = useRef<HTMLDivElement>(null);

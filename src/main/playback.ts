@@ -10,7 +10,7 @@ interface PlaybackOperation {
    consumers: Set<symbol>;
 }
 
-export interface PlaybackOptions {
+interface PlaybackOptions {
    info?: MediaInfo;
    compatible?: boolean;
    signal?: AbortSignal;

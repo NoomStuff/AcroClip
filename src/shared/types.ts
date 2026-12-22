@@ -89,7 +89,7 @@ export interface AdditionalAudioSource {
    // Applied in order, before the fader; changes apply without restarting capture.
    filters: AudioFilter[];
 }
-export type AudioPreview = Partial<Pick<AdditionalAudioSource, "volume" | "muted" | "filters">>;
+type AudioPreview = Partial<Pick<AdditionalAudioSource, "volume" | "muted" | "filters">>;
 export interface AudioLevels {
    capture: number;
    microphone: number;
@@ -200,7 +200,7 @@ export interface Clip {
    untrimmed?: UntrimmedClip;
 }
 /** The full recording a trimmed clip came from, kept so the trim can be widened or undone. Times are in its timeline. */
-export interface UntrimmedClip {
+interface UntrimmedClip {
    path: string;
    duration: number;
    start: number;
@@ -309,7 +309,7 @@ export interface AppState {
       root: string;
       phase: "loading" | "refreshing" | "ready" | "error";
       error?: string;
-      discovery?: { videos: number; byFolder: Record<string, number>; complete: boolean };
+      discovery?: { videos: number; byFolder: Record<string, number> };
    };
    folders: string[];
    applicationIcons: Record<string, string>;
@@ -387,13 +387,12 @@ export interface DesktopAPI {
    renameFolder(path: string, name: string): Promise<string>;
    moveFolder(path: string, destination: string): Promise<string | null>;
    deleteFolder(path: string): Promise<boolean>;
-   moveClip(id: string, destination: string): Promise<boolean>;
+   /** Returns how many moved, without those that were in the folder already. */
+   moveClips(ids: string[], destination: string): Promise<number>;
+   tagClips(ids: string[], tagId: string, tagged: boolean): Promise<void>;
    deleteClip(id: string, shareableId?: string, scope?: "shareables"): Promise<void>;
    deleteClips(ids: string[]): Promise<void>;
-   category(
-      action: "create" | "update" | "delete" | "assign" | "toggle",
-      value: { id?: string; name?: string; color?: string; icon?: string; clipId?: string; categoryIds?: string[] }
-   ): Promise<void>;
+   category(action: "create" | "update" | "delete", value: { id?: string; name?: string; color?: string; icon?: string; clipId?: string }): Promise<void>;
    reveal(path: string): Promise<void>;
    copyFile(path: string | string[]): Promise<void>;
    clipViewed(id: string): Promise<void>;
