@@ -12,6 +12,7 @@ import { panelMinimum } from "./dock-layout";
 import { DockGrip, DockOverlay, useDock } from "./DockLayout";
 import { CapturePreview, CaptureSourcePanel, rememberSourceCounts } from "./CapturePanels";
 import { Menu, MenuItem } from "./Menu";
+import { useLastSources } from "./source-memory";
 import { useApplicationColors } from "./useApplicationColors";
 import { useDirectionalContent } from "./useDirectionalContent";
 import { useSourcePreview } from "./useSourcePreview";
@@ -38,6 +39,7 @@ export function Recording({
 }) {
    const layout = useRef<HTMLDivElement>(null);
    const { shown, save: preferences, saveValue } = usePreferenceWriter(state.preferences, state.recorder.state, run, ask);
+   const lastSourceOf = useLastSources(shown);
    const sourceContent = useRef<HTMLDivElement>(null);
    const sourceIndex = ["screen", "app", "auto"].indexOf(shown.sourceKind);
    useDirectionalContent(sourceContent, shown.sourceKind, sourceIndex, visible);
@@ -270,8 +272,7 @@ export function Recording({
       reportFeedback({ kind: "audio-status", message });
    }, [visible, active, state.recorder.state, monitorError, monitorSetupError]);
    const switchKind = (kind: SourceKind) => {
-      const first = sources.find((item) => item.kind === (kind === "auto" ? "screen" : kind));
-      preferences({ sourceKind: kind, sourceId: first?.id ?? "" });
+      void preferences({ sourceKind: kind, sourceId: lastSourceOf(kind, sources)?.id ?? "" });
    };
    const restorable =
       live && !choosing && state.preferences.setupComplete && state.recorder.state === "stopped" && source?.kind === "screen" && source.picker === "remembered";

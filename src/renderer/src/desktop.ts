@@ -74,7 +74,8 @@ export type RendererFeedback = ({ kind: "notice"; message: string; error: boolea
 export function reportFeedback(value: RendererFeedback): void {
    window.dispatchEvent(new CustomEvent<RendererFeedback>("acroclip-feedback", { detail: value }));
 }
-export function fileDragProps(path: string | undefined, clip?: ClipDrag) {
+/** `batch` lists every file to drag along, read when the drag starts. */
+export function fileDragProps(path: string | undefined, clip?: ClipDrag, batch?: () => string[]) {
    return {
       draggable: !!path,
       onDragStart: (event: DragEvent) => {
@@ -86,7 +87,7 @@ export function fileDragProps(path: string | undefined, clip?: ClipDrag) {
             event.dataTransfer.setDragImage(event.currentTarget, event.clientX - bounds.left, event.clientY - bounds.top);
          } else {
             event.preventDefault();
-            if (path) api.dragFile(path);
+            if (path) api.dragFile(batch?.() ?? path);
          }
       },
       onDragEnd: () => {

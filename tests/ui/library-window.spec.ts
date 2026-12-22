@@ -141,7 +141,7 @@ test("a large library mounts only the rows in view and still behaves like the wh
       await page.getByRole("button", { name: "Grid view", exact: true }).click();
       await page.waitForTimeout(500);
 
-      const search = page.getByRole("textbox", { name: "Search clips", exact: true });
+      const search = page.getByRole("combobox", { name: "Search clips", exact: true });
       await search.fill("Moment 999");
       await expect(page.locator(".clip-card")).toHaveCount(1);
       await search.fill("");

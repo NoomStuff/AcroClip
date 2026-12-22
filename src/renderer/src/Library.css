@@ -183,13 +183,51 @@
    color: var(--text);
 }
 
+.back-to-top.icon-button {
+   place-self: end center;
+   z-index: 2;
+   width: 2.25rem;
+   height: 2.25rem;
+   margin-bottom: 1rem;
+   border-radius: 9999px;
+   corner-shape: round;
+   background: var(--raised);
+   box-shadow: var(--overlay-shadow);
+   transition:
+      background 160ms var(--ease),
+      color 160ms var(--ease),
+      opacity 180ms var(--ease),
+      translate 260ms var(--ease);
+   &:hover:not(:disabled) {
+      background: var(--hover);
+      color: var(--accent);
+   }
+   > svg {
+      transition: rotate 380ms var(--spring);
+   }
+   &[data-returning] > svg {
+      rotate: 180deg;
+   }
+   &[inert] {
+      opacity: 0;
+      translate: 0 0.5rem;
+      > svg {
+         transition: none;
+      }
+   }
+}
+@container (max-width: 40rem) {
+   .back-to-top.icon-button {
+      margin-bottom: 4rem;
+   }
+}
 .library-scale {
    place-self: end;
    z-index: 2;
+   margin: 1rem calc(var(--page-inset) + var(--scrollbar-size) + 0.75rem);
    display: flex;
    align-items: center;
    gap: 0.25rem;
-   margin: 1rem calc(var(--page-inset) + var(--scrollbar-size) + 0.75rem);
    padding: 0.25rem;
    border-radius: var(--radius-control);
    background: var(--surface);
@@ -776,6 +814,223 @@
    .folder-expand svg,
    .sidebar-section[data-empty],
    .sidebar-scroll > .selection-indicator {
+      transition: none;
+   }
+}
+
+/* ===== Search ===== */
+
+.library-search {
+   position: relative;
+   transition:
+      width 380ms var(--spring),
+      background 150ms var(--ease),
+      color 150ms var(--ease);
+   &:is(:focus-within, [data-filled]) {
+      width: 22rem;
+   }
+}
+.library-search-field {
+   flex: 1;
+   display: grid;
+   min-width: 0;
+   font-size: 0.8125rem;
+   > * {
+      grid-area: 1 / 1;
+      min-width: 0;
+      min-height: 0;
+      padding: 0 0.125rem;
+      font: inherit;
+   }
+   > input {
+      outline: none !important;
+      background: transparent;
+      color: transparent;
+      caret-color: var(--text);
+   }
+   > input::placeholder {
+      color: var(--subtle);
+   }
+}
+.library-search-text {
+   align-self: center;
+   overflow: hidden;
+   color: var(--text);
+   white-space: pre;
+   pointer-events: none;
+   mark {
+      border-radius: 0.25rem;
+      background: var(--accent-soft);
+      box-shadow: 0 0 0 1px var(--accent-soft);
+      color: inherit;
+   }
+   b {
+      color: var(--accent);
+      font-weight: inherit;
+   }
+   mark[data-unreadable] {
+      background: none;
+      box-shadow: none;
+      color: var(--danger);
+      text-decoration: underline wavy 1px;
+      text-underline-offset: 0.2em;
+      > b {
+         color: inherit;
+      }
+   }
+}
+.library-search-menu {
+   position: absolute;
+   top: calc(100% + 0.375rem);
+   right: 0;
+   width: 22rem;
+   color: var(--text);
+   button {
+      color: var(--text);
+   }
+   button > svg {
+      flex-shrink: 0;
+      color: var(--muted);
+   }
+   button > span:nth-of-type(1) {
+      flex: 0 1 auto;
+   }
+   button[data-active] {
+      --control-color: initial;
+      background: var(--tint);
+      color: var(--text);
+   }
+   b {
+      color: var(--subtle);
+      font-weight: inherit;
+   }
+   small {
+      flex: 1;
+      min-width: 2rem;
+      color: var(--subtle);
+      font-size: 0.75rem;
+      font-variant-numeric: tabular-nums;
+      text-align: right;
+   }
+}
+@media (prefers-reduced-motion: reduce) {
+   .back-to-top.icon-button,
+   .back-to-top.icon-button > svg,
+   .library-search {
+      transition: none;
+   }
+}
+
+/* ===== Selecting clips ===== */
+
+.clip-open::after {
+   content: "";
+   position: absolute;
+   inset: auto 0 -0.375rem;
+   width: 30%;
+   height: 3px;
+   margin-inline: auto;
+   border-radius: 9999px;
+   corner-shape: round;
+   background: var(--accent);
+   opacity: 0;
+   translate: 0 0.5rem;
+   transition:
+      translate 200ms var(--ease),
+      opacity 160ms var(--ease);
+}
+.clip-grid[data-view="list"] .clip-open::after {
+   inset: 0 auto 0 0;
+   width: 3px;
+   height: 40%;
+   margin: auto 0;
+   translate: -0.5rem;
+}
+.clip-grid .clip-card[data-selected] .clip-open::after {
+   opacity: 1;
+   translate: none;
+}
+.clip-check {
+   position: absolute;
+   top: 0.5rem;
+   left: 0.5rem;
+   display: grid;
+   place-items: center;
+   width: 1.5rem;
+   height: 1.5rem;
+   border-radius: 0.5rem;
+   background: color-mix(in srgb, var(--hover) 85%, transparent);
+   box-shadow:
+      0 0 0 1px #0009,
+      0 1px 4px #0009;
+   color: var(--on-accent);
+   animation: clip-check-in 280ms var(--spring);
+   transition: background 160ms var(--ease);
+}
+.clip-check[data-closing] {
+   animation: clip-check-out 180ms var(--ease) forwards;
+}
+.clip-check > svg {
+   opacity: 0;
+   scale: 0.4;
+   transition:
+      opacity 140ms var(--ease),
+      scale 180ms var(--ease);
+}
+.clip-check[data-checked] {
+   background: var(--accent);
+   > svg {
+      opacity: 1;
+      scale: 1;
+      transition:
+         opacity 80ms var(--ease),
+         scale 300ms var(--bounce);
+   }
+}
+@keyframes clip-check-in {
+   from {
+      opacity: 0;
+      scale: 0.6;
+   }
+}
+@keyframes clip-check-out {
+   to {
+      opacity: 0;
+      scale: 0.6;
+   }
+}
+.library-heading {
+   container: library-heading / inline-size;
+}
+.selection-tools {
+   flex-shrink: 0;
+   display: flex;
+   align-items: center;
+   gap: 0.25rem;
+   > :not(.icon-button) .icon-button {
+      width: auto;
+      height: var(--control-height);
+      gap: 0.5rem;
+      padding-inline: 1rem;
+      font-size: 0.8125rem;
+      font-weight: 550;
+   }
+   > .icon-button {
+      width: var(--control-height);
+      height: var(--control-height);
+   }
+}
+@container library-heading (max-width: 34rem) {
+   .selection-tools :is(.button, .icon-button) > span {
+      display: none;
+   }
+}
+@media (prefers-reduced-motion: reduce) {
+   .clip-check {
+      animation-name: none;
+   }
+   .clip-check > svg,
+   .clip-grid .clip-card .clip-open::after {
       transition: none;
    }
 }

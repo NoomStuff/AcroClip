@@ -1,5 +1,6 @@
 import { capturedApplicationName } from "../../shared/application-label";
 import type { Clip } from "../../shared/types";
+import type { ClipSearch } from "./clip-search";
 export type LibrarySectionId = "tags" | "applications" | "folders";
 export function orderLibrarySections(populated: Record<LibrarySectionId, boolean>, order: readonly string[]) {
    const sections = [
@@ -103,16 +104,21 @@ export interface FolderSummary {
    matchingCount: number;
 }
 export const storedSize = (clip: Clip): number => (clip.originalMissing ? (clip.shareables.at(-1)?.size ?? clip.size) : clip.size);
-const matchesSearch = (clip: Clip, search: string) => !search || `${clip.name} ${clip.source}`.toLowerCase().includes(search);
+const finds = (search: ClipSearch | null, clip: Clip) => !search || search.matches(clip);
+/** Folders are found by name, and only by a search made of plain words. */
+function findsFolder(search: ClipSearch, path: string): boolean {
+   const name = path.slice(path.lastIndexOf("/") + 1).toLowerCase();
+   return search.words.length > 0 && search.words.length === search.terms.length && search.words.every((word) => name.includes(word));
+}
 export function parentFolder(path: string): string {
    const end = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
    return end < 0 ? "" : path.slice(0, end).replaceAll("\\", "/");
 }
 
-export function summarizeFolders(clips: readonly Clip[], search: string): Map<string, FolderSummary> {
+export function summarizeFolders(clips: readonly Clip[], search: ClipSearch | null): Map<string, FolderSummary> {
    const result = new Map<string, FolderSummary>();
    for (const clip of clips) {
-      const matches = matchesSearch(clip, search);
+      const matches = finds(search, clip);
       let folder = parentFolder(clip.relativePath);
       for (;;) {
          let summary = result.get(folder);
@@ -136,17 +142,14 @@ export function summarizeFolders(clips: readonly Clip[], search: string): Map<st
    return result;
 }
 
-export function selectChildFolders(paths: readonly string[], search: string, summaries: ReadonlyMap<string, FolderSummary>, sort: LibrarySort): string[] {
+export function selectChildFolders(
+   paths: readonly string[],
+   search: ClipSearch | null,
+   summaries: ReadonlyMap<string, FolderSummary>,
+   sort: LibrarySort
+): string[] {
    return paths
-      .filter(
-         (path) =>
-            !search ||
-            path
-               .slice(path.lastIndexOf("/") + 1)
-               .toLowerCase()
-               .includes(search) ||
-            summaries.get(path)?.matchingCount
-      )
+      .filter((path) => !search || findsFolder(search, path) || summaries.get(path)?.matchingCount)
       .sort((a, b) => {
          const first = summaries.get(a),
             second = summaries.get(b);
@@ -173,7 +176,7 @@ export function selectLibraryClips(
       sort,
       applications,
    }: {
-      search: string;
+      search: ClipSearch | null;
       filter: string;
       folderPath: string | null;
       sort: LibrarySort;
@@ -183,7 +186,7 @@ export function selectLibraryClips(
    return clips
       .filter(
          (clip) =>
-            matchesSearch(clip, search) &&
+            finds(search, clip) &&
             (filter === "all" ||
                (filter.startsWith("category:") && clip.categories.includes(filter.slice(9))) ||
                (filter.startsWith("source:") && applications.get(clip.id) === filter.slice(7)) ||
@@ -192,23 +195,16 @@ export function selectLibraryClips(
       .sort(compareClips(sort));
 }
 
-export function searchHits(clips: readonly Clip[], search: string, applications: ReadonlyMap<string, string>, folders: readonly string[]): Set<string> {
+export function searchHits(clips: readonly Clip[], search: ClipSearch, applications: ReadonlyMap<string, string>, folders: readonly string[]): Set<string> {
    const hits = new Set<string>();
    for (const clip of clips) {
-      if (!matchesSearch(clip, search)) continue;
+      if (!search.matches(clip)) continue;
       hits.add("all");
       for (const category of clip.categories) hits.add(`category:${category}`);
       const application = applications.get(clip.id);
       if (application) hits.add(`source:${application}`);
       for (let folder = parentFolder(clip.relativePath); folder; folder = parentFolder(folder)) hits.add(`folder:${folder}`);
    }
-   for (const folder of folders)
-      if (
-         folder
-            .slice(folder.lastIndexOf("/") + 1)
-            .toLowerCase()
-            .includes(search)
-      )
-         hits.add(`folder:${folder}`);
+   for (const folder of folders) if (findsFolder(search, folder)) hits.add(`folder:${folder}`);
    return hits;
 }

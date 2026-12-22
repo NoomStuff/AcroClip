@@ -654,12 +654,19 @@ template <typename Mode> int withShell(Mode mode) {
   if (SUCCEEDED(com)) CoUninitialize();
   return result;
 }
-// The path goes in an environment variable, never on a command line.
-int copyFileToClipboard(HINSTANCE instance) {
-  const std::wstring path = environmentValue(L"ACROCLIP_CLIPBOARD_FILE");
-  if (path.empty()) return 2;
-  if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) return 3;
-  HGLOBAL drop = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, sizeof(DROPFILES) + (path.size() + 2) * sizeof(wchar_t));
+// The paths come in on stdin as UTF-8 lines, because a large selection outgrows a command line or environment variable.
+int copyFilesToClipboard(HINSTANCE instance) {
+  std::wstring paths;
+  std::string line;
+  while (std::getline(std::cin, line)) {
+    if (line.empty()) continue;
+    const std::wstring path = wide(line);
+    if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) return 3;
+    paths += path;
+    paths += L'\0';
+  }
+  if (paths.empty()) return 2;
+  HGLOBAL drop = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, sizeof(DROPFILES) + (paths.size() + 1) * sizeof(wchar_t));
   HGLOBAL effect = GlobalAlloc(GMEM_MOVEABLE, sizeof(DWORD));
   if (!drop || !effect) {
     if (drop) GlobalFree(drop);
@@ -669,7 +676,7 @@ int copyFileToClipboard(HINSTANCE instance) {
   auto *files = static_cast<DROPFILES *>(GlobalLock(drop));
   files->pFiles = sizeof(DROPFILES);
   files->fWide = TRUE;
-  memcpy(reinterpret_cast<BYTE *>(files) + sizeof(DROPFILES), path.c_str(), path.size() * sizeof(wchar_t));
+  memcpy(reinterpret_cast<BYTE *>(files) + sizeof(DROPFILES), paths.data(), paths.size() * sizeof(wchar_t));
   GlobalUnlock(drop);
   *static_cast<DWORD *>(GlobalLock(effect)) = DROPEFFECT_COPY;
   GlobalUnlock(effect);
@@ -696,7 +703,7 @@ int copyFileToClipboard(HINSTANCE instance) {
   return 0;
 }
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR arguments, int) {
-  if (std::wstring(arguments) == L"--copy-file") return copyFileToClipboard(instance);
+  if (std::wstring(arguments) == L"--copy-files") return copyFilesToClipboard(instance);
   if (std::wstring(arguments) == L"--open-with-list") return withShell(listOpenWith);
   if (std::wstring(arguments) == L"--open-with") return withShell(openWith);
   if (std::wstring(arguments) == L"--open-with-choose") return withShell(chooseOpenWith);

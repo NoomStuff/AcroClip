@@ -194,6 +194,8 @@ export interface Clip {
    shareables: Shareable[];
    mergedFrom?: number;
    watched?: boolean;
+   /** Copied or dragged out of the app at least once. */
+   shared?: boolean;
    capture?: CaptureDetails;
    untrimmed?: UntrimmedClip;
 }
@@ -387,12 +389,13 @@ export interface DesktopAPI {
    deleteFolder(path: string): Promise<boolean>;
    moveClip(id: string, destination: string): Promise<boolean>;
    deleteClip(id: string, shareableId?: string, scope?: "shareables"): Promise<void>;
+   deleteClips(ids: string[]): Promise<void>;
    category(
       action: "create" | "update" | "delete" | "assign" | "toggle",
       value: { id?: string; name?: string; color?: string; icon?: string; clipId?: string; categoryIds?: string[] }
    ): Promise<void>;
    reveal(path: string): Promise<void>;
-   copyFile(path: string): Promise<void>;
+   copyFile(path: string | string[]): Promise<void>;
    clipViewed(id: string): Promise<void>;
    keyframes(clipId: string): Promise<{ url: string; frames: number; columns: number } | null>;
    recordView(event: ViewEvent): Promise<void>;
@@ -409,7 +412,7 @@ export interface DesktopAPI {
    openWithApps(path: string): Promise<OpenWithList>;
    openWith(path: string, appId: string): Promise<void>;
    chooseOpenWith(path: string): Promise<void>;
-   dragFile(path: string): void;
+   dragFile(path: string | string[]): void;
    showMeters(shown: boolean): void;
    // The filters whose input levels the recorder reports, in dB from -60 to 0.
    watchFilterLevels(filters: string[]): void;

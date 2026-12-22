@@ -24,6 +24,9 @@
 .update-chip-wrap:is(.announce, :hover, :focus-within) > button {
    grid-template-columns: 1.5rem 1fr;
 }
+.update-chip-wrap > button:hover:not([aria-disabled="true"]) {
+   background: color-mix(in srgb, currentColor 24%, transparent);
+}
 .update-chip-wrap > button:active:not([aria-disabled="true"]) {
    transform: scale(0.92);
 }

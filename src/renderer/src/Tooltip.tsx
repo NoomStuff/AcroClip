@@ -19,6 +19,13 @@ function tooltipTarget(node: EventTarget | null): HTMLElement | null {
    return shown === text.replace(/\s+/g, " ").trim().toLowerCase() ? null : element;
 }
 
+/** A layer over the content, such as a card's drag image, passes the pointer on to what's under it. */
+const coversTooltips = (node: EventTarget | null) => node instanceof Element && node.hasAttribute("data-tooltip-through");
+function pointedTarget(event: PointerEvent): HTMLElement | null {
+   if (!coversTooltips(event.target)) return tooltipTarget(event.target);
+   return tooltipTarget(document.elementsFromPoint(event.clientX, event.clientY).find((element) => element.closest("[data-tooltip]")) ?? null);
+}
+
 interface Shown {
    text: string;
    anchor: DOMRect;
@@ -61,7 +68,10 @@ export const TooltipLayer = memo(function TooltipLayer() {
       };
       const over = (event: PointerEvent) => {
          if (event.pointerType === "touch" || event.buttons) return;
-         enter(tooltipTarget(event.target));
+         enter(pointedTarget(event));
+      };
+      const move = (event: PointerEvent) => {
+         if (coversTooltips(event.target)) over(event);
       };
       const focus = (event: FocusEvent) => {
          if (document.documentElement.hasAttribute("data-keyboard")) enter(tooltipTarget(event.target));
@@ -70,6 +80,7 @@ export const TooltipLayer = memo(function TooltipLayer() {
          if (event.key === "Escape") hide();
       };
       document.addEventListener("pointerover", over);
+      document.addEventListener("pointermove", move, { passive: true });
       document.addEventListener("focusin", focus);
       document.addEventListener("focusout", hide);
       document.addEventListener("pointerdown", hide, true);
@@ -81,6 +92,7 @@ export const TooltipLayer = memo(function TooltipLayer() {
       return () => {
          window.clearTimeout(timer);
          document.removeEventListener("pointerover", over);
+         document.removeEventListener("pointermove", move);
          document.removeEventListener("focusin", focus);
          document.removeEventListener("focusout", hide);
          document.removeEventListener("pointerdown", hide, true);

@@ -100,8 +100,8 @@ test("real media plays, creates a verified shareable, and supports overlapping t
       const contextActions = await page.getByRole("menuitem").allTextContents();
       await page.keyboard.press("Escape");
       await expect(clipButton).toBeFocused();
-      await page.getByRole("textbox", { name: "Search clips", exact: true }).fill("no match");
-      await page.getByRole("textbox", { name: "Search clips", exact: true }).clear();
+      await page.getByRole("combobox", { name: "Search clips", exact: true }).fill("no match");
+      await page.getByRole("combobox", { name: "Search clips", exact: true }).clear();
       await expect(page.getByRole("menu")).toHaveCount(0);
       await page.getByRole("button", { name: "List view", exact: true }).click();
       await clipButton.focus();

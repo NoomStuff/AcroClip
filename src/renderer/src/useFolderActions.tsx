@@ -5,13 +5,14 @@ import type { Clip } from "../../shared/types";
 import { clipDragType, readCollectionDrag } from "./clip-drag";
 import type { Ask } from "./Dialog";
 import { api, reportFeedback } from "./desktop";
+import { countClips } from "./format";
 import type { Run } from "./desktop";
 import { MoveDialog } from "./MoveDialog";
 import { Menu, MenuItem } from "./Menu";
 import type { ContextMenuRequest } from "./Menu";
 
 type MenuOrigin = "tree" | "tile" | "heading";
-type MoveRequest = { kind: "clip"; id: string } | { kind: "folder"; path: string };
+type MoveRequest = { kind: "clips"; ids: string[] } | { kind: "folder"; path: string };
 
 export interface FolderActions {
    menu: (path: string, origin: MenuOrigin) => ReactNode;
@@ -24,6 +25,27 @@ export interface FolderActions {
    create: (parent: string) => Promise<void>;
 }
 
+async function moveInto(ids: readonly string[], destination: string): Promise<void> {
+   let moved = 0;
+   let failure: unknown;
+   for (const id of ids)
+      try {
+         if (await api.moveClip(id, destination)) moved++;
+      } catch (error) {
+         failure ??= error;
+      }
+   if (failure) throw failure;
+   const message =
+      ids.length === 1
+         ? moved
+            ? "Clip moved"
+            : "Clip is already in this folder"
+         : moved
+           ? `${countClips(moved)} moved`
+           : "These clips are already in this folder";
+   reportFeedback({ kind: "notice", message, error: false });
+}
+
 /** Folder menus, drops and moves, shared by the sidebar tree, folder tiles and the folder heading. */
 export function useFolderActions({
    ask,
@@ -33,6 +55,7 @@ export function useFolderActions({
    collectionRoot,
    folderPath,
    setFilter,
+   draggedWith,
 }: {
    ask: Ask;
    run: Run;
@@ -41,7 +64,9 @@ export function useFolderActions({
    collectionRoot: string;
    folderPath: string | null;
    setFilter: (filter: string) => void;
-}): { actions: FolderActions; moveClip: (id: string) => void; dialog: ReactNode } {
+   /** Every clip that moves when this one is dropped on a folder. */
+   draggedWith: (id: string) => readonly string[];
+}): { actions: FolderActions; moveClips: (ids: string[]) => void; dialog: ReactNode } {
    const [moveRequest, setMoveRequest] = useState<MoveRequest | null>(null);
    const [context, setContext] = useState<(ContextMenuRequest & { path: string; origin: MenuOrigin }) | null>(null);
    const followFolder = useCallback(
@@ -123,18 +148,21 @@ export function useFolderActions({
                event.stopPropagation();
                const id = readCollectionDrag(event.dataTransfer.getData(clipDragType), collectionRoot);
                if (!id || !clips.some((clip) => clip.id === id && !clip.originalMissing)) return;
-               void run(async () => {
-                  const moved = await api.moveClip(id, destination);
-                  reportFeedback({ kind: "notice", message: moved ? "Clip moved" : "Clip is already in this folder", error: false });
-               });
+               void run(() => moveInto(draggedWith(id), destination));
             },
          }),
       };
-   }, [ask, run, clips, collectionRoot, folderPath, setFilter, followFolder, create, context]);
-   const moveClip = useCallback((id: string) => setMoveRequest({ kind: "clip", id }), []);
+   }, [ask, run, clips, collectionRoot, folderPath, setFilter, followFolder, create, context, draggedWith]);
+   const moveClips = useCallback((ids: string[]) => setMoveRequest({ kind: "clips", ids }), []);
    const dialog = moveRequest && (
       <MoveDialog
-         title={moveRequest.kind === "folder" ? `Move ${moveRequest.path.split("/").at(-1)}` : "Move clip"}
+         title={
+            moveRequest.kind === "folder"
+               ? `Move ${moveRequest.path.split("/").at(-1)}`
+               : moveRequest.ids.length === 1
+                 ? "Move clip"
+                 : `Move ${countClips(moveRequest.ids.length)}`
+         }
          folders={folders}
          initial={moveRequest.kind === "folder" ? moveRequest.path.split("/").slice(0, -1).join("/") : (folderPath ?? "")}
          excluded={moveRequest.kind === "folder" ? moveRequest.path : undefined}
@@ -145,12 +173,9 @@ export function useFolderActions({
                if (next === null) return;
                followFolder(moveRequest.path, next);
                reportFeedback({ kind: "notice", message: "Folder moved", error: false });
-            } else {
-               const moved = await api.moveClip(moveRequest.id, destination);
-               reportFeedback({ kind: "notice", message: moved ? "Clip moved" : "Clip is already in this folder", error: false });
-            }
+            } else await moveInto(moveRequest.ids, destination);
          }}
       />
    );
-   return { actions, moveClip, dialog };
+   return { actions, moveClips, dialog };
 }

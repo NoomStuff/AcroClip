@@ -75,14 +75,14 @@
    place-items: center;
    aspect-ratio: 1;
    border-radius: var(--radius-control);
-   color: var(--subtle);
+   color: var(--control-color, var(--subtle));
 }
 .rail-button:hover {
-   background: var(--tint);
-   color: var(--text);
+   background: var(--control-tint);
+   color: var(--control-color, var(--text));
 }
 .rail-button.selected {
-   color: var(--accent);
+   --control-color: var(--accent);
 }
 .rail-button:active {
    transform: scale(0.92);
@@ -501,10 +501,10 @@
 .notification-log-popover > footer > button {
    padding: 0.25rem 0.5rem;
    border-radius: var(--radius-control);
-   color: var(--accent);
+   --control-color: var(--accent);
 }
 .notification-log-popover > footer > button:hover {
-   background: var(--tint);
+   background: var(--control-tint);
 }
 
 @media (prefers-reduced-motion: reduce) {

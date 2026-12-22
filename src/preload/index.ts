@@ -40,6 +40,7 @@ const api: DesktopAPI = {
    deleteFolder: (path) => ipcRenderer.invoke(invokeChannels.deleteFolder, path),
    moveClip: (id, destination) => ipcRenderer.invoke(invokeChannels.moveClip, id, destination),
    deleteClip: (id, shareId, scope) => ipcRenderer.invoke(invokeChannels.deleteClip, id, shareId, scope),
+   deleteClips: (ids) => ipcRenderer.invoke(invokeChannels.deleteClips, ids),
    category: (action, value) => ipcRenderer.invoke(invokeChannels.category, action, value),
    reveal: (path) => ipcRenderer.invoke(invokeChannels.reveal, path),
    copyFile: (path) => ipcRenderer.invoke(invokeChannels.copyFile, path),

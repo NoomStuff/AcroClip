@@ -44,17 +44,17 @@
    height: 2.75rem;
    padding: 0;
    border-radius: var(--radius-control);
-   color: var(--muted);
+   color: var(--control-color, var(--muted));
    cursor: pointer;
    &:hover {
-      background: var(--tint);
-      color: var(--text);
+      background: var(--control-tint);
+      color: var(--control-color, var(--text));
    }
 }
 .category-choices > button[aria-pressed="true"]:has(> svg),
 .category-icon-more-popup > button[aria-checked="true"] {
+   --control-color: var(--accent);
    background: var(--accent-soft);
-   color: var(--accent);
 }
 .category-icon-more-popup {
    display: grid;

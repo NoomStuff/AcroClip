@@ -348,7 +348,7 @@
    color: var(--accent);
 }
 .auto-game-help button:hover {
-   color: var(--text);
+   color: var(--accent-hover);
 }
 
 /* ===== Mixer ===== */
@@ -421,10 +421,15 @@
       height: 1.125rem;
    }
 }
-.mixer-mute:hover:not(:disabled),
+.mixer-mute:hover,
 .audio-listen.active {
-   color: var(--accent);
+   --control-color: var(--accent);
+}
+.audio-listen.active {
    background: var(--accent-soft);
+}
+.audio-listen.active:hover:not(:disabled) {
+   background: color-mix(in srgb, var(--accent) 24%, transparent);
 }
 .mixer-drag-handle {
    position: absolute;
@@ -535,7 +540,8 @@
    width: 0.625rem;
    height: 1.25rem;
    translate: -50%;
-   border-radius: 0.25rem;
+   border-radius: 9999px;
+   corner-shape: round;
    background: color-mix(in srgb, var(--accent) 25%, var(--text));
    box-shadow: 0 1px 4px #0007;
    transition: scale 420ms var(--bounce);

@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { defaultPreferences } from "./defaults";
 import { preferencesSchema } from "./validation";
-import { bindingFor, extraClipClashes, globalShortcutProblem, shortcutClashes, shortcutConflict, withToggleShortcut } from "./shortcuts";
+import { bindingFor, extraClipClashes, globalShortcutProblem, releaseTakenDefaults, shortcutClashes, shortcutConflict, withToggleShortcut } from "./shortcuts";
 describe("shortcut migration and global keys", () => {
    it("migrates old preferences without replacing the saved clip key", () => {
       const old = { ...defaultPreferences, collection: "/clips", shortcut: "Control+Shift+F9" };
@@ -31,6 +31,14 @@ describe("shortcut migration and global keys", () => {
 });
 
 describe("withToggleShortcut", () => {
+   it("gives up a default key that a chosen shortcut already uses", () => {
+      const old = { ...defaultPreferences, shortcut: "F2", shortcuts: { seekBack: "PageUp" } };
+      expect(shortcutConflict(old, false)).not.toBeNull();
+      const kept = releaseTakenDefaults(old, false);
+      expect(shortcutConflict(kept, false)).toBeNull();
+      expect(kept).toMatchObject({ shortcut: "F2", shortcuts: { seekBack: "PageUp", renameClip: "", previousClip: "" } });
+      expect(releaseTakenDefaults(defaultPreferences, false)).toBe(defaultPreferences);
+   });
    it("keeps a binding the person set", () => {
       const shortcuts = { toggleRecording: "F10" };
       expect(withToggleShortcut({ shortcut: "Alt+F9", shortcuts }, false)).toBe(shortcuts);

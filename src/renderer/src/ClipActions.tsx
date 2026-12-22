@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { AppWindow, Copy, ExternalLink, FolderInput, FolderOpen, Pencil, Plus, Scissors, Share2, Tag, Trash2 } from "lucide-react";
+import { AppWindow, CircleCheck, Copy, ExternalLink, FolderInput, FolderOpen, Pencil, Plus, Scissors, Share2, Tag, Trash2 } from "lucide-react";
 import type { Category, Clip } from "../../shared/types";
 import type { Ask } from "./Dialog";
 import type { Run } from "./desktop";
@@ -24,6 +24,7 @@ export function ClipActions({
    create,
    createTag,
    trim,
+   select,
    move,
    remove,
    openPath,
@@ -40,6 +41,7 @@ export function ClipActions({
    create: () => void;
    createTag: () => void;
    trim?: (() => void) | undefined;
+   select?: (() => void) | undefined;
    move?: (() => void) | undefined;
    remove?: ((shareableId?: string, scope?: "shareables") => void) | undefined;
    openPath?: string | undefined;
@@ -70,6 +72,12 @@ export function ClipActions({
             </MenuItem>
          )}
          <div className="menu-separator" role="separator" />
+         {select && (
+            <MenuItem onClick={select}>
+               <CircleCheck size={15} />
+               Select
+            </MenuItem>
+         )}
          <MenuItem disabled={busy || !!clip.originalMissing} onClick={() => void rename()}>
             <Pencil size={15} />
             Rename clip

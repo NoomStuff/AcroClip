@@ -51,6 +51,7 @@ const policies: Record<InvokeMethod, ChannelPolicy> = {
    deleteFolder: libraryChange,
    moveClip: libraryChange,
    deleteClip: libraryChange,
+   deleteClips: libraryChange,
    category: libraryChange,
    reveal: library,
    copyFile: library,

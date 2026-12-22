@@ -24,6 +24,35 @@
    line-height: 1.35;
    overflow-wrap: anywhere;
 }
+.viewer-name {
+   display: block;
+   width: calc(100% + 0.75rem);
+   margin: -0.25rem -0.375rem;
+   padding: 0.25rem 0.375rem;
+   border: 0;
+   border-radius: 0.5rem;
+   background: none;
+   color: inherit;
+   font: inherit;
+   font-size: 1.25rem;
+   font-weight: 700;
+   line-height: 1.35;
+   letter-spacing: inherit;
+   text-align: left;
+   overflow-wrap: anywhere;
+}
+button.viewer-name {
+   cursor: default;
+   &:hover:not(:disabled) {
+      background: var(--tint);
+   }
+}
+textarea.viewer-name {
+   field-sizing: content;
+   resize: none;
+   background: var(--slot);
+   box-shadow: 0 0 0 2px var(--accent);
+}
 .viewer-metadata {
    grid-column: 1 / -1;
    display: flex;
@@ -782,10 +811,13 @@
       width: 2.5rem;
       height: 2.5rem;
       background: var(--tint);
-      color: var(--text);
-   }
-   > .player-play-button[data-playing] {
-      color: var(--accent);
+      color: var(--control-color, var(--text));
+      &[data-playing] {
+         --control-color: var(--accent);
+      }
+      &:hover:not(:disabled) {
+         background: color-mix(in srgb, var(--control-color, white) 12%, transparent);
+      }
    }
 }
 .player-options {
@@ -804,9 +836,6 @@
       width: auto;
       min-width: 2.25rem;
       height: 2.25rem;
-   }
-   > .icon-button[aria-pressed="true"] {
-      color: var(--accent);
    }
    .custom-select {
       width: auto;

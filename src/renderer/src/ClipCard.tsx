@@ -1,5 +1,5 @@
-import { Clapperboard, Eye, LoaderCircle, MoreHorizontal, Play, Share2, X } from "lucide-react";
-import type { CSSProperties } from "react";
+import { Check, Clapperboard, Eye, LoaderCircle, MoreHorizontal, Play, Share2, X } from "lucide-react";
+import type { CSSProperties, ReactNode } from "react";
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { capturedApplicationName } from "../../shared/application-label";
 import { shareableTargetAllowed } from "../../shared/shareable-target";
@@ -16,6 +16,7 @@ import { TagArrival, useNewTags } from "./tag-arrival";
 import type { ContextMenuRequest } from "./Menu";
 import { IconButton } from "./ui";
 import { Menu, MenuItem } from "./Menu";
+import { useExitValue } from "./useExitValue";
 import { useKeyframeScrub } from "./useKeyframeScrub";
 import { useThumbnailImage } from "./useThumbnailImage";
 import type { Arrival } from "./saving-clips";
@@ -72,6 +73,11 @@ export const ClipCard = memo(function ClipCard({
    run,
    ask,
    arriving,
+   selecting,
+   selected,
+   select,
+   selectionFiles,
+   selectionMenu,
 }: {
    clip: Clip;
    collectionRoot: string;
@@ -94,6 +100,13 @@ export const ClipCard = memo(function ClipCard({
    run: Run;
    ask: Ask;
    arriving: Arrival | undefined;
+   /** A click picks the clip instead of opening it. */
+   selecting: boolean;
+   selected: boolean;
+   select: (clipId: string, range: boolean) => void;
+   selectionFiles: () => string[];
+   /** Replaces the clip's own menu while it's part of a selection. */
+   selectionMenu: ReactNode;
 }) {
    const shareable = clip.shareables.at(-1);
    const tags = categories.filter((category) => clip.categories.includes(category.id));
@@ -104,6 +117,7 @@ export const ClipCard = memo(function ClipCard({
    const sourceName = capturedApplicationName(clip.source);
    const scrub = useKeyframeScrub(clip, clip.duration > 0 && !clip.originalMissing && !job, { eager: rest !== null });
    const thumbnail = useThumbnailImage(clip.thumbnail);
+   const check = useExitValue(selecting ? (selected ? "on" : "off") : null, 180);
    const [landing] = useState(() => !!arriving && !arriving.landed);
    useEffect(() => {
       if (arriving) arriving.landed = true;
@@ -143,6 +157,7 @@ export const ClipCard = memo(function ClipCard({
          className="clip-card"
          data-layout-key={arriving?.layoutKey ?? clip.id}
          data-clip-id={clip.id}
+         data-selected={selected || undefined}
          style={{ "--application-color": applicationColor } as CSSProperties}
          // Grid cards scrub from anywhere; list rows scrub only on the thumbnail, where the rest is text.
          onPointerMove={(event) => {
@@ -169,12 +184,18 @@ export const ClipCard = memo(function ClipCard({
       >
          <button
             className="clip-open"
-            {...fileDragProps(dragPath, !clip.originalMissing && !job ? { id: clip.id, collection: collectionRoot } : undefined)}
-            onClick={() => {
+            {...fileDragProps(
+               dragPath,
+               !clip.originalMissing && !job ? { id: clip.id, collection: collectionRoot } : undefined,
+               selected ? selectionFiles : undefined
+            )}
+            onClick={(event) => {
                setPosition(rest);
-               openClip(clip);
+               if (selecting || event.shiftKey || event.ctrlKey || event.metaKey) select(clip.id, event.shiftKey);
+               else openClip(clip);
             }}
-            aria-label={`Open ${clip.name}`}
+            aria-label={selecting ? `Select ${clip.name}` : `Open ${clip.name}`}
+            aria-pressed={selecting ? selected : undefined}
          >
             <div
                className="clip-thumbnail"
@@ -215,6 +236,11 @@ export const ClipCard = memo(function ClipCard({
                {shareable && (
                   <span className="copy-indicator" data-tooltip={`${clip.shareables.length} shareable${clip.shareables.length === 1 ? "" : "s"}`}>
                      <Share2 size={12} />
+                  </span>
+               )}
+               {check.value && (
+                  <span className="clip-check" data-checked={check.value === "on" || undefined} data-closing={check.closing || undefined} aria-hidden="true">
+                     <Check size={14} strokeWidth={3} />
                   </span>
                )}
                {job && (
@@ -263,7 +289,7 @@ export const ClipCard = memo(function ClipCard({
             </span>
             {/* Chromium can turn Shift-drag on a button into text selection.
                 A stable image target also works before the thumbnail loads. */}
-            <img className="clip-drag-surface" src={dragSurface} alt="" aria-hidden="true" draggable={!!dragPath} />
+            <img className="clip-drag-surface" data-tooltip-through="" src={dragSurface} alt="" aria-hidden="true" draggable={!!dragPath} />
          </button>
          <div
             className="card-menu"
@@ -277,23 +303,30 @@ export const ClipCard = memo(function ClipCard({
                contextRequest={contextRequest}
                onContextClose={() => closeMenu(clip.id)}
             >
-               <MenuItem disabled={!!clip.originalMissing && !shareable} onClick={() => playClip(clip, menuTime ?? 0)}>
-                  <Play size={15} />
-                  {menuTime !== null && menuTime >= 1 ? `Play (${formatTime(menuTime)})` : "Play"}
-               </MenuItem>
-               <ClipActions
-                  createTag={() => createTag(clip.id)}
-                  clip={clip}
-                  categories={categories}
-                  busy={!!job}
-                  creating={job?.kind === "shareable" && !job.automatic}
-                  canCreate={shareableTargetAllowed(clip.size, shareSizeMB)}
-                  ask={ask}
-                  run={run}
-                  create={() => void run(() => api.createShareable(clip.id), { key: `shareable:${clip.id}` })}
-                  trim={() => trimClip(clip)}
-                  move={() => moveClip(clip.id)}
-               />
+               {selected ? (
+                  selectionMenu
+               ) : (
+                  <>
+                     <MenuItem disabled={!!clip.originalMissing && !shareable} onClick={() => playClip(clip, menuTime ?? 0)}>
+                        <Play size={15} />
+                        {menuTime !== null && menuTime >= 1 ? `Play (${formatTime(menuTime)})` : "Play"}
+                     </MenuItem>
+                     <ClipActions
+                        createTag={() => createTag(clip.id)}
+                        clip={clip}
+                        categories={categories}
+                        busy={!!job}
+                        creating={job?.kind === "shareable" && !job.automatic}
+                        canCreate={shareableTargetAllowed(clip.size, shareSizeMB)}
+                        ask={ask}
+                        run={run}
+                        create={() => void run(() => api.createShareable(clip.id), { key: `shareable:${clip.id}` })}
+                        trim={() => trimClip(clip)}
+                        select={() => select(clip.id, false)}
+                        move={() => moveClip(clip.id)}
+                     />
+                  </>
+               )}
             </Menu>
          </div>
          {job && (

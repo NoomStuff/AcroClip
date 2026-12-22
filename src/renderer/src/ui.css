@@ -9,13 +9,13 @@
    padding: 0 1rem;
    border-radius: var(--radius-control);
    background: var(--raised);
-   color: var(--text);
+   color: var(--control-color, var(--text));
    font-size: 0.8125rem;
    font-weight: 550;
    white-space: nowrap;
 }
 .button:hover:not(:disabled) {
-   background: var(--hover);
+   background: color-mix(in srgb, var(--control-color, var(--hover)) 18%, var(--hover));
 }
 .button:active:not(:disabled) {
    transform: scale(0.93);
@@ -37,14 +37,14 @@
 }
 .button.quiet {
    background: transparent;
-   color: var(--muted);
+   color: var(--control-color, var(--muted));
 }
 .button.quiet:hover:not(:disabled) {
-   background: var(--tint);
-   color: var(--text);
+   background: var(--control-tint);
+   color: var(--control-color, var(--text));
 }
 .button.danger {
-   color: var(--danger);
+   --control-color: var(--danger);
 }
 .button.danger:disabled {
    color: var(--muted);
@@ -83,15 +83,18 @@
    width: 2rem;
    height: 2rem;
    border-radius: var(--radius-control);
-   color: var(--muted);
+   color: var(--control-color, var(--muted));
    transition:
       transform 150ms var(--ease),
       background 160ms var(--ease),
       color 160ms var(--ease);
 }
 .icon-button:hover:not(:disabled) {
-   color: var(--text);
-   background: var(--tint);
+   color: var(--control-color, var(--text));
+   background: var(--control-tint);
+}
+.icon-button:is([aria-pressed="true"], [data-active]) {
+   --control-color: var(--accent);
 }
 .icon-button:active:not(:disabled) {
    transform: scale(0.9);
@@ -147,19 +150,19 @@
    min-height: 2rem;
    padding: 0 0.75rem;
    border-radius: var(--radius-control);
-   color: var(--muted);
+   color: var(--control-color, var(--muted));
    font-size: 0.8125rem;
    font-weight: 550;
    white-space: nowrap;
 }
 .segmented button:hover {
-   color: var(--text);
+   color: var(--control-color, var(--text));
 }
 .segmented button:active:not(:disabled) {
    transform: scale(0.94);
 }
 .segmented button.selected {
-   color: var(--accent);
+   --control-color: var(--accent);
 }
 
 /* ===== Numbers ===== */
@@ -425,7 +428,7 @@ kbd {
    min-width: 1.5rem;
    padding: 0.125rem 0.5rem;
    border-radius: 0.5rem;
-   background: var(--raised);
+   background: color-mix(in srgb, currentColor 13%, transparent);
    box-shadow: inset 0 -1px 0 #0008;
    color: var(--text);
    font: inherit;
@@ -699,12 +702,13 @@ kbd {
       color 160ms var(--ease);
 }
 .sidebar-row:hover > .sidebar-visibility {
-   color: var(--text);
+   color: var(--control-color, var(--text));
 }
 .sidebar-row:has(> .sidebar-item.selected) > .sidebar-visibility {
-   color: var(--tab-color, var(--accent));
+   --control-color: var(--tab-color, var(--accent));
 }
 .sidebar-row > .sidebar-visibility[data-off] {
+   --control-color: initial;
    color: var(--subtle);
    opacity: 0.7;
 }
@@ -778,13 +782,13 @@ kbd {
    outline: none !important;
 }
 .menu button.danger {
-   color: var(--red);
+   --control-color: var(--red);
 }
 .menu button[aria-expanded="true"] {
    background: var(--tint);
 }
 .menu button[aria-checked="true"] {
-   color: var(--category-color, var(--accent));
+   --control-color: var(--category-color, var(--accent));
 }
 .menu-item-check,
 .menu-submenu-trigger > svg:last-child {
@@ -816,10 +820,11 @@ kbd {
    top: 0;
    left: 0;
    border-radius: var(--radius-control);
-   background: var(--tint);
+   background: var(--highlight, var(--tint));
    opacity: 0;
    pointer-events: none;
    transition:
+      background 130ms var(--ease),
       transform 130ms var(--ease),
       width 130ms var(--ease),
       height 130ms var(--ease),

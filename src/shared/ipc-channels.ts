@@ -34,6 +34,7 @@ export const invokeChannels = {
    deleteFolder: "folder-delete",
    moveClip: "clip-move",
    deleteClip: "delete",
+   deleteClips: "delete-many",
    category: "category",
    reveal: "reveal",
    copyFile: "copy-file",

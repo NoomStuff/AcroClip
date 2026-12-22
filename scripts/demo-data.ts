@@ -43,6 +43,44 @@ const allTags = [
    { name: "A tag with a rather long name to see how it fits", color: "#e599f7", icon: "star" },
 ];
 
+/** Saves on one day as [days ago, game, hours]. Hours past 24 fall in the night after. */
+type PlannedSession = readonly [ago: number, game: number, hours: readonly number[]];
+export const mixedSessions: readonly PlannedSession[] = [
+   [0, 0, [9.4, 10.1]],
+   [0, 1, [15.2, 16.4]],
+   [0, 0, [20.1, 21.3, 22.6]],
+   [1, 2, [14.3]],
+   [1, 0, [20.5, 22, 23.6, 24.4]],
+   [2, 3, [10.1, 11.5, 13.2, 15, 16.8, 18.9, 20.7, 22.4, 24.2]],
+   [3, 5, [7.2, 7.8]],
+   [3, 1, [19, 19.6, 20.2]],
+   [4, 0, [25.3, 26.9]],
+   [6, 2, [18, 18.4]],
+   [6, 0, [22, 23.1]],
+   [8, 1, [20.2, 21.1]],
+   [9, 3, [23.5, 26, 28.4]],
+   [12, 4, [9.2, 10]],
+   [12, 0, [14.5, 15.6, 16]],
+   [12, 1, [20.3, 21.8, 23]],
+   [16, 0, [21, 22.2]],
+   [17, 0, [21.5]],
+   [24, 2, [13.1, 14]],
+   [24, 1, [20.4]],
+   [33, 0, [19.4, 20.8, 22]],
+   [36, 3, [24.7]],
+   [40, 0, [25.5, 26.1]],
+   [41, 1, [17.6]],
+   [62, 0, [19, 20.2, 21.4]],
+   [63, 5, [6.4]],
+   [90, 2, [15, 21.5]],
+   [118, 0, [22.8, 24.6]],
+   [190, 3, [11, 13.4, 15.9]],
+   [191, 3, [20]],
+   [370, 0, [20.3, 21]],
+   [372, 1, [23.2]],
+   [401, 2, [12.5]],
+];
+
 interface Scenario {
    description: string;
    /** How far back the history goes. */
@@ -61,6 +99,8 @@ interface Scenario {
    pause?: [number, number];
    /** Saves in every session, instead of a random number. */
    sessionSaves?: number;
+   /** Exact sessions, instead of random ones. */
+   planned?: readonly PlannedSession[];
 }
 
 export const demoScenarios = {
@@ -100,6 +140,17 @@ export const demoScenarios = {
       history: true,
    },
    imported: { description: "clips from before tracking, no history", days: 400, activity: [0.3, 0.6], saves: 1, games: 3, tags: 2, clips: 24, history: false },
+   sessions: {
+      description: "early, late, all-day and past-midnight sessions, for grouping",
+      days: 405,
+      activity: [0, 0],
+      saves: 1,
+      games: 6,
+      tags: 3,
+      clips: Number.POSITIVE_INFINITY,
+      history: true,
+      planned: mixedSessions,
+   },
 } satisfies Record<string, Scenario>;
 export type DemoScenario = keyof typeof demoScenarios;
 export const isDemoScenario = (name: string | undefined): name is DemoScenario => !!name && Object.hasOwn(demoScenarios, name);
@@ -122,7 +173,14 @@ export async function seedDemo({ profile, collection }: DemoPaths, name: DemoSce
 
    type Save = { id: string; at: number; seconds: number; game: (typeof games)[number] };
    const saves: Save[] = [];
-   for (let ago = scenario.days - 1; ago >= 0; ago--) {
+   for (const [ago, game, hours] of scenario.planned ?? []) {
+      const today = new Date(now);
+      for (const hour of hours) {
+         const at = new Date(today.getFullYear(), today.getMonth(), today.getDate() - ago, 0, Math.round(hour * 60)).getTime();
+         if (at < now) saves.push({ id: randomUUID(), at, seconds: Math.round(12 + random() * 48), game: games[game]! });
+      }
+   }
+   for (let ago = scenario.planned ? -1 : scenario.days - 1; ago >= 0; ago--) {
       const date = new Date(now - ago * day);
       const weekend = date.getDay() === 0 || date.getDay() === 6;
       if ((scenario.pause && ago > scenario.pause[0] && ago < scenario.pause[1]) || random() > scenario.activity[weekend ? 1 : 0]) continue;

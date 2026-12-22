@@ -569,7 +569,8 @@ export class CollectionService {
       if (!stored || stored[field] !== undefined) return;
       stored[field] = Date.now();
       await this.store.write();
-      if (field === "viewedAt") this.updateClips((clips) => clips.map((clip) => (clip.id === id ? { ...clip, watched: true } : clip)));
+      const shown = { viewedAt: { watched: true }, sharedAt: { shared: true }, editedAt: undefined }[field];
+      if (shown) this.updateClips((clips) => clips.map((clip) => (clip.id === id ? { ...clip, ...shown } : clip)));
    }
    markViewed(id: string): Promise<void> {
       return this.mark(id, "viewedAt");

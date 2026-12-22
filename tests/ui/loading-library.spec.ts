@@ -151,10 +151,10 @@ test("cached loading states, enumeration retry, and interrupted library movement
          following = actual.clips[1]!;
       await send({ ...actual, clips: actual.clips.slice(1) });
       await expect(page.getByRole("button", { name: `Open ${originalFirst.name}`, exact: true })).toHaveCount(0);
-      await page.getByRole("textbox", { name: "Search clips", exact: true }).fill("Third");
+      await page.getByRole("combobox", { name: "Search clips", exact: true }).fill("Third");
       await expect(page.locator(".clip-card")).toHaveCount(1);
       await expect(page.getByRole("button", { name: "Open Third", exact: true })).toBeVisible();
-      await page.getByRole("textbox", { name: "Search clips", exact: true }).fill("");
+      await page.getByRole("combobox", { name: "Search clips", exact: true }).fill("");
       await page.emulateMedia({ reducedMotion: "reduce" });
       await send({ ...actual, clips: [following] });
       await expect(page.locator(".clip-card")).toHaveCount(1);

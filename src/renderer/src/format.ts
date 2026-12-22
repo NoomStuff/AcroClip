@@ -42,3 +42,4 @@ export function formatDuration(seconds: number): string {
    if (hours < 24) return minutes % 60 ? `${hours}h ${minutes % 60}m` : `${hours}h`;
    return hours % 24 ? `${Math.floor(hours / 24)}d ${hours % 24}h` : `${Math.floor(hours / 24)}d`;
 }
+export const countClips = (count: number): string => `${count} ${count === 1 ? "clip" : "clips"}`;

@@ -1,4 +1,4 @@
-import { CalendarDays, CaseSensitive, Clock3, Eye, Folder, Gamepad2, HardDrive, Rows3, Share2, Tag, Timer } from "lucide-react";
+import { CalendarDays, CaseSensitive, Clock3, Eye, Folder, Gamepad2, HardDrive, Joystick, Rows3, Share2, Tag, Timer } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { defaultLibrarySort } from "./library-index";
 import type { LibrarySort, LibrarySortField } from "./library-index";
@@ -14,6 +14,7 @@ export const sortFields: readonly { value: LibrarySortField; label: string; icon
 export const groupingOptions: readonly { value: LibraryGrouping; label: string; icon: LucideIcon }[] = [
    { value: "none", label: "None", icon: Rows3 },
    { value: "date", label: "Date", icon: CalendarDays },
+   { value: "session", label: "Session", icon: Joystick },
    { value: "application", label: "Application", icon: Gamepad2 },
    { value: "folder", label: "Folder", icon: Folder },
    { value: "tag", label: "Tag", icon: Tag },

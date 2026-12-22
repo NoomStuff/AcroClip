@@ -141,15 +141,11 @@
 }
 
 .mixer-channel-filters.icon-button {
-   color: color-mix(in srgb, var(--subtle) 55%, transparent);
+   color: var(--control-color, color-mix(in srgb, var(--subtle) 55%, transparent));
 }
 
 .mixer-channel-filters.icon-button:hover:not(:disabled) {
-   color: var(--text);
-}
-
-.mixer-channel-filters.icon-button[data-active] {
-   color: var(--accent);
+   color: var(--control-color, var(--text));
 }
 
 @media (max-width: 640px) {
