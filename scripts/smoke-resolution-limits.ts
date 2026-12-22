@@ -85,6 +85,7 @@ try {
          clipSeconds: 2,
          captureAudio: false,
          microphone: false,
+         allowSoftwareEncoder: process.env["ACROCLIP_NATIVE_TEST_SOFTWARE"] === "1",
       });
       await ready();
       const actual = await save(name);

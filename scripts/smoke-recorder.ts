@@ -66,7 +66,7 @@ try {
       });
       const denied = await wait((event) => event.id === "software-denied");
       assert.equal(denied.event, "error");
-      assert(denied.message?.includes("Software"), denied.message ?? "The missing hardware encoder must require software opt-in");
+      assert(denied.message?.includes("software encoding"), denied.message ?? "The missing hardware encoder must require software opt-in");
       send({ action: "stop" });
    }
    send({

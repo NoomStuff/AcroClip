@@ -57,6 +57,7 @@ try {
       customCQ: 23,
       captureAudio: true,
       microphone: false,
+      allowSoftwareEncoder: process.env["ACROCLIP_NATIVE_TEST_SOFTWARE"] === "1",
    });
    const start = await wait((value) => value.id === "start");
    assert.equal(start.event, "response", start.message ?? "Could not start game capture");
