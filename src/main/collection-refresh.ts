@@ -1,6 +1,5 @@
-import { watch, type FSWatcher } from "node:fs";
-import { join } from "node:path";
 import { errorText } from "./error-message";
+import { type WatchTree, watchTree } from "./watch-tree";
 
 const SETTLE_MS = 250;
 // Network and removable volumes can drop file events, so a slow poll still runs while the library is in view.
@@ -14,7 +13,7 @@ interface RefreshOptions {
    refresh: (paths?: string[]) => Promise<unknown>;
    busy: () => boolean;
    log: (message: string) => void;
-   watch?: typeof watch;
+   watch?: WatchTree;
 }
 
 const ownedPath = (name: string) => /(^|[\\/])\.acroclip([\\/]|$)/.test(name) || /(^|[\\/])\.acroclip-[^\\/]*$/.test(name);
@@ -24,7 +23,7 @@ export class CollectionRefresh {
    private readonly options: RefreshOptions;
    private root = "";
    private active = false;
-   private watcher: FSWatcher | null = null;
+   private watcher: ReturnType<WatchTree> | null = null;
    private settle: ReturnType<typeof setTimeout> | null = null;
    private poll: ReturnType<typeof setInterval> | null = null;
    private running = false;
@@ -42,30 +41,39 @@ export class CollectionRefresh {
       this.root = root;
       this.active = active && !!root;
       if (!this.active) return;
-      this.watcher = this.startWatcher(root);
-      this.poll = setInterval(() => this.request(0), this.watcher ? FALLBACK_POLL_MS : UNWATCHED_POLL_MS);
-      this.poll.unref();
+      this.watch();
       if (resumed) this.request(0);
    }
    close(): void {
       this.stop();
       this.active = false;
    }
-   private startWatcher(root: string): FSWatcher | null {
+   private watch(): void {
+      this.watcher?.close();
+      this.watcher = this.startWatcher(this.root);
+      this.startPoll();
+   }
+   private startPoll(): void {
+      if (this.poll) clearInterval(this.poll);
+      this.poll = setInterval(() => this.request(0), this.watcher ? FALLBACK_POLL_MS : UNWATCHED_POLL_MS);
+      this.poll.unref();
+   }
+   private startWatcher(root: string): ReturnType<WatchTree> | null {
       try {
-         const watcher = (this.options.watch ?? watch)(root, { recursive: true, persistent: false }, (_event, name) => {
-            if (name === null) this.request(SETTLE_MS);
-            else if (!ownedPath(String(name))) this.request(SETTLE_MS, join(root, String(name)));
-         });
-         watcher.on("error", (error) => {
-            this.options.log(`Collection watcher stopped, polling instead: ${error.message}`);
-            if (this.watcher !== watcher) return;
-            watcher.close();
-            this.watcher = null;
-            if (this.poll) clearInterval(this.poll);
-            this.poll = setInterval(() => this.request(0), UNWATCHED_POLL_MS);
-            this.poll.unref();
-         });
+         const watcher = (this.options.watch ?? watchTree)(
+            root,
+            (path) => {
+               if (path === null) this.request(SETTLE_MS);
+               else if (!ownedPath(path.slice(root.length))) this.request(SETTLE_MS, path);
+            },
+            (error) => {
+               this.options.log(`Collection watcher stopped, polling instead: ${error.message}`);
+               if (this.watcher !== watcher) return;
+               watcher.close();
+               this.watcher = null;
+               this.startPoll();
+            }
+         );
          return watcher;
       } catch (error) {
          this.options.log(`Collection watcher unavailable, polling instead: ${errorText(error)}`);
@@ -103,6 +111,12 @@ export class CollectionRefresh {
       this.changed = new Set();
       try {
          await this.options.refresh(changed === "all" ? undefined : [...changed]);
+         // A drive that was gone comes back without the watches it had.
+         if (this.failure && this.active) {
+            this.watch();
+            this.again = true;
+            this.changed = "all";
+         }
          this.failure = "";
       } catch (error) {
          const text = errorText(error);

@@ -15,6 +15,8 @@ export function withinRoot(root: string, path: string): boolean {
    return rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
 }
 export const missingFile = (error: unknown) => ["ENOENT", "ENOTDIR"].includes(errorCode(error));
+/** Reads fail like this for folders only the system can open, such as `lost+found` at the root of a drive. */
+export const deniedFile = (error: unknown) => ["EACCES", "EPERM"].includes(errorCode(error));
 const errorCode = (error: unknown) => (error as NodeJS.ErrnoException).code ?? "";
 
 export async function publishWithoutOverwrite(source: string, destination: string): Promise<void> {

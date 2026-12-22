@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { basename, resolve, join } from "node:path";
 import type { ClipTag } from "../shared/clip-tag";
-import { mkdir, symlink, mkdtemp, rm, writeFile, readFile, stat, realpath, rename } from "node:fs/promises";
+import { chmod, mkdir, symlink, mkdtemp, rm, writeFile, readFile, stat, realpath, rename } from "node:fs/promises";
 import os from "node:os";
 import { CollectionService } from "./collection";
 import { withinRoot } from "./file-ops";
@@ -529,6 +529,26 @@ describe("collection folders", () => {
       } finally {
          await rm(root, { recursive: true, force: true });
          await rm(outside, { recursive: true, force: true });
+      }
+   });
+});
+
+describe.runIf(process.platform !== "win32" && process.getuid?.() !== 0)("folders only the system can open", () => {
+   it("opens a collection at the root of a drive, where lost+found can't be read", async () => {
+      const root = await temporaryDirectory("acroclip-drive-");
+      const locked = join(root, "lost+found");
+      try {
+         await mkdir(locked, { mode: 0 });
+         await writeFile(join(root, "Moment.mp4"), "moment");
+         const collection = new CollectionService();
+         await collection.open(root);
+         expect(collection.clips.map((clip) => clip.name)).toEqual(["Moment"]);
+         expect(collection.folders).toEqual([]);
+         await collection.refresh([locked]);
+         expect(collection.phase).toBe("ready");
+      } finally {
+         await chmod(locked, 0o700);
+         await rm(root, { recursive: true, force: true });
       }
    });
 });

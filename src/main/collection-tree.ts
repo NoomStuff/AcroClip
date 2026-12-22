@@ -3,7 +3,7 @@ import { readdir, realpath, rm, stat } from "node:fs/promises";
 import { extname, join, relative, resolve, sep } from "node:path";
 import { fileStamp, supportedVideos } from "./collection-files";
 import { mapConcurrent } from "./concurrent";
-import { inFolder, missingFile, normal, withinRoot } from "./file-ops";
+import { deniedFile, inFolder, missingFile, normal, withinRoot } from "./file-ops";
 
 const outputTemporary = /^\.acroclip-(merge|trim)-[\da-f-]{36}\.(mp4|mkv|mov|m4v|webm)$/i;
 const savingName = /\.(mkv|mp4)\.saving\.(mkv|mp4)$/i;
@@ -143,7 +143,7 @@ export class CollectionTree {
          identity = `${info.dev}:${info.ino}:${info.birthtimeNs}`;
          entries = await readdir(path, { withFileTypes: true });
       } catch (error) {
-         if (!relativePath || !missingFile(error)) throw error;
+         if (!relativePath || !(missingFile(error) || (!known && deniedFile(error)))) throw error;
          return this.gone(known);
       }
       if (known?.identity !== identity) {
