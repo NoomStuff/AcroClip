@@ -233,8 +233,9 @@ try:
     assert baseline[3]["1613"] > 0.03 and baseline[3]["997"] < 0.005, baseline[3]
     assert 0.8 < baseline[0]["997"] / baseline[1]["997"] < 1.2, "Excluded extras changed master audio"
     quieter = captures["half-volume"]
-    assert 0.35 < quieter[2]["997"] / baseline[2]["997"] < 0.65, quieter[2]
-    assert 0.8 < quieter[0]["997"] / baseline[0]["997"] < 1.2, quieter[0]
+    # A stalled runner drops the same audio from every track, so only tracks within one clip compare exactly.
+    assert 0.45 < quieter[2]["997"] / quieter[0]["997"] < 0.55, quieter
+    assert 0.6 < quieter[0]["997"] / baseline[0]["997"] < 1.6, quieter[0]
     muted = captures["muted"]
     assert max(muted[2].values()) < 0.005, muted[2]
     only_main(muted[0])
