@@ -307,15 +307,6 @@ export function Library({
       return [...found].sort((a, b) => a.localeCompare(b));
    }, [state.folders, collectionFolders]);
    const children = useMemo(() => groupFolders(folders), [folders]);
-   useEffect(() => {
-      if (state.collectionStatus.phase !== "ready" || folderPath === null || !folderPath || folders.includes(folderPath)) return;
-      let parent = folderPath;
-      do {
-         parent = parent.includes("/") ? parent.slice(0, parent.lastIndexOf("/")) : "";
-      } while (parent && !folders.includes(parent));
-      reportLocation("library", `folder:${parent}`, true);
-      setFilter(`folder:${parent}`);
-   }, [folderPath, folders, state.collectionStatus.phase]);
    const [sectionOrder, setSectionOrder] = useStoredState("acroclip.library.sections", parseSectionOrder, JSON.stringify);
    const populatedSections = useMemo(
       () => ({ tags: state.categories.length > 0, applications: sources.length > 0, folders: folders.length > 0 }),
@@ -399,12 +390,14 @@ export function Library({
       actions: folderActions,
       moveClips,
       dialog: moveDialog,
+      relocating,
    } = useFolderActions({
       ask,
       run,
       clips: state.clips,
       folders,
       collectionRoot,
+      ready: state.collectionStatus.phase === "ready",
       folderPath,
       setFilter,
       draggedWith: selection.draggedWith,
@@ -765,7 +758,7 @@ export function Library({
                         </Empty>
                      )}
                   </>
-               ) : pending ? null : unavailable ? (
+               ) : pending || relocating ? null : unavailable ? (
                   <Empty icon={<FolderX size={38} />} title="Can't open the collection folder" detail="It may have moved, or its drive is disconnected.">
                      <Button onClick={() => void run(() => api.refresh(), { key: "refresh" })}>
                         <RefreshCw size={16} />

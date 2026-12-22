@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { DragEvent, ReactNode } from "react";
 import { FolderInput, FolderPlus, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
 import type { Clip } from "../../shared/types";
@@ -6,6 +6,8 @@ import { clipDragType, readCollectionDrag } from "./clip-drag";
 import type { Ask } from "./Dialog";
 import { api, reportFeedback } from "./desktop";
 import { countClips } from "./format";
+import { parentFolder } from "./library-index";
+import { reportLocation } from "./navigation-history";
 import type { Run } from "./desktop";
 import { MoveDialog } from "./MoveDialog";
 import { Menu, MenuItem } from "./Menu";
@@ -45,6 +47,7 @@ export function useFolderActions({
    clips,
    folders,
    collectionRoot,
+   ready,
    folderPath,
    setFilter,
    draggedWith,
@@ -54,19 +57,39 @@ export function useFolderActions({
    clips: readonly Clip[];
    folders: string[];
    collectionRoot: string;
+   /** Whether `folders` is complete, so a folder that isn't in it is gone. */
+   ready: boolean;
    folderPath: string | null;
    setFilter: (filter: string) => void;
    /** Every clip that moves when this one is dropped on a folder. */
    draggedWith: (id: string) => readonly string[];
-}): { actions: FolderActions; moveClips: (ids: string[]) => void; dialog: ReactNode } {
+}): { actions: FolderActions; moveClips: (ids: string[]) => void; dialog: ReactNode; relocating: boolean } {
    const [moveRequest, setMoveRequest] = useState<MoveRequest | null>(null);
    const [context, setContext] = useState<(ContextMenuRequest & { path: string; origin: MenuOrigin }) | null>(null);
-   const followFolder = useCallback(
-      (previous: string, next: string) => {
-         if (folderPath === previous || folderPath?.startsWith(`${previous}/`)) setFilter(`folder:${next}${folderPath.slice(previous.length)}`);
+   const [relocating, setRelocating] = useState(false);
+   /** Renames or moves a folder and stays in it. The folder list can lose the old path before the new one is known. */
+   const relocate = useCallback(
+      async (path: string, change: () => Promise<string | null>): Promise<boolean> => {
+         setRelocating(true);
+         try {
+            const next = await change();
+            if (next === null) return false;
+            if (folderPath === path || folderPath?.startsWith(`${path}/`)) setFilter(`folder:${next}${folderPath.slice(path.length)}`);
+            return true;
+         } finally {
+            setRelocating(false);
+         }
       },
       [folderPath, setFilter]
    );
+   useEffect(() => {
+      if (!ready || relocating || !folderPath || folders.includes(folderPath)) return;
+      let parent = folderPath;
+      do parent = parentFolder(parent);
+      while (parent && !folders.includes(parent));
+      reportLocation("library", `folder:${parent}`, true);
+      setFilter(`folder:${parent}`);
+   }, [ready, relocating, folderPath, folders, setFilter]);
    const create = useCallback(
       async (parent: string) => {
          const name = await ask({ title: "New folder", initial: "", confirm: "Create", icon: FolderPlus });
@@ -81,7 +104,7 @@ export function useFolderActions({
       const rename = async (path: string) => {
          const name = await ask({ title: "Rename folder", initial: path.split("/").at(-1)!, confirm: "Rename", icon: Pencil });
          if (typeof name !== "string" || !name) return;
-         await run(async () => followFolder(path, await api.renameFolder(path, name)));
+         await run(() => relocate(path, () => api.renameFolder(path, name)));
       };
       const remove = (path: string) =>
          run(async () => {
@@ -144,7 +167,7 @@ export function useFolderActions({
             },
          }),
       };
-   }, [ask, run, clips, collectionRoot, folderPath, setFilter, followFolder, create, context, draggedWith]);
+   }, [ask, run, clips, collectionRoot, folderPath, setFilter, relocate, create, context, draggedWith]);
    const moveClips = useCallback((ids: string[]) => setMoveRequest({ kind: "clips", ids }), []);
    const dialog = moveRequest && (
       <MoveDialog
@@ -161,13 +184,11 @@ export function useFolderActions({
          close={() => setMoveRequest(null)}
          submit={async (destination) => {
             if (moveRequest.kind === "folder") {
-               const next = await api.moveFolder(moveRequest.path, destination);
-               if (next === null) return;
-               followFolder(moveRequest.path, next);
-               reportFeedback({ kind: "notice", message: "Folder moved", error: false });
+               if (await relocate(moveRequest.path, () => api.moveFolder(moveRequest.path, destination)))
+                  reportFeedback({ kind: "notice", message: "Folder moved", error: false });
             } else await moveInto(moveRequest.ids, destination);
          }}
       />
    );
-   return { actions, moveClips, dialog };
+   return { actions, moveClips, dialog, relocating };
 }
