@@ -43,6 +43,29 @@ export function registerLibraryIpc(router: IpcRouter, { collections, stats, pref
       return { selected, contents, empty };
    };
 
+   const trash = async (clipId: string, shareableId?: string, selection?: "shareables") => {
+      const before = collections.clips.find((item) => item.id === clipId);
+      const deleted: string[] = [];
+      try {
+         for (const path of await collections.filesForDeletion(clipId, shareableId, selection)) {
+            await shell.trashItem(path);
+            deleted.push(path);
+         }
+      } finally {
+         await collections.removeDeleted(clipId, deleted);
+         if (before && deleted.length)
+            stats.record({
+               type: "delete",
+               clipId,
+               scope: shareableId ? "shareable" : selection === "shareables" ? "shareables" : "clip",
+               clipCreatedAt: before.createdAt,
+               duration: before.duration,
+               watched: !!before.watched,
+               ...(before.applicationId ? { application: before.applicationId } : {}),
+            });
+      }
+   };
+
    router.handle("createShareable", (id, target) => {
       const clipId = idSchema.parse(id);
       const targetMB = target === undefined ? preferences().shareSizeMB : z.number().min(1).max(2000).parse(target);
@@ -124,27 +147,27 @@ export function registerLibraryIpc(router: IpcRouter, { collections, stats, pref
          defaultId: 0,
          cancelId: 0,
       });
+      if (result.response === 1) await trash(clipId, shareableId, selection);
+   });
+   router.handle("deleteClips", async (ids) => {
+      const clipIds = z.array(idSchema).min(1).max(10_000).parse(ids);
+      if (collections.pendingJobs.some((job) => clipIds.includes(job.clipId))) throw new Error(libraryMessages.shareablePending);
+      const result = await confirm({
+         type: "warning",
+         message: `Move ${plural(clipIds.length, "clip and its shareables", "clips and their shareables")} to the trash?`,
+         buttons: ["Cancel", "Move to trash"],
+         defaultId: 0,
+         cancelId: 0,
+      });
       if (result.response !== 1) return;
-      const before = collections.clips.find((item) => item.id === clipId);
-      const deleted: string[] = [];
-      try {
-         for (const path of await collections.filesForDeletion(clipId, shareableId, selection)) {
-            await shell.trashItem(path);
-            deleted.push(path);
+      let failure: unknown;
+      for (const clipId of clipIds)
+         try {
+            await trash(clipId);
+         } catch (error) {
+            failure ??= error;
          }
-      } finally {
-         await collections.removeDeleted(clipId, deleted);
-         if (before && deleted.length)
-            stats.record({
-               type: "delete",
-               clipId,
-               scope: shareableId ? "shareable" : selection === "shareables" ? "shareables" : "clip",
-               clipCreatedAt: before.createdAt,
-               duration: before.duration,
-               watched: !!before.watched,
-               ...(before.applicationId ? { application: before.applicationId } : {}),
-            });
-      }
+      if (failure) throw failure;
    });
    router.handle("reorderCategory", (id, beforeId) => collections.reorderCategory(idSchema.parse(id), idSchema.nullable().parse(beforeId)));
    router.handle("category", async (operation, value) => {

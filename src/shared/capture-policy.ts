@@ -165,6 +165,16 @@ export function captureSourceFor(
    return sources.find((source) => source.kind === "app" && source.applicationId === preferences.sourceApplicationId);
 }
 
+/** Saves where a newly chosen screen sits, or which app a window belongs to. Auto's fallback is a screen too. */
+export function describeCaptureSource(next: Preferences, previous: Preferences, sources: CaptureSource[]): Preferences {
+   const unchanged = next.sourceId === previous.sourceId;
+   const source = sources.find((item) => item.id === next.sourceId);
+   if (next.sourceKind !== "app") return unchanged && previous.sourceKind !== "app" ? next : { ...next, sourceScreen: source ? screenPlacement(source) : "" };
+   if (!next.sourceId || (unchanged && next.sourceApplicationId)) return next;
+   if (!source?.applicationId) return { ...next, sourceApplicationId: "", sourceApplicationName: "" };
+   return { ...next, sourceApplicationId: source.applicationId, sourceApplicationName: source.applicationName ?? source.name };
+}
+
 export function previewCaptureSource(
    sources: CaptureSource[],
    preferences: Pick<Preferences, "sourceKind" | "sourceId" | "sourceApplicationId" | "desktopFallback"> & Partial<Pick<Preferences, "sourceScreen">>,

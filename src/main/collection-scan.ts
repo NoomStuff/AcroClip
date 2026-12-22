@@ -41,6 +41,7 @@ function clipRecord(
       categories: [...stored.categories],
       ...(stored.mergedFrom ? { mergedFrom: stored.mergedFrom } : {}),
       ...(stored.capture ? { capture: captureDetails(stored.capture) } : {}),
+      ...(stored.sharedAt === undefined ? {} : { shared: true }),
       watched: stored.viewedAt !== undefined || (viewsTrackedSince !== undefined && stored.createdAt < viewsTrackedSince),
       ...files,
    };

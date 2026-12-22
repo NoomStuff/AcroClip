@@ -34,7 +34,7 @@ import { usePlaybackFade } from "./usePlaybackFade";
 import { usePlayerFullscreen } from "./usePlayerFullscreen";
 import { useViewTracking } from "./useViewTracking";
 import { watchSeek, watchTick } from "./view-stats";
-import { TrimActions, ViewerFileActions, ViewerFileInfo, ViewerSaving } from "./ViewerPanels";
+import { TrimActions, ViewerFileActions, ViewerFileInfo, ViewerName, ViewerSaving } from "./ViewerPanels";
 import { ViewerTransport } from "./ViewerTransport";
 
 export interface StartRequest {
@@ -854,7 +854,12 @@ export function Viewer({
          <aside className="viewer-sidebar" style={{ width: sidebar.size }}>
             <div className="viewer-sidebar-scroll" ref={sidebarContent}>
                <header className="viewer-title">
-                  <h1>{clip.name}</h1>
+                  <ViewerName
+                     key={clip.id}
+                     name={clip.name}
+                     disabled={!!clip.originalMissing || shareableJobs.length > 0 || !!trimJob}
+                     rename={(name) => run(() => api.renameClip(clip.id, name))}
+                  />
                   <Menu
                      label="File actions"
                      trigger={<MoreHorizontal size={17} />}

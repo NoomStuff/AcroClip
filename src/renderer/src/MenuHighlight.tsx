@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { FocusEvent, PointerEvent } from "react";
+import type { CSSProperties, FocusEvent, PointerEvent } from "react";
 
 const items = '[role="option"], [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"]';
 
-type Box = { x: number; y: number; width: number; height: number; instant: boolean };
+type Box = { x: number; y: number; width: number; height: number; color: string; instant: boolean };
 
 // Use offset measurements, which ignore transforms, so the open animation cannot skew them.
 function measure(container: HTMLElement, item: HTMLElement): Omit<Box, "instant"> | null {
@@ -15,7 +15,9 @@ function measure(container: HTMLElement, item: HTMLElement): Omit<Box, "instant"
       y += node.offsetTop;
       node = node.offsetParent as HTMLElement | null;
    }
-   return node === container ? { x, y, width: item.offsetWidth, height: item.offsetHeight } : null;
+   return node === container
+      ? { x, y, width: item.offsetWidth, height: item.offsetHeight, color: getComputedStyle(item).getPropertyValue("--control-color").trim() }
+      : null;
 }
 
 export function useMenuHighlight() {
@@ -57,7 +59,16 @@ export function useMenuHighlight() {
          aria-hidden="true"
          data-visible={box ? true : undefined}
          data-instant={box?.instant || undefined}
-         style={box ? { transform: `translate(${box.x}px, ${box.y}px)`, width: box.width, height: box.height } : undefined}
+         style={
+            box
+               ? ({
+                    transform: `translate(${box.x}px, ${box.y}px)`,
+                    width: box.width,
+                    height: box.height,
+                    ...(box.color ? { "--highlight": `color-mix(in srgb, ${box.color} 12%, transparent)` } : {}),
+                 } as CSSProperties)
+               : undefined
+         }
       />
    );
    const clear = useCallback(() => {

@@ -312,7 +312,7 @@ export function CaptureSourcePanel({
                                  : undefined
                            }
                         >
-                           <SelectionIndicator value={source?.id ?? ""} />
+                           <SelectionIndicator value={source?.id ?? ""} identity={preferences.sourceKind} />
                            <MotionList items={selectable} identity={preferences.sourceKind}>
                               {(item) => (
                                  <SidebarTab

@@ -21,6 +21,7 @@ export const shortcutRegistry = [
    { id: "seekForward", label: "Seek forward 5 seconds", scope: "local", page: "viewer", binding: "Right" },
    { id: "frameBack", label: "Previous frame", scope: "local", page: "viewer", binding: "," },
    { id: "frameForward", label: "Next frame", scope: "local", page: "viewer", binding: "." },
+   { id: "renameClip", label: "Rename clip", scope: "local", page: "viewer", binding: "F2" },
    { id: "previousClip", label: "Previous clip", scope: "local", page: "viewer", binding: "PageUp" },
    { id: "nextClip", label: "Next clip", scope: "local", page: "viewer", binding: "PageDown" },
    { id: "trimLeft", label: "Trim left", scope: "local", page: "viewer", binding: "A" },
@@ -83,6 +84,15 @@ export function shortcutConflict(preferences: Bindings, mac: boolean): string | 
          if (clashes(a, b, mac)) return `${a.label} and ${b.label} use the same shortcut.`;
       }
    return null;
+}
+/** An update can add an action whose default key is already taken. The chosen shortcut keeps it, so settings stay valid. */
+export function releaseTakenDefaults<T extends Bindings>(preferences: T, mac: boolean): T {
+   const { actions, extras } = boundKeys(preferences);
+   const isDefault = shortcutRegistry.map((item) => item.id !== "saveClip" && preferences.shortcuts[item.id] === undefined);
+   const chosen = [...actions.filter((_, index) => !isDefault[index]), ...extras];
+   const taken = shortcutRegistry.filter((_, index) => isDefault[index] && chosen.some((other) => clashes(actions[index]!, other, mac)));
+   if (!taken.length) return preferences;
+   return { ...preferences, shortcuts: { ...preferences.shortcuts, ...Object.fromEntries(taken.map((item) => [item.id, ""])) } };
 }
 export function shortcutClashes(preferences: Bindings, id: ShortcutAction, mac: boolean): string[] {
    const { actions, extras } = boundKeys(preferences);

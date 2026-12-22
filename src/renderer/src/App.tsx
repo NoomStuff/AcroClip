@@ -35,6 +35,8 @@ import { markShortcut } from "./keyboard-mode";
 
 type Page = AppPage;
 // Other pages load after Capture paints and preload while idle, so switching never waits.
+/** What a focused slider uses itself. Every other key still runs its shortcut. */
+const sliderKeys: ReadonlySet<string> = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown", "Delete"]);
 const repeatable: ReadonlySet<string> = new Set(["seekBack", "seekForward", "frameBack", "frameForward", "volumeUp", "volumeDown"]);
 const library = preloadedPage(() => import("./Library").then((module) => module.Library));
 const viewer = preloadedPage(() => import("./Viewer").then((module) => module.Viewer));
@@ -209,7 +211,9 @@ export function App() {
       if (!shortcutPreferences) return;
       const key = (event: KeyboardEvent) => {
          const target = event.target instanceof HTMLElement ? event.target : null;
-         const editing = target?.closest("input,textarea,select,[contenteditable=true],[role=textbox],[role=slider],[role=combobox],.shortcut-input.editing");
+         const editing =
+            target?.closest('input:not([type="range"]),textarea,select,[contenteditable=true],[role=textbox],[role=combobox],.shortcut-input.editing') ||
+            (sliderKeys.has(event.key) && target?.closest('input[type="range"],[role=slider]'));
          if (event.defaultPrevented || document.querySelector('[role="dialog"]')) return;
          const candidates = shortcutRegistry.filter(
             (item) => item.scope === "local" && (item.page === "all" || item.page === page) && bindingFor(shortcutPreferences, item.id)

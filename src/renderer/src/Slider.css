@@ -96,7 +96,8 @@
    width: 0.625rem;
    height: calc(var(--slider-track) + 0.5rem);
    translate: -50%;
-   border-radius: 0.25rem;
+   border-radius: 9999px;
+   corner-shape: round;
    background: var(--accent);
    transition:
       background 150ms var(--ease),
@@ -173,8 +174,6 @@
 .slider-compact .slider-thumb {
    width: 0.6875rem;
    height: 0.6875rem;
-   border-radius: 9999px;
-   corner-shape: round;
    box-shadow: 0 1px 3px #0003;
 }
 .slider-compact .slider-input:hover:not(:disabled) + .slider-track .slider-thumb,

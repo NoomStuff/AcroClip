@@ -1,5 +1,6 @@
 import { capturedApplicationName } from "../../shared/application-label";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import type { CSSProperties } from "react";
 import {
    AlertCircle,
@@ -23,7 +24,7 @@ import { useThumbnailSize } from "./useThumbnailSize";
 import { gridZoomRange, gridZoomTarget } from "./thumbnail-scale";
 import { Slider } from "./Slider";
 import { SelectionIndicator } from "./SelectionIndicator";
-import { Button, Empty, IconButton, SearchInput } from "./ui";
+import { Button, Empty, IconButton } from "./ui";
 import { api, reportFeedback } from "./desktop";
 import { copiedMessage, defaultClipFile } from "./clip-files";
 import { loadOpenWith } from "./open-with";
@@ -39,7 +40,7 @@ const parseView = (raw: string | null): "grid" | "list" => (raw === "list" ? "li
 const parseSectionOrder = parseStrings([]);
 const parseCollapsedSections = parseStrings(["folders"]);
 const identity = (value: string) => value;
-import { age, folderName, formatSize } from "./format";
+import { age, countClips, folderName, formatSize } from "./format";
 import { bindingFor, formatBinding } from "../../shared/shortcuts";
 import { emptyTitles, noMatchTitle } from "./empty-flavor";
 import type { Run } from "./desktop";
@@ -54,6 +55,9 @@ import { PageHeader, PaneDivider, usePaneSize } from "./layout";
 import { useApplicationColors } from "./useApplicationColors";
 import type { ContextMenuRequest } from "./Menu";
 import { LibrarySidebar } from "./LibrarySidebar";
+import { BackToTop } from "./BackToTop";
+import { copySelection, deleteSelection, SelectionMenu, SelectionTools } from "./SelectionActions";
+import { useClipSelection } from "./useClipSelection";
 import { useFolderActions } from "./useFolderActions";
 import { parseStrings, readStored, useStoredState, writeStored } from "./stored-state";
 import {
@@ -69,6 +73,8 @@ import {
 } from "./library-index";
 import type { LibrarySort } from "./library-index";
 import { groupClips } from "./library-groups";
+import { indexClips, parseSearch } from "./clip-search";
+import { LibrarySearch } from "./LibrarySearch";
 import type { ClipGroup, LibraryGrouping } from "./library-groups";
 import { LibraryGrid } from "./LibraryGrid";
 import type { GridItemKind } from "./grid-window";
@@ -82,6 +88,7 @@ type LibraryItem =
    | { type: "clip"; key: string; clip: Clip }
    | { type: "pending"; key: string; index: number }
    | { type: "saving"; key: string; saving: SavingClip };
+const emptySearch = { active: false, terms: [], words: [], matches: () => true };
 const itemKey = (item: LibraryItem) => item.key;
 const itemKind = (item: LibraryItem): GridItemKind => (item.type === "group" ? "header" : item.type === "pending" ? "placeholder" : "card");
 
@@ -199,7 +206,14 @@ export function Library({
       const timer = window.setInterval(() => refreshAges((value) => value + 1), 60000);
       return () => window.clearInterval(timer);
    }, [visible]);
-   const search = query.toLowerCase();
+   const [searchUsed, startSearching] = useReducer(() => true, false);
+   const today = new Date().setHours(0, 0, 0, 0);
+   const searchIndex = useMemo(
+      () => (searchUsed || query ? indexClips(state.clips, state.categories, new Date(Math.max(today, Date.now()))) : null),
+      [searchUsed, query, state.clips, state.categories, today]
+   );
+   const typed = useMemo(() => (searchIndex ? parseSearch(query, searchIndex) : null), [query, searchIndex]);
+   const search = typed?.active ? typed : null;
    const summary = useMemo(() => summarizeClips(state.clips), [state.clips]);
    const appKeys = useMemo(() => applicationKeys(state.clips), [state.clips]);
    const activeJobs = useMemo(() => {
@@ -276,8 +290,8 @@ export function Library({
       if (filter.startsWith("category:") && !state.categories.some((category) => `category:${category.id}` === filter)) setFilter("all");
    }, [filter, sources, state.categories]);
    const folderPath = filter.startsWith("folder:") ? filter.slice(7) : null;
-   const collectionFolders = useMemo(() => summarizeFolders(state.clips, ""), [state.clips]);
-   const folderSearch = folderPath === null ? "" : search;
+   const collectionFolders = useMemo(() => summarizeFolders(state.clips, null), [state.clips]);
+   const folderSearch = folderPath === null ? null : search;
    const folderStats = useMemo(
       () => (folderSearch ? summarizeFolders(state.clips, folderSearch) : collectionFolders),
       [state.clips, folderSearch, collectionFolders]
@@ -331,19 +345,6 @@ export function Library({
       },
       [sections, setSectionOrder]
    );
-   const {
-      actions: folderActions,
-      moveClip,
-      dialog: moveDialog,
-   } = useFolderActions({
-      ask,
-      run,
-      clips: state.clips,
-      folders,
-      collectionRoot,
-      folderPath,
-      setFilter,
-   });
    const hits = useMemo(() => (search ? searchHits(state.clips, search, appKeys, folders) : null), [state.clips, search, appKeys, folders]);
    const childFolders = useMemo(
       () => (folderPath === null ? [] : selectChildFolders(children.get(folderPath) ?? [], search, folderStats, sort)),
@@ -360,7 +361,7 @@ export function Library({
       (grouping === "tag" && filter.startsWith("category:"))
          ? "none"
          : grouping;
-   const groupingDay = activeGrouping === "date" ? new Date().setHours(0, 0, 0, 0) : 0;
+   const groupingDay = activeGrouping === "date" || activeGrouping === "session" ? new Date().setHours(0, 0, 0, 0) : 0;
    const groups = useMemo(
       () =>
          groupClips(clips, activeGrouping, sort, {
@@ -385,6 +386,43 @@ export function Library({
       () => (groups.length ? groups.flatMap((group) => (foldedKeys.has(group.key) ? [] : group.clips)) : clips),
       [groups, clips, foldedKeys]
    );
+   const selection = useClipSelection(shownClips);
+   const selecting = selection.clips.length > 0;
+   const { select, selectAll, clear: clearSelection } = selection;
+   const headingTools = useRef<HTMLDivElement>(null);
+   useDirectionalContent(headingText, String(selecting), Number(selecting), visible, "", "y");
+   useDirectionalContent(headingTools, String(selecting), Number(selecting), visible, "", "y");
+   useEffect(clearSelection, [filter, collectionRoot, clearSelection]);
+   const {
+      actions: folderActions,
+      moveClips,
+      dialog: moveDialog,
+   } = useFolderActions({
+      ask,
+      run,
+      clips: state.clips,
+      folders,
+      collectionRoot,
+      folderPath,
+      setFilter,
+      draggedWith: selection.draggedWith,
+   });
+   const moveClip = useCallback((id: string) => moveClips([id]), [moveClips]);
+   useEffect(() => {
+      if (!visible) return;
+      const key = (event: KeyboardEvent) => {
+         const typing = event.target instanceof Element && event.target.closest("input,textarea");
+         if (event.defaultPrevented || typing || document.querySelector('[role="dialog"],[role="menu"]')) return;
+         const command = (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey;
+         if (command && event.key.toLowerCase() === "a") {
+            event.preventDefault();
+            selectAll();
+         } else if (selecting && event.key === "Escape") clearSelection();
+         else if (selecting && event.key === "Delete") void deleteSelection(selection, run);
+      };
+      window.addEventListener("keydown", key);
+      return () => window.removeEventListener("keydown", key);
+   }, [visible, selecting, selection, selectAll, clearSelection, run]);
    useEffect(() => {
       if (contextMenu && !clips.some((clip) => clip.id === contextMenu.clipId)) setContextMenu(null);
    }, [clips, contextMenu]);
@@ -510,6 +548,11 @@ export function Library({
          watchedAt={justWatched?.clipId === clip.id ? justWatched.position : undefined}
          arriving={arrivals.get(clip.id)}
          moveClip={moveClip}
+         selecting={selecting}
+         selected={selecting && selection.has(clip.id)}
+         select={select}
+         selectionFiles={selection.files}
+         selectionMenu={selection.has(clip.id) && <SelectionMenu selection={selection} categories={state.categories} move={moveClips} run={run} />}
          run={run}
          ask={ask}
       />
@@ -539,12 +582,18 @@ export function Library({
    useLayoutEffect(() => {
       const command = (event: Event) => {
          const id = (event as CustomEvent<string>).detail;
-         if (id === "search") searchInput.current?.focus();
-         else if (id === "newCategory") setEditingCategory({ clipId: undefined });
+         if (id === "search") {
+            flushSync(clearSelection);
+            searchInput.current?.focus();
+         } else if (id === "newCategory") setEditingCategory({ clipId: undefined });
          else if (id === "newFolder") void folderActions.create(folderPath ?? "");
          else if (id === "openClip" && shownClips[0]) openFromView(shownClips[0]);
          else if (id === "copyClipFile") {
             if (window.getSelection()?.toString()) return;
+            if (selecting) {
+               void copySelection(selection, run);
+               return;
+            }
             const focused = document.activeElement?.closest<HTMLElement>(".clip-card[data-clip-id]")?.dataset["clipId"];
             const clip = clips.find((item) => item.id === focused);
             const file = clip && defaultClipFile(clip);
@@ -557,7 +606,7 @@ export function Library({
       };
       window.addEventListener("acroclip-shortcut", command);
       return () => window.removeEventListener("acroclip-shortcut", command);
-   }, [clips, shownClips, openFromView, folderActions, folderPath, run]);
+   }, [clips, shownClips, openFromView, folderActions, folderPath, run, selecting, selection, clearSelection]);
    const editCategory = useCallback((category: Category) => setEditingCategory(category), []);
    const newCategory = useCallback(() => createCategory(), [createCategory]);
    return (
@@ -602,45 +651,71 @@ export function Library({
          <div className="library-content page-main page-bleed" style={{ "--grid-thumbnail-size": `${thumbnailSizes.grid}px` } as CSSProperties}>
             <PageHeader
                className="library-heading"
-               title={heading}
+               title={selecting ? `${selection.clips.length} selected` : heading}
                titleRef={headingText}
-               titleActions={folderPath !== null && folderActions.menu(folderPath, "heading")}
+               titleActions={!selecting && folderPath !== null && folderActions.menu(folderPath, "heading")}
                detail={
-                  <p className="library-count">
-                     {pending && <LoaderCircle size={13} className="spin" aria-label="Loading clips" />}
-                     {childFolders.length > 0 && `${childFolders.length} ${childFolders.length === 1 ? "folder" : "folders"} · `}
-                     {discovering && discovery && discoveredCount !== undefined ? (
-                        `Loaded ${clips.length} of ${discoveredCount} clips · ${formatSize(loadedSize)}`
-                     ) : initial ? (
-                        <span aria-hidden="true">&nbsp;</span>
-                     ) : query && headingClipCount === 0 ? (
-                        "No results"
-                     ) : query || filter !== "all" ? (
-                        <>
-                           Showing {headingClipCount} of {scopeCount} {scopeCount === 1 ? "clip" : "clips"} · {formatSize(matchSize)}
-                        </>
-                     ) : (
-                        <>
-                           {headingClipCount} {headingClipCount === 1 ? "clip" : "clips"} · {formatSize(summary.size)}
-                        </>
-                     )}
-                  </p>
+                  selecting ? (
+                     <p role="status">
+                        / {countClips(shownClips.length)} · {formatSize(selection.clips.reduce((total, clip) => total + storedSize(clip), 0))} /{" "}
+                        {formatSize(shownClips.reduce((total, clip) => total + storedSize(clip), 0))}
+                     </p>
+                  ) : (
+                     <p className="library-count">
+                        {pending && <LoaderCircle size={13} className="spin" aria-label="Loading clips" />}
+                        {childFolders.length > 0 && `${childFolders.length} ${childFolders.length === 1 ? "folder" : "folders"} · `}
+                        {discovering && discovery && discoveredCount !== undefined ? (
+                           `Loaded ${clips.length} of ${discoveredCount} clips · ${formatSize(loadedSize)}`
+                        ) : initial ? (
+                           <span aria-hidden="true">&nbsp;</span>
+                        ) : query && headingClipCount === 0 ? (
+                           "No results"
+                        ) : query || filter !== "all" ? (
+                           <>
+                              Showing {headingClipCount} of {scopeCount} {scopeCount === 1 ? "clip" : "clips"} · {formatSize(matchSize)}
+                           </>
+                        ) : (
+                           <>
+                              {headingClipCount} {headingClipCount === 1 ? "clip" : "clips"} · {formatSize(summary.size)}
+                           </>
+                        )}
+                     </p>
+                  )
                }
             >
-               <div className="library-tools">
-                  {unavailable && (
-                     <IconButton
-                        label={`Collection refresh failed: ${state.collectionStatus.error}. Retry`}
-                        onClick={() => void run(() => api.refresh(), { key: "refresh" })}
-                     >
-                        <AlertCircle size={16} />
-                     </IconButton>
-                  )}
-                  <LibraryViewMenu sort={sort} grouping={grouping} onSort={setSort} onGroup={setGrouping} />
-                  <SearchInput label="Search clips" value={query} onChange={setQuery} inputRef={searchInput} />
-               </div>
+               {selecting ? (
+                  <SelectionTools ref={headingTools} selection={selection} categories={state.categories} move={moveClips} run={run} />
+               ) : (
+                  <div ref={headingTools} className="library-tools">
+                     {unavailable && (
+                        <IconButton
+                           label={`Collection refresh failed: ${state.collectionStatus.error}. Retry`}
+                           onClick={() => void run(() => api.refresh(), { key: "refresh" })}
+                        >
+                           <AlertCircle size={16} />
+                        </IconButton>
+                     )}
+                     <LibraryViewMenu sort={sort} grouping={grouping} onSort={setSort} onGroup={setGrouping} />
+                     <LibrarySearch
+                        query={query}
+                        search={typed ?? emptySearch}
+                        index={searchIndex}
+                        categories={state.categories}
+                        onChange={setQuery}
+                        onUse={startSearching}
+                        inputRef={searchInput}
+                     />
+                  </div>
+               )}
             </PageHeader>
-            <div className="library-scroll page-scroll" ref={scrollArea} aria-busy={pending}>
+            <div
+               className="library-scroll page-scroll"
+               ref={scrollArea}
+               aria-busy={pending}
+               onClick={(event) => {
+                  if (event.target instanceof Element && !event.target.closest(".clip-card,button")) clearSelection();
+               }}
+            >
                {folderPath !== null && (
                   <nav className="folder-breadcrumb" aria-label="Folder path">
                      <button onClick={() => setFilter("folder:")}>Collection</button>
@@ -683,7 +758,9 @@ export function Library({
                         />
                      </div>
                      {searchEmptied && (
-                        <Empty floating icon={<SearchX size={38} />} title={noMatchTitle(query)} detail="Search looks at clip, application and folder names." />
+                        <Empty floating icon={<SearchX size={38} />} title={noMatchTitle(query)}>
+                           {filter !== "all" && hits?.has("all") && <Button onClick={() => setFilter("all")}>Search all clips</Button>}
+                        </Empty>
                      )}
                   </>
                ) : pending ? null : unavailable ? (
@@ -727,6 +804,7 @@ export function Library({
                   />
                )}
             </div>
+            <BackToTop key={`${collectionRoot}:${filter}:${view}`} scroller={scrollArea} />
             <div className="library-scale" role="group" aria-label="Thumbnail scale">
                <IconButton
                   label="Smaller thumbnails"

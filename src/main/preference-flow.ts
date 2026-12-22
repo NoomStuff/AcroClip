@@ -3,7 +3,7 @@ import { systemPreferences } from "electron";
 import type { AppState, AutosaveResult, CaptureSource, Preferences } from "../shared/types";
 import { synchronizeLegacyAudio } from "../shared/audio-model";
 import { needsMicrophonePermission } from "../shared/audio-policy";
-import { captureSourceFor, screenPlacement } from "../shared/capture-policy";
+import { captureSourceFor, describeCaptureSource, screenPlacement } from "../shared/capture-policy";
 import { bindingFor, clipLengthLabel, globalShortcutProblem, shortcutConflict, shortcutRegistry } from "../shared/shortcuts";
 import type { AppNotices } from "./app-notices";
 import type { CapturePresence } from "./capture-presence";
@@ -108,7 +108,7 @@ export class PreferenceFlow {
             await this.options.session.settled();
             const previous = this.current;
             const capture = this.capture();
-            const next = this.withCaptureSource(build(capture));
+            const next = describeCaptureSource(build(capture), previous, this.options.sources.cached);
             const restart = this.validate(next, previous, capture, options.restartCapture === true);
             const rollbackShortcuts = this.options.shortcuts.install(next, previous);
             const sourceChanged =
@@ -253,21 +253,6 @@ export class PreferenceFlow {
          if (problem) throw new Error(problem);
       }
       return restart;
-   }
-
-   private withCaptureSource(next: Preferences): Preferences {
-      const previous = this.current;
-      const cached = this.options.sources.cached;
-      if (next.sourceKind === "screen") {
-         if (next.sourceId === previous.sourceId && next.sourceKind === previous.sourceKind) return next;
-         const source = cached.find((item) => item.id === next.sourceId);
-         return { ...next, sourceScreen: source ? screenPlacement(source) : "" };
-      }
-      if (next.sourceKind !== "app" || !next.sourceId) return next;
-      if (next.sourceId === previous.sourceId && next.sourceApplicationId) return next;
-      const source = cached.find((item) => item.id === next.sourceId);
-      if (!source?.applicationId) return { ...next, sourceApplicationId: "", sourceApplicationName: "" };
-      return { ...next, sourceApplicationId: source.applicationId, sourceApplicationName: source.applicationName ?? source.name };
    }
 
    private async openCollection(collection: string): Promise<void> {

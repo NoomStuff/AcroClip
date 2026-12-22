@@ -3,13 +3,14 @@ import {
    bufferedCaptureSource,
    windowsScreenNames,
    captureSourceFor,
+   describeCaptureSource,
    portalScreenId,
    screenPlacement,
    waylandSources,
    selectedCaptureSource,
    previewCaptureSource,
 } from "./capture-policy";
-import { stoppedRecorder } from "./defaults";
+import { defaultPreferences, stoppedRecorder } from "./defaults";
 import type { RecordingCapabilities } from "./types";
 
 const ready: RecordingCapabilities = {
@@ -108,6 +109,19 @@ describe("saved capture selection", () => {
       expect(captureSourceFor(sources, { ...saved, sourceApplicationId: "" })).toBeUndefined();
       expect(captureSourceFor(sources, { sourceKind: "screen", sourceId: "screen:9:0", sourceApplicationId: "game" })).toBeUndefined();
       expect(previewCaptureSource(sources, { ...saved, desktopFallback: false }, stoppedRecorder)?.id).toBe("window:20:0");
+   });
+   it("records the screen just chosen as Auto's fallback, not the one before it", () => {
+      const sources = [0, 1920].map((x, index) => ({
+         id: `screen:${index + 1}:0`,
+         kind: "screen" as const,
+         name: `Screen ${index + 1}`,
+         thumbnail: "",
+         bounds: { x, y: 0, width: 1920, height: 1080 },
+      }));
+      const before = { ...defaultPreferences, sourceKind: "auto" as const, sourceId: "screen:2:0", sourceScreen: screenPlacement(sources[1]!) };
+      const after = describeCaptureSource({ ...before, sourceId: "screen:1:0" }, before, sources);
+      expect(captureSourceFor(sources, { ...after, sourceKind: "screen" })?.id).toBe("screen:1:0");
+      expect(describeCaptureSource({ ...before, sourceKind: "screen" }, before, [])).toMatchObject({ sourceScreen: before.sourceScreen });
    });
    it("finds a saved screen by its place on the desktop after the numbered IDs swap", () => {
       const left = { x: 0, y: 0, width: 1920, height: 1080 },

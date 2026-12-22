@@ -2,9 +2,11 @@ import { useLayoutEffect, useRef } from "react";
 import { createSelectionMotion } from "./selection-motion";
 import { selectionBounce } from "./value-kick";
 
-export function SelectionIndicator({ value, selector = "button.selected" }: { value: string; selector?: string }) {
+/** Slides to the selected item. When `identity` changes the items are a different set, so it moves there at once. */
+export function SelectionIndicator({ value, identity = "", selector = "button.selected" }: { value: string; identity?: string; selector?: string }) {
    const marker = useRef<HTMLSpanElement>(null);
-   const refresh = useRef<((resize: boolean) => void) | null>(null);
+   const refresh = useRef<((resize: boolean, jump?: boolean) => void) | null>(null);
+   const shownIdentity = useRef(identity);
    useLayoutEffect(() => {
       const element = marker.current,
          parent = element?.parentElement;
@@ -22,7 +24,7 @@ export function SelectionIndicator({ value, selector = "button.selected" }: { va
          },
          { request: (callback) => requestAnimationFrame(callback), cancel: (frame) => cancelAnimationFrame(frame) }
       );
-      const update = (resize: boolean) => {
+      const update = (resize: boolean, jump = false) => {
          const selected = Array.from(parent.querySelectorAll<HTMLElement>(selector)).find((node) => !node.closest("[inert]"));
          if (!selected || !parent.getClientRects().length) {
             element.style.opacity = "0";
@@ -48,7 +50,7 @@ export function SelectionIndicator({ value, selector = "button.selected" }: { va
             !changed &&
             [target.x - lastTarget.x, target.y - lastTarget.y, rect.width - lastSize.width, rect.height - lastSize.height].some((by) => Math.abs(by) > 0.5);
          // A slide in progress aims again instead of jumping, so nothing that nudges the layout can cut it short.
-         const immediate = !shown || media.matches || following || (!motion.moving && (resize || layoutChanged));
+         const immediate = jump || !shown || media.matches || following || (!motion.moving && (resize || layoutChanged));
          if (changed && !immediate && (rect.width !== lastSize.width || rect.height !== lastSize.height)) {
             element.dataset["resizing"] = "";
             clearTimeout(resizing);
@@ -126,7 +128,8 @@ export function SelectionIndicator({ value, selector = "button.selected" }: { va
       };
    }, [selector]);
    useLayoutEffect(() => {
-      refresh.current?.(false);
-   }, [value]);
+      refresh.current?.(false, shownIdentity.current !== identity);
+      shownIdentity.current = identity;
+   }, [value, identity]);
    return <span ref={marker} className="selection-indicator" aria-hidden="true" />;
 }

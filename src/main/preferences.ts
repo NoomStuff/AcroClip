@@ -7,6 +7,7 @@ import { migrateAudioSources } from "../shared/audio-model";
 export { requiresCaptureRestart } from "../shared/capture-restart";
 import type { AdditionalAudioSource } from "../shared/types";
 import { applyRecordingPreset } from "../shared/recording-presets";
+import { releaseTakenDefaults } from "../shared/shortcuts";
 import { preferencesSchema } from "../shared/validation";
 import { z } from "zod";
 import { migrateNotificationPreferences } from "../shared/notifications";
@@ -91,7 +92,7 @@ async function readStoredPreferences(file: string, collection: string, repair: b
                 : 1080;
    }
    if (migrated.quality === "high" && migrated.customCQ === 18) migrated.customCQ = 20;
-   return migrated;
+   return releaseTakenDefaults(migrated, process.platform === "darwin");
 }
 export async function writePreferences(path: string, value: Preferences): Promise<void> {
    const parsed = preferencesSchema.parse(value);

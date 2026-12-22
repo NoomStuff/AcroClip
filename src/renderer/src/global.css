@@ -50,6 +50,12 @@
    background: var(--base);
 }
 
+/* A control with a color of its own names it here, and the shared resting and hover styles keep to it. */
+@property --control-color {
+   syntax: "*";
+   inherits: false;
+}
+
 /* Shades are declared on every element that sets an accent, so they follow that accent. */
 :root,
 [data-tone] {
@@ -127,7 +133,8 @@ select {
 }
 
 button {
-   color: inherit;
+   --control-tint: color-mix(in srgb, var(--control-color, #ffffff5d) 14%, transparent);
+   color: var(--control-color, inherit);
    cursor: pointer;
    border: 0;
    background: transparent;

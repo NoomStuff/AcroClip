@@ -56,7 +56,7 @@
    overflow-wrap: anywhere;
 }
 .select-menu button[aria-selected="true"] {
-   color: var(--accent);
+   --control-color: var(--accent);
 }
 .select-check {
    display: grid;

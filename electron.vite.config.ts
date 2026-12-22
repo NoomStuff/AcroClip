@@ -3,5 +3,5 @@ import react from "@vitejs/plugin-react";
 export default defineConfig({
    main: { build: { rollupOptions: { input: "src/main/index.ts" } } },
    preload: { build: { rollupOptions: { input: "src/preload/index.ts", output: { format: "cjs", entryFileNames: "index.cjs" } } } },
-   renderer: { plugins: [react()], build: { minify: "esbuild" } },
+   renderer: { plugins: [react()], build: { minify: "esbuild" }, server: { host: "127.0.0.1", port: 5273 } },
 });

@@ -5,7 +5,7 @@ import { basename, extname, resolve } from "node:path";
 import { z } from "zod";
 import type { StatsAction } from "../../shared/stats";
 import { helperPath } from "../app-paths";
-import { copyFileToClipboard } from "../clipboard-file";
+import { copyFilesToClipboard } from "../clipboard-file";
 import { withinRoot, type CollectionService } from "../collection";
 import { errorMessage } from "../error-message";
 import { openPath } from "../launch-environment";
@@ -49,6 +49,13 @@ export function registerFilesIpc(router: IpcRouter, { collections, stats, notice
       if (!withinRoot(collections.root, actual)) throw new Error(libraryMessages.videoOutside);
       return actual;
    };
+   const trustedPaths = (paths: unknown): string[] =>
+      z
+         .array(z.unknown())
+         .min(1)
+         .max(10_000)
+         .parse(Array.isArray(paths) ? paths : [paths])
+         .map(trustedPath);
    const ownerAction = (path: string, name: StatsAction) => {
       const owner = fileOwner(path);
       if (owner) stats.record({ type: "action", action: name, clipId: owner.clipId });
@@ -60,9 +67,9 @@ export function registerFilesIpc(router: IpcRouter, { collections, stats, notice
    };
 
    router.handle("copyFile", async (path) => {
-      const selected = trustedPath(path);
-      await copyFileToClipboard(selected, process.platform === "win32" ? helperPath("acroclip-notifier") : undefined);
-      shared(selected, "clipboard");
+      const files = trustedPaths(path);
+      await copyFilesToClipboard(files, process.platform === "win32" ? helperPath("acroclip-notifier") : undefined);
+      for (const file of files) shared(file, "clipboard");
    });
    router.handle("reveal", (path) => {
       const selected = trustedPath(path);
@@ -94,9 +101,9 @@ export function registerFilesIpc(router: IpcRouter, { collections, stats, notice
    router.handle("chooseOpenWith", (path) => openWith.choose(trustedPath(path)));
    router.on("dragFile", (event, path) => {
       try {
-         const selected = trustedPath(path);
-         event.sender.startDrag({ file: selected, icon: trayIcon() });
-         shared(selected, "drag");
+         const files = trustedPaths(path);
+         event.sender.startDrag({ file: files[0]!, files, icon: trayIcon() });
+         for (const file of files) shared(file, "drag");
       } catch (error) {
          notice(errorMessage(error));
       }
