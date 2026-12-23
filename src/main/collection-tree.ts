@@ -5,7 +5,7 @@ import { fileStamp, supportedVideos } from "./collection-files";
 import { mapConcurrent } from "./concurrent";
 import { deniedFile, inFolder, missingFile, normal, withinRoot } from "./file-ops";
 
-const outputTemporary = /^\.acroclip-(merge|trim)-[\da-f-]{36}\.(mp4|mkv|mov|m4v|webm)$/i;
+const outputTemporary = /^\.acroclip-((merge|trim)-)?[\da-f-]{36}(-\d+)?\.(mp4|mkv|mov|m4v|webm)$/i;
 const savingName = /\.(mkv|mp4)\.saving\.(mkv|mp4)$/i;
 const listedVideo = (name: string) => supportedVideos.has(extname(name).toLowerCase()) && !name.startsWith(".acroclip-");
 

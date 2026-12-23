@@ -10,7 +10,7 @@ import { ClipApplications, applicationFolder, rememberApplicationFolder } from "
 import { CollectionEdits } from "./collection-edits";
 import type { Deletion } from "./collection-edits";
 import { CollectionFiles } from "./collection-files";
-import { JobRunner, Shareables } from "./collection-jobs";
+import { JobRunner, Shareables, clearJobLeftovers } from "./collection-jobs";
 import { mergeRecordings } from "./collection-merge";
 import type { MergeOutcome } from "./collection-merge";
 import { MetadataStore } from "./collection-metadata";
@@ -118,6 +118,7 @@ export class CollectionService {
          store: this.store,
          jobs: this.runner,
          threads: this.encoderThreads,
+         claimOutput: (path) => this.claimOutput(path),
          scan: (path) => this.scan([path]),
       });
       this.trims = new ClipTrims({
@@ -243,6 +244,7 @@ export class CollectionService {
       this.files.reset(nextRoot, this.store.data);
       await this.files.safeDirectory(join(nextRoot, ".acroclip"));
       hideFolder(join(nextRoot, ".acroclip"));
+      await clearJobLeftovers(join(nextRoot, ".acroclip"));
       this.playbackCache.cancelAll();
       await this.previews.reset();
       this.warnings = [];

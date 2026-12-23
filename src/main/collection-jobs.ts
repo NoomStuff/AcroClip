@@ -1,4 +1,4 @@
-import { rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { basename, dirname, extname, join, relative } from "node:path";
 import type { Job } from "../shared/types";
@@ -9,6 +9,16 @@ import { fileIdentity, publishWithoutOverwrite } from "./file-ops";
 import { encodeShareable, probe } from "./media";
 import { libraryMessages } from "./library-messages";
 import { errorText } from "./error-message";
+
+const leftover = /^(trim-|sync-|shareable-|pass-)[\da-f]{8}-[\da-f]{4}-/i;
+
+/** Removes what a trim or shareable was working with in the `.acroclip` folder when AcroClip was closed or crashed midway. */
+export async function clearJobLeftovers(directory: string): Promise<void> {
+   const names = await readdir(directory).catch(() => [] as string[]);
+   await Promise.all(
+      names.filter((name) => leftover.test(name)).map((name) => rm(join(directory, name), { recursive: true, force: true }).catch(() => undefined))
+   );
+}
 
 const pendingStates: ReadonlySet<Job["state"]> = new Set(["queued", "running"]);
 
@@ -92,6 +102,8 @@ interface ShareableHost {
    store: MetadataStore;
    jobs: JobRunner;
    threads(): number;
+   /** Keeps a scan from clearing away a file being written, until the returned release runs. */
+   claimOutput(path: string): () => void;
    /** Shows a shareable that was published at `path`, and stores it. */
    scan(path: string): Promise<unknown>;
 }
@@ -125,7 +137,8 @@ export class Shareables {
             automatic,
          },
          async (job) => {
-            const temporaryFiles: string[] = [];
+            let temporary: string | undefined;
+            let release: (() => void) | undefined;
             try {
                job.signal.throwIfAborted();
                job.update({ state: "running", message: "Creating shareable" });
@@ -149,8 +162,8 @@ export class Shareables {
                const folder = join(sharesRoot, dirname(relativePath));
                await files.safeDirectory(folder);
                const final = join(folder, `${basename(original, extname(original))}-${targetMB}MB-${job.id.slice(0, 8)}.mp4`);
-               const temporary = join(folder, `.acroclip-${job.id}.mp4`);
-               temporaryFiles.push(temporary);
+               temporary = join(folder, `.acroclip-${job.id}.mp4`);
+               release = this.host.claimOutput(temporary);
                await this.encode(original, temporary, targetMB, job.id, job.signal, (progress, adjusting) =>
                   job.update({ progress, message: adjusting ? "Adjusting to fit size limit" : "Creating shareable" })
                );
@@ -178,7 +191,8 @@ export class Shareables {
                   message: job.signal.aborted ? "Shareable canceled" : errorText(error),
                });
             } finally {
-               await Promise.all(temporaryFiles.map((path) => rm(path, { force: true }).catch(() => undefined)));
+               if (temporary) await rm(temporary, { force: true }).catch(() => undefined);
+               release?.();
                this.automatic.delete(job.id);
             }
          },
@@ -195,19 +209,20 @@ export class Shareables {
       signal: AbortSignal,
       onProgress: (progress: number, adjusting: boolean) => void
    ): Promise<void> {
-      const passLog = join(this.host.files.root, ".acroclip", `pass-${name}`);
+      const work = join(this.host.files.root, ".acroclip", `shareable-${name}`);
       try {
+         await mkdir(work, { recursive: true });
          const info = await probe(original);
          // A trim can leave a clip smaller than its shareable's limit, and more bits than the clip has add nothing.
          const limitMB = Math.min(targetMB, (await stat(original)).size / 1_000_000);
-         await encodeShareable(original, temporary, passLog, info, limitMB, { signal, threads: this.host.threads(), onProgress });
+         await encodeShareable(original, temporary, join(work, "pass"), info, limitMB, { signal, threads: this.host.threads(), onProgress });
          const outputInfo = await probe(temporary);
          if (Math.abs(outputInfo.duration - info.duration) > Math.max(0.25, 2 / info.frameRate))
             throw new Error("The shareable came out incomplete, so it was thrown away. Try again.");
          if (outputInfo.tracks.length !== Math.min(1, info.tracks.length))
             throw new Error("The shareable came out without its audio, so it was thrown away. Try again.");
       } finally {
-         await Promise.all([`${passLog}-0.log`, `${passLog}-0.log.mbtree`].map((path) => rm(path, { force: true }).catch(() => undefined)));
+         await rm(work, { recursive: true, force: true }).catch(() => undefined);
       }
    }
 }

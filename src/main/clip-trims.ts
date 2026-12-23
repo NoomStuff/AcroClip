@@ -416,6 +416,7 @@ export class ClipTrims {
          const { signal } = job;
          const work = join(host.root(), ".acroclip", `sync-${job.id}`);
          const temporaryFiles: string[] = [];
+         const releases: Array<() => void> = [];
          try {
             job.update({ state: "running", message: "Updating shareables" });
             const stale = host.stored(id).shareables.filter((share) => share.stale);
@@ -429,6 +430,7 @@ export class ClipTrims {
                if (!path) throw new Error(libraryMessages.shareableChanged);
                const temporary = join(dirname(path), `.acroclip-${job.id}-${index}.mp4`);
                temporaryFiles.push(temporary);
+               releases.push(host.claimOutput(temporary));
                let ready = same;
                if (!ready && inside)
                   ready = await this.cutShareable(
@@ -474,6 +476,7 @@ export class ClipTrims {
             });
          } finally {
             await Promise.all(temporaryFiles.map((path) => rm(path, { force: true }).catch(() => undefined)));
+            for (const release of releases) release();
             await rm(work, { recursive: true, force: true }).catch(() => undefined);
          }
       });
