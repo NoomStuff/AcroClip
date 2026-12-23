@@ -1,4 +1,4 @@
-import { Metadata, check, cString, frameRate, reduceRational } from "./media-header-shared";
+import { Metadata, check, checkAacConfig, cString, frameRate, reduceRational } from "./media-header-shared";
 import type { ProbeResult, ProbeStream, Source } from "./media-header-shared";
 import { codedSize } from "./media-header-video";
 
@@ -29,6 +29,9 @@ export const ebml = {
    video: 0xe0,
    pixelWidth: 0xb0,
    pixelHeight: 0xba,
+   color: 0x55b0,
+   projection: 0x7670,
+   audio: 0xe1,
    videoFrameRate: 0x2383e3,
    contentEncodings: 0x6d80,
    trackOperation: 0xe2,
@@ -106,6 +109,11 @@ function* children(data: Buffer): Generator<{ id: number; body: Buffer }> {
       yield { id: id.value, body: data.subarray(body, body + size.value) };
       offset = body + size.value;
    }
+}
+
+/** Fails on a child that runs past its parent, which ffprobe rejects even where its value isn't used. */
+function checkChildren(data: Buffer) {
+   Array.from(children(data));
 }
 
 function uint(body: Buffer): bigint {
@@ -208,9 +216,11 @@ function parseTracks(data: Buffer): MatroskaTrack[] {
             for (const video of children(part.body)) {
                if (video.id === ebml.pixelWidth) track.width = uint(video.body);
                else if (video.id === ebml.pixelHeight) track.height = uint(video.body);
+               else if (video.id === ebml.color || video.id === ebml.projection) checkChildren(video.body);
                else check(video.id !== ebml.videoFrameRate);
             }
-         } else check(part.id !== ebml.contentEncodings && part.id !== ebml.trackOperation);
+         } else if (part.id === ebml.audio) checkChildren(part.body);
+         else check(part.id !== ebml.contentEncodings && part.id !== ebml.trackOperation);
       }
       tracks.push(track);
    }
@@ -307,6 +317,7 @@ export async function readMatroska(source: Source): Promise<ProbeResult> {
    const tracks = parseTracks(tracksData);
    for (const track of tracks) {
       check(track.codec !== undefined && matroskaCodec(track.codec)?.type === Number(track.type));
+      if (track.codecPrivate?.length && matroskaCodec(track.codec)?.name === "aac") checkAacConfig(track.codecPrivate);
       if (track.name !== undefined) track.tags.set("title", track.name);
    }
    const format = new Metadata();

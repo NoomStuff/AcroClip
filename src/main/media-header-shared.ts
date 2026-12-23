@@ -181,3 +181,29 @@ export function rescale(value: bigint, multiply: bigint, divide: bigint): bigint
    const magnitude = ((value < 0n ? -value : value) * multiply + divide / 2n) / divide;
    return value < 0n ? -magnitude : magnitude;
 }
+
+const aacObjectTypes = new Set([1, 2, 3, 4, 6, 7]);
+const aacChannelLayouts = new Set([1, 2, 3, 4, 5, 6, 7, 11, 12, 14]);
+
+/** Accepts AAC setups the decoder opens with nothing but this configuration. ffprobe reports no streams at all when it can't. */
+export function checkAacConfig(config: Buffer) {
+   const bits = new Bits(config);
+   const objectType = () => {
+      const value = bits.read(5);
+      return value === 31 ? 32 + bits.read(6) : value;
+   };
+   const sampleRate = () => {
+      const index = bits.read(4);
+      check(index <= 12 || index === 15);
+      if (index === 15) bits.read(24);
+   };
+   // avpriv_mpeg4audio_get_config2 resolves SBR and PS to the underlying type, except for the MP3onMP4 draft layout.
+   let type = objectType();
+   sampleRate();
+   check(aacChannelLayouts.has(bits.read(4)));
+   if (type === 5 || (type === 29 && !(bits.peek(3) & 0x03 && !(bits.peek(9) & 0x3f)))) {
+      sampleRate();
+      type = objectType();
+   }
+   check(aacObjectTypes.has(type));
+}

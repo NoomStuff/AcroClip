@@ -1,4 +1,4 @@
-import { Bits, Metadata, check, cString, frameRate, reduceRational, rescale } from "./media-header-shared";
+import { Metadata, check, checkAacConfig, cString, frameRate, reduceRational, rescale } from "./media-header-shared";
 import type { ProbeResult, ProbeStream, Source } from "./media-header-shared";
 import { codedSize } from "./media-header-video";
 
@@ -43,7 +43,6 @@ const mp4Video: Record<string, { name: string; config: string }> = {
 const mp4Audio: Record<string, string> = { Opus: "opus", fLaC: "flac", "ac-3": "ac3", "ec-3": "eac3", alac: "alac" };
 // Tracks that hold neither video nor audio, by handler and sample entry.
 const mp4Other: Record<string, string> = { tmcd: "tmcd", meta: "mebx" };
-const aacObjectTypes = new Set([1, 2, 3, 4, 6, 7]);
 
 interface Mp4Context {
    isom: boolean;
@@ -51,26 +50,6 @@ interface Mp4Context {
    foundMdta: boolean;
    keys?: Array<string | undefined>;
    format: Metadata;
-}
-
-function aacObjectType(config: Buffer): number {
-   const bits = new Bits(config);
-   const objectType = () => {
-      const value = bits.read(5);
-      return value === 31 ? 32 + bits.read(6) : value;
-   };
-   const sampleRate = () => {
-      if (bits.read(4) === 15) bits.read(24);
-   };
-   // avpriv_mpeg4audio_get_config2 resolves SBR and PS to the underlying type, except for the MP3onMP4 draft layout.
-   let type = objectType();
-   sampleRate();
-   bits.read(4);
-   if (type === 5 || (type === 29 && !(bits.peek(3) & 0x03 && !(bits.peek(9) & 0x3f)))) {
-      sampleRate();
-      type = objectType();
-   }
-   return type;
 }
 
 function descriptor(data: Buffer, offset: number): { tag: number; start: number; end: number } {
@@ -104,7 +83,7 @@ function esdsCodec(esds: Buffer): string {
    check([0x40, 0x66, 0x67, 0x68].includes(esds[config.start] ?? 0));
    const specific = descriptor(esds, config.start + 13);
    check(specific.tag === 5 && specific.end > specific.start);
-   check(aacObjectTypes.has(aacObjectType(esds.subarray(specific.start, specific.end))));
+   checkAacConfig(esds.subarray(specific.start, specific.end));
    return "aac";
 }
 
@@ -327,7 +306,22 @@ function readStsc(track: Mp4Track, data: Buffer) {
    check(data.length >= 8);
    const entries = data.readUInt32BE(4);
    check(entries <= (data.length - 8) / 12);
+   // The sample description holds one entry, so every run has to use the first.
+   for (let index = 0; index < entries; index++) check(data.readUInt32BE(16 + index * 12) === 1);
    track.chunkRuns = Array.from({ length: entries }, (_, index) => ({ first: data.readUInt32BE(8 + index * 12), samples: data.readUInt32BE(12 + index * 12) }));
+}
+
+function checkDataReferences(data: Buffer) {
+   check(data.length >= 8);
+   const entries = data.readUInt32BE(4);
+   let offset = 8;
+   check(entries > 0 && entries <= (data.length - offset) / 12);
+   for (let index = 0; index < entries; index++) {
+      check(offset + 12 <= data.length);
+      const size = data.readUInt32BE(offset);
+      check(size >= 12 && offset + size <= data.length);
+      offset += size;
+   }
 }
 
 // ffmpeg indexes samples through the chunk tables, so a damaged table changes what it reports even when the timing boxes are intact.
@@ -353,6 +347,7 @@ async function readTrack(context: Mp4Context, source: Source, trak: Box): Promis
             case "trak/edts":
             case "trak/mdia":
             case "trak/mdia/minf":
+            case "trak/mdia/minf/dinf":
             case "trak/mdia/minf/stbl":
                once(track, at);
                await walk(box, at);
@@ -371,6 +366,14 @@ async function readTrack(context: Mp4Context, source: Source, trak: Box): Promis
             case "trak/edts/elst":
                once(track, at);
                track.edits = readEdits(await payloadOf(source, box));
+               break;
+            case "trak/mdia/minf/dinf/dref":
+               once(track, at);
+               checkDataReferences(await payloadOf(source, box));
+               break;
+            case "trak/mdia/minf/stbl/stss":
+               once(track, at);
+               await readTable(source, box, 4, 4);
                break;
             case "trak/mdia/minf/stbl/ctts":
                once(track, at);
@@ -396,8 +399,9 @@ async function readTrack(context: Mp4Context, source: Source, trak: Box): Promis
             case "trak/mdia/minf/stbl/stsz":
             case "trak/mdia/minf/stbl/stz2": {
                once(track, "sample sizes");
-               const uniform = box.type === "stsz" && box.end - box.payload >= 8 && (await source.bytes(box.payload + 4, 4)).readUInt32BE(0) !== 0;
+               const uniform = box.type === "stsz" && box.end - box.payload >= 8 ? (await source.bytes(box.payload + 4, 4)).readUInt32BE(0) : 0;
                track.sampleCount = await readTable(source, box, uniform || box.type === "stz2" ? 0 : 4, 8);
+               check(uniform * track.sampleCount < source.size);
                break;
             }
             case "trak/mdia/minf/stbl/stco":
