@@ -64,7 +64,9 @@ test("a frozen recorder is stopped and reported, and capture can save clips agai
       await expect.poll(async () => (await recorder()).state, { timeout: 60000 }).toBe("error");
       console.log(`Frozen recorder reported after ${((Date.now() - frozenAt) / 1000).toFixed(1)} s`);
       expect((await recorder()).message).toContain("Capture stopped responding");
-      await expect.poll(() => recorders(parent), { timeout: 15000 }).toEqual([]);
+      // The open page lists screens, which starts an idle recorder once the frozen one is gone.
+      await expect.poll(() => recorders(parent), { timeout: 15000 }).not.toContain(frozen);
+      console.log("Frozen recorder", frozen, "gone, running now", recorders(parent));
       await capture();
       await page.evaluate(() => window.acroClip.saveClip());
       await expect.poll(async () => (await page.evaluate(() => window.acroClip.state())).clips.length, { timeout: 25000 }).toBe(1);
