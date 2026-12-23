@@ -186,7 +186,7 @@ export class Shareables {
       );
    }
 
-   /** Encodes `original` into `temporary` under the size limit, lowering the target up to twice when it comes out too big. */
+   /** Encodes `original` into `temporary` under the size limit, and checks that nothing got lost. */
    async encode(
       original: string,
       temporary: string,
@@ -198,21 +198,14 @@ export class Shareables {
       const passLog = join(this.host.files.root, ".acroclip", `pass-${name}`);
       try {
          const info = await probe(original);
-         for (let attempt = 0; attempt < 3; attempt++) {
-            await encodeShareable(original, temporary, passLog, info, targetMB * Math.pow(0.9, attempt), {
-               signal,
-               threads: this.host.threads(),
-               onProgress: (progress) => onProgress(progress, attempt > 0),
-            });
-            const size = (await stat(temporary)).size;
-            const outputInfo = await probe(temporary);
-            if (Math.abs(outputInfo.duration - info.duration) > Math.max(0.25, 2 / info.frameRate))
-               throw new Error("The shareable came out incomplete, so it was thrown away. Try again.");
-            if (outputInfo.tracks.length !== Math.min(1, info.tracks.length))
-               throw new Error("The shareable came out without its audio, so it was thrown away. Try again.");
-            if (size <= Math.floor(targetMB * 1_000_000)) return;
-         }
-         throw new Error("This clip can't get that small. Choose a larger size.");
+         // A trim can leave a clip smaller than its shareable's limit, and more bits than the clip has add nothing.
+         const limitMB = Math.min(targetMB, (await stat(original)).size / 1_000_000);
+         await encodeShareable(original, temporary, passLog, info, limitMB, { signal, threads: this.host.threads(), onProgress });
+         const outputInfo = await probe(temporary);
+         if (Math.abs(outputInfo.duration - info.duration) > Math.max(0.25, 2 / info.frameRate))
+            throw new Error("The shareable came out incomplete, so it was thrown away. Try again.");
+         if (outputInfo.tracks.length !== Math.min(1, info.tracks.length))
+            throw new Error("The shareable came out without its audio, so it was thrown away. Try again.");
       } finally {
          await Promise.all([`${passLog}-0.log`, `${passLog}-0.log.mbtree`].map((path) => rm(path, { force: true }).catch(() => undefined)));
       }

@@ -333,12 +333,16 @@ export async function createKeyframeStrip(source: string, output: string, durati
 }
 
 interface ShareRung {
-   height: number;
-   frameRate: number;
+   /** The shorter side, so portrait video steps down like landscape. */
+   lines: number;
+   /** Set when frames are dropped to a steady rate. Otherwise every frame keeps its own time. */
+   frameRate?: number;
 }
 
-function shareHeights(height: number): number[] {
-   const top = Math.max(2, Math.floor(Math.min(height, 1080) / 2) * 2);
+const maximumFrameRate = 60;
+
+function shareLines({ width, height }: Pick<MediaInfo, "width" | "height">): number[] {
+   const top = Math.max(2, Math.floor(Math.min(width, height, 1080) / 2) * 2);
    return [top, ...[720, 540, 360].filter((step) => step < top)];
 }
 
@@ -347,9 +351,11 @@ function passQuantizer(stats: string): number | undefined {
    return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : undefined;
 }
 
-function measuredRung(info: Pick<MediaInfo, "height" | "frameRate">): ShareRung {
-   const heights = shareHeights(info.height);
-   return { height: heights.find((height) => height <= 720) ?? heights[0]!, frameRate: Math.min(info.frameRate || 30, 60) };
+type ShareSource = Pick<MediaInfo, "width" | "height" | "frameRate">;
+
+function measuredRung(info: ShareSource): ShareRung {
+   const steps = shareLines(info);
+   return { lines: steps.find((lines) => lines <= 720) ?? steps[0]!, ...(info.frameRate > maximumFrameRate + 1 ? { frameRate: maximumFrameRate } : {}) };
 }
 
 // Quantizer steps calibrated against VMAF on 10 to 40 MB recordings: up to 29 keeps full height, from 39 fewer blocks look better, from 44 half the frames at double bits look better.
@@ -357,21 +363,26 @@ const tallerQuantizer = 29;
 const smallerQuantizer = 39;
 const halfRateQuantizer = 44;
 
-function chooseShareRung(info: Pick<MediaInfo, "height" | "frameRate">, quantizer: number): ShareRung {
+export function chooseShareRung(info: ShareSource, quantizer: number): ShareRung {
    const measured = measuredRung(info);
-   const heights = shareHeights(info.height);
-   const index = heights.indexOf(measured.height);
-   if (quantizer <= tallerQuantizer) return { ...measured, height: heights[0]! };
+   const steps = shareLines(info);
+   const frameRate = Math.min(info.frameRate, maximumFrameRate);
+   if (quantizer <= tallerQuantizer) return { ...measured, lines: steps[0]! };
    if (quantizer <= smallerQuantizer) return measured;
-   const smaller = heights[index + 1] ?? measured.height;
-   if (quantizer <= halfRateQuantizer || measured.frameRate <= 40) return { ...measured, height: smaller };
-   return { height: smaller, frameRate: measured.frameRate / 2 };
+   const smaller = steps[steps.indexOf(measured.lines) + 1] ?? measured.lines;
+   if (quantizer <= halfRateQuantizer || frameRate <= 40) return { ...measured, lines: smaller };
+   return { lines: smaller, frameRate: frameRate / 2 };
 }
 
-interface EncodeOptions extends MediaOptions {
-   threads?: number;
+interface EncodeOptions extends Pick<MediaOptions, "signal"> {
+   threads: number;
+   onProgress?: (fraction: number, adjusting: boolean) => void;
 }
 
+/** Bits the MP4 index takes per second: about 16 bytes for each video frame and 8 for each audio packet. */
+const indexRate = 11_000;
+
+/** Encodes `source` into `output` at or under `targetMB`, at the size and frame rate that look best for the bits. */
 export async function encodeShareable(
    source: string,
    output: string,
@@ -380,55 +391,64 @@ export async function encodeShareable(
    targetMB: number,
    options: EncodeOptions
 ): Promise<void> {
+   const tooSmall = () => new Error("This clip can't get that small. Choose a larger size.");
    const maximum = Math.floor(targetMB * 1_000_000);
-   const audioRate = info.tracks.length ? Math.min(128000, Math.max(32000, Math.floor(((maximum * 8) / info.duration) * 0.12))) : 0;
-   const videoRate = Math.floor(((maximum * 8) / info.duration) * 0.94 - audioRate - 8000);
-   if (videoRate < 25000) throw new Error("This clip can't get that small. Choose a larger size.");
-   const threads = String(Math.max(0, Math.floor(options.threads ?? 2)));
-   const filterThreads = String(options.threads === 0 ? 4 : Math.max(1, Math.min(4, Math.floor((options.threads ?? 2) / 2))));
+   const totalRate = (maximum * 8) / info.duration;
+   const audioRate = info.tracks.length ? Math.min(128000, Math.max(32000, Math.floor(totalRate * 0.12))) : 0;
+   const threads = String(options.threads);
+   const filterThreads = String(options.threads === 0 ? 4 : Math.max(1, Math.min(4, Math.floor(options.threads / 2))));
+   const run = (rung: ShareRung, videoRate: number, pass: 1 | 2, destination: string[], [from, to]: [number, number], adjusting = false) =>
+      runMedia(
+         "ffmpeg",
+         [
+            ...ffmpegBase,
+            "-filter_threads",
+            filterThreads,
+            ...flags("-filter_complex_threads 1 -y -threads"),
+            threads,
+            "-i",
+            source,
+            ...flags("-map 0:v:0 -vf"),
+            `scale=w='if(gte(iw,ih),-2,${rung.lines})':h='if(gte(iw,ih),${rung.lines},-2)':flags=lanczos${rung.frameRate ? `,fps=${rung.frameRate}` : ""}`,
+            // Game Bar and phone clips space their frames unevenly. A steady rate would drop some and repeat others.
+            ...flags("-fps_mode vfr -enc_time_base 1:90000 -c:v libx264 -preset fast -threads"),
+            threads,
+            ...flags("-pix_fmt yuv420p -b:v"),
+            String(Math.floor(videoRate)),
+            "-passlogfile",
+            passLog,
+            ...flags(`-progress pipe:1 -pass ${pass}`),
+            ...destination,
+         ],
+         {
+            ...(options.signal ? { signal: options.signal } : {}),
+            belowNormal: true,
+            duration: info.duration,
+            onProgress: (fraction) => options.onProgress?.(from + fraction * (to - from), adjusting),
+         }
+      );
+   const measure = (rung: ShareRung, rate: number, span: [number, number]) =>
+      run(rung, rate, 1, ["-an", "-f", "null", process.platform === "win32" ? "NUL" : "/dev/null"], span);
+   let videoRate = totalRate * 0.98 - audioRate - indexRate;
+   const lowest = 25_000;
+   if (videoRate < lowest) throw tooSmall();
    const measured = measuredRung(info);
-   const common = (rung: ShareRung) => [
-      ...ffmpegBase,
-      "-filter_threads",
-      filterThreads,
-      ...flags("-filter_complex_threads 1 -y -threads"),
-      threads,
-      "-i",
-      source,
-      ...flags("-map 0:v:0 -vf"),
-      // The fps filter keeps the frames nearest each half-rate slot, where -r alone drifts by a frame.
-      `scale=-2:${rung.height}:flags=lanczos${rung.frameRate < measured.frameRate ? `,fps=${rung.frameRate}` : ""}`,
-      "-r",
-      String(rung.frameRate),
-      ...flags("-c:v libx264 -preset fast -threads"),
-      threads,
-      ...flags("-pix_fmt yuv420p -b:v"),
-      String(videoRate),
-      "-passlogfile",
-      passLog,
-      "-progress",
-      "pipe:1",
-   ];
-   const firstPass = (rung: ShareRung, from: number, to: number) =>
-      runMedia("ffmpeg", [...common(rung), "-pass", "1", "-an", "-f", "null", process.platform === "win32" ? "NUL" : "/dev/null"], {
-         ...options,
-         belowNormal: true,
-         duration: info.duration,
-         onProgress: (fraction) => options.onProgress?.(from + fraction * (to - from)),
-      });
-   await firstPass(measured, 0, 0.3);
+   await measure(measured, videoRate, [0, 0.3]);
    const quantizer = passQuantizer(await readFile(`${passLog}-0.log`, "utf8").catch(() => ""));
    const rung = quantizer === undefined ? measured : chooseShareRung(info, quantizer);
-   const again = rung.height !== measured.height || rung.frameRate !== measured.frameRate;
-   if (again) await firstPass(rung, 0.3, 0.5);
+   const again = rung.lines !== measured.lines || rung.frameRate !== measured.frameRate;
+   if (again) await measure(rung, videoRate, [0.3, 0.5]);
    const start = again ? 0.5 : 0.3;
    const audio = audioRate ? ["-map", "0:a:0?", "-c:a", "aac", "-b:a", String(audioRate)] : ["-an"];
-   await runMedia("ffmpeg", [...common(rung), "-pass", "2", ...audio, "-movflags", "+faststart", "-f", "mp4", output], {
-      ...options,
-      belowNormal: true,
-      duration: info.duration,
-      onProgress: (fraction) => options.onProgress?.(start + fraction * (0.95 - start)),
-   });
+   for (let attempt = 0; attempt < 3; attempt++) {
+      await run(rung, videoRate, 2, [...audio, "-movflags", "+faststart", "-f", "mp4", output], [start, 0.99], attempt > 0);
+      const { size } = await stat(output);
+      if (size <= maximum) return;
+      // The first pass still describes the video, so only the second runs again, lower by what it overshot.
+      videoRate = (videoRate - ((size - maximum) * 8) / info.duration) * 0.985;
+      if (videoRate < lowest) break;
+   }
+   throw tooSmall();
 }
 
 export async function loudnessEnvelope(path: string, duration: number, buckets = 240, options: Pick<MediaOptions, "signal"> = {}): Promise<number[]> {

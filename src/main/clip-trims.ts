@@ -78,6 +78,7 @@ interface TrimHost {
    ): Promise<void>;
    /** Keeps the scan from treating a file being written as a clip, until the returned release runs. */
    claimOutput(path: string): () => void;
+   threads(): number;
 }
 
 /**
@@ -140,6 +141,7 @@ export class ClipTrims {
                await mkdir(work, { recursive: true });
                await writeTrim(source, plan, staged, work, {
                   signal,
+                  threads: host.threads(),
                   onProgress: (progress) => job.update({ progress, message: progress >= 0.92 ? "Checking trim" : "Trimming clip" }),
                });
                range = { start: plan.start, end: plan.end };
@@ -491,7 +493,12 @@ export class ClipTrims {
       const plan = planTrim(source, start, end, startPackets, endPackets);
       if (plan.kind !== "cut" || plan.extended > 0.001) return false;
       await mkdir(work, { recursive: true });
-      await writeTrim(source, plan, output, work, { signal, onProgress, maxBitrate: (targetMB * 8_000_000) / Math.max(0.1, plan.end - plan.start) });
+      await writeTrim(source, plan, output, work, {
+         signal,
+         onProgress,
+         threads: this.host.threads(),
+         maxBitrate: (targetMB * 8_000_000) / Math.max(0.1, plan.end - plan.start),
+      });
       return (await stat(output)).size <= Math.floor(targetMB * 1_000_000);
    }
    private async dropStaleShareables(id: string): Promise<void> {

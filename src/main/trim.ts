@@ -6,6 +6,8 @@ import type { MediaOptions } from "./media";
 
 const epsilon = 0.0001;
 const lengthSlack = 1;
+/** How far before a copied span reading starts, so the demuxer can't land past its first keyframe. */
+const copyPreroll = 1;
 // Encoding a long stretch would turn a quick trim into a slow export during gameplay.
 const maximumEncodedSeconds = 20;
 
@@ -25,6 +27,7 @@ export interface TrimStream {
    fieldOrder: string;
    frameRate: number;
    rotation: number;
+   timecode: boolean;
    sampleRate: number;
    channels: number;
    channelLayout: string;
@@ -43,7 +46,8 @@ export interface TrimSource {
 }
 export interface PacketPoint {
    time: number;
-   dts: number;
+   /** Position in decode order. */
+   order: number;
    key: boolean;
    duration?: number;
 }
@@ -77,6 +81,7 @@ const streamSchema = z.object({
    index: z.number().int(),
    codec_type: z.string().optional(),
    codec_name: z.string().optional(),
+   codec_tag_string: z.string().optional(),
    pix_fmt: z.string().optional(),
    width: z.number().optional(),
    height: z.number().optional(),
@@ -132,6 +137,7 @@ export async function probeTrimSource(path: string, signal?: AbortSignal): Promi
             fieldOrder: stream.field_order ?? "",
             frameRate: ratio(stream.avg_frame_rate) || ratio(stream.r_frame_rate),
             rotation: stream.side_data_list?.find((entry) => entry.rotation !== undefined)?.rotation ?? 0,
+            timecode: stream.codec_tag_string === "tmcd",
             sampleRate: Number(stream.sample_rate) || 0,
             channels: stream.channels ?? 0,
             channelLayout: stream.channel_layout ?? "",
@@ -150,9 +156,7 @@ function trimVideo(source: TrimSource): TrimStream | undefined {
 const audioStreams = (source: TrimSource) => source.streams.filter((stream) => stream.type === "audio");
 
 const packetSchema = z.object({
-   packets: z.array(
-      z.object({ pts_time: z.string().optional(), dts_time: z.string().optional(), duration_time: z.string().optional(), flags: z.string().optional() })
-   ),
+   packets: z.array(z.object({ pts_time: z.string().optional(), duration_time: z.string().optional(), flags: z.string().optional() })),
 });
 export async function packetsAround(source: TrimSource, time: number, signal?: AbortSignal): Promise<PacketPoint[]> {
    const video = trimVideo(source);
@@ -165,7 +169,7 @@ export async function packetsAround(source: TrimSource, time: number, signal?: A
          String(video.index),
          "-read_intervals",
          begin > 0 ? `${begin + source.startOffset}%+40` : "%+40",
-         ...flags("-show_packets -show_entries packet=pts_time,dts_time,duration_time,flags -of json"),
+         ...flags("-show_packets -show_entries packet=pts_time,duration_time,flags -of json"),
          source.path,
       ],
       signal ? { signal } : {}
@@ -173,9 +177,9 @@ export async function packetsAround(source: TrimSource, time: number, signal?: A
    return packetSchema
       .parse(JSON.parse(output))
       .packets.filter((packet) => packet.pts_time !== undefined)
-      .map((packet) => ({
+      .map((packet, order) => ({
          time: Number(packet.pts_time) - source.startOffset,
-         dts: Number(packet.dts_time) - source.startOffset,
+         order,
          key: packet.flags?.includes("K") ?? false,
          ...(Number(packet.duration_time) > 0 ? { duration: Number(packet.duration_time) } : {}),
       }))
@@ -196,16 +200,28 @@ const isMp4Container = (extension: string) => [".mp4", ".mov", ".m4v"].includes(
 const losslessAudio = (codec: string) => ["flac", "alac", "wavpack", "truehd", "mlp"].includes(codec) || codec.startsWith("pcm_");
 // The bundled FFmpeg only encodes H.264, and RGB H.264 would need libx264rgb.
 const encodable = (video: TrimStream) => video.codec === "h264" && !video.pixelFormat.startsWith("gbr");
+/** Whether frames shown before the keyframe at `time` decode after it, so nothing encoded can be joined in front of it. */
+const opensGroup = (packets: readonly PacketPoint[], time: number) => {
+   const index = packets.findIndex((packet) => packet.key && Math.abs(packet.time - time) < epsilon);
+   return index > 0 && packets[index - 1]!.order > packets[index]!.order;
+};
 const interlaced = (video: TrimStream) => !!video.fieldOrder && !["unknown", "progressive"].includes(video.fieldOrder);
 
-/** The first cut at or after `from` that drops no frame a kept frame decodes from. */
-function safeCopyEnd(packets: readonly PacketPoint[], from: number): number | undefined {
-   for (const key of packets.filter((packet) => packet.key && packet.time >= from - epsilon)) {
-      const leading = packets.filter((packet) => packet.time < key.time && packet.dts >= key.dts).map((packet) => packet.time);
-      const cut = leading.length ? Math.min(...leading) : key.time;
-      if (cut >= from - epsilon) return cut;
+/**
+ * Times a copy can stop at without dropping a frame that a kept frame decodes from, oldest first.
+ * These sit a few frames apart, or on every frame of a stream that shows frames in decode order.
+ */
+function cleanEnds(packets: readonly PacketPoint[]): number[] {
+   const laterOrder = new Array<number>(packets.length + 1).fill(Number.POSITIVE_INFINITY);
+   for (let index = packets.length - 1; index >= 0; index--) laterOrder[index] = Math.min(laterOrder[index + 1]!, packets[index]!.order);
+   const startsOnKey = packets.some((packet) => packet.key && packet.order === laterOrder[0]);
+   const ends: number[] = [];
+   let earlierOrder = Number.NEGATIVE_INFINITY;
+   for (const [index, packet] of packets.entries()) {
+      if ((index > 0 || startsOnKey) && earlierOrder < laterOrder[index]!) ends.push(packet.time);
+      earlierOrder = Math.max(earlierOrder, packet.order);
    }
-   return undefined;
+   return ends;
 }
 
 export function planTrim(
@@ -226,7 +242,7 @@ export function planTrim(
       return unsupported(`AcroClip can't trim ${source.extension.slice(1).toUpperCase()} files yet. Open it in a video editor to trim it.`);
    const video = trimVideo(source);
    if (!video) return unsupported("This clip has no video to trim.");
-   if (source.streams.some((stream) => stream.type !== "audio" && stream !== video))
+   if (source.streams.some((stream) => stream.type !== "audio" && stream !== video && !stream.timecode))
       return unsupported("This clip has subtitles, cover art or data tracks that a trim would lose. Trim it in a video editor to keep them.");
    if (audioStreams(source).some((stream) => losslessAudio(stream.codec)))
       return unsupported("This clip's lossless audio can't be trimmed in AcroClip. Trim it in a video editor instead.");
@@ -236,14 +252,9 @@ export function planTrim(
    if (snappedEnd - snappedStart < 0.001) return unsupported("The part to keep is shorter than one frame. Move the handles further apart.");
    const nextKey = startPackets.find((packet) => packet.key && packet.time >= snappedStart - epsilon)?.time;
    const copyStart = Math.max(snappedStart, nextKey ?? snappedEnd);
-   // Stop copying before frames decoded after the last keyframe, since cutting that group would drop their reference.
-   const previousKey = endPackets.filter((packet) => packet.key && packet.time <= snappedEnd + epsilon).at(-1);
-   const dependent = previousKey
-      ? endPackets.filter((packet) => packet.time < previousKey.time && packet.dts >= previousKey.dts).map((packet) => packet.time)
-      : [];
-   const safeEnd = dependent.length ? Math.min(...dependent) : previousKey?.time;
    const atEnd = Math.abs(snappedEnd - source.duration) < epsilon;
-   const copyEnd = Math.min(snappedEnd, atEnd ? source.duration : (safeEnd ?? snappedStart));
+   const ends = cleanEnds(endPackets);
+   const copyEnd = Math.min(snappedEnd, atEnd ? source.duration : (ends.findLast((time) => time <= snappedEnd + epsilon) ?? snappedStart));
    let spans: Omit<TrimSpan, "readStart">[] = [];
    if ([...startPackets, ...endPackets].every((packet) => packet.key)) spans.push({ start: snappedStart, end: snappedEnd, encode: false });
    else if (copyEnd <= copyStart + epsilon) spans.push({ start: snappedStart, end: snappedEnd, encode: true });
@@ -254,10 +265,10 @@ export function planTrim(
    }
    let encodedSeconds = spans.filter((span) => span.encode).reduce((sum, span) => sum + span.end - span.start, 0);
    let extended = 0;
-   if (encodedSeconds > epsilon && !encodable(video)) {
-      // Without a matching encoder, keep whole keyframe groups so nothing is re-encoded and no chosen frame is lost.
+   if (encodedSeconds > epsilon && (!encodable(video) || (spans.length > 1 && spans[0]!.encode && opensGroup(startPackets, copyStart)))) {
+      // Without a matching encoder, widen to the nearest cuts that copy cleanly, so no chosen frame is lost.
       const keyStart = startPackets.filter((packet) => packet.key && packet.time <= snappedStart + epsilon).at(-1)?.time;
-      const keyEnd = atEnd ? source.duration : safeCopyEnd(endPackets, snappedEnd);
+      const keyEnd = atEnd ? source.duration : ends.find((time) => time >= snappedEnd - epsilon);
       if (keyStart === undefined || keyEnd === undefined)
          return unsupported("This clip has too few keyframes for a quick trim. Trim it in a video editor instead.");
       spans = [{ start: keyStart, end: keyEnd, encode: false }];
@@ -279,7 +290,7 @@ export function planTrim(
       extended,
       spans: spans.map((span) => ({
          ...span,
-         readStart: Math.max(0, (points.filter((point) => point.key && point.time <= span.start + epsilon).at(-1)?.time ?? 0) - 1),
+         readStart: Math.max(0, (points.findLast((point) => point.key && point.time <= span.start + epsilon)?.time ?? 0) - (span.encode ? 0 : copyPreroll)),
       })),
       encodedSeconds,
       copiedChecks: [
@@ -318,19 +329,23 @@ function colorArguments(video: TrimStream): string[] {
       if (value) args.push(flag, flag === "-colorspace" && value === "gbr" ? "rgb" : value);
    return args;
 }
-function encoderArguments(video: TrimStream, maxBitrate: number | undefined): string[] {
+function encoderArguments(video: TrimStream, { maxBitrate, threads = 2 }: TrimOptions): string[] {
    return [
-      ...flags("-c:v libx264 -preset fast -crf 17"),
+      // Few frames are encoded, so speed is worth their extra bits, unless a size limit needs those.
+      ...flags(maxBitrate ? "-c:v libx264 -preset fast -crf 17" : "-c:v libx264 -preset veryfast -crf 16"),
       ...(maxBitrate ? ["-maxrate", String(Math.round(maxBitrate)), "-bufsize", String(Math.round(maxBitrate * 2))] : []),
       "-x264-params",
       ["open-gop=0", "repeat-headers=1", ...(interlaced(video) ? ["interlaced=1", ["bb", "tb"].includes(video.fieldOrder) ? "bff=1" : "tff=1"] : [])].join(":"),
-      // Two threads leave the game and recorder their CPU share.
-      ...flags("-threads 2 -pix_fmt"),
+      "-threads",
+      String(threads),
+      "-pix_fmt",
       video.pixelFormat,
+      // The encoder takes its colors from the decoded frames, which match the copied ones even when the container names others.
       ...flags("-fps_mode passthrough -enc_time_base 1:90000"),
-      ...colorArguments(video),
    ];
 }
+/** Keeps the packet that crosses the start and the one before it, which primes the decoder. */
+const dropBeforeStart = "noise=drop='lte((pts+2*duration)*tb,0)'";
 const dropOutside = (start: number, end: number) => `noise=drop='lt(pts*tb,${start})+gte(pts*tb,${end})'`;
 const concatList = (paths: string[], durations: number[]) =>
    `ffconcat version 1.0\n${paths.map((path, index) => `file '${path.replaceAll("\\", "/").replaceAll("'", "'\\''")}'\nduration ${durations[index]!}`).join("\n")}\n`;
@@ -339,6 +354,8 @@ interface TrimOptions extends Pick<MediaOptions, "signal"> {
    onProgress?: (fraction: number) => void;
    /** Caps the bitrate of re-encoded frames, in bits per second, so a size-limited file stays near its limit. */
    maxBitrate?: number;
+   /** Encoder threads, or 0 for every processor. The default leaves a game and the recorder their CPU share. */
+   threads?: number;
 }
 export async function writeTrim(
    source: TrimSource,
@@ -351,6 +368,8 @@ export async function writeTrim(
    const audio = audioStreams(source);
    const duration = plan.end - plan.start;
    const segmentType = video.codec === "h264" || video.codec === "hevc" ? ".ts" : ".mkv";
+   // FFmpeg only adds H.264 parameter sets in front of IDR frames, and a copy can start at another kind of keyframe.
+   const keyframeHeaders = video.codec === "h264" ? "h264_mp4toannexb,dump_extra=freq=keyframe," : "";
    const weight = (span: TrimSpan) => (span.end - span.start) * (span.encode ? 4 : 1);
    const total = plan.spans.reduce((sum, span) => sum + weight(span), duration) * 1.1;
    const done = plan.spans.map(() => 0);
@@ -378,14 +397,14 @@ export async function writeTrim(
             args.push(
                "-vf",
                `trim=start=${absoluteStart - epsilon}:end=${absoluteEnd - epsilon},setpts=PTS-round(${absoluteStart}/TB)`,
-               ...encoderArguments(video, options.maxBitrate),
+               ...encoderArguments(video, options),
                "-t",
                String(span.end - span.start)
             );
          else
             args.push(
                ...flags("-c:v copy -bsf:v"),
-               `${dropOutside(absoluteStart - epsilon, absoluteEnd - epsilon)},setts=pts=PTS-${absoluteStart}/TB:dts=DTS-${absoluteStart}/TB`,
+               `${keyframeHeaders}${dropOutside(absoluteStart - epsilon, absoluteEnd - epsilon)},setts=pts=PTS-${absoluteStart}/TB:dts=DTS-${absoluteStart}/TB`,
                "-t",
                String(absoluteEnd)
             );
@@ -418,7 +437,7 @@ export async function writeTrim(
          plan.spans.map((span) => span.end - span.start)
       )
    );
-   const audioPreroll = plan.spans[0]?.readStart ?? 0;
+   const audioPreroll = Math.max(0, plan.start - copyPreroll);
    const mp4 = isMp4Container(source.extension);
    const args = [
       ...ffmpegBase,
@@ -444,7 +463,8 @@ export async function writeTrim(
       String(duration),
       ...(mp4
          ? // Custom keys, like the clip's own "acroclip" tag, only survive as QuickTime metadata.
-           ["-movflags", "+faststart+use_metadata_tags", ...(video.codec === "hevc" ? ["-tag:v", "hvc1"] : [])]
+           // Players that ignore edit lists would play any audio stored from before the cut, and it would travel along when the clip is shared.
+           [...flags("-movflags +faststart+use_metadata_tags -write_tmcd 0 -bsf:a"), dropBeforeStart, ...(video.codec === "hevc" ? ["-tag:v", "hvc1"] : [])]
          : ["-bsf:a", dropOutside(0, duration), "-avoid_negative_ts", "disabled"]),
       ...colorArguments(video),
       ...aspectArguments(video),
@@ -565,7 +585,7 @@ async function verifyFrameGroup(source: TrimSource, output: TrimSource, start: n
       );
    const args = ["-v", "error", "-copyts", "-filter_complex_threads", "1"];
    const input = (path: string, time: number) => {
-      const seek = Math.max(0, time - 5);
+      const seek = Math.max(0, time - 0.5);
       args.push(...(seek > 0 ? ["-ss", String(seek)] : []), "-noautorotate", "-reinit_filter", "0", "-i", path);
    };
    input(source.path, checks[0]!.time + source.startOffset);
@@ -595,7 +615,24 @@ async function verifyFrameGroup(source: TrimSource, output: TrimSource, start: n
    // PNG is the release build's lossless image encoder, so equal frames hash equally.
    const result = await runMedia(
       "ffmpeg",
-      [...args, "-filter_complex", graph.join(";"), ...maps, "-an", "-fps_mode", "passthrough", "-c:v", "png", "-pix_fmt", "rgb48be", "-f", "framemd5", "-"],
+      [
+         ...args,
+         "-filter_complex",
+         graph.join(";"),
+         ...maps,
+         "-an",
+         "-fps_mode",
+         "passthrough",
+         "-c:v",
+         "png",
+         "-compression_level",
+         "0",
+         "-pix_fmt",
+         "rgb48be",
+         "-f",
+         "framemd5",
+         "-",
+      ],
       { belowNormal: true, ...(signal ? { signal } : {}) }
    ).catch((error: unknown) => {
       if (error instanceof Error && /Could not open encoder before EOF|received no packets|Nothing was written/.test(error.message))
