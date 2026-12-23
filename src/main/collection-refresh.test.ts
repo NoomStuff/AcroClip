@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { CollectionRefresh, FALLBACK_POLL_MS, UNWATCHED_POLL_MS } from "./collection-refresh";
+import type { WatchTree } from "./watch-tree";
 
 const refreshers: CollectionRefresh[] = [];
 afterEach(() => {
@@ -14,11 +15,11 @@ function refresher(options: Partial<ConstructorParameters<typeof CollectionRefre
 }
 function fakeWatcher() {
    const state: { open: number; emit: (name: string) => void } = { open: 0, emit: () => undefined };
-   const watch = ((_root: string, _options: unknown, listener: (event: string, name: string) => void) => {
+   const watch = ((root, changed) => {
       state.open++;
-      state.emit = (name) => listener("rename", name);
-      return { on: () => undefined, close: () => state.open-- };
-   }) as never;
+      state.emit = (name) => changed(`${root}/${name}`);
+      return { close: () => void state.open-- };
+   }) satisfies WatchTree;
    return { state, watch };
 }
 
@@ -56,7 +57,7 @@ it("does no filesystem work while hidden and catches up when shown again", async
 
 it("polls slowly beside a watcher, quickly without one, and waits for exports", async () => {
    vi.useFakeTimers();
-   const watched = refresher({ watch: (() => ({ on: () => undefined, close: () => undefined })) as never });
+   const watched = refresher({ watch: () => ({ close: () => undefined }) });
    watched.value.update("/collection", true);
    await vi.advanceTimersByTimeAsync(FALLBACK_POLL_MS * 2 + 10);
    expect(watched.refresh).toHaveBeenCalledTimes(3);
@@ -73,4 +74,19 @@ it("polls slowly beside a watcher, quickly without one, and waits for exports", 
    busy = false;
    await vi.advanceTimersByTimeAsync(UNWATCHED_POLL_MS * 2);
    expect(unwatched.refresh).toHaveBeenCalledTimes(2);
+});
+
+it("watches again once a drive that was gone is back", async () => {
+   vi.useFakeTimers();
+   const { state, watch } = fakeWatcher();
+   const { value, refresh } = refresher({ watch });
+   refresh.mockRejectedValueOnce(new Error("ENOENT"));
+   value.update("/collection", true);
+   const first = state.emit;
+   await vi.advanceTimersByTimeAsync(FALLBACK_POLL_MS + 1000);
+   expect(state.emit).not.toBe(first);
+   expect(state.open).toBe(1);
+   expect(refresh).toHaveBeenCalledTimes(3);
+   await vi.advanceTimersByTimeAsync(1000);
+   expect(refresh).toHaveBeenCalledTimes(3);
 });

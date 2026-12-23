@@ -124,8 +124,13 @@ test("the player opens Matroska, QuickTime and converted formats, and switches a
             node.addEventListener("loadstart", () => (node.dataset["loads"] = String(Number(node.dataset["loads"]) + 1)));
          });
          await picker.click();
-         await options.filter({ hasText: "Master" }).click({ modifiers: ["Shift"] });
-         await options.filter({ hasText: "Microphone" }).click({ button: "right" });
+         // Both clicks have to land before the mix settles, however slow the machine is.
+         await options.evaluateAll(async (nodes) => {
+            const option = (label: string) => nodes.find((node) => node.textContent?.includes(label))!;
+            option("Master").dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, shiftKey: true }));
+            await new Promise((done) => setTimeout(done));
+            option("Microphone").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 }));
+         });
          await page.keyboard.press("Escape");
          await expect.poll(enabledTracks).toEqual([true, false]);
          await playing();

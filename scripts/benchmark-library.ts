@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { CollectionService } from "../src/main/collection";
+import { CollectionRefresh } from "../src/main/collection-refresh";
 import { fileIdentity } from "../src/main/file-ops";
 import { ffmpegBase, runMedia } from "../src/main/media";
 import { StateChanges } from "../src/main/state-changes";
@@ -111,6 +112,14 @@ try {
 
    await measure("check every file for changes", 7, () => collection.refresh());
    await measure("full scan without changes", 5, () => collection.scan());
+   await measure("start following changes, blocking", 7, () => {
+      const follower = new CollectionRefresh({ refresh: () => Promise.resolve(), busy: () => false, log: (message) => assert.fail(message) });
+      const start = performance.now();
+      follower.update(library, true);
+      const blocked = performance.now() - start;
+      follower.close();
+      return blocked;
+   });
 
    const external = (index: number) => join(library, folders[0]!, `External ${index}.mp4`);
    await measureLatency("video added by another app", 5, async (index) => {
