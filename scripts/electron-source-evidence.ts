@@ -16,11 +16,21 @@ export const electronSourcePins = {
    nasm: "525a09a813be0f75b646ee93fc2a31c27b87d722",
 };
 const pins = electronSourcePins;
+export const electronMacArchives = {
+   arm64: "ec1389a42e478861756d7d5d3ff57c32ae91ba925d364d6e3df1719fdef56ca6",
+   x64: "f53e4d1e6b347e2812e8c16e9f0773d8bef36395cd878e1477e7bba7825f5ce1",
+};
 
 export function hasPinnedElectronSources(value: unknown): boolean {
    if (!value || typeof value !== "object" || Array.isArray(value)) return false;
    const cached = value as Record<string, unknown>;
    return Object.entries(pins).every(([name, expected]) => cached[name] === expected);
+}
+
+/** A packet recovered from an earlier release can hold another Electron's sources under the same names. */
+export async function dropOtherElectronSources(folder: string): Promise<void> {
+   const correspondence = await readFile(path.join(folder, "correspondence.json"), "utf8").catch(() => undefined);
+   if (correspondence !== undefined && !hasPinnedElectronSources(JSON.parse(correspondence))) await rm(folder, { recursive: true });
 }
 
 export async function collectElectronFfmpeg(
@@ -59,6 +69,7 @@ export async function collectElectronFfmpeg(
       "evidence",
       platform === "win32" ? "electron-ffmpeg" : platform === "linux" ? "electron-ffmpeg-linux" : `electron-ffmpeg-darwin-${arch}`
    );
+   await dropOtherElectronSources(folder);
    await mkdir(folder, { recursive: true });
    const record = async (file: string): Promise<FileRecord> => ({
       path: path.relative(directory, file).replaceAll("\\", "/"),

@@ -3,6 +3,7 @@ import { copyFile, lstat, mkdir, open, readFile, writeFile } from "node:fs/promi
 import path from "node:path";
 import { z } from "zod";
 import { hashFile, type SourceKit } from "./release-sources";
+import { electronMacArchives } from "./electron-source-evidence";
 import { packetPath, verifyPacketFiles } from "./linux-source-kit";
 import { readControlledMacBuild } from "./controlled-media-macos";
 import { verifyMacObsSourceInputs } from "./macos-source-validation";
@@ -160,11 +161,7 @@ export async function assembleMacSourceKit(project: string, directory = path.joi
          platform: z.literal("darwin"),
          arch: z.literal(process.arch === "arm64" ? "arm64" : "x64"),
          officialArchive: z.object({
-            sha256: z.literal(
-               process.arch === "arm64"
-                  ? "e04e411b58a0a14375dd21b0ab4a378fd38930a702e4e20e322fee4849404c0b"
-                  : "4fe494a7159b10a81e2098dab388719582065e99e604c4510bb117e282213566"
-            ),
+            sha256: z.literal(electronMacArchives[process.arch === "arm64" ? "arm64" : "x64"]),
          }),
          ffmpegDll: z.object({ sha256: z.string().regex(/^[a-f\d]{64}$/), size: z.number().int().positive() }),
       })
