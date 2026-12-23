@@ -27,6 +27,12 @@ export function hasPinnedElectronSources(value: unknown): boolean {
    return Object.entries(pins).every(([name, expected]) => cached[name] === expected);
 }
 
+/** A packet recovered from an earlier release can hold another Electron's sources under the same names. */
+export async function dropOtherElectronSources(folder: string): Promise<void> {
+   const correspondence = await readFile(path.join(folder, "correspondence.json"), "utf8").catch(() => undefined);
+   if (correspondence !== undefined && !hasPinnedElectronSources(JSON.parse(correspondence))) await rm(folder, { recursive: true });
+}
+
 export async function collectElectronFfmpeg(
    project: string,
    directory: string,
@@ -63,6 +69,7 @@ export async function collectElectronFfmpeg(
       "evidence",
       platform === "win32" ? "electron-ffmpeg" : platform === "linux" ? "electron-ffmpeg-linux" : `electron-ffmpeg-darwin-${arch}`
    );
+   await dropOtherElectronSources(folder);
    await mkdir(folder, { recursive: true });
    const record = async (file: string): Promise<FileRecord> => ({
       path: path.relative(directory, file).replaceAll("\\", "/"),
