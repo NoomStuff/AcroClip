@@ -26,7 +26,8 @@ async function fixture(
       | "saved-source-mismatch"
       | "stray-output"
       | "hang-exit"
-      | "hang",
+      | "hang"
+      | "status-error",
    invalidExecutable = false,
    rejectRegistration = false
 ) {
@@ -52,6 +53,7 @@ readline.createInterface({input:process.stdin}).on('line',line=>{
   if(mode==='fatal') setTimeout(()=>{emit({event:'fatal',message:'Video driver stopped responding'});emit({event:'status',active:true,availableSeconds:10});setTimeout(()=>process.exit(17),30)},30);
  }
  if(v.action==='windows') emit({event:'windows',windows:[]});
+ if(mode==='status-error' && active && v.action==='status') {emit({event:'error',action:'status',message:'The listening source is unavailable'});return;}
  if(v.action==='status') emit({event:'status',active,availableSeconds:active?10:0});
  if(v.action==='stop') {active=false;emit({event:'stopped'});}
  if(v.action==='save' && mode==='pending') setTimeout(()=>process.exit(19),80);
@@ -224,6 +226,26 @@ describe("recorder helper termination", () => {
          await expect.poll(() => child.status.startedAt).toBe(null);
          await start();
          expect(child.status.state).toBe("recording");
+      },
+      helperTestTimeout
+   );
+   it(
+      "keeps a capture that answers status polls with an error",
+      async () => {
+         const { child, errors, start } = await fixture("status-error");
+         vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+         try {
+            await child.close({ cancel: true });
+            await start();
+            for (let second = 0; second < 45; second++) {
+               await vi.advanceTimersByTimeAsync(1000);
+               await new Promise((resolve) => setTimeout(resolve, 20));
+            }
+         } finally {
+            vi.useRealTimers();
+         }
+         expect(child.status.state).toBe("recording");
+         expect(errors).toEqual([]);
       },
       helperTestTimeout
    );

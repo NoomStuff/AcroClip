@@ -822,6 +822,7 @@ export class Recorder {
             // A rejected command, such as monitor setup or a source switch, must not turn a healthy recording into an error.
             if (this.settle(value)) return;
             if (!value.requestId && (value.action === "status" || value.id)) {
+               if (value.action === "status") this.silentTicks = 0;
                const warning = `${value.action || "command"}: ${value.message || "failed"}`;
                if (warning !== this.pollWarning) this.options.onWarning?.(warning);
                this.pollWarning = warning;
