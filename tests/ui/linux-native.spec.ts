@@ -3,7 +3,7 @@ import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 import { copyFile, mkdir, mkdtemp, readFile, readdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { mediaTool } from "./media-tool";
 import { defaultPreferences } from "../../src/shared/defaults";
 
@@ -128,7 +128,7 @@ test("Linux recording saves the requested footage during a first library scan", 
    const profile = await mkdtemp(join(tmpdir(), "acroclip-linux-cold-scan-"));
    const collection = join(profile, "clips");
    await mkdir(collection);
-   const seed = join(profile, "seed.mp4");
+   const seed = join(profile, "seed.avi");
    await promisify(execFile)(mediaTool("ffmpeg"), [
       "-v",
       "error",
@@ -144,10 +144,10 @@ test("Linux recording saves the requested footage during a first library scan", 
       "1",
       seed,
    ]);
-   // Large enough that the scan, at one file at a time during capture, outlasts both saves on a fast runner.
+   // Every AVI needs its own ffprobe process, so the scan outlasts both saves on a fast runner.
    const imported = 2000;
-   for (let index = 0; index < imported; index++) await copyFile(seed, join(collection, `Imported ${index}.mp4`));
-   const recorded = (file: string) => file.endsWith(".mp4") && !file.endsWith(".saving.mp4") && !basename(file).startsWith("Imported ");
+   for (let index = 0; index < imported; index++) await copyFile(seed, join(collection, `Imported ${index}.avi`));
+   const recorded = (file: string) => file.endsWith(".mp4") && !file.endsWith(".saving.mp4");
    await writeFile(
       join(profile, "preferences.json"),
       JSON.stringify({
