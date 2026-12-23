@@ -70,7 +70,13 @@ test("a frozen recorder is stopped and reported, and capture can save clips agai
       await capture();
       await page.evaluate(() => window.acroClip.saveClip());
       await expect.poll(async () => (await page.evaluate(() => window.acroClip.state())).clips.length, { timeout: 25000 }).toBe(1);
+      await expect.poll(async () => (await recorder()).pendingSaves, { timeout: 25000 }).toBe(0);
    } finally {
+      // Exiting while capturing asks first, and nobody answers here.
+      await app
+         .windows()[0]
+         ?.evaluate(() => window.acroClip.stopRecording())
+         .catch(() => undefined);
       await app.close();
    }
 });
