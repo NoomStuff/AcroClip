@@ -21,7 +21,7 @@ it("binds the real container prefix to the exact reviewed launcher", async () =>
    await expect(verifyAppImageLauncher(image, runtime, expected)).rejects.toThrow("payload");
 });
 
-it("rejects changed and additional injected libraries and links", async () => {
+it.skipIf(process.platform === "win32")("rejects changed and additional injected libraries and links", async () => {
    const root = await mkdtemp(path.join(os.tmpdir(), "acroclip-libraries-check-"));
    await mkdir(path.join(root, "usr/lib"), { recursive: true });
    const records = [];
