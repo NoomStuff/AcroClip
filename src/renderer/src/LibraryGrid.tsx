@@ -5,6 +5,7 @@ import type { GridItemKind, GridMeasure, GridPlace, GridSizes } from "./grid-win
 
 // Keep rows just outside the viewport mounted so Tab always lands on a real card.
 const overscan = 600;
+const scrollIdleMs = 200;
 const estimates: Record<"grid" | "list", GridSizes> = {
    grid: { columns: 3, gap: 16, card: 227, placeholder: 227, header: 23, firstHeader: 9 },
    list: { columns: 1, gap: 2, card: 93, placeholder: 93, header: 35, firstHeader: 21 },
@@ -47,6 +48,7 @@ export function LibraryGrid<Item>({
    const before = offsets[first]! - sizes.gap;
    const after = offsets[rows.length]! - offsets[end]! - sizes.gap;
    const observedResize = useRef(false);
+   const anchoring = useRef<ReturnType<typeof setTimeout>>(undefined);
    const current = useRef({ items, itemKey, rows, keys, offsets, measure, sizes, view, first, end, before, natural, onSettled });
    current.current = { items, itemKey, rows, keys, offsets, measure, sizes, view, first, end, before, natural, onSettled };
    const update = useCallback(() => {
@@ -83,11 +85,14 @@ export function LibraryGrid<Item>({
       const top = viewport.getBoundingClientRect().top - element.getBoundingClientRect().top;
       const window = rowsInView(offsets, top - overscan, top + viewport.clientHeight + overscan);
       if (window.first === first && window.end === end) {
-         viewport.style.overflowAnchor = "";
+         clearTimeout(anchoring.current);
+         anchoring.current = setTimeout(() => (viewport.style.overflowAnchor = ""), scrollIdleMs);
          onSettled(gridPlaces((index) => itemKey(items[index]!), rows, offsets, columns));
          return;
       }
       // Spacers keep cards in place. Scroll anchoring would scroll to compensate for unmounted rows, which mounts them again.
+      // Chromium can still follow a card it picked a frame earlier, so anchoring only returns once scrolling has stopped.
+      clearTimeout(anchoring.current);
       viewport.style.overflowAnchor = "none";
       setRange(window);
    }, [grid, scroller]);
@@ -112,6 +117,8 @@ export function LibraryGrid<Item>({
          viewport.removeEventListener("scroll", update);
          element.removeEventListener("focusin", update);
          observer.disconnect();
+         clearTimeout(anchoring.current);
+         viewport.style.overflowAnchor = "";
       };
    }, [grid, scroller, visible, update]);
    const start = rows[first]?.start ?? items.length;
