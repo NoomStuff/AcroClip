@@ -7,10 +7,10 @@ import { hashFile, type SourceKit } from "./release-sources";
 
 type FileRecord = NonNullable<SourceKit["evidence"]>["components"][number]["sourceArchives"][number];
 export const electronSourcePins = {
-   electronVersion: "44.7.0",
-   electron: "61f55c4ce540416b3e43f75f6c0f125d22e5e908",
-   chromiumVersion: "152.0.7977.130",
-   chromium: "2c592105bbcd9490a9894df48d0fe59b2c512651",
+   electronVersion: "44.13.3",
+   electron: "d08824bbf911dfe2cb78fde33935b3a2e01ba8a8",
+   chromiumVersion: "152.0.7977.169",
+   chromium: "92a6f15143569cf59b340472d0b5030465d95722",
    ffmpeg: "2b68d2babae73714846961fb0ee47e3b3d2e39a9",
    opus: "55513e81d8f606bd75d0ff773d2144e5f2a732f5",
    nasm: "525a09a813be0f75b646ee93fc2a31c27b87d722",
