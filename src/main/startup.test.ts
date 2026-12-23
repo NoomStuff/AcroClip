@@ -51,7 +51,7 @@ describe("Linux launcher configuration", () => {
    });
 });
 
-describe("Linux login items without XDG autostart", () => {
+describe.skipIf(process.platform === "win32")("Linux login items without XDG autostart", () => {
    it("adds a unit the graphical session wants, and removes it with the setting", async () => {
       const directory = await mkdtemp(join(tmpdir(), "acroclip-autostart-"));
       const unit = join(directory, "systemd", "user", "acroclip.service");

@@ -27,6 +27,7 @@ for (const args of [
       "tests/ui/audio-native.spec.ts",
       "tests/ui/shortcuts-native.spec.ts",
       "tests/ui/resolution-native.spec.ts",
+      "tests/ui/recorder-hang-native.spec.ts",
       ...testArguments,
    ],
 ]) {

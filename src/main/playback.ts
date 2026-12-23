@@ -42,6 +42,10 @@ export class PlaybackCache {
    private queue: Promise<unknown> = Promise.resolve();
    private metadata = new Map<string, { stamp: string; info: MediaInfo }>();
    private pruning: Promise<void> | undefined;
+   private readonly threads: () => number;
+   constructor(threads: () => number = () => 2) {
+      this.threads = threads;
+   }
 
    async prepare(source: string, directory: string | (() => Promise<string>), selection?: number | number[], options: PlaybackOptions = {}): Promise<string> {
       const { signal } = options;
@@ -200,14 +204,15 @@ export class PlaybackCache {
                    "-map",
                    "[audio]",
                 ];
-      const input = [...ffmpegBase, "-y", "-threads", "2", "-i", source, "-map", "0:v:0", ...audio];
+      const threads = String(this.threads());
+      const input = [...ffmpegBase, "-y", "-threads", threads, "-i", source, "-map", "0:v:0", ...audio];
       const selectedAudio = track ? info.tracks.filter((entry) => track.includes(entry.index)) : info.tracks;
       const mixed = !!track && track.length > 1;
       const copyAudio = !mixed && selectedAudio.every((entry) => copyableAudio.has(entry.codec));
       const titles = track === undefined ? info.tracks.flatMap((entry, ordinal) => [`-metadata:s:a:${ordinal}`, `title=${entry.title}`]) : [];
       const output = [...titles, "-movflags", "+faststart", temporary];
       const transcode = () =>
-         runMedia("ffmpeg", [...input, "-c:v", "libx264", "-preset", "veryfast", "-threads", "2", "-pix_fmt", "yuv420p", "-c:a", "aac", ...output], {
+         runMedia("ffmpeg", [...input, "-c:v", "libx264", "-preset", "veryfast", "-threads", threads, "-pix_fmt", "yuv420p", "-c:a", "aac", ...output], {
             belowNormal: true,
             signal,
          });

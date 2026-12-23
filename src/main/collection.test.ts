@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { basename, resolve, join } from "node:path";
+import { basename, dirname, resolve, join } from "node:path";
 import type { ClipTag } from "../shared/clip-tag";
 import { chmod, mkdir, symlink, mkdtemp, rm, writeFile, readFile, stat, realpath, rename } from "node:fs/promises";
 import os from "node:os";
@@ -71,6 +71,33 @@ async function temporaryDirectory(prefix: string): Promise<string> {
 }
 
 describe("collection folder operations", () => {
+   it("clears what an interrupted trim or shareable left behind, and nothing else", async () => {
+      const root = await temporaryDirectory("acroclip-leftovers-");
+      const id = "00000000-0000-4000-8000-000000000000";
+      const left = [
+         `.acroclip/trim-${id}/part.ts`,
+         `.acroclip/sync-${id}/part.ts`,
+         `.acroclip/shareable-${id}-0/pass-0.log`,
+         `.acroclip/pass-${id}-0.log.temp`,
+      ];
+      const beside = [`shareables/.acroclip-${id}.mp4`, `shareables/game/.acroclip-${id}-1.mp4`, `.acroclip-trim-${id}.mp4`];
+      const kept = [".acroclip/untrimmed/clip (1700000000000).mp4", ".acroclip/pass-notes.txt", `.acroclip-old-${id}.mp4`, "clip.mp4"];
+      for (const name of [...left, ...beside, ...kept]) {
+         await mkdir(dirname(join(root, name)), { recursive: true });
+         await writeFile(join(root, name), name);
+      }
+      const collection = new CollectionService();
+      await collection.open(root);
+      const exists = (name: string) =>
+         stat(join(root, name)).then(
+            () => true,
+            () => false
+         );
+      expect(await Promise.all([...left, ...beside].map(exists))).not.toContain(true);
+      expect(await Promise.all(kept.map(exists))).not.toContain(false);
+      expect(collection.clips.map((clip) => clip.name)).toEqual(["clip"]);
+      await rm(root, { recursive: true, force: true });
+   });
    it("copies capture details from a clip's tag, and guesses them only for AcroClip's own clips", async () => {
       const root = await temporaryDirectory("acroclip-capture-details-");
       try {

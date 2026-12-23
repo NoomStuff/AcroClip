@@ -10,7 +10,7 @@ import { ClipApplications, applicationFolder, rememberApplicationFolder } from "
 import { CollectionEdits } from "./collection-edits";
 import type { Deletion } from "./collection-edits";
 import { CollectionFiles } from "./collection-files";
-import { JobRunner, Shareables } from "./collection-jobs";
+import { JobRunner, Shareables, clearJobLeftovers } from "./collection-jobs";
 import { mergeRecordings } from "./collection-merge";
 import type { MergeOutcome } from "./collection-merge";
 import { MetadataStore } from "./collection-metadata";
@@ -43,7 +43,7 @@ interface CollectionOptions {
    mediaUrl?: (path: string) => string;
    scanConcurrency?: () => number;
    thumbnailConcurrency?: () => number;
-   shareableThreads?: () => number;
+   encoderThreads?: () => number;
    backgroundStrips?: boolean;
    /** The capture setup now, stored once as a guess on AcroClip's own clips that predate capture details. */
    assumeCapture?: () => CaptureDetails | undefined;
@@ -82,7 +82,8 @@ export class CollectionService {
    private readonly shareables: Shareables;
    private readonly trims: ClipTrims;
    readonly edits: CollectionEdits;
-   private readonly playbackCache = new PlaybackCache();
+   private readonly encoderThreads = () => this.options.encoderThreads?.() ?? 2;
+   private readonly playbackCache = new PlaybackCache(this.encoderThreads);
    private playbackLifetime = new AbortController();
    private scanned = false;
    private opening = false;
@@ -116,7 +117,8 @@ export class CollectionService {
          files: this.files,
          store: this.store,
          jobs: this.runner,
-         threads: () => this.options.shareableThreads?.() ?? 2,
+         threads: this.encoderThreads,
+         claimOutput: (path) => this.claimOutput(path),
          scan: (path) => this.scan([path]),
       });
       this.trims = new ClipTrims({
@@ -136,6 +138,7 @@ export class CollectionService {
          runJob: (spec, work) => this.runner.run(spec, work),
          encodeShareable: (...args) => this.shareables.encode(...args),
          claimOutput: (path) => this.claimOutput(path),
+         threads: this.encoderThreads,
       });
       this.edits = new CollectionEdits({
          files: this.files,
@@ -241,6 +244,7 @@ export class CollectionService {
       this.files.reset(nextRoot, this.store.data);
       await this.files.safeDirectory(join(nextRoot, ".acroclip"));
       hideFolder(join(nextRoot, ".acroclip"));
+      await clearJobLeftovers(join(nextRoot, ".acroclip"));
       this.playbackCache.cancelAll();
       await this.previews.reset();
       this.warnings = [];

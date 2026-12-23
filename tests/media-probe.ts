@@ -206,10 +206,15 @@ export async function checkMediaHeaders(workspace: string): Promise<void> {
       assert.equal(await readMediaHeader(output), undefined, `${name} needs ffprobe`);
       await assertSameAsFfprobe(output, name);
    }
-   // Sample tables ffmpeg would index differently: a size past the file's end, and chunk runs that don't add up.
+   // Tables ffmpeg rejects or indexes differently, and an AAC setup its decoder refuses.
    for (const [name, box, at, value] of [
       ["oversized-sample.mp4", "stsz", 16, 0x40],
       ["broken-chunk-runs.mp4", "stsc", 15, 2],
+      ["other-description.mp4", "stsc", 23, 2],
+      ["oversized-uniform-samples.mp4", "stsz", 8, 0x4f],
+      ["oversized-keyframe-table.mp4", "stss", 8, 0xdc],
+      ["no-data-reference.mp4", "dref", 11, 0],
+      ["unknown-channel-layout.mp4", "esds", 40, 0xd0],
    ] as const) {
       const damaged = await readFile(base);
       damaged[damaged.indexOf(box, 0, "latin1") + at] = value;

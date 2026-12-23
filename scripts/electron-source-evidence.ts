@@ -7,18 +7,18 @@ import { hashFile, type SourceKit } from "./release-sources";
 
 type FileRecord = NonNullable<SourceKit["evidence"]>["components"][number]["sourceArchives"][number];
 export const electronSourcePins = {
-   electronVersion: "44.13.3",
-   electron: "d08824bbf911dfe2cb78fde33935b3a2e01ba8a8",
-   chromiumVersion: "152.0.7977.169",
-   chromium: "92a6f15143569cf59b340472d0b5030465d95722",
-   ffmpeg: "2b68d2babae73714846961fb0ee47e3b3d2e39a9",
+   electronVersion: "45.8.2",
+   electron: "829b69e8cb3579771a0412e5ba35f46aabc55de8",
+   chromiumVersion: "156.0.8078.159",
+   chromium: "cabfd9f86d24cac5d80b14fe5922086df8517f4d",
+   ffmpeg: "9db86ce5b5b454dfc96c435f9f0723012980c37f",
    opus: "55513e81d8f606bd75d0ff773d2144e5f2a732f5",
    nasm: "525a09a813be0f75b646ee93fc2a31c27b87d722",
 };
 const pins = electronSourcePins;
 export const electronMacArchives = {
-   arm64: "ec1389a42e478861756d7d5d3ff57c32ae91ba925d364d6e3df1719fdef56ca6",
-   x64: "f53e4d1e6b347e2812e8c16e9f0773d8bef36395cd878e1477e7bba7825f5ce1",
+   arm64: "4b70082b29acbb746d1a0d4f20290ca7f988f2c07a29a2082b2b3b88bac79b1e",
+   x64: "5f24b6b10fdc4c40ca1ff4927cc4f7f29a3743f63230a4970d10c282f5b8ab2f",
 };
 
 export function hasPinnedElectronSources(value: unknown): boolean {

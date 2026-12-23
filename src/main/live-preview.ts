@@ -142,8 +142,7 @@ export class LivePreview {
          callback(
             webContents === window.contents &&
                ((permission === "fullscreen" && details.isMainFrame && !!window.current?.isVisible()) ||
-                  (permission === "display-capture" && this.allowed()) ||
-                  (permission === "media" && details.isMainFrame && "mediaTypes" in details && details.mediaTypes?.length === 0 && this.allowed()) ||
+                  (permission === "display-capture" && details.isMainFrame && this.allowed()) ||
                   (permission === "media" && "mediaTypes" in details && details.mediaTypes?.length === 1 && details.mediaTypes[0] === "audio"))
          )
       );

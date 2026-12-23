@@ -104,6 +104,8 @@ const APPLICATION_REUSE_MS = 500;
 const RECORDER_LISTING_TIMEOUT_MS = 1000;
 const RECORDER_LISTING_RETRY_MS = 30_000;
 export const RECORDER_EXIT_TIMEOUT_MS = 5000;
+/** How long a capturing recorder may leave status polls unanswered before it counts as hung. Writes run beside the part that answers, so a pending save gets longer to land. */
+const RECORDER_SILENCE_MS = { capturing: 30_000, saving: 120_000 };
 
 export class Recorder {
    private readonly options: RecorderOptions;
@@ -166,6 +168,8 @@ export class Recorder {
    private monitorLevels: AudioLevels = { capture: 0, microphone: 0 };
    private monitorHeardAt = { capture: 0, microphone: 0 };
    private fastStatusUntil = 0;
+   /** Poll ticks since the last status. Counted instead of timed, so sleep can't look like a hang. */
+   private silentTicks = 0;
    private background = false;
    constructor(options: RecorderOptions) {
       this.options = options;
@@ -753,13 +757,32 @@ export class Recorder {
       }
       await this.refreshWindows();
       let tick = 0;
+      this.silentTicks = 0;
       this.timer = setInterval(() => {
+         if (this.silent()) {
+            this.capturingFailed("Capture stopped responding. Start it again to keep clipping.");
+            if (this.timer) clearInterval(this.timer);
+            child.kill();
+            return;
+         }
          const due = new Set(pollDue(tick++, this.pollState()));
          if (due.has("status")) this.poll();
          if (due.has("followGame")) void this.followGame();
          if (due.has("pendingAudio")) void this.attachPendingAudio();
          if (due.has("desktopGame")) this.options.onDesktopGameTick?.();
       }, POLL_TICK_MS);
+   }
+   private silent(): boolean {
+      if (!this.capturing && !this.requests.size) {
+         this.silentTicks = 0;
+         return false;
+      }
+      return ++this.silentTicks * POLL_TICK_MS > (this.requests.size ? RECORDER_SILENCE_MS.saving : RECORDER_SILENCE_MS.capturing);
+   }
+   private capturingFailed(message: string): void {
+      this.forgetPendingAudio();
+      this.update({ state: "error", message });
+      this.error(message);
    }
    private pollState(): PollState {
       return {
@@ -799,6 +822,7 @@ export class Recorder {
             // A rejected command, such as monitor setup or a source switch, must not turn a healthy recording into an error.
             if (this.settle(value)) return;
             if (!value.requestId && (value.action === "status" || value.id)) {
+               if (value.action === "status") this.silentTicks = 0;
                const warning = `${value.action || "command"}: ${value.message || "failed"}`;
                if (warning !== this.pollWarning) this.options.onWarning?.(warning);
                this.pollWarning = warning;
@@ -850,9 +874,7 @@ export class Recorder {
             });
             return;
          case "fatal":
-            this.forgetPendingAudio();
-            this.update({ state: "error", message: value.message || "Capture stopped unexpectedly" });
-            this.error(this.current.message);
+            this.capturingFailed(value.message || "Capture stopped unexpectedly");
             return;
          case "audio-monitor":
             this.options.onAudioMonitorError?.(value.monitorMessage, value.listeningMessage);
@@ -930,6 +952,7 @@ export class Recorder {
    }
    private statusReport(value: RecorderEventOf<"status">): void {
       this.pollWarning = "";
+      this.silentTicks = 0;
       // A forgotten choice's token can still arrive from a status sent before the switch.
       const token = value.portalRestoreToken;
       const store = this.portalTokenOf(value.portalWindow ? "app" : "screen");

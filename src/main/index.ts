@@ -37,7 +37,7 @@ import { registerLibraryIpc } from "./ipc/library";
 import { registerMaintenanceIpc } from "./ipc/maintenance";
 import { IpcRouter } from "./ipc/router";
 import { launchOptions } from "./launch-options";
-import { libraryWorkers, shareableThreads } from "./library-work";
+import { encoderThreads, libraryWorkers } from "./library-work";
 import { LivePreview } from "./live-preview";
 import { createAppTray, MainWindow, type TrayUpdate } from "./main-window";
 import { MediaFiles, registerMediaScheme } from "./media-files";
@@ -136,7 +136,7 @@ const collections: CollectionService = new CollectionService({
    beforeFolderChange: assertFolderChangesAllowed,
    scanConcurrency: () => libraryWork(),
    thumbnailConcurrency: () => libraryWork(),
-   shareableThreads: () => shareableThreads({ background: activity.background, processors: availableParallelism() }),
+   encoderThreads: () => encoderThreads({ background: activity.background, processors: availableParallelism() }),
    backgroundStrips: true,
    // Until the monitors are listed there's no guess, so a scan at startup doesn't store one without its screen.
    assumeCapture: () => {

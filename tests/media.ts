@@ -20,6 +20,7 @@ import {
    probe,
    runMedia,
 } from "../src/main/media";
+import { checkCuts } from "./media-cuts";
 import { checkMediaHeaders } from "./media-probe";
 
 const workspace = await realpath(await mkdtemp(join(tmpdir(), "acroclip-media-")));
@@ -30,6 +31,7 @@ await mkdir(external);
 let original = join(root, "Existing game", "moment.mp4");
 try {
    await checkMediaHeaders(workspace);
+   await checkCuts(workspace);
    const thumbnailRoot = join(workspace, "thumbnail-proof");
    await mkdir(thumbnailRoot);
    const colored = join(thumbnailRoot, "colored.mp4");
