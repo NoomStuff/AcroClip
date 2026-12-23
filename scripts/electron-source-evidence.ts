@@ -16,6 +16,10 @@ export const electronSourcePins = {
    nasm: "525a09a813be0f75b646ee93fc2a31c27b87d722",
 };
 const pins = electronSourcePins;
+export const electronMacArchives = {
+   arm64: "ec1389a42e478861756d7d5d3ff57c32ae91ba925d364d6e3df1719fdef56ca6",
+   x64: "f53e4d1e6b347e2812e8c16e9f0773d8bef36395cd878e1477e7bba7825f5ce1",
+};
 
 export function hasPinnedElectronSources(value: unknown): boolean {
    if (!value || typeof value !== "object" || Array.isArray(value)) return false;
