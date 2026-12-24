@@ -31,6 +31,17 @@ async function availableSpace(directory: string): Promise<bigint> {
    }
 }
 
+/** Reads as almost full from the first look on, and moves with the real drive, so clearing about 50 MB ends the warning. */
+export function pretendLowSpace(read: SpaceReader = availableSpace): SpaceReader {
+   let first: bigint | undefined;
+   return async (directory) => {
+      const space = await read(directory);
+      first ??= space;
+      const left = lowStorageBytes - 50n * 1024n * 1024n + space - first;
+      return left > 0n ? left : 0n;
+   };
+}
+
 export class StorageMonitor {
    private readonly options: StorageOptions;
    private readonly readSpace: SpaceReader;
@@ -75,6 +86,10 @@ export class StorageMonitor {
          this.timer.unref();
          void this.check(root);
       }
+   }
+   /** Looks again after files were deleted, so the warning goes as soon as there's room. */
+   async recheck(): Promise<void> {
+      if (this.message) await this.check(this.root);
    }
    async check(root: string): Promise<void> {
       if (!root || root !== this.root) return;

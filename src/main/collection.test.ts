@@ -163,6 +163,26 @@ describe("collection folder operations", () => {
          await rm(root, { recursive: true, force: true });
       }
    });
+   it("keeps notes through a rename and a scan, and removes them when they're emptied", async () => {
+      const root = await temporaryDirectory("acroclip-notes-");
+      try {
+         await writeFile(join(root, "Moment.mp4"), "moment");
+         const service = new CollectionService();
+         await service.open(root);
+         const id = service.clips[0]!.id;
+         await Promise.all([service.scan(), service.setNotes(id, "First ace\nSend to the group\n")]);
+         await service.edits.renameClip(id, "Ace");
+         await service.scan();
+         expect(service.clips[0]).toMatchObject({ name: "Ace", notes: "First ace\nSend to the group" });
+         const reopened = new CollectionService();
+         await reopened.open(root);
+         expect(reopened.clips[0]!.notes).toBe("First ace\nSend to the group");
+         await reopened.setNotes(id, " \n");
+         expect(reopened.clips[0]).not.toHaveProperty("notes");
+      } finally {
+         await rm(root, { recursive: true, force: true });
+      }
+   });
    it("moves mixed folder contents and preserves clip and shareable associations after reopening", async () => {
       const root = await temporaryDirectory("acroclip-folder-move-");
       try {
@@ -268,6 +288,46 @@ describe("collection folder operations", () => {
          expect(await readFile(join(root, "Target", "B.mp4"), "utf8")).toBe("already here");
       } finally {
          await rm(workspace, { recursive: true, force: true });
+      }
+   });
+   it("deletes shareables without the trash, unless the clip's own video is gone", async () => {
+      const root = await temporaryDirectory("acroclip-delete-shareables-");
+      try {
+         for (const name of ["A", "B"]) await writeFile(join(root, `${name}.mp4`), `video ${name}`);
+         const service = new CollectionService();
+         await service.open(root);
+         const trashed: string[] = [];
+         const trash = async (path: string) => {
+            trashed.push(path);
+            await rm(path);
+         };
+         const a = service.clips.find((clip) => clip.name === "A")!;
+         const b = service.clips.find((clip) => clip.name === "B")!;
+         const share = async (id: string) => {
+            await service.createShareable(id, 1);
+            return service.clip(id)!.shareables[0]!;
+         };
+
+         const first = await share(a.id);
+         await service.deleteFiles([{ id: a.id, shareableId: first.id }], trash);
+         await expect(readFile(first.path)).rejects.toThrow("ENOENT");
+         expect(service.clip(a.id)!.shareables).toEqual([]);
+         expect(trashed).toEqual([]);
+
+         const second = await share(a.id);
+         await expect(service.deleteFiles([{ id: a.id }], () => Promise.reject(new Error("The bin is full.")))).rejects.toThrow("The bin is full.");
+         expect(service.clip(a.id)!.shareables).toEqual([second]);
+         await service.deleteFiles([{ id: a.id }], trash);
+         await expect(readFile(second.path)).rejects.toThrow("ENOENT");
+         expect(service.clip(a.id)).toBeUndefined();
+         expect(trashed).toEqual([a.path]);
+
+         const last = await share(b.id);
+         await rm(b.path);
+         await service.deleteFiles([{ id: b.id, scope: "shareables" }], trash);
+         expect(trashed).toEqual([a.path, last.path]);
+      } finally {
+         await rm(root, { recursive: true, force: true });
       }
    });
    it("remembers clips on their way to the trash until they're gone or brought back", async () => {

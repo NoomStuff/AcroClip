@@ -230,66 +230,44 @@ function NotificationChips({ onLayout }: { onLayout: () => void }) {
       if (current) closePinned(current.id, current.tone, closeOpen);
       toggleOpen(entry.id);
    };
-   const [primary, ...others] = groups;
-   const newest = primary!.entries[0]!;
    return (
       <div className="notification-area" ref={area} data-slot="notifications">
-         {[...others].reverse().map(({ tone, entries: group }) => (
-            <div key={tone} className="notification-chip" data-tone={tone} data-notification-chip={group.map((entry) => entry.id).join(" ")}>
-               {group.length === 1 ? (
+         {[...groups].reverse().map(({ tone, entries: group }) => {
+            const newest = group[0]!;
+            const shown = open === newest.id;
+            return (
+               <div
+                  key={tone}
+                  className={`notification-chip${tone === groups[0]!.tone ? " primary" : ""}`}
+                  data-tone={tone}
+                  data-notification-chip={group.map((entry) => entry.id).join(" ")}
+               >
                   <button
-                     className={`notification-chip-main${open === group[0]!.id ? " holding" : ""}`}
-                     aria-label={`Notification: ${group[0]!.title}`}
-                     aria-expanded={open === group[0]!.id}
-                     data-tooltip={group[0]!.title}
-                     onClick={() => toggle(group[0]!)}
+                     className={`notification-chip-main${shown ? " holding" : ""}`}
+                     data-tooltip={shown ? undefined : newest.detail ? `${newest.title}. ${newest.detail}` : newest.title}
+                     aria-label={`Notification: ${newest.title}`}
+                     aria-expanded={shown}
+                     onClick={() => toggle(newest)}
                   >
                      <NotificationIcon tone={tone} size={12} />
+                     <span className="truncate">{newest.title}</span>
                      <ChevronDown className="notification-chip-collapse" size={13} aria-hidden="true" />
                   </button>
-               ) : (
-                  <button
-                     className="notification-chip-main"
-                     aria-label={`${countLabel(tone, group.length)}, show all`}
-                     aria-expanded={logOpen}
-                     onClick={() => setLogOpen((value) => !value)}
-                  >
-                     <NotificationIcon tone={tone} size={12} />
-                     <span className="tabular">{group.length}</span>
-                  </button>
-               )}
-            </div>
-         ))}
-         <div
-            key={primary!.tone}
-            className="notification-chip primary"
-            data-tone={primary!.tone}
-            data-notification-chip={primary!.entries.map((entry) => entry.id).join(" ")}
-         >
-            <button
-               className={`notification-chip-main${open === newest.id ? " holding" : ""}`}
-               data-tooltip={open === newest.id ? undefined : newest.detail ? `${newest.title}. ${newest.detail}` : newest.title}
-               aria-label={`Notification: ${newest.title}`}
-               aria-expanded={open === newest.id}
-               onClick={() => toggle(newest)}
-            >
-               <NotificationIcon tone={newest.tone} size={12} />
-               <span className="truncate">{newest.title}</span>
-               <ChevronDown className="notification-chip-collapse" size={13} aria-hidden="true" />
-            </button>
-            {primary!.entries.length > 1 && (
-               <button
-                  className="notification-chip-count"
-                  aria-label={`${countLabel(primary!.tone, primary!.entries.length)}, show all`}
-                  aria-expanded={logOpen}
-                  onClick={() => setLogOpen((value) => !value)}
-               >
-                  <span key={primary!.entries.length} className="tabular">
-                     +{primary!.entries.length - 1}
-                  </span>
-               </button>
-            )}
-         </div>
+                  {group.length > 1 && (
+                     <button
+                        className="notification-chip-count"
+                        aria-label={`${countLabel(tone, group.length)}, show all`}
+                        aria-expanded={logOpen}
+                        onClick={() => setLogOpen((value) => !value)}
+                     >
+                        <span key={group.length} className="tabular">
+                           +{group.length - 1}
+                        </span>
+                     </button>
+                  )}
+               </div>
+            );
+         })}
          <Popover open={logOpen} anchor={area} onClose={closeLog} label="Notification log" className="notification-log-popover" placement="above" align="end">
             <NotificationLog entries={groups.flatMap((group) => group.entries)} close={closeLog} show={(entry) => open !== entry.id && toggle(entry)} />
          </Popover>

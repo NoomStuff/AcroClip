@@ -32,5 +32,6 @@ describe("resolveQueue", () => {
       expect(position).toMatchObject({ index: 1, total: 2 });
       expect(position.previous?.id).toBe("d");
       expect(position.next).toBeUndefined();
+      expect(position.clips.map((item) => item.id)).toEqual(["d", "a"]);
    });
 });

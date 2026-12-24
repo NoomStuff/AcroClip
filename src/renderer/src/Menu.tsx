@@ -21,6 +21,7 @@ export function Menu({
    columns = 1,
    contextRequest,
    onContextClose,
+   onOpenChange,
 }: {
    trigger?: ReactNode;
    children: ReactNode;
@@ -30,6 +31,8 @@ export function Menu({
    columns?: number;
    contextRequest?: ContextMenuRequest | undefined;
    onContextClose?: (() => void) | undefined;
+   /** Stays true until the closing animation is done. */
+   onOpenChange?: ((open: boolean) => void) | undefined;
 }) {
    const [phase, setPhase] = useState<"closed" | "open" | "closing">("closed");
    const familyId = useId();
@@ -39,6 +42,8 @@ export function Menu({
       [familyId]
    );
    const open = phase === "open";
+   const present = phase !== "closed";
+   useEffect(() => onOpenChange?.(present), [present, onOpenChange]);
    const highlight = useMenuHighlight();
    const clearHighlight = highlight.clear;
    useEffect(() => {

@@ -15,6 +15,8 @@ interface LaunchOptions {
    systemIntegration: boolean;
    /** Tests pin the window's activity unless they test it. */
    trackActivity: boolean;
+   /** Pretends the collection's drive is almost full, and watches it without recording. */
+   lowSpace: boolean;
    /** Tests export logs into the profile instead of the downloads folder. */
    exportsInProfile: boolean;
 }
@@ -35,6 +37,7 @@ export function launchOptions(env: Readonly<Record<string, string | undefined>>)
       privateDesktop: !sharedDesktop,
       systemIntegration: !test,
       trackActivity: !test || env["ACROCLIP_TEST_ACTIVITY"] === "1",
+      lowSpace: env["ACROCLIP_LOW_SPACE"] === "1",
       exportsInProfile: test,
    };
 }

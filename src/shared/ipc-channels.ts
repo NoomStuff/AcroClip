@@ -42,6 +42,7 @@ export const invokeChannels = {
    copyFile: "copy-file",
    clipViewed: "clip-viewed",
    setCover: "clip-cover",
+   setNotes: "clip-notes",
    recordView: "stats-view",
    keyframes: "keyframes",
    resetPreferences: "preferences-reset",

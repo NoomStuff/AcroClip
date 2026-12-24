@@ -103,7 +103,7 @@ function VolumeSlider({
    const input = useRef<HTMLInputElement>(null);
    const [dragging, setDragging] = useState(false);
    const level = muted ? 0 : volume;
-   const displayed = useSmoothValue(level, { follow: pointerSmoothingMs });
+   const displayed = useSmoothValue(level, { settleMs: pointerSmoothingMs });
    const finish = () => {
       gestureVolume.current = null;
       setDragging(false);

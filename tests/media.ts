@@ -1037,6 +1037,12 @@ try {
    assert.ok(Math.abs((await probe(partial.path)).duration - 3) < 0.1, "only the chosen part goes in");
    const partialIdentity = await fileIdentity(partial.path);
    await trimming.setCover(importedId, 3);
+   await trimming.trimClip(importedId, 5, 9, "replace");
+   assert.equal(
+      trimming.clips.find((entry) => entry.id === importedId)?.cover,
+      undefined,
+      "a trim that crops the picked thumbnail off goes back to the automatic one"
+   );
 
    const restored = await trimming.trimClip(importedId, 0, 10, "replace");
    assert.equal(restored?.restored, true, `dragging the handles back out restores the clip: ${trimming.jobs.at(-1)?.message}`);
@@ -1046,7 +1052,7 @@ try {
    await trimming.runner.settled();
    assert.equal(await fileIdentity(partial.path), partialIdentity, "a shared part stays as it was picked");
    const cover = trimming.clips.find((entry) => entry.id === importedId)?.cover;
-   assert.ok(cover !== undefined && Math.abs(cover - 3.5) < 0.05, `the picked thumbnail keeps its frame through a trim, got ${cover}`);
+   assert.ok(cover !== undefined && Math.abs(cover - 3.5) < 0.05, `the picked thumbnail comes back once the trim is undone, got ${cover}`);
 
    // A trim waits for its own clip's shareable instead of refusing, and never waits behind another clip's.
    const sharesBefore = new Set(trimming.clips.find((entry) => entry.id === importedId)?.shareables.map((share) => share.id));
@@ -1070,6 +1076,8 @@ try {
 
    const twice = await trimming.trimClip(importedId, 2, 4, "replace");
    await trimming.runner.settled();
+   const keptCover = trimming.clips.find((entry) => entry.id === importedId)?.cover;
+   assert.ok(keptCover !== undefined && Math.abs(keptCover - 1.5) < 0.05, `the picked thumbnail keeps its frame through a trim, got ${keptCover}`);
    const moment = await trimming.trimClip(importedId, 6, 8, "copy");
    assert.ok(twice && moment && moment.clipId !== importedId, `a second moment saves as a copy from the untrimmed recording: ${trimming.jobs.at(-1)?.message}`);
    const second = trimming.clips.find((entry) => entry.id === moment.clipId)!;

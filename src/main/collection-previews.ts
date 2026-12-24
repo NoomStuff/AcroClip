@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { basename, dirname, join } from "node:path";
 import type { Clip } from "../shared/types";
 import type { CollectionFiles } from "./collection-files";
+import { coverAt } from "./clip-trims";
 import type { Metadata, StoredClip } from "./collection-metadata";
 import { inFolder } from "./file-ops";
 import { LoudnessCache } from "./loudness-cache";
@@ -108,7 +109,12 @@ export class ClipPreviews {
     * Returns whether thumbnails are available at all.
     */
    async index(keepKnown: boolean): Promise<boolean> {
-      this.covers = new Map(this.host.metadata().clips.flatMap(({ identity, cover }) => (cover?.identity === identity ? [[identity, cover.at]] : [])));
+      this.covers = new Map(
+         this.host.metadata().clips.flatMap((stored) => {
+            const at = coverAt(stored);
+            return at === undefined ? [] : [[stored.identity, at]];
+         })
+      );
       const directory = this.directory;
       let listed: ThumbnailIndex | undefined;
       try {
@@ -142,15 +148,15 @@ export class ClipPreviews {
       return known.url;
    }
    /** Makes the thumbnail a clip now wants, and drops the one it had picked before. */
-   async coverChanged(clip: Clip, { identity, cover }: StoredClip): Promise<void> {
+   async coverChanged(clip: Clip, identity: string, cover: number | undefined): Promise<void> {
       const previous = this.covers.get(identity);
-      if (cover) this.covers.set(identity, cover.at);
-      else this.covers.delete(identity);
+      if (cover === undefined) this.covers.delete(identity);
+      else this.covers.set(identity, cover);
       this.thumbnailFiles?.urls.delete(identity);
       this.thumbnailFailed.delete(identity);
       this.want(clip.id, identity, clip.path, clip.duration, Infinity);
       await this.thumbnailNow(clip.id);
-      if (previous === undefined || previous === cover?.at || !this.thumbnailFiles) return;
+      if (previous === undefined || previous === cover || !this.thumbnailFiles) return;
       const old = thumbnailName(identity, previous);
       if (this.thumbnailFiles.files.delete(old)) await rm(join(this.thumbnailFiles.directory, old), { force: true }).catch(() => undefined);
    }

@@ -9,6 +9,7 @@ import { windowsDevExecutable } from "./windows-dev-identity";
 // --demo runs on a profile and collection of its own in .cache/demo/<scenario>, filled with clips and
 // history. Name a scenario to pick one; --fresh rebuilds it. --real-copy[=GB|all] runs on a refreshed
 // copy of your real profile and collection instead, as scripts/real-copy.ts describes.
+// --low-space pretends the collection's drive is almost full.
 const demo = process.argv.includes("--demo");
 const named = process.argv.find((arg) => !arg.startsWith("-") && isDemoScenario(arg));
 const unknown = process.argv.slice(2).find((arg) => !arg.startsWith("-"));
@@ -52,6 +53,7 @@ const child = spawn(process.execPath, [resolve("node_modules/electron-vite/bin/e
       // Test mode keeps the demo from recording on its own, updating, or showing up on Discord.
       ...(demo ? { ACROCLIP_PROFILE: demoPaths.profile, ACROCLIP_TEST: "1" } : {}),
       ...realCopy?.env,
+      ...(process.argv.includes("--low-space") ? { ACROCLIP_LOW_SPACE: "1" } : {}),
    },
 });
 child.on("error", (error) => {

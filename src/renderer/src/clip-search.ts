@@ -20,7 +20,7 @@ interface SearchText {
    of: (clip: Clip) => Entry;
 }
 
-/** What each clip can be found by, read once per clip. Plain words look at names, applications, folders, tags and the written-out date. */
+/** What each clip can be found by, read once per clip. Plain words look at names, notes, applications, folders, tags and the written-out date. */
 export function searchText(categories: readonly Pick<Category, "id" | "name">[], locale?: string): SearchText {
    const tagNames = new Map(categories.map((category) => [category.id, category.name]));
    const format = dateFormat(locale, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
@@ -35,7 +35,7 @@ export function searchText(categories: readonly Pick<Category, "id" | "name">[],
             const tags = clip.categories.flatMap((id) => tagNames.get(id) ?? []);
             const folder = clipFolder(clip);
             entry = {
-               text: fold([clip.name, clip.source, folder, ...tags, dayText(startOfDay(clip.createdAt))].join("\n")),
+               text: fold([clip.name, clip.notes ?? "", clip.source, folder, ...tags, dayText(startOfDay(clip.createdAt))].join("\n")),
                tags: tags.map(foldName),
                app: foldName(capturedApplicationName(clip.source) ?? ""),
                folder: foldName(folder),

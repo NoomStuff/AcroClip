@@ -3,7 +3,7 @@ import { shareableTargetAllowed } from "../../shared/shareable-target";
 import type { AppState, Clip, SavingClip } from "../../shared/types";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { WheelEvent } from "react";
-import { Film, MoreHorizontal, Share2 } from "lucide-react";
+import { Film, MoreHorizontal, FileWarning } from "lucide-react";
 import { mediaAudioTracks, nativeAudioTracks, selectAudioTracks } from "./audio-tracks";
 import { CategoryEditor } from "./CategoryEditor";
 import { ClipActions } from "./ClipActions";
@@ -24,19 +24,19 @@ import { SeekQueue } from "./seek-queue";
 import { useStoredState } from "./stored-state";
 import { lastKeptTime, trimChanged, trimNotice } from "./trim-range";
 import type { TrimEdge, TrimRange } from "./trim-range";
-import { Empty, Segmented } from "./ui";
+import { Empty } from "./ui";
 import { Menu } from "./Menu";
 import type { ContextMenuRequest } from "./Menu";
-import { useDirectionalContent } from "./useDirectionalContent";
 import { useExitValue } from "./useExitValue";
 import { useKeyframeScrub } from "./useKeyframeScrub";
 import { usePlaybackFade } from "./usePlaybackFade";
 import { usePlayerFullscreen } from "./usePlayerFullscreen";
 import { useViewTracking } from "./useViewTracking";
 import { watchSeek, watchTick } from "./view-stats";
-import { UpNext } from "./UpNext";
+import { ClipStrip } from "./ClipStrip";
+import { formatSize } from "./format";
 import type { TrimMode } from "./ViewerPanels";
-import { TrimActions, ViewerFileActions, ViewerFileInfo, ViewerName, ViewerSaving, ViewerTags } from "./ViewerPanels";
+import { TrimActions, ViewerFileActions, ViewerName, ViewerNotes, ViewerPreview, ViewerSaving, ViewerTags } from "./ViewerPanels";
 import { ViewerTransport } from "./ViewerTransport";
 
 export interface StartRequest {
@@ -88,11 +88,7 @@ export function Viewer({
    const [contextMenu, setContextMenu] = useState<ContextMenuRequest | null>(null);
    useEffect(() => setContextMenu(null), [visible, clip?.id]);
    const [selectedVersion, setVersion] = useState<"original" | "shareable">("original");
-   const version = clip?.originalMissing ? "shareable" : selectedVersion;
-   const versionContent = useRef<HTMLDivElement>(null);
-   const versionActions = useRef<HTMLDivElement>(null);
-   useDirectionalContent(versionContent, version, version === "original" ? 0 : 1, visible, clip?.id ?? "");
-   useDirectionalContent(versionActions, version, version === "original" ? 0 : 1, visible, clip?.id ?? "");
+   const version = clip?.originalMissing ? "shareable" : clip?.shareables.length ? selectedVersion : "original";
    const [shareId, setShareId] = useState("");
    const [url, setUrl] = useState("");
    const [creatingTagFor, setCreatingTagFor] = useState<string | null>(null);
@@ -140,7 +136,7 @@ export function Viewer({
    const fullscreen = usePlayerFullscreen(player);
    const stage = useRef<HTMLDivElement>(null);
    const frame = useRef<HTMLDivElement>(null);
-   const sidebarContent = useRef<HTMLDivElement>(null);
+   const details = useRef<HTMLDivElement>(null);
    const seek = useRef(0);
    const switching = useRef(false);
    const currentUrl = useRef("");
@@ -177,6 +173,15 @@ export function Viewer({
       stepDirection.current = 1;
       stepClip(queue.next, !!video.current && !video.current.paused);
    }, [queue?.next, stepClip]);
+   const [stripOpen, setStripOpen] = useStoredState("acroclip.player.next-up", (raw) => raw === "true", String);
+   const queueIndex = queue?.index ?? 0;
+   const openFromStrip = useCallback(
+      (next: Clip, index: number) => {
+         stepDirection.current = index > queueIndex ? 1 : -1;
+         stepClip(next, autoAdvance || (!!video.current && !video.current.paused));
+      },
+      [queueIndex, stepClip, autoAdvance]
+   );
    const trimming = !!trim;
    useEffect(() => {
       if (!visible || !("mediaSession" in navigator)) return;
@@ -190,6 +195,7 @@ export function Viewer({
    }, [visible, stepBack, stepForward, queue?.next, trimming]);
    const watch = useViewTracking(visible, clip?.id, clip?.duration ?? 0, video, left);
    const shareable = clip?.shareables.find((item) => item.id === shareId) ?? clip?.shareables.at(-1);
+   const shownShareable = version === "shareable" ? shareable : undefined;
    // A trimmed clip is trimmed again on its untrimmed recording, with the handles where the current trim sits.
    const untrimmed = trim ? clip?.untrimmed : undefined;
    const filePath = version === "shareable" ? shareable?.path : clip?.path;
@@ -405,9 +411,10 @@ export function Viewer({
          resume.current = !!video.current && !video.current.paused;
       }
    };
-   const changeVersion = (next: "original" | "shareable") => {
+   const showFile = (shareableId: string | undefined) => {
       rememberPlayback();
-      setVersion(next);
+      setVersion(shareableId ? "shareable" : "original");
+      if (shareableId) setShareId(shareableId);
    };
    const changeTrack = (value: number[]) => setTrack(value);
    // A pending seek may still be catching up when play is pressed, so judge by where the playhead is headed.
@@ -815,14 +822,6 @@ export function Viewer({
       if (!direction || !visible || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
       const easing = "cubic-bezier(.22,.8,.3,1)";
       const push = { duration: 320, easing };
-      const nudge = (node: Element | null | undefined) =>
-         node?.animate(
-            [
-               { opacity: 0, transform: `translateX(${direction * 16}px)` },
-               { opacity: 1, transform: "none" },
-            ],
-            { duration: 280, easing }
-         );
       const animations = [
          // Opacity holds the old frame solid over its own fade, which would otherwise blend it away mid-push.
          fade.outgoing.current?.animate(
@@ -833,8 +832,7 @@ export function Viewer({
             push
          ),
          frame.current?.animate([{ transform: `translateX(${direction * 100}%)` }, { transform: "none" }], push),
-         nudge(sidebarContent.current),
-         nudge(versionActions.current),
+         details.current?.animate([{ opacity: 0 }, { opacity: 1 }], push),
       ];
       return () => {
          for (const animation of animations) animation?.cancel();
@@ -863,6 +861,7 @@ export function Viewer({
          </div>
       );
    const sourceName = capturedApplicationName(clip.source);
+   const shownSize = clip.originalMissing ? (shownShareable?.size ?? 0) : clip.size;
    const setThumbnail = () => {
       const time = seeker.pendingTime() ?? video.current?.currentTime ?? 0;
       // Seeking lands on the first frame from the time given, so aim between the shown frame and the one before it.
@@ -878,7 +877,7 @@ export function Viewer({
    return (
       <div className="viewer-page" ref={layout}>
          <aside className="viewer-sidebar" style={{ width: sidebar.size }}>
-            <div className="viewer-sidebar-scroll" ref={sidebarContent}>
+            <div className="viewer-sidebar-scroll" ref={details}>
                <header className="viewer-title">
                   <ViewerName
                      key={clip.id}
@@ -906,6 +905,7 @@ export function Viewer({
                         trim={trimAvailable && !trim ? startTrim : undefined}
                         openPath={path}
                         remove={(shareableId, scope) => void remove(shareableId, scope)}
+                        preview={trim ? undefined : showFile}
                         setThumbnail={version !== "original" || trim || clip.originalMissing || !url ? undefined : setThumbnail}
                      />
                   </Menu>
@@ -921,48 +921,24 @@ export function Viewer({
                      <time dateTime={new Date(clip.createdAt).toISOString()}>
                         {new Date(clip.createdAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
                      </time>
+                     {shownSize > 0 && <span className="viewer-size tabular">{formatSize(shownSize)}</span>}
                   </div>
-                  <ViewerTags key={`tags:${clip.id}`} tags={state.categories.filter((category) => clip.categories.includes(category.id))} />
+                  <ViewerTags key={`tags:${clip.id}`} clip={clip} categories={state.categories} run={run} createTag={() => setCreatingTagFor(clip.id)} />
+                  <ViewerPreview
+                     key={`preview:${clip.id}`}
+                     clip={clip}
+                     shareable={clip.originalMissing ? undefined : shownShareable}
+                     back={() => showFile(undefined)}
+                  />
                </header>
-               <section className="viewer-file" aria-label="Displayed file">
-                  <Segmented
-                     label="Clip version"
-                     value={version}
-                     onChange={changeVersion}
-                     values={[
-                        { value: "original", label: "Clip", disabled: !!clip.originalMissing },
-                        { value: "shareable", label: "Shareable", disabled: !!trim },
-                     ]}
-                  />
-                  {clip.originalMissing && (
-                     <p className="field-detail" role="status">
-                        Clip missing or changed. Your shareables are still available.
-                     </p>
-                  )}
-                  <div ref={versionContent}>
-                     <ViewerFileInfo
-                        clip={clip}
-                        version={version}
-                        shareable={shareable}
-                        chooseShareable={(value) => {
-                           rememberPlayback();
-                           setShareId(value);
-                        }}
-                     />
-                  </div>
-               </section>
-               {!trim && queue && queue.upcoming.length > 0 && (
-                  <UpNext
-                     clips={queue.upcoming}
-                     count={queue.total - queue.index - 1}
-                     open={(next) => {
-                        stepDirection.current = 1;
-                        stepClip(next, playing || autoAdvance);
-                     }}
-                  />
+               {clip.originalMissing && (
+                  <p className="field-detail" role="status">
+                     Clip missing or changed. Your shareables are still available.
+                  </p>
                )}
+               <ViewerNotes key={`notes:${clip.id}`} notes={clip.notes ?? ""} save={(notes) => run(() => api.setNotes(clip.id, notes))} />
             </div>
-            <div className="viewer-sidebar-bottom" ref={versionActions}>
+            <div className="viewer-sidebar-bottom">
                <div className="viewer-bottom-layer" ref={bottomLayer}>
                   {trimLayer ? (
                      <TrimActions
@@ -1140,18 +1116,12 @@ export function Viewer({
                         }}
                      />
                   ) : (
-                     !loading && (
+                     !loading &&
+                     (mediaError || clip.originalMissing) && (
                         <Empty
-                           icon={<Share2 size={38} />}
-                           title={mediaError ? "Playback unavailable" : clip.originalMissing && !shareable ? "Clip unavailable" : "No shareable yet"}
-                           detail={
-                              mediaError ||
-                              (clip.originalMissing && !shareable
-                                 ? "The clip is missing or changed. Locate it in your collection folder."
-                                 : targetAllowed
-                                   ? `A smaller copy of the whole clip, under ${shareTarget} MB, for chats with upload limits.`
-                                   : `This clip is already under ${shareTarget} MB, so you can share it as it is.`)
-                           }
+                           icon={<FileWarning size={38} />}
+                           title={mediaError ? "Playback unavailable" : "Clip unavailable"}
+                           detail={mediaError || "The clip is missing or changed. Locate it in your collection folder."}
                         />
                      )
                   )}
@@ -1181,6 +1151,8 @@ export function Viewer({
                onToggle={toggle}
                previousTitle={trim ? undefined : queue?.previous?.name}
                nextTitle={trim ? undefined : queue?.next?.name}
+               stripOpen={stripOpen}
+               onStripOpen={setStripOpen}
                queueLabel={queue && queue.total > 1 ? `${queue.label} · ${queue.index + 1} of ${queue.total}` : ""}
                autoAdvance={autoAdvance}
                onAutoAdvance={setAutoAdvance}
@@ -1201,6 +1173,13 @@ export function Viewer({
                onFullscreen={() => void run(() => (document.fullscreenElement ? document.exitFullscreen() : player.current!.requestFullscreen()))}
                trim={trim ? { range: trim, frameRate: clip.frameRate, disabled: !!trimJob, onRange: changeTrimRange } : undefined}
             />
+            {queue && queue.total > 1 && (
+               <div className="fold clip-strip-fold" data-open={stripOpen || undefined} inert={!stripOpen} aria-hidden={!stripOpen}>
+                  <div>
+                     <ClipStrip clips={queue.clips} index={queue.index} disabled={!!trim} open={openFromStrip} />
+                  </div>
+               </div>
+            )}
          </div>
          {creatingTagFor !== null && <CategoryEditor clipId={creatingTagFor} close={() => setCreatingTagFor(null)} run={run} />}
       </div>

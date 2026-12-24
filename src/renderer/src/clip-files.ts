@@ -22,7 +22,7 @@ export function clipFiles(clip: Clip): { original: ClipFile; shareables: ClipFil
       original: { path: clip.path, name: "Clip", size: clip.size, available: !clip.originalMissing },
       shareables: clip.shareables.map((shareable, index) => ({
          path: shareable.path,
-         name: `Shareable ${index + 1}${shareable.part ? ` (${partLabel(clip, shareable.part)})` : ""}`,
+         name: `Shareable${clip.shareables.length > 1 ? ` ${index + 1}` : ""}${shareable.part ? ` (${partLabel(clip, shareable.part)})` : ""}`,
          size: shareable.size,
          available: true,
       })),
@@ -44,5 +44,7 @@ export function readyToSend(clip: Clip, limitMB: number): ClipFile | undefined {
    return shareableTargetAllowed(original.size, limitMB) || !original.size ? undefined : original;
 }
 
+/** Names the copy by what it copies, since a clip under the limit is sent as it is. */
+export const copyLabel = (clip: Clip, file: ClipFile): string => (file.path === clip.path ? "Copy clip" : "Copy shareable");
 export const clipFileLabel = (file: ClipFile): string => `${file.name} · ${formatSize(file.size)}`;
 export const copiedMessage = (file: ClipFile): string => `Copied ${file.name.toLowerCase()} · ${formatSize(file.size)}`;

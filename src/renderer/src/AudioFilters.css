@@ -169,7 +169,10 @@
 
 .dialog.filter-monitor-card {
    flex-shrink: 0;
-   padding: 0.5rem 0.75rem;
+   /* The controls bring some space of their own at the top. */
+   padding: 0.5rem 0.75rem 0.75rem;
+   overflow: hidden;
+   scrollbar-gutter: auto;
    border-radius: var(--radius-panel);
    background: color-mix(in srgb, var(--base) 55%, #000);
 }

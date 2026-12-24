@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Clip, Shareable } from "../../shared/types";
-import { defaultClipFile, partLabel, readyToSend } from "./clip-files";
+import { clipFiles, copyLabel, defaultClipFile, partLabel, readyToSend } from "./clip-files";
 
 const shareable = (path: string, targetMB: number, part?: Shareable["part"]): Shareable => ({
    id: path,
@@ -20,6 +20,19 @@ describe("clip files", () => {
       expect(readyToSend(clip(15_000_000), 20)?.path).toBe("clip.mp4");
       expect(readyToSend(clip(80_000_000, [shareable("small.mp4", 10), shareable("big.mp4", 20)]), 10)?.path).toBe("small.mp4");
       expect(readyToSend(clip(80_000_000, [shareable("small.mp4", 10)], true), 20)?.path).toBe("small.mp4");
+   });
+
+   it("numbers shareables only when there are several", () => {
+      const names = (...shareables: Shareable[]) => clipFiles(clip(80_000_000, shareables)).shareables.map((file) => file.name);
+      expect(names(shareable("one.mp4", 10))).toEqual(["Shareable"]);
+      expect(names(shareable("one.mp4", 10), shareable("two.mp4", 20))).toEqual(["Shareable 1", "Shareable 2"]);
+   });
+
+   it("names the copy after the file it copies", () => {
+      const small = clip(15_000_000);
+      const shared = clip(80_000_000, [shareable("small.mp4", 20)]);
+      expect(copyLabel(small, readyToSend(small, 20)!)).toBe("Copy clip");
+      expect(copyLabel(shared, readyToSend(shared, 20)!)).toBe("Copy shareable");
    });
 
    it("never passes a part off as the whole clip", () => {

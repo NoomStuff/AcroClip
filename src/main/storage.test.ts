@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { mkdtemp, rm, statfs } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { StorageMonitor } from "./storage";
+import { pretendLowSpace, StorageMonitor } from "./storage";
 const monitors: StorageMonitor[] = [];
 afterEach(() => {
    monitors.splice(0).forEach((monitor) => monitor.close());
@@ -22,6 +22,18 @@ function monitor(readSpace?: (root: string) => Promise<bigint>) {
    return { value, messages, changes, unreadable };
 }
 describe("collection free-space warning", () => {
+   it("ends right after a deletion made room, and never starts from one", async () => {
+      let space = 500_000_000_000n;
+      const { value, changes } = monitor(pretendLowSpace(() => Promise.resolve(space)));
+      value.setActivity("C:\\Clips", true);
+      await vi.waitFor(() => expect(value.warning).toBe("Low storage"));
+      space += 60n * 1024n * 1024n;
+      await value.recheck();
+      expect(value.warning).toBe("");
+      space -= 60n * 1024n * 1024n;
+      await value.recheck();
+      expect(changes).toEqual(["Low storage", ""]);
+   });
    it("reads the volume of a collection folder that doesn't exist yet", async () => {
       const root = await mkdtemp(join(tmpdir(), "acroclip-space-missing-"));
       try {

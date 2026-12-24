@@ -4,72 +4,48 @@ const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)"
 export const pointerSmoothingMs = 20;
 
 interface SmoothOptions {
-   duration?: number;
-   follow?: number;
+   /** How fast a jump eases out. About 95% of it is gone after three times this. */
+   settleMs: number;
+   /** Smaller changes than this show right away. */
    jump?: number;
-   snap?: () => boolean;
+   /** Asked on every change. While true the value sticks to its target, as something under the pointer has to. */
+   held?: () => boolean;
+   /** A new key starts over at the target. */
    key?: string | number;
 }
 
-// The loop consumes its frame slot on entry, so a stale id never blocks a restart.
-export function useSmoothValue(target: number, options: SmoothOptions = {}): number {
+/**
+ * Eases jumps by drawing the value at a distance from its target and letting that distance shrink.
+ * The target can keep moving meanwhile, like a playhead during playback, without the drawn value trailing it.
+ */
+export function useSmoothValue(target: number, options: SmoothOptions): number {
    const [, render] = useReducer((count: number) => count + 1, 0);
-   const optionsRef = useRef(options);
-   const display = useRef(target);
+   const distance = useRef(0);
    const targetRef = useRef(target);
-   const keyRef = useRef<string | number | undefined>(options.key);
-   const run = useRef<{ from: number; start: number; last: number } | null>(null);
+   const keyRef = useRef(options.key);
    const frame = useRef(0);
+   const last = useRef(0);
+   const { settleMs } = options;
 
    useLayoutEffect(() => {
-      optionsRef.current = options;
-      const previous = display.current;
-      if (target !== targetRef.current) {
-         targetRef.current = target;
-         const { jump = 0, snap, follow } = options;
-         if (reducedMotion() || Math.abs(target - display.current) < jump || (snap?.() ?? false)) {
-            cancelAnimationFrame(frame.current);
-            frame.current = 0;
-            run.current = null;
-            display.current = target;
-         } else if (!follow || !run.current) {
-            const now = performance.now();
-            run.current = { from: display.current, start: now, last: now };
-         }
-      }
-      if (options.key !== keyRef.current) {
-         keyRef.current = options.key;
-         cancelAnimationFrame(frame.current);
-         frame.current = 0;
-         run.current = null;
-         display.current = targetRef.current;
-      }
-      if (display.current !== previous) render();
+      const before = distance.current;
+      const moved = target - targetRef.current;
+      targetRef.current = target;
+      if (options.key !== keyRef.current || reducedMotion()) distance.current = 0;
+      else if (moved && Math.abs(moved) >= (options.jump ?? 0) && !options.held?.()) distance.current -= moved;
+      keyRef.current = options.key;
+      if (distance.current !== before) render();
    });
 
    useEffect(() => {
-      if (!run.current || frame.current) return;
+      if (!distance.current || frame.current) return;
+      last.current = performance.now();
       const tick = (now: number) => {
          frame.current = 0;
-         const current = run.current;
-         if (!current) return;
-         const { duration = 170, follow } = optionsRef.current;
-         let finished: boolean;
-         if (follow) {
-            const elapsed = Math.max(0, now - current.last);
-            current.last = Math.max(current.last, now);
-            display.current += (targetRef.current - display.current) * (1 - Math.exp(-elapsed / follow));
-            finished = Math.abs(targetRef.current - display.current) < 0.00001;
-         } else {
-            // A queued frame can come before the event that retargeted this tween.
-            const progress = Math.min(1, Math.max(0, (now - current.start) / duration));
-            display.current = current.from + (targetRef.current - current.from) * (1 - (1 - progress) ** 3);
-            finished = progress === 1;
-         }
-         if (finished) {
-            display.current = targetRef.current;
-            run.current = null;
-         } else frame.current = requestAnimationFrame(tick);
+         distance.current *= Math.exp(-Math.max(0, now - last.current) / settleMs);
+         last.current = now;
+         if (Math.abs(distance.current) < 0.0005) distance.current = 0;
+         else frame.current = requestAnimationFrame(tick);
          render();
       };
       frame.current = requestAnimationFrame(tick);
@@ -81,6 +57,5 @@ export function useSmoothValue(target: number, options: SmoothOptions = {}): num
       },
       []
    );
-   // The displayed value lives in a ref so frames don't wait on React state. Each change renders.
-   return display.current;
+   return target + distance.current;
 }

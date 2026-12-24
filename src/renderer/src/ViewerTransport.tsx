@@ -1,4 +1,4 @@
-import { Gauge, Headphones, ListVideo, Maximize, Minimize, Pause, Play, SkipBack, SkipForward } from "lucide-react";
+import { ChevronDown, Gauge, Headphones, ListVideo, Maximize, Minimize, Pause, Play, SkipBack, SkipForward } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { loudnessCurve } from "./loudness-curve";
 import { restartThreshold } from "./play-queue";
@@ -12,7 +12,7 @@ import { ViewerVolume } from "./ViewerVolume";
 import { TrimHandles } from "./TrimHandles";
 import { markShortcut } from "./keyboard-mode";
 import type { SeekQueue } from "./seek-queue";
-import { pointerSmoothingMs, useSmoothValue } from "./useSmoothValue";
+import { useSmoothValue } from "./useSmoothValue";
 import type { TrimControls } from "./TrimHandles";
 import type { TrimEdge } from "./trim-range";
 export function ViewerTransport({
@@ -33,6 +33,8 @@ export function ViewerTransport({
    previousTitle,
    nextTitle,
    queueLabel,
+   stripOpen,
+   onStripOpen,
    autoAdvance,
    onAutoAdvance,
    onPrevious,
@@ -67,6 +69,8 @@ export function ViewerTransport({
    previousTitle: string | undefined;
    nextTitle: string | undefined;
    queueLabel: string;
+   stripOpen: boolean;
+   onStripOpen: (open: boolean) => void;
    autoAdvance: boolean;
    onAutoAdvance: (value: boolean) => void;
    onPrevious: () => void;
@@ -87,7 +91,10 @@ export function ViewerTransport({
 }) {
    // The playback clock updates only transport controls, so other UI does not redraw every frame.
    const [liveTime, setTime] = useState(initialTime);
-   const time = disabled ? initialTime : liveTime;
+   const [trimDrag, setTrimDrag] = useState<TrimEdge | "playhead" | null>(null);
+   // Read from the range itself while an edge moves, or the playhead shows up a frame after the handle.
+   const edgeTime = trim && (trimDrag === "start" || trimDrag === "end") ? trim.range[trimDrag] : undefined;
+   const time = edgeTime ?? (disabled ? initialTime : liveTime);
    useEffect(() => {
       const media = video.current;
       if (!media || !visible || disabled) return;
@@ -128,7 +135,6 @@ export function ViewerTransport({
          window.removeEventListener("pointercancel", release);
       };
    }, [scrubbing]);
-   const [trimDrag, setTrimDrag] = useState<TrimEdge | "playhead" | null>(null);
    const frameStep = 1 / (preview.frameRate && preview.frameRate > 0 ? preview.frameRate : 30);
    const arrival = useRef({ key: mediaKey, disabled, until: 0 });
    useLayoutEffect(() => {
@@ -136,9 +142,17 @@ export function ViewerTransport({
       const arrived = previous.key !== mediaKey || (previous.disabled && !disabled);
       arrival.current = { key: mediaKey, disabled, until: arrived ? performance.now() + 600 : previous.until };
    }, [mediaKey, disabled]);
+   // The press itself can land far from the playhead and glides there. Moves after it stick to the pointer.
+   const pressed = useRef(false);
    const drawnTime = useSmoothValue(time, {
-      ...(scrubbing || trimDrag === "playhead" ? { follow: pointerSmoothingMs } : { duration: 170, jump: Math.max(frameStep * 1.5, 0.05) }),
-      snap: () => playing || disabled || performance.now() < arrival.current.until || trimDrag === "start" || trimDrag === "end",
+      settleMs: 45,
+      jump: Math.max(frameStep * 1.5, 0.05),
+      held: () => {
+         if (disabled || performance.now() < arrival.current.until) return true;
+         const glides = pressed.current;
+         pressed.current = false;
+         return !glides && (scrubbing || trimDrag !== null);
+      },
       key: mediaKey,
    });
    const fraction = duration > 0 ? Math.min(1, Math.max(0, drawnTime / duration)) : 0;
@@ -229,7 +243,17 @@ export function ViewerTransport({
             {trim && (
                <>
                   <span className="player-trim-range" aria-hidden="true" />
-                  <TrimHandles {...trim} duration={duration} time={time} shownTime={drawnTime} onSeek={seekTo} onDrag={setTrimDrag} />
+                  <TrimHandles
+                     {...trim}
+                     duration={duration}
+                     time={time}
+                     shownTime={drawnTime}
+                     onSeek={seekTo}
+                     onDrag={(target) => {
+                        pressed.current = target !== null;
+                        setTrimDrag(target);
+                     }}
+                  />
                </>
             )}
             <input
@@ -241,7 +265,11 @@ export function ViewerTransport({
                step={0.01}
                value={Math.min(time, duration || 0)}
                disabled={disabled}
-               onPointerDown={(event) => event.button === 0 && setScrubbing(true)}
+               onPointerDown={(event) => {
+                  if (event.button !== 0) return;
+                  pressed.current = true;
+                  setScrubbing(true);
+               }}
                onChange={(event) => seekTo(Number(event.target.value))}
                onKeyDown={(event) => {
                   if (event.altKey || event.ctrlKey || event.metaKey) return;
@@ -268,11 +296,20 @@ export function ViewerTransport({
                <time>{formatTime(time)}</time>
                <span>/</span>
                <time>{formatTime(duration)}</time>
-               {queueLabel && (
-                  <span className="player-queue truncate" title={queueLabel}>
-                     {queueLabel}
-                  </span>
-               )}
+               {queueLabel &&
+                  (fullscreen ? (
+                     <span className="player-queue truncate">{queueLabel}</span>
+                  ) : (
+                     <button
+                        className="player-queue"
+                        aria-expanded={stripOpen}
+                        data-tooltip={stripOpen ? "Hide next up" : "Show next up"}
+                        onClick={() => onStripOpen(!stripOpen)}
+                     >
+                        <span className="truncate">{queueLabel}</span>
+                        <ChevronDown size={14} aria-hidden="true" />
+                     </button>
+                  ))}
             </span>
             <div className="player-playback">
                <IconButton label={time > restartThreshold || !previousTitle ? "Restart" : "Previous"} disabled={disabled} onClick={onPrevious}>
@@ -292,7 +329,7 @@ export function ViewerTransport({
                </IconButton>
             </div>
             <div className="player-options">
-               <IconButton label="Play the next clip automatically" aria-pressed={autoAdvance} onClick={() => onAutoAdvance(!autoAdvance)}>
+               <IconButton label="Autoplay" aria-pressed={autoAdvance} onClick={() => onAutoAdvance(!autoAdvance)}>
                   <ListVideo size={16} />
                </IconButton>
                <DropdownSelect

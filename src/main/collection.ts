@@ -5,7 +5,7 @@ import { pathToFileURL } from "node:url";
 import { defaultTagColor } from "../shared/palette";
 import type { ApplicationArtwork, CaptureDetails, Category, Clip, Job, TrimResult } from "../shared/types";
 import { storeApplicationArtwork } from "./application-icons";
-import { ClipTrims } from "./clip-trims";
+import { ClipTrims, coverAt } from "./clip-trims";
 import { ClipApplications, applicationFolder, rememberApplicationFolder } from "./collection-applications";
 import { CollectionEdits } from "./collection-edits";
 import type { Deletion } from "./collection-edits";
@@ -16,7 +16,7 @@ import type { MergeOutcome } from "./collection-merge";
 import { MetadataStore } from "./collection-metadata";
 import { ClipPreviews } from "./collection-previews";
 import type { KeyframeStrip } from "./collection-previews";
-import { cachedClip, retag, scanCollection } from "./collection-scan";
+import { annotate, cachedClip, scanCollection } from "./collection-scan";
 import type { Discovery, KnownRecording } from "./collection-scan";
 import { CollectionTree } from "./collection-tree";
 import { normal, withinRoot } from "./file-ops";
@@ -387,7 +387,7 @@ export class CollectionService {
       await this.applications.load(root, this.store.data, new Set(result.clips.map((clip) => clip.id)));
       if (!sameValue(this.folders, result.folders)) this.folders = result.folders;
       // Tags may have changed while files were read.
-      this.clips = retag(result.clips, this.store.data);
+      this.clips = annotate(result.clips, this.store.data);
       this.scanned = true;
       this.phase = "ready";
       this.scanError = "";
@@ -430,7 +430,8 @@ export class CollectionService {
    }
 
    /**
-    * Moves what's picked of each clip to the trash, and carries on past files that can't go there.
+    * Moves what's picked of each clip to the trash, and carries on past files that can't go there. Shareables are
+    * deleted right away while the clip's video is there to make them from.
     * A clip leaves the library as soon as its file is gone. `deleted` hears of each one.
     */
    async deleteFiles(picked: readonly Deletion[], trash: (path: string) => Promise<void>, deleted?: (clip: Clip, deletion: Deletion) => void): Promise<void> {
@@ -439,18 +440,20 @@ export class CollectionService {
       let failure: unknown;
       for (const deletion of picked) {
          const clip = this.clip(deletion.id);
-         const trashed: string[] = [];
+         const removed: string[] = [];
          try {
-            for (const path of await this.edits.filesForDeletion(deletion)) {
-               await trash(path);
-               trashed.push(path);
+            const paths = await this.edits.filesForDeletion(deletion);
+            const replaceable = await this.edits.replaceable(deletion.id);
+            for (const path of paths) {
+               await (replaceable.has(path) ? rm(path, { force: true }) : trash(path));
+               removed.push(path);
             }
          } catch (error) {
             failure ??= error;
          }
-         if (!trashed.length) continue;
-         gone.push(...trashed);
-         this.edits.forget(deletion.id, trashed);
+         if (!removed.length) continue;
+         gone.push(...removed);
+         this.edits.forget(deletion.id, removed);
          if (!this.store.find(deletion.id)) this.updateClips((clips) => clips.filter((entry) => entry.id !== deletion.id));
          if (clip) deleted?.(clip, deletion);
       }
@@ -501,32 +504,35 @@ export class CollectionService {
       this.notify();
    }
 
-   /** Shows a change to the tags, then stores it. Tagging a hundred clips is still one write. */
-   private async changeTags(change: () => void): Promise<void> {
+   /** Shows a change to tags or notes, then stores it. Tagging a hundred clips is still one write. */
+   private async changeAnnotations(change: () => void): Promise<void> {
       this.requireWritable();
       change();
-      this.clips = retag(this.clips, this.store.data);
+      this.clips = annotate(this.clips, this.store.data);
       this.notify();
       await this.store.write();
    }
    async createCategory(name: string, color = defaultTagColor, icon = "tag", clipId?: string): Promise<string> {
       let id = "";
-      await this.changeTags(() => {
+      await this.changeAnnotations(() => {
          id = this.store.createCategory(name, color, icon, clipId === undefined ? undefined : this.store.find(clipId));
       });
       return id;
    }
    updateCategory(id: string, name: string, color: string, icon: string): Promise<void> {
-      return this.changeTags(() => this.store.updateCategory(id, name, color, icon));
+      return this.changeAnnotations(() => this.store.updateCategory(id, name, color, icon));
    }
    reorderCategory(id: string, beforeId: string | null): Promise<void> {
-      return this.changeTags(() => this.store.reorderCategory(id, beforeId));
+      return this.changeAnnotations(() => this.store.reorderCategory(id, beforeId));
    }
    deleteCategory(id: string): Promise<void> {
-      return this.changeTags(() => this.store.deleteCategory(id));
+      return this.changeAnnotations(() => this.store.deleteCategory(id));
    }
    tagClips(ids: readonly string[], categoryId: string, tagged: boolean): Promise<void> {
-      return this.changeTags(() => this.store.tagClips(ids, categoryId, tagged));
+      return this.changeAnnotations(() => this.store.tagClips(ids, categoryId, tagged));
+   }
+   setNotes(id: string, notes: string): Promise<void> {
+      return this.changeAnnotations(() => this.store.setNotes(id, notes));
    }
 
    async createShareable(id: string, targetMB: number, automatic = false, part?: { start: number; end: number }): Promise<void> {
@@ -576,15 +582,17 @@ export class CollectionService {
       const clip = this.visible(id);
       if (clip.originalMissing) throw new Error(libraryMessages.originalMissing);
       const stored = this.store.stored(id);
-      stored.cover = at === null ? undefined : { identity: stored.identity, at: Math.min(at, clip.duration) };
+      const recording = stored.untrimmed ?? { identity: stored.identity, start: 0, end: clip.duration };
+      stored.cover = at === null ? undefined : { identity: recording.identity, at: Math.min(recording.start + at, recording.end) };
       stored.editedAt ??= Date.now();
-      await this.previews.coverChanged(clip, stored);
+      const cover = coverAt(stored);
+      await this.previews.coverChanged(clip, stored.identity, cover);
       this.updateClips((clips) =>
          clips.map((entry) => {
             if (entry.id !== id) return entry;
             const next = { ...entry };
-            if (stored.cover) next.cover = stored.cover.at;
-            else delete next.cover;
+            if (cover === undefined) delete next.cover;
+            else next.cover = cover;
             return next;
          })
       );

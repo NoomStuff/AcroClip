@@ -50,8 +50,10 @@ const clipSchema = fileSchema.extend({
    // Deleted a moment ago, while undo is still possible. Still set on the next open when AcroClip ended before the trash.
    deletingAt: z.number().optional(),
    mergedFrom: z.number().int().min(2).optional(),
-   // The frame picked as thumbnail, in the file with this identity.
+   // The frame picked as thumbnail, in the file with this identity. For a trimmed clip that's its untrimmed recording,
+   // so a pick that a trim crops off comes back once the trim is widened.
    cover: z.object({ identity: z.string(), at: z.number().nonnegative() }).optional().catch(undefined),
+   notes: z.string().optional().catch(undefined),
    untrimmed: untrimmedSchema.optional().catch(undefined),
    // A copy of the capture details in the file's tag, which wins whenever the file has them.
    capture: z
@@ -260,6 +262,11 @@ export class MetadataStore {
       const clips = this.data.clips.filter((clip) => picked.has(clip.id));
       if (!clips.length) throw new Error(libraryMessages.clipGone);
       for (const clip of clips) this.assign(clip, tagged ? [...clip.categories, id] : clip.categories.filter((category) => category !== id));
+   }
+   setNotes(id: string, notes: string): void {
+      const clip = this.stored(id);
+      clip.notes = notes.trim() ? notes.trimEnd() : undefined;
+      clip.editedAt ??= Date.now();
    }
    private assign(clip: StoredClip, ids: string[]): void {
       clip.categories = [...new Set(ids)];

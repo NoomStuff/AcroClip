@@ -59,6 +59,7 @@ export function MakeRoom({ clips, run, close, review }: { clips: readonly Clip[]
          ) : (
             <p>Nothing stands out. What's left is clips you've watched and kept.</p>
          )}
+         {groups.some(({ query }) => query) && <p className="field-detail">Clips you delete still take up space until you empty the trash.</p>}
       </DialogPanel>
    );
 }

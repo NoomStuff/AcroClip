@@ -258,6 +258,14 @@ export class CollectionEdits {
       if (untrimmed) result.push(untrimmed);
       return [...new Set(result)];
    }
+   /** The clip's shareables, which skip the trash because they can be made again. None once its video is gone, as they're the last copy. */
+   async replaceable(id: string): Promise<Set<string>> {
+      const { files, store } = this.host;
+      const stored = store.stored(id);
+      if (!(await files.resolve(stored))) return new Set();
+      const paths = await Promise.all(stored.shareables.map((share) => files.resolve(share)));
+      return new Set(paths.filter((path) => path !== undefined));
+   }
    /** Forgets deleted files, and the clip once neither its video nor a shareable is left. */
    forget(id: string, paths: string[]): void {
       const { files, store } = this.host;

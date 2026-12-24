@@ -3,6 +3,15 @@
    position: relative;
    isolation: isolate;
 }
+.motion-flow {
+   position: relative;
+   > [data-flow-key] {
+      max-width: 100%;
+   }
+   > [data-leaving] {
+      position: absolute;
+   }
+}
 .motion-list-item {
    position: relative;
    display: flow-root;

@@ -132,7 +132,7 @@ test("a clip trims as a copy, in place, again from its untrimmed recording, and 
       await expect(page.locator(".viewer-title h1")).toHaveText("Trim moment (Trim)");
       await expect(start).toHaveCount(0);
       const copy = (await clips()).find((clip) => clip.name === "Trim moment (Trim)");
-      await expect(page.getByRole("button", { name: "Copy clip", exact: true })).toBeEnabled();
+      await expect(page.locator(".reveal-row").getByRole("button", { name: "Copy clip", exact: true })).toBeEnabled();
       expect(copy?.duration).toBeCloseTo(5, 1);
       await expect
          .poll(() => page.locator(".viewer-main video").evaluate((node: HTMLVideoElement) => node.currentTime), { timeout: 10000 })

@@ -12,11 +12,8 @@ export interface QueuePosition {
    total: number;
    previous: Clip | undefined;
    next: Clip | undefined;
-   /** The clips after this one, as many as the player can list. */
-   upcoming: Clip[];
+   clips: readonly Clip[];
 }
-
-const listed = 12;
 
 export const restartThreshold = 3;
 
@@ -43,7 +40,7 @@ export function resolveQueue(clips: readonly Clip[], queue: PlayQueue | null, so
          total: current.items.length,
          previous: current.items[index - 1],
          next: current.items[index + 1],
-         upcoming: current.items.slice(index + 1, index + 1 + listed),
+         clips: current.items,
       };
    };
 }

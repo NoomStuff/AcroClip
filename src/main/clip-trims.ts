@@ -33,10 +33,21 @@ export const swapSchema = z.object({
 });
 type Swap = z.infer<typeof swapSchema>;
 
+/** Seconds into the clip of the frame picked as thumbnail, unless a trim cropped it off. */
+export function coverAt({ cover, identity, untrimmed }: StoredClip): number | undefined {
+   if (!cover) return undefined;
+   if (cover.identity === identity) return cover.at;
+   if (!untrimmed || cover.identity !== untrimmed.identity) return undefined;
+   const at = cover.at - untrimmed.start;
+   return at >= 0 && cover.at <= untrimmed.end ? at : undefined;
+}
+
 /** Lets go of the untrimmed recording. Shared parts were picked on its timeline, so they move to the clip's own. */
 export function releaseUntrimmed(stored: StoredClip): void {
    const from = stored.untrimmed?.start ?? 0;
    for (const { part } of stored.shareables) if (part) Object.assign(part, { start: part.start - from, end: part.end - from });
+   const cover = coverAt(stored);
+   stored.cover = cover === undefined ? undefined : { identity: stored.identity, at: cover };
    stored.untrimmed = undefined;
 }
 
@@ -176,14 +187,10 @@ export class ClipTrims {
                   host.stored(id).untrimmed?.file !== before?.file
                )
                   throw new Error("The clip changed while it was being trimmed, so it was left as it is. Try again.");
-               if (mode === "copy") return this.publishCopy(id, original, output, untrimmed ? kept : undefined);
+               // Its recording is gone, so this trim starts over from the clip as it is.
+               if (before && !untrimmed) releaseUntrimmed(host.stored(id));
+               if (mode === "copy") return this.publishCopy(id, original, output, range, untrimmed ? kept : undefined);
                await this.swap(host.stored(id), original, output, { after: kept, create: !untrimmed, release: whole ? before?.file : undefined });
-               const trimmed = host.stored(id);
-               if (trimmed.cover) {
-                  // The picked frame moves along with the cut, or falls out of the clip with it.
-                  const at = trimmed.cover.at + (untrimmed && before ? before.start : 0) - range.start;
-                  trimmed.cover = at >= 0 && at < range.end - range.start ? { identity: await fileIdentity(original), at } : undefined;
-               }
                return id;
             });
             result = { clipId, restored: whole && mode === "replace", extended, start: range.start };
@@ -266,7 +273,7 @@ export class ClipTrims {
       }
       throw new Error("Too many trimmed copies of this clip share a name. Rename one and try again.");
    }
-   private async publishCopy(id: string, original: string, output: string, untrimmed: Untrimmed | undefined): Promise<string> {
+   private async publishCopy(id: string, original: string, output: string, range: TrimRange, untrimmed: Untrimmed | undefined): Promise<string> {
       const stored = this.host.stored(id);
       const { destination, name } = await this.publishBeside(original, output);
       const now = Date.now();
@@ -280,11 +287,15 @@ export class ClipTrims {
          ...(stored.application ? { application: { ...stored.application } } : {}),
          createdAt: stored.createdAt,
          categories: [...stored.categories],
+         ...(stored.notes ? { notes: stored.notes } : {}),
          shareables: [],
          viewedAt: now,
          editedAt: now,
          ...(untrimmed ? { untrimmed } : {}),
       };
+      if (untrimmed) copy.cover = stored.cover && { ...stored.cover };
+      else if (stored.cover && stored.cover.at >= range.start && stored.cover.at < range.end)
+         copy.cover = { identity: copy.identity, at: stored.cover.at - range.start };
       this.host.metadata().clips.push(copy);
       return copy.id;
    }

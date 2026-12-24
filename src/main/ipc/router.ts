@@ -59,6 +59,7 @@ const policies: Record<InvokeMethod, ChannelPolicy> = {
    copyFile: library,
    clipViewed: library,
    setCover: libraryChange,
+   setNotes: libraryChange,
    recordView: libraryLocal,
    keyframes: libraryLocal,
    resetPreferences: library,

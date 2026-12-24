@@ -180,10 +180,7 @@ test("real media plays, creates a verified shareable, and supports overlapping t
       await expect(page.locator(".player-video")).toHaveClass(/ready/);
       expect(await page.evaluate(() => window.firstPlaybackReveal)).toEqual({ from: 0, to: 1, duration: 140 });
       await expect(page.locator(".video-loading")).toHaveCount(0);
-      await page.getByRole("button", { name: "Shareable", exact: true }).click();
-      await expect(page.getByText("No shareable yet", { exact: true })).toBeVisible();
-      await expect(page.locator(".player-poster")).toHaveCount(0);
-      await expect(page.locator(".player-outgoing")).toBeHidden();
+      await page.getByRole("button", { name: "Library", exact: true }).click();
       await page.evaluate(() => {
          const request = HTMLVideoElement.prototype.requestVideoFrameCallback;
          const cancel = HTMLVideoElement.prototype.cancelVideoFrameCallback;
@@ -195,7 +192,7 @@ test("real media plays, creates a verified shareable, and supports overlapping t
          HTMLVideoElement.prototype.requestVideoFrameCallback = () => 0;
          HTMLVideoElement.prototype.cancelVideoFrameCallback = () => {};
       });
-      await page.getByRole("button", { name: "Clip", exact: true }).click();
+      await page.getByRole("button", { name: "Open Desktop moment", exact: true }).click();
       await expect(page.locator(".player-video")).toHaveClass(/ready/);
       await page.evaluate(() => window.restorePlayerFrameCallbacks?.());
       await expect(page.locator(".viewer-title")).not.toContainText("Unknown");
@@ -247,7 +244,7 @@ test("real media plays, creates a verified shareable, and supports overlapping t
       await sizeDraft.fill("2000");
       await page.keyboard.press("Enter");
       // The clip is under 2000 MB as it is, so there's nothing to create and it can be copied right away.
-      await expect(page.getByRole("button", { name: "Copy shareable", exact: true })).toBeEnabled();
+      await expect(page.locator(".viewer-create-main").getByRole("button", { name: "Copy clip", exact: true })).toBeEnabled();
       await page.evaluate(() => window.dispatchEvent(new CustomEvent("acroclip-shortcut", { detail: "createShareable" })));
       await expect(page.locator(".toast")).toContainText("Copied clip");
       expect((await page.evaluate(() => window.acroClip.state())).jobs).toHaveLength(0);
@@ -395,7 +392,9 @@ test("real media plays, creates a verified shareable, and supports overlapping t
             .update(await readFile(source))
             .digest("hex")
       ).toBe(originalHash);
-      await page.getByRole("button", { name: "Shareable", exact: true }).click();
+      await page.getByRole("button", { name: "File actions", exact: true }).click();
+      await page.getByRole("menuitem", { name: "Preview shareable", exact: true }).click();
+      await expect(page.getByRole("button", { name: "Back to clip", exact: true })).toBeVisible();
       await expect
          .poll(() => page.locator(".viewer-main video").evaluate((node: HTMLVideoElement) => node.readyState), { timeout: 30000 })
          .toBeGreaterThanOrEqual(2);
@@ -417,6 +416,14 @@ test("real media plays, creates a verified shareable, and supports overlapping t
       await page.getByRole("button", { name: /^Create shareable/ }).click();
       await expect.poll(async () => (await page.evaluate(() => window.acroClip.state())).clips[0]?.shareables.length, { timeout: 90000 }).toBe(2);
       const copies = (await page.evaluate(() => window.acroClip.state())).clips[0]!.shareables;
+      const previewShareable = async (number: number) => {
+         await page.getByRole("button", { name: "File actions", exact: true }).click();
+         await hoverSubmenu(page.getByRole("menuitem", { name: "Preview shareable", exact: true }));
+         await page
+            .getByRole("menu", { name: "Preview shareable", exact: true })
+            .getByRole("menuitem", { name: new RegExp(`^Shareable ${number} · `) })
+            .click();
+      };
       expect(new Set(copies.map((copy) => copy.path)).size).toBe(2);
       expect(copies.map((copy) => copy.targetMB)).toEqual([1, 2]);
       expect(await readFile(firstShare.path)).toEqual(firstBytes);
@@ -425,8 +432,8 @@ test("real media plays, creates a verified shareable, and supports overlapping t
             .update(await readFile(source))
             .digest("hex")
       ).toBe(originalHash);
-      await selectOption(page, "Choose shareable", firstShare.id);
-      await expect(page.getByRole("combobox", { name: "Choose shareable", exact: true })).not.toContainText("target");
+      await previewShareable(1);
+      await expect(page.locator(".viewer-preview")).toContainText("Shareable 1");
       await page.getByRole("button", { name: "File actions", exact: true }).click();
       for (const action of ["Copy file", "Show in folder"]) {
          const trigger = fileMenu.getByRole("menuitem", { name: action, exact: true });
@@ -462,34 +469,7 @@ test("real media plays, creates a verified shareable, and supports overlapping t
       if (await fileMenu.isVisible()) await page.keyboard.press("Escape");
       await expect(fileMenu).toBeHidden();
 
-      await desktop.evaluate(({ dialog }) => {
-         dialog.showMessageBox = async (windowOrOptions: Electron.BaseWindow | Electron.MessageBoxOptions, options?: Electron.MessageBoxOptions) => {
-            const message = options ?? (windowOrOptions as Electron.MessageBoxOptions);
-            if (message.defaultId !== 0 || message.cancelId !== 0) throw new Error("Deletion must default to Cancel and Escape must cancel");
-            (globalThis as typeof globalThis & { testDeletePrompt?: string }).testDeletePrompt = (
-               options ?? (windowOrOptions as Electron.MessageBoxOptions)
-            ).message;
-            return { response: 0, checkboxChecked: false };
-         };
-      });
-      await page.getByRole("button", { name: "File actions", exact: true }).click();
-      await hoverSubmenu(page.getByRole("menuitem", { name: "Delete shareable", exact: true }));
-      await page
-         .getByRole("menu", { name: "Delete shareable", exact: true })
-         .getByRole("menuitem", { name: /^Shareable 1 · / })
-         .click();
-      await expect
-         .poll(() => desktop.evaluate(() => (globalThis as typeof globalThis & { testDeletePrompt?: string }).testDeletePrompt))
-         .toBe("Move this shareable to the trash?");
-      expect((await page.evaluate(() => window.acroClip.state())).clips[0]!.shareables).toHaveLength(2);
-      await page.getByRole("button", { name: "File actions", exact: true }).click();
-      await hoverSubmenu(page.getByRole("menuitem", { name: "Delete shareable", exact: true }));
-      await page.getByRole("menuitem", { name: "Delete all shareables", exact: true }).click();
-      await expect
-         .poll(() => desktop.evaluate(() => (globalThis as typeof globalThis & { testDeletePrompt?: string }).testDeletePrompt))
-         .toBe("Move all shareables for this clip to the trash?");
-      expect((await page.evaluate(() => window.acroClip.state())).clips[0]!.shareables).toHaveLength(2);
-      await page.getByRole("button", { name: "Clip", exact: true }).click();
+      await page.getByRole("button", { name: "Back to clip", exact: true }).click();
       await page.getByRole("button", { name: "File actions", exact: true }).click();
       await page.getByRole("menuitem", { name: "Delete clip", exact: true }).click();
       await expect(page.locator(".toast")).toContainText("Moving clip to the trash");
@@ -501,7 +481,7 @@ test("real media plays, creates a verified shareable, and supports overlapping t
       await selectOption(page, "Shareable size: 2 MB (default)", "custom");
       await sizeDraft.fill("3");
       await page.keyboard.press("Enter");
-      await page.getByRole("button", { name: "Shareable", exact: true }).click();
+      await previewShareable(2);
 
       await page.getByRole("button", { name: /^Create shareable/ }).click();
       await expect(page.getByRole("button", { name: "Cancel shareable", exact: true })).toBeVisible();
@@ -540,7 +520,26 @@ test("real media plays, creates a verified shareable, and supports overlapping t
          .getByRole("button", { name: /^Funny/ })
          .first()
          .click();
-      await expect(page.getByRole("button", { name: "Open Desktop moment", exact: true })).toBeVisible();
+      await page.getByRole("button", { name: "Open Desktop moment", exact: true }).click();
+      const shareables = async () => (await page.evaluate(() => window.acroClip.state())).clips[0]!.shareables;
+      await page.getByRole("button", { name: "File actions", exact: true }).click();
+      await hoverSubmenu(page.getByRole("menuitem", { name: "Delete shareable", exact: true }));
+      await page.getByRole("menuitem", { name: "Delete all shareables", exact: true }).click();
+      const deleteAll = page.getByRole("dialog", { name: "Delete all 2 shareables?", exact: true });
+      await deleteAll.getByRole("button", { name: "Cancel", exact: true }).click();
+      await expect(deleteAll).toBeHidden();
+      expect(await shareables()).toHaveLength(2);
+      await page.getByRole("button", { name: "File actions", exact: true }).click();
+      await hoverSubmenu(page.getByRole("menuitem", { name: "Delete shareable", exact: true }));
+      await page
+         .getByRole("menu", { name: "Delete shareable", exact: true })
+         .getByRole("menuitem", { name: /^Shareable 1 · / })
+         .click();
+      await expect.poll(async () => (await shareables()).length).toBe(1);
+      await expect(readFile(firstShare.path)).rejects.toThrow("ENOENT");
+      await page.getByRole("button", { name: "File actions", exact: true }).click();
+      await page.getByRole("menuitem", { name: "Delete shareable", exact: true }).click();
+      await expect.poll(async () => (await shareables()).length).toBe(0);
    } finally {
       await desktop.close();
    }

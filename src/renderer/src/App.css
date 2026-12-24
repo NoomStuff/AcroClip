@@ -452,6 +452,13 @@
    }
 }
 
+/* Job chips need the room more on a narrow window. */
+@media (max-width: 1150px) {
+   .status-right:has(.job-chip) .notification-chip:not(.primary) .truncate {
+      display: none;
+   }
+}
+
 .notification-log-popover {
    width: 23rem;
    padding: 0.375rem;
@@ -544,6 +551,9 @@
 }
 .make-room .field-detail[data-tone="danger"] {
    color: var(--red);
+}
+.make-room > .rows + p {
+   margin-top: 1rem;
 }
 .make-room-size {
    display: grid;

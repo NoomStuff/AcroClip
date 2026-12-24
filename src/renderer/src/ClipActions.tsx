@@ -4,6 +4,7 @@ import {
    CircleCheck,
    Copy,
    ExternalLink,
+   Eye,
    FolderInput,
    FolderOpen,
    Image as ImageIcon,
@@ -22,7 +23,7 @@ import { CategoryMark } from "./CategoryEditor";
 import { categoryStyle } from "./category-color";
 import { MenuCheckboxItem, MenuSubmenu } from "./MenuSubmenu";
 import { MenuItem } from "./Menu";
-import { clipFileLabel, clipFiles, copiedMessage } from "./clip-files";
+import { clipFileLabel, clipFiles, copiedMessage, copyLabel } from "./clip-files";
 import type { ClipFile } from "./clip-files";
 import { ApplicationIcon } from "./ApplicationIcon";
 import { useOpenWith } from "./open-with";
@@ -44,6 +45,7 @@ export function ClipActions({
    remove,
    openPath,
    setThumbnail,
+   preview,
    children,
 }: {
    clip: Clip;
@@ -65,6 +67,8 @@ export function ClipActions({
    openPath?: string | undefined;
    /** Only in the player, where a frame is on screen to pick. */
    setThumbnail?: (() => void) | undefined;
+   /** Only in the player: plays a shareable in place of the clip, to judge it before it's sent. */
+   preview?: ((shareableId: string) => void) | undefined;
    children?: ReactNode;
 }) {
    const removeFiles = (shareableId?: string, scope?: "shareables") =>
@@ -84,12 +88,24 @@ export function ClipActions({
       });
       if (typeof name === "string" && name) await run(() => api.renameClip(clip.id, name));
    };
+   const removeShareables = async () => {
+      const sure = await ask({
+         title: `Delete all ${clip.shareables.length} shareables?`,
+         detail: clip.originalMissing
+            ? "They go to the trash. The clip itself is missing, so you can't make them again."
+            : "This skips the trash. You can make them again from the clip.",
+         confirm: "Delete all",
+         icon: Trash2,
+         danger: true,
+      });
+      if (sure) removeFiles(undefined, "shareables");
+   };
    return (
       <>
          {sendable && !creating ? (
             <MenuItem onClick={() => copy(sendable)}>
                <Copy size={15} />
-               Copy shareable
+               {copyLabel(clip, sendable)}
             </MenuItem>
          ) : (
             <MenuItem disabled={busy || !!clip.originalMissing || !canCreate} onClick={create}>
@@ -97,6 +113,7 @@ export function ClipActions({
                {creating ? "Creating shareable…" : "Create shareable"}
             </MenuItem>
          )}
+         {preview && <ShareablePreview clip={clip} preview={preview} />}
          {trim && (
             <MenuItem disabled={!!clip.originalMissing} onClick={trim}>
                <Scissors size={15} />
@@ -115,22 +132,7 @@ export function ClipActions({
             Rename clip
          </MenuItem>
          <MenuSubmenu label="Tags" icon={<Tag size={15} />}>
-            {categories.map((category) => (
-               <MenuCheckboxItem
-                  key={category.id}
-                  style={categoryStyle(category.color)}
-                  checked={clip.categories.includes(category.id)}
-                  onClick={() => void run(() => api.tagClips([clip.id], category.id, !clip.categories.includes(category.id)))}
-               >
-                  <CategoryMark category={category} size={15} />
-                  {category.name}
-               </MenuCheckboxItem>
-            ))}
-            {categories.length > 0 && <div className="menu-separator" role="separator" />}
-            <MenuItem onClick={createTag}>
-               <Plus size={15} />
-               Create tag
-            </MenuItem>
+            <TagChoices clip={clip} categories={categories} run={run} createTag={createTag} />
          </MenuSubmenu>
          {setThumbnail && (
             <MenuItem disabled={busy} onClick={setThumbnail}>
@@ -150,10 +152,33 @@ export function ClipActions({
          <OpenWithChoice path={openPath ?? openableFile(clip)?.path} run={run} />
          {children}
          <div className="menu-separator" role="separator" />
-         <ShareableDeletion clip={clip} busy={busy} remove={removeFiles} />
+         <ShareableDeletion clip={clip} busy={busy} remove={removeFiles} removeAll={() => void removeShareables()} />
          <MenuItem danger separated={false} disabled={busy} onClick={() => removeFiles()}>
             <Trash2 size={15} />
             Delete clip
+         </MenuItem>
+      </>
+   );
+}
+
+export function TagChoices({ clip, categories, run, createTag }: { clip: Clip; categories: Category[]; run: Run; createTag: () => void }) {
+   return (
+      <>
+         {categories.map((category) => (
+            <MenuCheckboxItem
+               key={category.id}
+               style={categoryStyle(category.color)}
+               checked={clip.categories.includes(category.id)}
+               onClick={() => void run(() => api.tagClips([clip.id], category.id, !clip.categories.includes(category.id)))}
+            >
+               <CategoryMark category={category} size={15} />
+               {category.name}
+            </MenuCheckboxItem>
+         ))}
+         {categories.length > 0 && <div className="menu-separator" role="separator" />}
+         <MenuItem onClick={createTag}>
+            <Plus size={15} />
+            Create tag
          </MenuItem>
       </>
    );
@@ -201,7 +226,29 @@ function OpenWithChoice({ path, run }: { path: string | undefined; run: Run }) {
    );
 }
 
-function ShareableDeletion({ clip, busy, remove }: { clip: Clip; busy: boolean; remove: (shareableId?: string, scope?: "shareables") => void }) {
+function ShareablePreview({ clip, preview }: { clip: Clip; preview: (shareableId: string) => void }) {
+   const { shareables } = clipFiles(clip);
+   const only = clip.shareables[0];
+   if (!only) return null;
+   if (clip.shareables.length === 1)
+      return (
+         <MenuItem onClick={() => preview(only.id)}>
+            <Eye size={15} />
+            Preview shareable
+         </MenuItem>
+      );
+   return (
+      <MenuSubmenu label="Preview shareable" icon={<Eye size={15} />}>
+         {clip.shareables.map((shareable, index) => (
+            <MenuItem key={shareable.id} onClick={() => preview(shareable.id)}>
+               {clipFileLabel(shareables[index]!)}
+            </MenuItem>
+         ))}
+      </MenuSubmenu>
+   );
+}
+
+function ShareableDeletion({ clip, busy, remove, removeAll }: { clip: Clip; busy: boolean; remove: (shareableId: string) => void; removeAll: () => void }) {
    const { shareables } = clipFiles(clip);
    const only = clip.shareables[0];
    if (!only) return null;
@@ -220,7 +267,7 @@ function ShareableDeletion({ clip, busy, remove }: { clip: Clip; busy: boolean; 
             </MenuItem>
          ))}
          <div className="menu-separator" role="separator" />
-         <MenuItem danger separated={false} onClick={() => remove(undefined, "shareables")}>
+         <MenuItem danger separated={false} onClick={removeAll}>
             Delete all shareables
          </MenuItem>
       </MenuSubmenu>

@@ -1,22 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
-import { ArrowLeft, Check, ChevronDown, Copy, CopyPlus, FileWarning, FolderOpen, LoaderCircle, Save, Scissors, Share2, X } from "lucide-react";
+import { ArrowLeft, Check, ChevronDown, Copy, CopyPlus, FileWarning, FolderOpen, LoaderCircle, Plus, Save, Scissors, Share2, X } from "lucide-react";
 import type { Category, Clip, Job, SavingClip, Shareable } from "../../shared/types";
 import { ApplicationIcon } from "./ApplicationIcon";
 import { CategoryMark } from "./CategoryEditor";
+import { TagChoices } from "./ClipActions";
 import { categoryStyle } from "./category-color";
-import { partLabel, readyToSend } from "./clip-files";
+import { clipFiles, copyLabel, readyToSend } from "./clip-files";
 import type { ClipFile } from "./clip-files";
 import { api } from "./desktop";
 import type { Run } from "./desktop";
 import { DropdownSelect } from "./DropdownSelect";
-import { formatSize, formatTime } from "./format";
+import { formatSize } from "./format";
 import { PaneDivider } from "./layout";
+import { Menu } from "./Menu";
+import { MotionFlow } from "./MotionFlow";
 import type { usePaneSize } from "./layout";
 import { Popover } from "./Popover";
-import { TagArrival, useNewTags } from "./tag-arrival";
-import { ViewerFold } from "./ViewerFold";
-import { Button, Empty, IconButton, NumberInput, Select } from "./ui";
+import { Button, Empty, IconButton, NumberInput } from "./ui";
 
 const savingDate = (at: number) => new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 
@@ -43,16 +44,6 @@ export function ViewerSaving({
                      <time dateTime={new Date(saving.saving.requestedAt).toISOString()}>{savingDate(saving.saving.requestedAt)}</time>
                   </div>
                </header>
-               {!saving.lost && (
-                  <dl className="version-info" aria-hidden="true">
-                     {["File size", "Resolution", "Duration", "Audio tracks"].map((label) => (
-                        <div key={label}>
-                           <dt>{label}</dt>
-                           <dd className="skeleton" />
-                        </div>
-                     ))}
-                  </dl>
-               )}
             </div>
          </aside>
          <PaneDivider label="Player sidebar width" pane={sidebar} />
@@ -142,83 +133,74 @@ export function ViewerName({ name, disabled, rename }: { name: string; disabled:
    );
 }
 
-/** The shown file's details. */
-export function ViewerFileInfo({
-   clip,
-   version,
-   shareable,
-   chooseShareable,
-}: {
-   clip: Clip;
-   version: "original" | "shareable";
-   shareable: Shareable | undefined;
-   chooseShareable: (id: string) => void;
-}) {
+/** Whatever the user writes about the clip, in the space under its details. Leaving the field saves it. */
+export function ViewerNotes({ notes, save }: { notes: string; save: (notes: string) => Promise<boolean> }) {
+   const [draft, setDraft] = useState<string | null>(null);
+   const field = useRef<HTMLTextAreaElement>(null);
+   const store = () => {
+      if (draft === null) return;
+      // A draft that didn't save stays, and so does anything typed since.
+      const settle = (saved: boolean) => saved && setDraft((current) => (current === draft ? null : current));
+      if (draft.trimEnd() === notes) settle(true);
+      else void save(draft).then(settle);
+   };
+   const leave = useRef(store);
+   useEffect(() => {
+      leave.current = store;
+   });
+   useEffect(() => () => leave.current(), []);
    return (
-      <>
-         {version === "original" ? (
-            <ViewerFold id="details" label="Details">
-               <dl className="version-info">
-                  <div>
-                     <dt>File size</dt>
-                     <dd>{clip.availability && !clip.size ? "Checking" : formatSize(clip.size)}</dd>
-                  </div>
-                  <div>
-                     <dt>Resolution</dt>
-                     <dd>
-                        {clip.width} × {clip.height}
-                     </dd>
-                  </div>
-                  <div>
-                     <dt>Duration</dt>
-                     <dd>{clip.availability && !clip.duration ? "Checking" : formatTime(clip.duration)}</dd>
-                  </div>
-                  <div>
-                     <dt>Audio tracks</dt>
-                     <dd>{clip.availability && !clip.tracks.length ? "Checking" : clip.tracks.length || "None"}</dd>
-                  </div>
-                  {clip.mergedFrom && (
-                     <div>
-                        <dt>Extended from</dt>
-                        <dd>{clip.mergedFrom} saves</dd>
-                     </div>
-                  )}
-               </dl>
-            </ViewerFold>
-         ) : shareable ? (
-            <>
-               {clip.shareables.length > 1 && (
-                  <Select label="Choose shareable" value={shareable.id} onChange={chooseShareable}>
-                     {clip.shareables.map((item, index) => (
-                        <option key={item.id} value={item.id}>
-                           {item.part ? partLabel(clip, item.part) : `Shareable ${index + 1}`} · {formatSize(item.size)}
-                        </option>
-                     ))}
-                  </Select>
+      <div
+         className="viewer-notes"
+         onMouseDown={(event) => {
+            const input = field.current;
+            if (event.button !== 0 || !input || event.target === input || document.activeElement === input) return;
+            event.preventDefault();
+            input.focus();
+            input.setSelectionRange(input.value.length, input.value.length);
+         }}
+      >
+         <textarea
+            ref={field}
+            aria-label="Notes"
+            placeholder="Add a note"
+            rows={1}
+            maxLength={10_000}
+            value={draft ?? notes}
+            onChange={(event) => setDraft(event.target.value)}
+            onBlur={store}
+            onKeyDown={(event) => {
+               if (event.key !== "Escape") return;
+               event.preventDefault();
+               event.stopPropagation();
+               event.currentTarget.blur();
+            }}
+         />
+      </div>
+   );
+}
+
+/** Says a shareable plays instead of the clip, and leads back. */
+export function ViewerPreview({ clip, shareable, back }: { clip: Clip; shareable: Shareable | undefined; back: () => void }) {
+   const file = shareable && clipFiles(clip).shareables[clip.shareables.indexOf(shareable)];
+   // Still readable while it folds away.
+   const last = useRef(file);
+   if (file) last.current = file;
+   const shown = file ?? last.current;
+   return (
+      <div className="fold viewer-preview" data-open={!!file || undefined} inert={!file} aria-hidden={!file}>
+         <div>
+            <p role="status">
+               {shown && (
+                  <span>
+                     <span className="truncate">{shown.name}</span>
+                     <small>{formatSize(shown.size)}</small>
+                  </span>
                )}
-               <ViewerFold id="details" label="Details">
-                  <dl className="version-info">
-                     <div>
-                        <dt>File size</dt>
-                        <dd>{formatSize(shareable.size)}</dd>
-                     </div>
-                     <div>
-                        <dt>Size target</dt>
-                        <dd>{shareable.targetMB} MB</dd>
-                     </div>
-                     {shareable.part && (
-                        <div>
-                           <dt>Part of the clip</dt>
-                           <dd>{partLabel(clip, shareable.part)}</dd>
-                        </div>
-                     )}
-                  </dl>
-               </ViewerFold>
-            </>
-         ) : (
-            <p className="field-detail">No shareables.</p>
-         )}
-      </>
+               <Button onClick={back}>Back to clip</Button>
+            </p>
+         </div>
+      </div>
    );
 }
 
@@ -304,7 +286,7 @@ export function ViewerFileActions({
                   ) : (
                      <>
                         {sendable ? <Copy size={16} /> : <Share2 size={17} />}
-                        {sendable ? "Copy shareable" : "Create shareable"}
+                        {sendable ? copyLabel(clip, sendable) : "Create shareable"}
                         {override && sendable?.path !== clip.path && <span className="viewer-create-size">({target} MB)</span>}
                      </>
                   )}
@@ -348,7 +330,7 @@ function sizeOptions(clip: Clip, defaultTarget: number) {
                value: String(size),
                label: readyToSend(clip, size) ? `Copy shareable (${size} MB)` : `${size} MB${size === defaultTarget ? " (default)" : ""}`,
             })),
-         ...(fits.includes(defaultTarget) ? [{ value: "fits", label: `Copy shareable (${formatSize(clip.size)})` }] : []),
+         ...(fits.includes(defaultTarget) ? [{ value: "fits", label: `Copy clip (${formatSize(clip.size)})` }] : []),
       ],
    };
 }
@@ -602,17 +584,26 @@ function ConfirmButton({ label, icon, disabled, action }: { label: string; icon:
    );
 }
 
-export function ViewerTags({ tags }: { tags: Category[] }) {
-   const fresh = useNewTags(tags.map((category) => category.id));
-   if (!tags.length) return null;
+const addTag = { id: "add", adds: true } as const;
+
+export function ViewerTags({ clip, categories, run, createTag }: { clip: Clip; categories: Category[]; run: Run; createTag: () => void }) {
+   // The last tag can go while its menu is open, and the button has to stay for the menu to stay.
+   const [choosing, setChoosing] = useState(false);
+   const tags = categories.filter((category) => clip.categories.includes(category.id));
    return (
-      <div className="viewer-categories" aria-label="Tags">
-         {tags.map((category) => (
-            <TagArrival key={category.id} className="viewer-category" style={categoryStyle(category.color)} fresh={fresh.has(category.id)}>
-               <CategoryMark category={category} size={13} />
-               <span className="truncate">{category.name}</span>
-            </TagArrival>
-         ))}
-      </div>
+      <MotionFlow<Category | typeof addTag> items={tags.length || choosing ? [...tags, addTag] : []} label="Tags" className="viewer-categories">
+         {(item) =>
+            "adds" in item ? (
+               <Menu label="Change tags" className="viewer-add-tag" trigger={<Plus size={13} />} onOpenChange={setChoosing}>
+                  <TagChoices clip={clip} categories={categories} run={run} createTag={createTag} />
+               </Menu>
+            ) : (
+               <span className="viewer-category" style={categoryStyle(item.color)}>
+                  <CategoryMark category={item} size={13} />
+                  <span className="truncate">{item.name}</span>
+               </span>
+            )
+         }
+      </MotionFlow>
    );
 }

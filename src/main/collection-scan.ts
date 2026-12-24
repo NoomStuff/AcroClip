@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { basename, extname, resolve } from "node:path";
 import type { CaptureDetails, Clip, Shareable } from "../shared/types";
 import { normalizeApplicationLabel } from "../shared/application-label";
-import { releaseUntrimmed } from "./clip-trims";
+import { coverAt, releaseUntrimmed } from "./clip-trims";
 import type { ClipTrims } from "./clip-trims";
 import type { CollectionFiles, FoundFile } from "./collection-files";
 import type { Metadata, StoredClip } from "./collection-metadata";
@@ -40,6 +40,7 @@ const clipFields = Object.keys({
    capture: 0,
    untrimmed: 0,
    cover: 0,
+   notes: 0,
    originalMissing: 0,
 } satisfies Record<keyof Clip, 0>) as Array<keyof Clip>;
 const sameClip = (a: Clip, b: Clip) => clipFields.every((field) => sameValue(a[field], b[field]));
@@ -52,6 +53,7 @@ function clipRecord(
    info: Pick<MediaInfo, "duration" | "width" | "height" | "frameRate" | "tracks"> | undefined,
    viewsTrackedSince: number | undefined
 ): Clip {
+   const cover = coverAt(stored);
    return {
       id: stored.id,
       name: stored.name,
@@ -65,7 +67,8 @@ function clipRecord(
       tracks: info?.tracks ?? [],
       categories: [...stored.categories],
       ...(stored.mergedFrom ? { mergedFrom: stored.mergedFrom } : {}),
-      ...(stored.cover?.identity === stored.identity ? { cover: stored.cover.at } : {}),
+      ...(cover === undefined ? {} : { cover }),
+      ...(stored.notes ? { notes: stored.notes } : {}),
       ...(stored.capture ? { capture: captureDetails(stored.capture) } : {}),
       ...(stored.sharedAt === undefined ? {} : { shared: true }),
       watched: stored.viewedAt !== undefined || (viewsTrackedSince !== undefined && stored.createdAt < viewsTrackedSince),
@@ -431,12 +434,16 @@ export async function scanCollection(context: ScanContext): Promise<ScanResult> 
    return { clips: same ? context.prior : clips, folders, retry };
 }
 
-/** The same clips with the tags metadata holds now, or a new object for each clip whose tags changed. */
-export function retag(clips: Clip[], metadata: Metadata): Clip[] {
-   const tags = new Map(metadata.clips.map((stored) => [stored.id, stored.categories]));
+/** The same clips with the tags and notes metadata holds now, or a new object for each clip where they changed. */
+export function annotate(clips: Clip[], metadata: Metadata): Clip[] {
+   const byId = new Map(metadata.clips.map((stored) => [stored.id, stored]));
    const next = clips.map((clip) => {
-      const categories = tags.get(clip.id);
-      return !categories || sameValue(categories, clip.categories) ? clip : { ...clip, categories: [...categories] };
+      const stored = byId.get(clip.id);
+      if (!stored || (sameValue(stored.categories, clip.categories) && stored.notes === clip.notes)) return clip;
+      const changed: Clip = { ...clip, categories: [...stored.categories] };
+      if (stored.notes) changed.notes = stored.notes;
+      else delete changed.notes;
+      return changed;
    });
    return next.some((clip, index) => clip !== clips[index]) ? next : clips;
 }

@@ -50,7 +50,7 @@ import { SaveFlow } from "./save-flow";
 import { StateChanges } from "./state-changes";
 import { StatsLog } from "./stats";
 import { linuxDesktopName } from "./startup";
-import { StorageMonitor } from "./storage";
+import { pretendLowSpace, StorageMonitor } from "./storage";
 import { SystemDiagnostics, systemDescription } from "./system-diagnostics";
 import { testUpdateServer } from "./update-manager";
 import { BACKGROUND_CHECK_INTERVAL, Updates } from "./updates";
@@ -211,6 +211,7 @@ const storage: StorageMonitor = new StorageMonitor({
    onChange: () => emitState(),
    onWarning: (message, detail) => notice(message, false, "info", "native", { tone: "warning", detail }),
    onUnreadable: () => log(`storage: couldn't read free space for ${collections.root}`, "warn"),
+   ...(launch.lowSpace ? { readSpace: pretendLowSpace() } : {}),
 });
 const tokenStore = (file: string) => portalTokenStore(userData(file), (message) => log(message, "warn"));
 let loggedCapture = "";
@@ -513,7 +514,7 @@ function updateActivity(): void {
 }
 
 function updateStorageActivity(): void {
-   storage.setActivity(collections.root, session.active || recorder.status.pendingSaves > 0 || collections.pendingJobs.length > 0);
+   storage.setActivity(collections.root, launch.lowSpace || session.active || recorder.status.pendingSaves > 0 || collections.pendingJobs.length > 0);
 }
 
 function updateTray(): void {
@@ -617,6 +618,7 @@ function registerIpc(): void {
       assertFolderChangesAllowed,
       window: mainWindow,
       held,
+      spaceFreed: () => void storage.recheck(),
       notice: (message, options) => notice(message, false, "info", "action", options),
    });
    playback = registerFilesIpc(router, { collections, stats, notice: (message) => notice(message, true, "info", "action") });

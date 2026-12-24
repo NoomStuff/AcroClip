@@ -192,6 +192,8 @@ export interface Clip {
    thumbnail: string;
    /** Seconds into the clip of the frame picked as its thumbnail. */
    cover?: number;
+   /** Anything the user wrote about it. */
+   notes?: string;
    playbackUrl: string;
    tracks: AudioTrack[];
    categories: string[];
@@ -407,6 +409,8 @@ export interface DesktopAPI {
    clipViewed(id: string): Promise<void>;
    /** Shows the frame at `at` seconds as the clip's thumbnail. Null goes back to the automatic one. */
    setCover(id: string, at: number | null): Promise<void>;
+   /** Empty text removes the notes. */
+   setNotes(id: string, notes: string): Promise<void>;
    keyframes(clipId: string): Promise<{ url: string; frames: number; columns: number } | null>;
    recordView(event: ViewEvent): Promise<void>;
    resetPreferences(parts: PreferenceResetParts): Promise<AppState>;

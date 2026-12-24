@@ -31,7 +31,7 @@ const clips = [
       height: 16,
    }),
    clip("Café ace", { createdAt: new Date(2026, 10, 3, 12).getTime(), categories: ["clutch"], watched: true, duration: 75 }),
-   clip("Night walk", { source: "Elden Ring", createdAt: new Date(2025, 11, 31, 23).getTime() }),
+   clip("Night walk", { source: "Elden Ring", notes: "Beat Malenia\non the 40th try", createdAt: new Date(2025, 11, 31, 23).getTime() }),
 ];
 const tags = [
    { id: "clutch", name: "Clutch" },
@@ -49,6 +49,7 @@ it.each([
    ['"overtime shot"', "O"],
    ['"shot overtime"', ""],
    ["cafe", "C"],
+   ["malenia", "N"],
    ["clutch december", "O"],
    ["-clutch", "N"],
    ["tag:clutch -tag:friends", "C"],

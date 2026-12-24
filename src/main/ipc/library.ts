@@ -23,6 +23,8 @@ interface LibraryIpcOptions {
    /** Parents confirmations, so they open over the app instead of behind it while its dialog waits. */
    window: MainWindow;
    held: HeldDeletions;
+   /** Hears of files deleted without the trash. */
+   spaceFreed: () => void;
    notice: (message: string, options: NoticeOptions) => void;
 }
 
@@ -52,7 +54,7 @@ export function trashClips(collections: CollectionService, stats: StatsRecord, p
 
 export function registerLibraryIpc(
    router: IpcRouter,
-   { collections, stats, preferences, assertFolderChangesAllowed, window, held, notice }: LibraryIpcOptions
+   { collections, stats, preferences, assertFolderChangesAllowed, window, held, spaceFreed, notice }: LibraryIpcOptions
 ): void {
    const confirm = (options: Electron.MessageBoxOptions) => (window.current ? dialog.showMessageBox(window.current, options) : dialog.showMessageBox(options));
    const action = (name: StatsAction, clipId?: string) => stats.record({ type: "action", action: name, ...(clipId ? { clipId } : {}) });
@@ -151,14 +153,8 @@ export function registerLibraryIpc(
       const selection = scope === undefined ? undefined : z.literal("shareables").parse(scope);
       if (!shareableId && !selection) return hold([clipId]);
       if (collections.pendingJobs.some((job) => job.clipId === clipId)) throw new Error(libraryMessages.shareablePending);
-      const result = await confirm({
-         type: "warning",
-         message: shareableId ? "Move this shareable to the trash?" : "Move all shareables for this clip to the trash?",
-         buttons: ["Cancel", "Move to trash"],
-         defaultId: 0,
-         cancelId: 0,
-      });
-      if (result.response === 1) await trashClips(collections, stats, [{ id: clipId, shareableId, scope: selection }]);
+      await trashClips(collections, stats, [{ id: clipId, shareableId, scope: selection }]);
+      spaceFreed();
    });
    router.handle("deleteClips", (ids) => hold(clipIdsSchema.parse(ids)));
    router.handle("undoDelete", async () => {
@@ -195,6 +191,7 @@ export function registerLibraryIpc(
    });
    router.handle("clipViewed", (id) => collections.markViewed(idSchema.parse(id)));
    router.handle("setCover", (id, at) => collections.setCover(idSchema.parse(id), z.number().finite().min(0).nullable().parse(at)));
+   router.handle("setNotes", (id, notes) => collections.setNotes(idSchema.parse(id), z.string().max(10_000).parse(notes)));
    router.handle("keyframes", (id) => collections.keyframeStrip(idSchema.parse(id)));
    router.handle("recordView", (value) => {
       const event = viewEventSchema.parse(value);
@@ -210,6 +207,7 @@ export function registerLibraryIpc(
    router.handle("cleanUpNow", async () => {
       if (collections.pendingJobs.length) throw new Error(libraryMessages.shareablesPending);
       await collections.cleanUp(0, Date.now() + 1000);
+      spaceFreed();
       await collections.scan();
    });
    router.handle("refresh", async () => {
