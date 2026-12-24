@@ -8,6 +8,7 @@ import re
 from pathlib import Path, PurePosixPath
 import shutil
 import stat
+import time
 import urllib.request
 import urllib.error
 import zipfile
@@ -38,6 +39,28 @@ def api(path):
         return json.load(response)
 
 
+def download(url, archive, size):
+    """These packets run to gigabytes, and a dropped connection ends the response early without an error, so carry on from there."""
+    partial = archive.with_suffix(".partial")
+    partial.unlink(missing_ok=True)
+    for attempt in range(4):
+        have = partial.stat().st_size if partial.exists() else 0
+        request = urllib.request.Request(url, headers={"User-Agent": "AcroClip-source-inputs", **({"Range": f"bytes={have}-"} if have else {})})
+        try:
+            with urllib.request.urlopen(request, timeout=120) as response, partial.open("ab" if response.status == 206 else "wb") as target:
+                shutil.copyfileobj(response, target)
+        except OSError as error:
+            if attempt == 3:
+                raise
+            print(f"Source download interrupted: {error}", flush=True)
+        if partial.exists() and partial.stat().st_size >= size:
+            break
+        time.sleep(5 * (attempt + 1))
+    if not partial.exists() or partial.stat().st_size != size:
+        raise ValueError("Published source packet did not download completely")
+    partial.rename(archive)
+
+
 # Releases before 0.23.0 kept sources in a "<tag>-sources" prerelease of the same commit.
 public_name = "AcroClip-sources-" + args.platform.replace("darwin-", "macos-") + ".zip"
 releases = []
@@ -58,8 +81,7 @@ cache.mkdir(parents=True, exist_ok=True)
 # Public source names carry no version, so the cache key adds the release tag.
 archive = cache / (args.release + "-" + Path(asset["name"]).name)
 if not archive.exists():
-    with urllib.request.urlopen(asset["browser_download_url"], timeout=120) as response, archive.open("wb") as target:
-        shutil.copyfileobj(response, target)
+    download(asset["browser_download_url"], archive, asset["size"])
 with archive.open("rb") as source:
     digest = hashlib.file_digest(source, "sha256").hexdigest()
 if "sha256:" + digest != asset["digest"] or archive.stat().st_size != asset["size"]:
