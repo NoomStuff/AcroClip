@@ -108,6 +108,13 @@ interface ShareableHost {
    scan(path: string): Promise<unknown>;
 }
 
+/** The seconds to share, from `source` when the clip is trimmed and the part was picked on its untrimmed recording. */
+interface SharePart {
+   start: number;
+   end: number;
+   source?: string | undefined;
+}
+
 /** Size-limited copies of clips, made in the `shareables` folder AcroClip owns. */
 export class Shareables {
    private readonly host: ShareableHost;
@@ -122,7 +129,7 @@ export class Shareables {
    }
 
    /** Queues a shareable of the clip at `relativePath` and settles when it's done, failed or cancelled. */
-   create(id: string, relativePath: string, targetMB: number, automatic: boolean): Promise<void> {
+   create(id: string, relativePath: string, targetMB: number, automatic: boolean, part?: SharePart): Promise<void> {
       const { files, store, jobs } = this.host;
       const jobId = randomUUID();
       if (automatic) this.automatic.add(jobId);
@@ -164,8 +171,14 @@ export class Shareables {
                const final = join(folder, `${basename(original, extname(original))}-${targetMB}MB-${job.id.slice(0, 8)}.mp4`);
                temporary = join(folder, `.acroclip-${job.id}.mp4`);
                release = this.host.claimOutput(temporary);
-               await this.encode(original, temporary, targetMB, job.id, job.signal, (progress, adjusting) =>
-                  job.update({ progress, message: adjusting ? "Adjusting to fit size limit" : "Creating shareable" })
+               await this.encode(
+                  part?.source ?? original,
+                  temporary,
+                  targetMB,
+                  job.id,
+                  job.signal,
+                  (progress, adjusting) => job.update({ progress, message: adjusting ? "Adjusting to fit size limit" : "Creating shareable" }),
+                  part
                );
                job.signal.throwIfAborted();
                if ((await fileIdentity(original)) !== store.stored(id).identity) throw new Error(libraryMessages.clipChanged);
@@ -181,6 +194,7 @@ export class Shareables {
                   size,
                   targetMB,
                   createdAt: Date.now(),
+                  ...(part ? { part: { start: part.start, end: part.end } } : {}),
                   ...(automatic ? { automatic: true } : {}),
                });
                await this.host.scan(final);
@@ -207,15 +221,19 @@ export class Shareables {
       targetMB: number,
       name: string,
       signal: AbortSignal,
-      onProgress: (progress: number, adjusting: boolean) => void
+      onProgress: (progress: number, adjusting: boolean) => void,
+      part?: SharePart
    ): Promise<void> {
       const work = join(this.host.files.root, ".acroclip", `shareable-${name}`);
       try {
          await mkdir(work, { recursive: true });
-         const info = await probe(original);
+         const whole = await probe(original);
+         const from = part && Math.min(part.start, whole.duration);
+         const info = part ? { ...whole, duration: Math.min(part.end, whole.duration) - from! } : whole;
+         if (info.duration < 0.1) throw new Error("Choose a longer part of the clip to share.");
          // A trim can leave a clip smaller than its shareable's limit, and more bits than the clip has add nothing.
-         const limitMB = Math.min(targetMB, (await stat(original)).size / 1_000_000);
-         await encodeShareable(original, temporary, join(work, "pass"), info, limitMB, { signal, threads: this.host.threads(), onProgress });
+         const limitMB = Math.min(targetMB, ((await stat(original)).size / 1_000_000) * (info.duration / whole.duration));
+         await encodeShareable(original, temporary, join(work, "pass"), info, limitMB, { signal, threads: this.host.threads(), onProgress, from });
          const outputInfo = await probe(temporary);
          if (Math.abs(outputInfo.duration - info.duration) > Math.max(0.25, 2 / info.frameRate))
             throw new Error("The shareable came out incomplete, so it was thrown away. Try again.");

@@ -1,6 +1,6 @@
 import { memo, useRef, useState } from "react";
 import type { CSSProperties, Dispatch, SetStateAction } from "react";
-import { ArrowDown, ArrowUp, ChevronsDownUp, ChevronsUpDown, Folder, FolderOpen, Grid2X2, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronsDownUp, ChevronsUpDown, Folder, FolderOpen, Grid2X2, HardDrive, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
 import type { Category } from "../../shared/types";
 import { ApplicationIcon } from "./ApplicationIcon";
 import { CategoryMark } from "./CategoryEditor";
@@ -17,6 +17,7 @@ import { MotionList } from "./MotionList";
 import { SelectionIndicator } from "./SelectionIndicator";
 import { SidebarTab } from "./SidebarTab";
 import { ContextHeader, IconButton } from "./ui";
+import { makeRoomEvent } from "./MakeRoom";
 import { Menu, MenuItem } from "./Menu";
 import type { ContextMenuRequest } from "./Menu";
 import type { FolderActions } from "./useFolderActions";
@@ -123,6 +124,10 @@ export const LibrarySidebar = memo(function LibrarySidebar({
                      <MenuItem onClick={openSettings}>
                         <Folder size={15} />
                         Change folder
+                     </MenuItem>
+                     <MenuItem onClick={() => window.dispatchEvent(new CustomEvent(makeRoomEvent))}>
+                        <HardDrive size={15} />
+                        Free up space
                      </MenuItem>
                   </Menu>
                }

@@ -21,6 +21,7 @@ import { Recording } from "./Recording";
 import type { SettingsTarget } from "./Settings";
 import { UpdateChip } from "./UpdateChip";
 import { clearNotification, notify, type NotificationInput } from "./notifications";
+import { MakeRoom, makeRoomEvent } from "./MakeRoom";
 import { NotificationToast } from "./NotificationToast";
 import { TooltipLayer } from "./Tooltip";
 import { appPages, useNavigationHistory } from "./navigation-history";
@@ -98,6 +99,17 @@ export function App() {
       },
       [setPage]
    );
+   const [makingRoom, setMakingRoom] = useState(false);
+   useEffect(() => {
+      const open = () => setMakingRoom(true);
+      window.addEventListener(makeRoomEvent, open);
+      return () => window.removeEventListener(makeRoomEvent, open);
+   }, []);
+   const reviewClips = (query: string) => {
+      setMakingRoom(false);
+      setLibraryTarget((current) => ({ filter: "all", query, request: (current?.request ?? 0) + 1 }));
+      setPage("library");
+   };
    const [windowShown, setWindowVisible] = useState(true);
    const [pageVisible, setPageVisible] = useState(!document.hidden);
    const windowVisible = windowShown && pageVisible;
@@ -527,6 +539,7 @@ export function App() {
          <NotificationToast />
          <TooltipLayer />
          {dialog && <Dialog key={dialog.title} request={dialog} close={() => setDialog(null)} />}
+         {makingRoom && state && <MakeRoom clips={state.clips} run={run} close={() => setMakingRoom(false)} review={reviewClips} />}
          {shortcutSheet && state && (
             <ShortcutSheet
                preferences={state.preferences}

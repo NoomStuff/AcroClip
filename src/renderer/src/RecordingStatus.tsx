@@ -20,6 +20,7 @@ import {
    type NotificationTone,
 } from "./notifications";
 import { closePinned, glide, chipTargets, popIn, sweepOut } from "./notification-motion";
+import { makeRoomEvent } from "./MakeRoom";
 import { NotificationIcon } from "./NotificationToast";
 import { recorderCondition } from "./recorder-condition";
 import { useTasks } from "./tasks";
@@ -86,7 +87,12 @@ export function RecordingStatus({ state, audioMessage = "" }: { state: AppState 
    useCondition("recorder", recorderCondition(recorder));
    useCondition("audio", audioWarning ? { message: audioWarning, tone: "warning" } : null);
    useCondition("history", active && recorder?.historyWarning ? { message: recorder.historyWarning, tone: "warning" } : null);
-   useCondition("storage", state?.storageWarning ? { message: state.storageWarning, tone: "warning" } : null);
+   useCondition(
+      "storage",
+      state?.storageWarning
+         ? { message: state.storageWarning, detail: "Clips may not save.", tone: "warning", action: { label: "Free up space", event: makeRoomEvent } }
+         : null
+   );
    const pendingSaves = recorder?.pendingSaves ?? 0;
    const jobs = useJobChips(state?.jobs);
    const tasks = useTasks();

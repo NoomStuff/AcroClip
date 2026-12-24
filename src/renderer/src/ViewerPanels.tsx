@@ -5,6 +5,8 @@ import type { Category, Clip, Job, SavingClip, Shareable } from "../../shared/ty
 import { ApplicationIcon } from "./ApplicationIcon";
 import { CategoryMark } from "./CategoryEditor";
 import { categoryStyle } from "./category-color";
+import { partLabel, readyToSend } from "./clip-files";
+import type { ClipFile } from "./clip-files";
 import { api } from "./desktop";
 import type { Run } from "./desktop";
 import { DropdownSelect } from "./DropdownSelect";
@@ -13,6 +15,7 @@ import { PaneDivider } from "./layout";
 import type { usePaneSize } from "./layout";
 import { Popover } from "./Popover";
 import { TagArrival, useNewTags } from "./tag-arrival";
+import { ViewerFold } from "./ViewerFold";
 import { Button, Empty, IconButton, NumberInput, Select } from "./ui";
 
 const savingDate = (at: number) => new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
@@ -139,75 +142,82 @@ export function ViewerName({ name, disabled, rename }: { name: string; disabled:
    );
 }
 
-/** The shown file's details and the clip's tags. */
+/** The shown file's details. */
 export function ViewerFileInfo({
    clip,
    version,
    shareable,
-   categories,
    chooseShareable,
 }: {
    clip: Clip;
    version: "original" | "shareable";
    shareable: Shareable | undefined;
-   categories: Category[];
    chooseShareable: (id: string) => void;
 }) {
    return (
       <>
          {version === "original" ? (
-            <dl className="version-info">
-               <div>
-                  <dt>File size</dt>
-                  <dd>{clip.availability && !clip.size ? "Checking" : formatSize(clip.size)}</dd>
-               </div>
-               <div>
-                  <dt>Resolution</dt>
-                  <dd>
-                     {clip.width} × {clip.height}
-                  </dd>
-               </div>
-               <div>
-                  <dt>Duration</dt>
-                  <dd>{clip.availability && !clip.duration ? "Checking" : formatTime(clip.duration)}</dd>
-               </div>
-               <div>
-                  <dt>Audio tracks</dt>
-                  <dd>{clip.availability && !clip.tracks.length ? "Checking" : clip.tracks.length || "None"}</dd>
-               </div>
-               {clip.mergedFrom && (
+            <ViewerFold id="details" label="Details">
+               <dl className="version-info">
                   <div>
-                     <dt>Extended from</dt>
-                     <dd>{clip.mergedFrom} saves</dd>
+                     <dt>File size</dt>
+                     <dd>{clip.availability && !clip.size ? "Checking" : formatSize(clip.size)}</dd>
                   </div>
-               )}
-            </dl>
+                  <div>
+                     <dt>Resolution</dt>
+                     <dd>
+                        {clip.width} × {clip.height}
+                     </dd>
+                  </div>
+                  <div>
+                     <dt>Duration</dt>
+                     <dd>{clip.availability && !clip.duration ? "Checking" : formatTime(clip.duration)}</dd>
+                  </div>
+                  <div>
+                     <dt>Audio tracks</dt>
+                     <dd>{clip.availability && !clip.tracks.length ? "Checking" : clip.tracks.length || "None"}</dd>
+                  </div>
+                  {clip.mergedFrom && (
+                     <div>
+                        <dt>Extended from</dt>
+                        <dd>{clip.mergedFrom} saves</dd>
+                     </div>
+                  )}
+               </dl>
+            </ViewerFold>
          ) : shareable ? (
             <>
                {clip.shareables.length > 1 && (
                   <Select label="Choose shareable" value={shareable.id} onChange={chooseShareable}>
                      {clip.shareables.map((item, index) => (
                         <option key={item.id} value={item.id}>
-                           Shareable {index + 1} · {formatSize(item.size)}
+                           {item.part ? partLabel(clip, item.part) : `Shareable ${index + 1}`} · {formatSize(item.size)}
                         </option>
                      ))}
                   </Select>
                )}
-               <dl className="version-info">
-                  <div>
-                     <dt>File size</dt>
-                     <dd>{formatSize(shareable.size)}</dd>
-                  </div>
-                  <div>
-                     <dt>Size target</dt>
-                     <dd>{shareable.targetMB} MB</dd>
-                  </div>
-               </dl>
+               <ViewerFold id="details" label="Details">
+                  <dl className="version-info">
+                     <div>
+                        <dt>File size</dt>
+                        <dd>{formatSize(shareable.size)}</dd>
+                     </div>
+                     <div>
+                        <dt>Size target</dt>
+                        <dd>{shareable.targetMB} MB</dd>
+                     </div>
+                     {shareable.part && (
+                        <div>
+                           <dt>Part of the clip</dt>
+                           <dd>{partLabel(clip, shareable.part)}</dd>
+                        </div>
+                     )}
+                  </dl>
+               </ViewerFold>
             </>
          ) : (
             <p className="field-detail">No shareables.</p>
          )}
-         <ViewerTags key={clip.id} tags={categories.filter((category) => clip.categories.includes(category.id))} />
       </>
    );
 }
@@ -222,13 +232,13 @@ export function ViewerFileActions({
    trimAvailable,
    startTrim,
    job,
-   targetAllowed,
+   sendable,
    defaultTarget,
    target,
    override,
    setTarget,
    setOverride,
-   create,
+   share,
 }: {
    clip: Clip;
    version: "original" | "shareable";
@@ -238,13 +248,14 @@ export function ViewerFileActions({
    trimAvailable: boolean;
    startTrim: () => void;
    job: Job | undefined;
-   targetAllowed: boolean;
+   /** A file that fits the size limit already, which the button copies instead of creating one. */
+   sendable: ClipFile | undefined;
    defaultTarget: number;
    target: number;
    override: boolean;
    setTarget: (value: number) => void;
    setOverride: (value: boolean) => void;
-   create: () => void;
+   share: () => void;
 }) {
    const createRow = useRef<HTMLDivElement>(null);
    return (
@@ -273,9 +284,9 @@ export function ViewerFileActions({
             <div className="viewer-create-main">
                <Button
                   className="primary wide"
-                  onClick={create}
-                  disabled={!!clip.originalMissing || !targetAllowed}
-                  data-tooltip={!targetAllowed ? "Choose a size target no larger than the clip" : undefined}
+                  onClick={share}
+                  disabled={!sendable && !!clip.originalMissing}
+                  data-tooltip={!job && sendable?.path === clip.path ? `The clip is already under ${override ? target : defaultTarget} MB` : undefined}
                   busy={!!job}
                   busyIndicator="content"
                   {...(job ? { progress: job.progress } : {})}
@@ -292,9 +303,9 @@ export function ViewerFileActions({
                      </>
                   ) : (
                      <>
-                        <Share2 size={17} />
-                        Create shareable
-                        {override && <span className="viewer-create-size">({target} MB)</span>}
+                        {sendable ? <Copy size={16} /> : <Share2 size={17} />}
+                        {sendable ? "Copy shareable" : "Create shareable"}
+                        {override && sendable?.path !== clip.path && <span className="viewer-create-size">({target} MB)</span>}
                      </>
                   )}
                </Button>
@@ -305,6 +316,7 @@ export function ViewerFileActions({
                )}
             </div>
             <ShareSizePicker
+               clip={clip}
                defaultTarget={defaultTarget}
                target={target}
                override={override}
@@ -318,7 +330,31 @@ export function ViewerFileActions({
    );
 }
 
+const presetSizes = [10, 20, 50, 100];
+
+/** Sizes to create, with a way to copy in place of each one that's made already or that the clip fits as it is. */
+function sizeOptions(clip: Clip, defaultTarget: number) {
+   const sizes = [
+      ...new Set([...presetSizes, defaultTarget, ...clip.shareables.filter((shareable) => !shareable.part).map((shareable) => shareable.targetMB)]),
+   ].sort((a, b) => a - b);
+   const fits = sizes.filter((size) => readyToSend(clip, size)?.path === clip.path);
+   return {
+      // Larger sizes than the clip have nothing to offer, unless that's the size to share at.
+      fits: fits.includes(defaultTarget),
+      options: [
+         ...sizes
+            .filter((size) => !fits.includes(size))
+            .map((size) => ({
+               value: String(size),
+               label: readyToSend(clip, size) ? `Copy shareable (${size} MB)` : `${size} MB${size === defaultTarget ? " (default)" : ""}`,
+            })),
+         ...(fits.includes(defaultTarget) ? [{ value: "fits", label: `Copy shareable (${formatSize(clip.size)})` }] : []),
+      ],
+   };
+}
+
 function ShareSizePicker({
+   clip,
    defaultTarget,
    target,
    override,
@@ -327,6 +363,7 @@ function ShareSizePicker({
    onTarget,
    anchor,
 }: {
+   clip: Clip;
    defaultTarget: number;
    target: number;
    override: boolean;
@@ -335,7 +372,8 @@ function ShareSizePicker({
    onTarget: (value: number) => void;
    anchor: RefObject<HTMLDivElement | null>;
 }) {
-   const [custom, setCustom] = useState(false);
+   const { options, fits } = sizeOptions(clip, defaultTarget);
+   const size = override ? target : defaultTarget;
    const [editing, setEditing] = useState(false);
    const [draft, setDraft] = useState("");
    const trigger = useRef<HTMLButtonElement>(null);
@@ -346,7 +384,6 @@ function ShareSizePicker({
       if (!valid) return false;
       onTarget(Number(draft));
       onOverride(true);
-      setCustom(true);
       return true;
    };
    const close = () => {
@@ -385,22 +422,20 @@ function ShareSizePicker({
             iconOnly
             placement="up"
             triggerContent={<ChevronDown size={16} />}
-            value={custom && override ? "custom" : String(override ? target : defaultTarget)}
-            options={[
-               ...Array.from(new Set([10, 20, 50, 100, defaultTarget]))
-                  .sort((a, b) => a - b)
-                  .map((size) => ({ value: String(size), label: `${size} MB${size === defaultTarget ? " (default)" : ""}` })),
-               { value: "custom", label: "Custom" },
-            ]}
+            menuWidth={228}
+            value={
+               fits && readyToSend(clip, size)?.path === clip.path ? "fits" : options.some((option) => option.value === String(size)) ? String(size) : "custom"
+            }
+            options={[...options, { value: "custom", label: "Custom" }]}
             onChange={(value) => {
                if (value === "custom") {
                   setDraft(String(override ? target : defaultTarget));
                   setEditing(true);
                } else {
-                  setCustom(false);
+                  const next = value === "fits" ? defaultTarget : Number(value);
                   setEditing(false);
-                  onOverride(Number(value) !== defaultTarget);
-                  onTarget(Number(value));
+                  onOverride(next !== defaultTarget);
+                  onTarget(next);
                }
             }}
          />
@@ -436,8 +471,11 @@ function ShareSizePicker({
    );
 }
 
+export type TrimMode = "copy" | "replace" | "share";
+
 export function TrimActions({
    trimmed,
+   shareSize,
    mode,
    onMode,
    job,
@@ -447,8 +485,10 @@ export function TrimActions({
    onCancelJob,
 }: {
    trimmed: boolean;
-   mode: "copy" | "replace";
-   onMode: (mode: "copy" | "replace") => void;
+   /** The size limit in MB when the chosen part can become a shareable. */
+   shareSize: number | undefined;
+   mode: TrimMode;
+   onMode: (mode: TrimMode) => void;
    job: Job | undefined;
    /** Asked for, before the job is listed. */
    saving: boolean;
@@ -486,6 +526,12 @@ export function TrimActions({
                         <CopyPlus size={17} />
                         Save as copy
                      </>
+                  ) : mode === "share" ? (
+                     <>
+                        <Share2 size={17} />
+                        Save as shareable
+                        <span className="viewer-create-size">{shareSize} MB</span>
+                     </>
                   ) : (
                      <>
                         <Save size={17} />
@@ -501,7 +547,7 @@ export function TrimActions({
             </div>
             <div className="viewer-size-picker">
                <DropdownSelect
-                  label={mode === "copy" ? "Save options: Save as copy" : "Save options: Save"}
+                  label={`Save options: ${mode === "copy" ? "Save as copy" : mode === "share" ? "Save as shareable" : "Save"}`}
                   disabled={!!job}
                   iconOnly
                   placement="up"
@@ -510,8 +556,9 @@ export function TrimActions({
                   options={[
                      { value: "replace", label: "Save" },
                      { value: "copy", label: "Save as copy" },
+                     ...(shareSize === undefined ? [] : [{ value: "share", label: "Save as shareable" }]),
                   ]}
-                  onChange={(value) => onMode(value === "replace" ? "replace" : "copy")}
+                  onChange={(value) => onMode(value === "replace" || value === "share" ? value : "copy")}
                />
             </div>
          </div>
@@ -555,7 +602,7 @@ function ConfirmButton({ label, icon, disabled, action }: { label: string; icon:
    );
 }
 
-function ViewerTags({ tags }: { tags: Category[] }) {
+export function ViewerTags({ tags }: { tags: Category[] }) {
    const fresh = useNewTags(tags.map((category) => category.id));
    if (!tags.length) return null;
    return (

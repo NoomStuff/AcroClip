@@ -5,6 +5,12 @@ export type NotificationTone = (typeof notificationTones)[number];
 
 type NotificationPhase = "toast" | "chip";
 
+/** A way to solve what the notification is about. Pressing it sends `event` to the window. */
+interface NotificationAction {
+   label: string;
+   event: string;
+}
+
 export interface NotificationEntry {
    id: number;
    key: string | null;
@@ -14,6 +20,9 @@ export interface NotificationEntry {
    tone: NotificationTone;
    chip: boolean;
    createdAt: number;
+   /** Offers to bring back the clips deleted last. */
+   undo: boolean;
+   action: NotificationAction | undefined;
    phase: NotificationPhase;
 }
 
@@ -24,6 +33,8 @@ export interface NotificationInput {
    chip?: boolean;
    toast?: boolean;
    key?: string;
+   undo?: boolean;
+   action?: NotificationAction | undefined;
 }
 
 interface NotificationState {
@@ -70,6 +81,8 @@ function create(input: NotificationInput, condition: boolean): NotificationEntry
       tone,
       chip: condition || !!input.chip || input.toast === false,
       createdAt: Date.now(),
+      undo: !!input.undo,
+      action: input.action,
       phase: input.toast === false ? "chip" : "toast",
    };
    return entry;
@@ -155,9 +168,10 @@ export function useCondition(key: string, input: NotificationInput | null): void
    const message = input?.message ?? "";
    const detail = input?.detail ?? "";
    const tone = input?.tone ?? "success";
+   const { label = "", event = "" } = input?.action ?? {};
    useEffect(() => {
-      setCondition(key, message ? { message, detail, tone } : null);
-   }, [key, message, detail, tone]);
+      setCondition(key, message ? { message, detail, tone, ...(event ? { action: { label, event } } : {}) } : null);
+   }, [key, message, detail, tone, label, event]);
    useEffect(() => () => setCondition(key, null), [key]);
 }
 

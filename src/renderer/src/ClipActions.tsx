@@ -1,5 +1,19 @@
 import type { ReactNode } from "react";
-import { AppWindow, CircleCheck, Copy, ExternalLink, FolderInput, FolderOpen, Pencil, Plus, Scissors, Share2, Tag, Trash2 } from "lucide-react";
+import {
+   AppWindow,
+   CircleCheck,
+   Copy,
+   ExternalLink,
+   FolderInput,
+   FolderOpen,
+   Image as ImageIcon,
+   Pencil,
+   Plus,
+   Scissors,
+   Share2,
+   Tag,
+   Trash2,
+} from "lucide-react";
 import type { Category, Clip } from "../../shared/types";
 import type { Ask } from "./Dialog";
 import type { Run } from "./desktop";
@@ -18,6 +32,7 @@ export function ClipActions({
    categories,
    busy,
    creating,
+   sendable,
    canCreate,
    ask,
    run,
@@ -28,6 +43,7 @@ export function ClipActions({
    move,
    remove,
    openPath,
+   setThumbnail,
    children,
 }: {
    clip: Clip;
@@ -35,6 +51,8 @@ export function ClipActions({
    busy: boolean;
    /** A shareable the person asked for is being made. */
    creating: boolean;
+   /** A file that fits the size limit already, so there's nothing to create. */
+   sendable: ClipFile | undefined;
    canCreate: boolean;
    ask: Ask;
    run: Run;
@@ -45,10 +63,17 @@ export function ClipActions({
    move?: (() => void) | undefined;
    remove?: ((shareableId?: string, scope?: "shareables") => void) | undefined;
    openPath?: string | undefined;
+   /** Only in the player, where a frame is on screen to pick. */
+   setThumbnail?: (() => void) | undefined;
    children?: ReactNode;
 }) {
    const removeFiles = (shareableId?: string, scope?: "shareables") =>
       remove ? remove(shareableId, scope) : void run(() => api.deleteClip(clip.id, shareableId, scope));
+   const copy = (file: ClipFile) =>
+      void run(async () => {
+         await api.copyFile(file.path);
+         reportFeedback({ kind: "notice", message: copiedMessage(file), error: false });
+      });
    const rename = async () => {
       const name = await ask({
          title: "Rename clip",
@@ -61,10 +86,17 @@ export function ClipActions({
    };
    return (
       <>
-         <MenuItem disabled={busy || !!clip.originalMissing || !canCreate} onClick={create}>
-            <Share2 size={15} />
-            {creating ? "Creating shareable…" : "Create shareable"}
-         </MenuItem>
+         {sendable && !creating ? (
+            <MenuItem onClick={() => copy(sendable)}>
+               <Copy size={15} />
+               Copy shareable
+            </MenuItem>
+         ) : (
+            <MenuItem disabled={busy || !!clip.originalMissing || !canCreate} onClick={create}>
+               <Share2 size={15} />
+               {creating ? "Creating shareable…" : "Create shareable"}
+            </MenuItem>
+         )}
          {trim && (
             <MenuItem disabled={!!clip.originalMissing} onClick={trim}>
                <Scissors size={15} />
@@ -100,6 +132,12 @@ export function ClipActions({
                Create tag
             </MenuItem>
          </MenuSubmenu>
+         {setThumbnail && (
+            <MenuItem disabled={busy} onClick={setThumbnail}>
+               <ImageIcon size={15} />
+               Set thumbnail
+            </MenuItem>
+         )}
          {move && (
             <MenuItem disabled={busy || !!clip.originalMissing} onClick={move}>
                <FolderInput size={15} />
@@ -107,17 +145,7 @@ export function ClipActions({
             </MenuItem>
          )}
          <div className="menu-separator" role="separator" />
-         <FileChoice
-            clip={clip}
-            label="Copy file"
-            icon={<Copy size={15} />}
-            choose={(file) =>
-               void run(async () => {
-                  await api.copyFile(file.path);
-                  reportFeedback({ kind: "notice", message: copiedMessage(file), error: false });
-               })
-            }
-         />
+         <FileChoice clip={clip} label="Copy file" icon={<Copy size={15} />} choose={copy} />
          <FileChoice clip={clip} label="Show in folder" icon={<FolderOpen size={15} />} choose={(file) => void run(() => api.reveal(file.path))} />
          <OpenWithChoice path={openPath ?? openableFile(clip)?.path} run={run} />
          {children}

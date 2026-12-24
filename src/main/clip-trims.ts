@@ -32,6 +32,14 @@ export const swapSchema = z.object({
    staleShareables: z.array(z.string()),
 });
 type Swap = z.infer<typeof swapSchema>;
+
+/** Lets go of the untrimmed recording. Shared parts were picked on its timeline, so they move to the clip's own. */
+export function releaseUntrimmed(stored: StoredClip): void {
+   const from = stored.untrimmed?.start ?? 0;
+   for (const { part } of stored.shareables) if (part) Object.assign(part, { start: part.start - from, end: part.end - from });
+   stored.untrimmed = undefined;
+}
+
 type TrimRange = { start: number; end: number };
 
 export interface JobControl {
@@ -170,6 +178,12 @@ export class ClipTrims {
                   throw new Error("The clip changed while it was being trimmed, so it was left as it is. Try again.");
                if (mode === "copy") return this.publishCopy(id, original, output, untrimmed ? kept : undefined);
                await this.swap(host.stored(id), original, output, { after: kept, create: !untrimmed, release: whole ? before?.file : undefined });
+               const trimmed = host.stored(id);
+               if (trimmed.cover) {
+                  // The picked frame moves along with the cut, or falls out of the clip with it.
+                  const at = trimmed.cover.at + (untrimmed && before ? before.start : 0) - range.start;
+                  trimmed.cover = at >= 0 && at < range.end - range.start ? { identity: await fileIdentity(original), at } : undefined;
+               }
                return id;
             });
             result = { clipId, restored: whole && mode === "replace", extended, start: range.start };
@@ -292,7 +306,8 @@ export class ClipTrims {
          created = await this.newName(clipPath);
          after.file = created;
       }
-      const stale = stored.shareables.filter((share) => !share.stale).map((share) => share.id);
+      // A shareable of one part shows what was picked, whatever the clip is trimmed to later.
+      const stale = stored.shareables.filter((share) => !share.stale && !share.part).map((share) => share.id);
       const aside = asideName(clipPath);
       const swap: Swap = {
          clipId: stored.id,
@@ -541,7 +556,7 @@ export class ClipTrims {
       if (!due) return;
       await host.changeFiles(async () => {
          for (const stored of host.metadata().clips) {
-            if (stored.untrimmed && stored.untrimmed.trimmedAt < cutoff) stored.untrimmed = undefined;
+            if (stored.untrimmed && stored.untrimmed.trimmedAt < cutoff) releaseUntrimmed(stored);
             for (const share of stored.shareables.filter((entry) => expiredShare(stored, entry))) {
                const path = await host.resolveFile(share);
                if (path) await rm(path, { force: true });

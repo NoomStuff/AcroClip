@@ -1031,12 +1031,22 @@ try {
       `a wider trim encodes the shareable again: ${trimming.jobs.at(-1)?.message}`
    );
 
+   await trimming.createShareable(importedId, 2, false, { start: 2, end: 5 });
+   const partial = trimming.clips.find((entry) => entry.id === importedId)?.shareables.at(-1);
+   assert.deepEqual(partial?.part, { start: 2, end: 5 }, `a part of the untrimmed recording becomes a shareable: ${trimming.jobs.at(-1)?.message}`);
+   assert.ok(Math.abs((await probe(partial.path)).duration - 3) < 0.1, "only the chosen part goes in");
+   const partialIdentity = await fileIdentity(partial.path);
+   await trimming.setCover(importedId, 3);
+
    const restored = await trimming.trimClip(importedId, 0, 10, "replace");
    assert.equal(restored?.restored, true, `dragging the handles back out restores the clip: ${trimming.jobs.at(-1)?.message}`);
    assert.deepEqual(await readFile(importedClip), importedBytes, "a restore brings back the original bytes");
    assert.deepEqual(await readdir(untrimmedFolder), [], "a restore lets go of the untrimmed recording");
    assert.equal(trimming.clips.find((entry) => entry.id === importedId)?.untrimmed, undefined);
    await trimming.runner.settled();
+   assert.equal(await fileIdentity(partial.path), partialIdentity, "a shared part stays as it was picked");
+   const cover = trimming.clips.find((entry) => entry.id === importedId)?.cover;
+   assert.ok(cover !== undefined && Math.abs(cover - 3.5) < 0.05, `the picked thumbnail keeps its frame through a trim, got ${cover}`);
 
    // A trim waits for its own clip's shareable instead of refusing, and never waits behind another clip's.
    const sharesBefore = new Set(trimming.clips.find((entry) => entry.id === importedId)?.shareables.map((share) => share.id));

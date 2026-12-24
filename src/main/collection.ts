@@ -36,6 +36,9 @@ function hideFolder(path: string): void {
 interface CollectionOptions {
    applications?: () => ApplicationArtwork[];
    beforeFolderChange?: () => void;
+   /** Finishes what still belongs to the open collection before another one opens. */
+   beforeClose?: () => Promise<void>;
+   onOpen?: () => void;
    onChange?: () => void;
    onJob?: (job: Job) => void;
    onWarning?: (message: string, level: "log" | "warning" | "error") => void;
@@ -218,6 +221,7 @@ export class CollectionService {
    }
 
    async open(root: string): Promise<void> {
+      if (this.root) await this.options.beforeClose?.();
       this.opening = true;
       try {
          await this.openCollection(root);
@@ -230,6 +234,7 @@ export class CollectionService {
          this.opening = false;
       }
       await this.enrichApplications(this.options.applications?.() ?? []);
+      this.options.onOpen?.();
    }
    private async openCollection(root: string): Promise<void> {
       await this.fileChanges;
@@ -524,7 +529,7 @@ export class CollectionService {
       return this.changeTags(() => this.store.tagClips(ids, categoryId, tagged));
    }
 
-   async createShareable(id: string, targetMB: number, automatic = false): Promise<void> {
+   async createShareable(id: string, targetMB: number, automatic = false, part?: { start: number; end: number }): Promise<void> {
       if (!Number.isFinite(targetMB) || targetMB < 0.1 || targetMB > 10000) throw new Error("Choose a size limit between 0.1 and 10,000 MB.");
       this.requireWritable();
       const clip = this.visible(id);
@@ -533,7 +538,7 @@ export class CollectionService {
          this.store.stored(id).editedAt ??= Date.now();
          await this.store.write();
       }
-      await this.shareables.create(id, clip.relativePath, targetMB, automatic);
+      await this.shareables.create(id, clip.relativePath, targetMB, automatic, part && { ...part, source: clip.untrimmed?.path });
    }
    automaticShareable(clipId: string, shareableId: string): boolean {
       return !!this.store.find(clipId)?.shareables.find((share) => share.id === shareableId)?.automatic;
@@ -564,6 +569,41 @@ export class CollectionService {
       if (!this.store.writable || !stored || stored.viewedAt !== undefined) return;
       stored.viewedAt = Date.now();
       this.updateClips((clips) => clips.map((clip) => (clip.id === id ? { ...clip, watched: true } : clip)));
+      await this.store.write();
+   }
+   async setCover(id: string, at: number | null): Promise<void> {
+      this.requireWritable();
+      const clip = this.visible(id);
+      if (clip.originalMissing) throw new Error(libraryMessages.originalMissing);
+      const stored = this.store.stored(id);
+      stored.cover = at === null ? undefined : { identity: stored.identity, at: Math.min(at, clip.duration) };
+      stored.editedAt ??= Date.now();
+      await this.previews.coverChanged(clip, stored);
+      this.updateClips((clips) =>
+         clips.map((entry) => {
+            if (entry.id !== id) return entry;
+            const next = { ...entry };
+            if (stored.cover) next.cover = stored.cover.at;
+            else delete next.cover;
+            return next;
+         })
+      );
+      await this.store.write();
+   }
+   /** Clips on their way to the trash, also the ones a crash or shutdown left behind. */
+   get deleting(): string[] {
+      return this.store.data.clips.flatMap((clip) => (clip.deletingAt === undefined ? [] : [clip.id]));
+   }
+   /** Stores that these clips are on their way to the trash, or no longer are. Counts as an edit, so a save won't merge them away. */
+   async setDeleting(ids: readonly string[], deleting: boolean): Promise<void> {
+      this.requireWritable();
+      const now = Date.now();
+      for (const id of ids) {
+         const stored = this.store.find(id);
+         if (!stored) continue;
+         stored.editedAt ??= now;
+         stored.deletingAt = deleting ? now : undefined;
+      }
       await this.store.write();
    }
    /** Remembers that these files were copied or dragged out of the app. */

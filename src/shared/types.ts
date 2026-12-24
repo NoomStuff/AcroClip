@@ -171,6 +171,8 @@ export interface Shareable {
    size: number;
    targetMB: number;
    createdAt: number;
+   /** The part of the recording it shows, when it isn't the whole clip. */
+   part?: { start: number; end: number };
 }
 export interface Clip {
    applicationId?: string;
@@ -188,6 +190,8 @@ export interface Clip {
    frameRate?: number;
    createdAt: number;
    thumbnail: string;
+   /** Seconds into the clip of the frame picked as its thumbnail. */
+   cover?: number;
    playbackUrl: string;
    tracks: AudioTrack[];
    categories: string[];
@@ -332,6 +336,8 @@ export interface NoticeOptions {
    chip?: boolean;
    toast?: boolean;
    key?: string;
+   /** Offers to bring back the clips deleted last. */
+   undo?: boolean;
 }
 
 export interface ClipChanges {
@@ -380,7 +386,8 @@ export interface DesktopAPI {
    forgetPortal(kind: "screen" | "app"): Promise<void>;
    stopRecording(): Promise<void>;
    saveClip(seconds?: number): Promise<void>;
-   createShareable(clipId: string, targetMB?: number): Promise<void>;
+   /** With `part`, only those seconds go in, on the untrimmed recording's timeline when there is one. */
+   createShareable(clipId: string, targetMB?: number, part?: { start: number; end: number }): Promise<void>;
    cancelJob(id: string): Promise<void>;
    renameClip(id: string, name: string): Promise<void>;
    createFolder(parent: string, name: string): Promise<string>;
@@ -392,14 +399,20 @@ export interface DesktopAPI {
    tagClips(ids: string[], tagId: string, tagged: boolean): Promise<void>;
    deleteClip(id: string, shareableId?: string, scope?: "shareables"): Promise<void>;
    deleteClips(ids: string[]): Promise<void>;
+   /** Brings back the clips deleted last, while their files are still in place. */
+   undoDelete(): Promise<void>;
    category(action: "create" | "update" | "delete", value: { id?: string; name?: string; color?: string; icon?: string; clipId?: string }): Promise<void>;
    reveal(path: string): Promise<void>;
    copyFile(path: string | string[]): Promise<void>;
    clipViewed(id: string): Promise<void>;
+   /** Shows the frame at `at` seconds as the clip's thumbnail. Null goes back to the automatic one. */
+   setCover(id: string, at: number | null): Promise<void>;
    keyframes(clipId: string): Promise<{ url: string; frames: number; columns: number } | null>;
    recordView(event: ViewEvent): Promise<void>;
    resetPreferences(parts: PreferenceResetParts): Promise<AppState>;
    clearCache(): Promise<void>;
+   /** Removes every untrimmed recording and shareable now, whatever the cleanup setting says. */
+   cleanUpNow(): Promise<void>;
    clearHistory(parts: HistoryParts): Promise<void>;
    factoryReset(parts: ResetPart[]): Promise<boolean>;
    statsSummary(from?: number): Promise<StatsSummary>;

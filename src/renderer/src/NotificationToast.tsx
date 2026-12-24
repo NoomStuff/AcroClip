@@ -1,11 +1,14 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { AlertCircle, Check, TriangleAlert, X } from "lucide-react";
-import { dismiss, expire, useNotifications, type NotificationEntry, type NotificationTone } from "./notifications";
+import { AlertCircle, Check, Trash2, TriangleAlert, Undo2, X } from "lucide-react";
+import { closeOpen, dismiss, expire, useNotifications, type NotificationEntry, type NotificationTone } from "./notifications";
 import { flyFromChip, flyToChip, glide, leave } from "./notification-motion";
-import { IconButton } from "./ui";
+import { api } from "./desktop";
+import { Button, IconButton } from "./ui";
 
 const NOTICE_MS = 4000;
 const ERROR_MS = 6500;
+// A moment shorter than the main process waits, so the button never outlives the chance.
+const UNDO_MS = 7500;
 const MAX_TOASTS = 3;
 
 export function NotificationIcon({ tone, size }: { tone: NotificationTone; size: number }) {
@@ -36,8 +39,9 @@ export const NotificationToast = memo(function NotificationToast() {
 function Toast({ entry, pinned }: { entry: NotificationEntry; pinned: boolean }) {
    const element = useRef<HTMLDivElement>(null);
    const [hovering, setHovering] = useState(false);
-   const counting = !pinned && !hovering;
-   const duration = entry.tone === "success" ? NOTICE_MS : ERROR_MS;
+   const counting = !pinned && (!hovering || !!entry.undo);
+   const { undo } = entry;
+   const duration = undo ? UNDO_MS : entry.tone === "success" ? NOTICE_MS : ERROR_MS;
 
    useEffect(() => {
       if (!counting) return;
@@ -61,13 +65,34 @@ function Toast({ entry, pinned }: { entry: NotificationEntry; pinned: boolean })
          onMouseEnter={() => setHovering(true)}
          onMouseLeave={() => setHovering(false)}
       >
-         <span className="toast-icon">
-            <NotificationIcon tone={entry.tone} size={15} />
-         </span>
+         <span className="toast-icon">{undo ? <Trash2 size={15} /> : <NotificationIcon tone={entry.tone} size={15} />}</span>
          <div className="toast-text">
             <strong>{entry.title}</strong>
             {entry.detail && <p>{entry.detail}</p>}
          </div>
+         {undo && (
+            <IconButton
+               label="Undo"
+               className="toast-undo"
+               onClick={() => {
+                  leave(element.current, () => dismiss(entry.id));
+                  void api.undoDelete().catch(() => undefined);
+               }}
+            >
+               <Undo2 size={16} />
+            </IconButton>
+         )}
+         {entry.action && (
+            <Button
+               className="toast-action"
+               onClick={() => {
+                  window.dispatchEvent(new CustomEvent(entry.action!.event));
+                  leave(element.current, () => (pinned ? closeOpen() : expire(entry.id)));
+               }}
+            >
+               {entry.action.label}
+            </Button>
+         )}
          <IconButton label="Dismiss" onClick={() => leave(element.current, () => dismiss(entry.id))}>
             <X size={14} />
          </IconButton>

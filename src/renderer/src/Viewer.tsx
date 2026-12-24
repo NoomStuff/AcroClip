@@ -7,7 +7,7 @@ import { Film, MoreHorizontal, Share2 } from "lucide-react";
 import { mediaAudioTracks, nativeAudioTracks, selectAudioTracks } from "./audio-tracks";
 import { CategoryEditor } from "./CategoryEditor";
 import { ClipActions } from "./ClipActions";
-import { clipFiles, copiedMessage } from "./clip-files";
+import { clipFiles, copiedMessage, readyToSend } from "./clip-files";
 import { api, describeError, fileDragProps, reportFeedback } from "./desktop";
 import type { Run } from "./desktop";
 import type { Ask } from "./Dialog";
@@ -34,7 +34,9 @@ import { usePlaybackFade } from "./usePlaybackFade";
 import { usePlayerFullscreen } from "./usePlayerFullscreen";
 import { useViewTracking } from "./useViewTracking";
 import { watchSeek, watchTick } from "./view-stats";
-import { TrimActions, ViewerFileActions, ViewerFileInfo, ViewerName, ViewerSaving } from "./ViewerPanels";
+import { UpNext } from "./UpNext";
+import type { TrimMode } from "./ViewerPanels";
+import { TrimActions, ViewerFileActions, ViewerFileInfo, ViewerName, ViewerSaving, ViewerTags } from "./ViewerPanels";
 import { ViewerTransport } from "./ViewerTransport";
 
 export interface StartRequest {
@@ -119,7 +121,7 @@ export function Viewer({
       if (clip && visible) setLoading(true);
    }
    const [trim, setTrim] = useState<TrimRange | null>(null);
-   const [trimMode, setTrimMode] = useState<"copy" | "replace">("replace");
+   const [trimMode, setTrimMode] = useState<TrimMode>("replace");
    // Keeps playing what was on screen while a trim saves, since the collection can report the new files before the trim returns.
    const [savingTrim, setSavingTrim] = useState<{ clipId: string; path: string } | null>(null);
    // Clicks can land before the state above renders, so a ref stops the second one.
@@ -550,6 +552,14 @@ export function Viewer({
       currentClip.current = clip?.id;
    }, [clip?.id]);
    const saveTrim = () => {
+      if (trimMode === "share") {
+         if (!clip || !trim || trimJob || job) return;
+         const part = trimChanged(trim, trimBase, clip.frameRate) ? trim : undefined;
+         if (!part && !targetAllowed) return;
+         stopTrim();
+         void run(() => api.createShareable(clip.id, override ? target : undefined, part), { key: `shareable:${clip.id}` });
+         return;
+      }
       if (!clip || !trim || trimJob || savingRef.current || !path || !trimChanged(trim, trimBase, clip.frameRate)) return;
       const clipId = clip.id,
          mode = trimMode;
@@ -599,6 +609,18 @@ export function Viewer({
       },
       [clip, version, shareable, run]
    );
+   const create = useCallback(() => {
+      if (clip && targetAllowed && !clip.originalMissing && !job && !trimJob && !trim)
+         void run(() => api.createShareable(clip.id, shareTarget), { key: `shareable:${clip.id}` });
+   }, [clip, targetAllowed, job, trimJob, trim, run, shareTarget]);
+   const sendable = clip && readyToSend(clip, shareTarget);
+   const share = useCallback(() => {
+      if (!sendable) return create();
+      void run(async () => {
+         await api.copyFile(sendable.path);
+         reportFeedback({ kind: "notice", message: copiedMessage(sendable), error: false });
+      });
+   }, [sendable, create, run]);
    const cues = usePlayerCues();
    const { showFlash, showSkip, showLevel } = cues;
    const toggleWithFlash = () => {
@@ -730,8 +752,7 @@ export function Viewer({
          else if (id === "trimLeft" || id === "trimRight") trimAtPlayhead(id === "trimLeft" ? "start" : "end");
          else if (id === "fullscreen" && player.current)
             void run(() => (document.fullscreenElement ? document.exitFullscreen() : player.current!.requestFullscreen()));
-         else if (id === "createShareable" && targetAllowed && !clip.originalMissing && !job && !trimJob && !trimRef.current)
-            void run(() => api.createShareable(clip.id, override ? target : undefined), { key: `shareable:${clip.id}` });
+         else if (id === "createShareable") share();
          else if (id === "showFile" && path) void run(() => api.reveal(path));
          else if (id === "copyFile" && path && !window.getSelection()?.toString()) void copyShown(true);
       };
@@ -740,13 +761,9 @@ export function Viewer({
    }, [
       visible,
       clip,
-      override,
-      target,
+      share,
       path,
       run,
-      targetAllowed,
-      job,
-      trimJob,
       toggleMute,
       stepBack,
       stepForward,
@@ -825,10 +842,7 @@ export function Viewer({
       // fade.outgoing is a ref.
       // eslint-disable-next-line react-hooks/exhaustive-deps
    }, [clip?.id, visible]);
-   const create = () => {
-      if (clip && targetAllowed && !clip.originalMissing && !job && !trimJob && !trim)
-         void run(() => api.createShareable(clip.id, override ? target : undefined), { key: `shareable:${clip.id}` });
-   };
+
    const remove = async (shareableId?: string, scope?: "shareables") => {
       if (!clip) return;
       await run(async () => {
@@ -849,6 +863,18 @@ export function Viewer({
          </div>
       );
    const sourceName = capturedApplicationName(clip.source);
+   const setThumbnail = () => {
+      const time = seeker.pendingTime() ?? video.current?.currentTime ?? 0;
+      // Seeking lands on the first frame from the time given, so aim between the shown frame and the one before it.
+      const frame = 1 / (clip.frameRate || 60);
+      const at = Math.max(0, time - frame / 2);
+      // Setting the frame it already shows takes it back to the automatic one, so there's no second menu item for that.
+      const reset = clip.cover !== undefined && Math.abs(clip.cover - at) < frame / 2;
+      void run(async () => {
+         await api.setCover(clip.id, reset ? null : at);
+         reportFeedback({ kind: "notice", message: reset ? "Thumbnail set back to automatic" : "Thumbnail set", error: false });
+      });
+   };
    return (
       <div className="viewer-page" ref={layout}>
          <aside className="viewer-sidebar" style={{ width: sidebar.size }}>
@@ -872,6 +898,7 @@ export function Viewer({
                         categories={state.categories}
                         busy={shareableJobs.length > 0 || !!trimJob}
                         creating={!!job}
+                        sendable={sendable}
                         canCreate={targetAllowed && !trim}
                         ask={ask}
                         run={run}
@@ -879,6 +906,7 @@ export function Viewer({
                         trim={trimAvailable && !trim ? startTrim : undefined}
                         openPath={path}
                         remove={(shareableId, scope) => void remove(shareableId, scope)}
+                        setThumbnail={version !== "original" || trim || clip.originalMissing || !url ? undefined : setThumbnail}
                      />
                   </Menu>
                   <div className="viewer-metadata">
@@ -894,6 +922,7 @@ export function Viewer({
                         {new Date(clip.createdAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
                      </time>
                   </div>
+                  <ViewerTags key={`tags:${clip.id}`} tags={state.categories.filter((category) => clip.categories.includes(category.id))} />
                </header>
                <section className="viewer-file" aria-label="Displayed file">
                   <Segmented
@@ -915,7 +944,6 @@ export function Viewer({
                         clip={clip}
                         version={version}
                         shareable={shareable}
-                        categories={state.categories}
                         chooseShareable={(value) => {
                            rememberPlayback();
                            setShareId(value);
@@ -923,12 +951,23 @@ export function Viewer({
                      />
                   </div>
                </section>
+               {!trim && queue && queue.upcoming.length > 0 && (
+                  <UpNext
+                     clips={queue.upcoming}
+                     count={queue.total - queue.index - 1}
+                     open={(next) => {
+                        stepDirection.current = 1;
+                        stepClip(next, playing || autoAdvance);
+                     }}
+                  />
+               )}
             </div>
             <div className="viewer-sidebar-bottom" ref={versionActions}>
                <div className="viewer-bottom-layer" ref={bottomLayer}>
                   {trimLayer ? (
                      <TrimActions
-                        trimmed={!trim || trimChanged(trim, trimBase, clip.frameRate)}
+                        trimmed={!trim || (trimMode === "share" && targetAllowed) || trimChanged(trim, trimBase, clip.frameRate)}
+                        shareSize={job ? undefined : shareTarget}
                         mode={trimMode}
                         onMode={setTrimMode}
                         job={trimJob}
@@ -947,13 +986,13 @@ export function Viewer({
                         trimAvailable={trimAvailable}
                         startTrim={startTrim}
                         job={job}
-                        targetAllowed={targetAllowed}
+                        sendable={sendable}
                         defaultTarget={state.preferences.shareSizeMB}
                         target={target}
                         override={override}
                         setTarget={setTarget}
                         setOverride={setOverride}
-                        create={create}
+                        share={share}
                      />
                   )}
                </div>

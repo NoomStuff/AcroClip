@@ -1,5 +1,6 @@
-import type { Clip } from "../../shared/types";
-import { formatSize } from "./format";
+import { shareableTargetAllowed } from "../../shared/shareable-target";
+import type { Clip, Shareable } from "../../shared/types";
+import { formatSize, formatTime } from "./format";
 
 export interface ClipFile {
    path: string;
@@ -8,16 +9,39 @@ export interface ClipFile {
    available: boolean;
 }
 
+/** Where a shared part sits in the clip as it is now, or only its length when a later trim cut into it. */
+export function partLabel(clip: Pick<Clip, "duration" | "untrimmed">, part: NonNullable<Shareable["part"]>): string {
+   const from = clip.untrimmed?.start ?? 0;
+   const [start, end] = [part.start - from, part.end - from];
+   const inside = start > -0.1 && end < clip.duration + 0.1;
+   return inside ? `${formatTime(Math.max(0, start))} to ${formatTime(end)}` : `${formatTime(part.end - part.start)} long`;
+}
+
 export function clipFiles(clip: Clip): { original: ClipFile; shareables: ClipFile[] } {
    return {
       original: { path: clip.path, name: "Clip", size: clip.size, available: !clip.originalMissing },
-      shareables: clip.shareables.map((shareable, index) => ({ path: shareable.path, name: `Shareable ${index + 1}`, size: shareable.size, available: true })),
+      shareables: clip.shareables.map((shareable, index) => ({
+         path: shareable.path,
+         name: `Shareable ${index + 1}${shareable.part ? ` (${partLabel(clip, shareable.part)})` : ""}`,
+         size: shareable.size,
+         available: true,
+      })),
    };
 }
 
 export function defaultClipFile(clip: Clip): ClipFile | undefined {
    const { original, shareables } = clipFiles(clip);
-   return shareables.at(-1) ?? (original.available ? original : undefined);
+   const whole = shareables[clip.shareables.findLastIndex((shareable) => !shareable.part)];
+   return whole ?? (original.available ? original : shareables.at(-1));
+}
+
+/** What to send right away under a size limit: the shareable made for it, or the clip when it's that small already. */
+export function readyToSend(clip: Clip, limitMB: number): ClipFile | undefined {
+   const { original, shareables } = clipFiles(clip);
+   const made = shareables[clip.shareables.findLastIndex((shareable) => !shareable.part && shareable.targetMB === limitMB)];
+   if (made) return made;
+   if (!original.available) return shareables.at(-1);
+   return shareableTargetAllowed(original.size, limitMB) || !original.size ? undefined : original;
 }
 
 export const clipFileLabel = (file: ClipFile): string => `${file.name} · ${formatSize(file.size)}`;

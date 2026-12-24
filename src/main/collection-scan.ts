@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { basename, extname, resolve } from "node:path";
 import type { CaptureDetails, Clip, Shareable } from "../shared/types";
 import { normalizeApplicationLabel } from "../shared/application-label";
+import { releaseUntrimmed } from "./clip-trims";
 import type { ClipTrims } from "./clip-trims";
 import type { CollectionFiles, FoundFile } from "./collection-files";
 import type { Metadata, StoredClip } from "./collection-metadata";
@@ -38,6 +39,7 @@ const clipFields = Object.keys({
    shared: 0,
    capture: 0,
    untrimmed: 0,
+   cover: 0,
    originalMissing: 0,
 } satisfies Record<keyof Clip, 0>) as Array<keyof Clip>;
 const sameClip = (a: Clip, b: Clip) => clipFields.every((field) => sameValue(a[field], b[field]));
@@ -63,6 +65,7 @@ function clipRecord(
       tracks: info?.tracks ?? [],
       categories: [...stored.categories],
       ...(stored.mergedFrom ? { mergedFrom: stored.mergedFrom } : {}),
+      ...(stored.cover?.identity === stored.identity ? { cover: stored.cover.at } : {}),
       ...(stored.capture ? { capture: captureDetails(stored.capture) } : {}),
       ...(stored.sharedAt === undefined ? {} : { shared: true }),
       watched: stored.viewedAt !== undefined || (viewsTrackedSince !== undefined && stored.createdAt < viewsTrackedSince),
@@ -103,6 +106,7 @@ export function cachedClip(
          relativePath: share.relativePath,
          size: share.size,
          targetMB: share.targetMB,
+         ...(share.part ? { part: share.part } : {}),
          createdAt: share.createdAt,
       }));
    return clipRecord(
@@ -237,6 +241,7 @@ export async function scanCollection(context: ScanContext): Promise<ScanResult> 
             relativePath: share.relativePath,
             size: file.size,
             targetMB: share.targetMB,
+            ...(share.part ? { part: share.part } : {}),
             createdAt: share.createdAt,
          });
       }
@@ -262,7 +267,7 @@ export async function scanCollection(context: ScanContext): Promise<ScanResult> 
       }
       stored.previewUnavailable = undefined;
       if (stored.preview?.stamp !== file.stamp) stored.preview = { stamp: file.stamp, size: file.size, info };
-      if (stored.untrimmed && !untrimmedKept(stored.untrimmed.file)) stored.untrimmed = undefined;
+      if (stored.untrimmed && !untrimmedKept(stored.untrimmed.file)) releaseUntrimmed(stored);
       const recording = context.recording(file.path);
       if (recording) Object.assign(stored, recording);
       // The tag is the record of how a clip was captured, so it wins. AcroClip's own older clips,

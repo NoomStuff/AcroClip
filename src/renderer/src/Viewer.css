@@ -1053,3 +1053,98 @@ textarea.viewer-name {
       animation: none;
    }
 }
+
+/* ===== Folding parts ===== */
+
+.viewer-fold > .fold-control {
+   padding: 0;
+   color: var(--muted);
+   font-size: 0.75rem;
+   font-weight: 550;
+   &:hover {
+      color: var(--text);
+   }
+}
+.viewer-fold > .fold > div > * {
+   margin-top: 0.75rem;
+}
+
+/* ===== Up next ===== */
+
+.up-next {
+   display: grid;
+   gap: 0.125rem;
+   padding: 0;
+   list-style: none;
+}
+/* The rows' padding reaches past the labels, so their pictures line up with them. */
+.viewer-fold > .fold:has(.up-next) {
+   margin-inline: -0.5rem;
+}
+.viewer-fold .clip-group-count {
+   color: var(--subtle);
+}
+.up-next-row {
+   display: flex;
+   align-items: center;
+   gap: 0.75rem;
+   width: 100%;
+   padding: 0.375rem 0.5rem;
+   border-radius: var(--radius-control);
+   text-align: left;
+   transition: background 150ms var(--ease);
+   &:hover {
+      background: var(--row-hover);
+   }
+   &:active {
+      background: var(--row-press);
+   }
+}
+.up-next-thumbnail {
+   position: relative;
+   flex: none;
+   width: 5.5rem;
+   aspect-ratio: 16 / 9;
+   overflow: hidden;
+   border-radius: 0.375rem;
+   background: var(--stage);
+   > img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+   }
+   > span {
+      position: absolute;
+      right: 0.1875rem;
+      bottom: 0.1875rem;
+      padding: 0 0.25rem;
+      border-radius: 0.25rem;
+      background: #000b;
+      font-size: 0.625rem;
+   }
+}
+.up-next-copy {
+   display: grid;
+   gap: 0.125rem;
+   min-width: 0;
+   font-size: 0.75rem;
+   > span {
+      display: -webkit-box;
+      overflow: hidden;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      line-clamp: 2;
+      overflow-wrap: anywhere;
+   }
+   > small {
+      color: var(--subtle);
+      font-size: 0.6875rem;
+   }
+}
+.viewer-sidebar-scroll:has(.up-next-row) + .viewer-sidebar-bottom {
+   padding-top: 0.75rem;
+}
+.viewer-title > .viewer-categories {
+   grid-column: 1 / -1;
+   margin-top: 0.25rem;
+}

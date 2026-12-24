@@ -25,6 +25,7 @@ import { CollectionRefresh } from "./collection-refresh";
 import { Diagnostics, type LogLevel, type SessionRecord } from "./diagnostics";
 import { DISCORD_CLIENT_ID, DiscordPresence, discordIpcPaths } from "./discord-presence";
 import { errorMessage } from "./error-message";
+import { HeldDeletions } from "./held-deletions";
 import { ExitFlow } from "./exit-flow";
 import { Feedback } from "./feedback";
 import { GlobalShortcuts } from "./global-shortcuts";
@@ -33,7 +34,7 @@ import { installDate } from "./install-date";
 import { registerAppIpc } from "./ipc/app";
 import { registerCaptureIpc } from "./ipc/capture";
 import { registerFilesIpc, type PlaybackRequests } from "./ipc/files";
-import { registerLibraryIpc } from "./ipc/library";
+import { registerLibraryIpc, trashClips } from "./ipc/library";
 import { registerMaintenanceIpc } from "./ipc/maintenance";
 import { IpcRouter } from "./ipc/router";
 import { launchOptions } from "./launch-options";
@@ -134,6 +135,8 @@ const captureError = (error: unknown) => notices.captureError(error);
 const collections: CollectionService = new CollectionService({
    applications: () => applicationArtwork(captureSources.cached),
    beforeFolderChange: assertFolderChangesAllowed,
+   beforeClose: () => held.flush(),
+   onOpen: () => void held.finish(collections.deleting),
    scanConcurrency: () => libraryWork(),
    thumbnailConcurrency: () => libraryWork(),
    encoderThreads: () => encoderThreads({ background: activity.background, processors: availableParallelism() }),
@@ -175,6 +178,21 @@ const stats: StatsLog = new StatsLog({
    enabled: () => preferenceFlow.loaded,
    onError: (message) => log(message),
 });
+const held: HeldDeletions = new HeldDeletions(
+   (ids) => {
+      // Undo is over, also for a notice that was waiting behind others.
+      notices.send({ type: "notice-clear", key: "undo-delete" });
+      return trashClips(
+         collections,
+         stats,
+         ids.map((id) => ({ id }))
+      ).catch(async (error: unknown) => {
+         notice(errorMessage(error), true, "info", "action");
+         await collections.setDeleting(ids, false).catch(() => undefined);
+      });
+   },
+   () => emitState()
+);
 const libraryRefresh: CollectionRefresh = new CollectionRefresh({
    refresh: (paths) => collections.refresh(paths),
    busy: () => collections.pendingJobs.length > 0,
@@ -393,7 +411,10 @@ const preferenceFlow: PreferenceFlow = new PreferenceFlow({
 });
 const exit: ExitFlow = new ExitFlow({
    session,
-   preferencesSettled: () => preferenceFlow.settled(),
+   preferencesSettled: async () => {
+      await preferenceFlow.settled();
+      await held.flush();
+   },
    saves,
    recorder,
    collections,
@@ -518,7 +539,7 @@ function state(): AppState {
       background: activity.background,
       storageWarning: storage.warning,
       preferences: preferences(),
-      clips: collections.clips,
+      clips: held.visible(collections.clips),
       collectionStatus: {
          root: collections.root,
          phase: collections.phase,
@@ -589,7 +610,15 @@ function registerIpc(): void {
       thumbnails: launch.privateDesktop,
       log,
    });
-   registerLibraryIpc(router, { collections, stats, preferences, assertFolderChangesAllowed, window: mainWindow });
+   registerLibraryIpc(router, {
+      collections,
+      stats,
+      preferences,
+      assertFolderChangesAllowed,
+      window: mainWindow,
+      held,
+      notice: (message, options) => notice(message, false, "info", "action", options),
+   });
    playback = registerFilesIpc(router, { collections, stats, notice: (message) => notice(message, true, "info", "action") });
    registerMaintenanceIpc(router, {
       collections,

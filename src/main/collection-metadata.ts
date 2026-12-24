@@ -17,6 +17,7 @@ const shareSchema = fileSchema.extend({
    createdAt: z.number(),
    stamp: z.string().optional(),
    automatic: z.boolean().optional(),
+   part: z.object({ start: z.number(), end: z.number() }).optional(),
    usedAt: z.number().optional(),
    // Still the previous trim's footage while a trim brings it up to date. Hidden until then.
    stale: z.boolean().optional(),
@@ -46,7 +47,11 @@ const clipSchema = fileSchema.extend({
    viewedAt: z.number().optional(),
    editedAt: z.number().optional(),
    sharedAt: z.number().optional(),
+   // Deleted a moment ago, while undo is still possible. Still set on the next open when AcroClip ended before the trash.
+   deletingAt: z.number().optional(),
    mergedFrom: z.number().int().min(2).optional(),
+   // The frame picked as thumbnail, in the file with this identity.
+   cover: z.object({ identity: z.string(), at: z.number().nonnegative() }).optional().catch(undefined),
    untrimmed: untrimmedSchema.optional().catch(undefined),
    // A copy of the capture details in the file's tag, which wins whenever the file has them.
    capture: z

@@ -113,6 +113,7 @@ export interface JustWatched {
 
 export interface LibraryTarget {
    filter: string;
+   query?: string;
    request: number;
 }
 
@@ -230,7 +231,7 @@ export function Library({
    useEffect(() => {
       if (!target) return;
       setFilter(target.filter);
-      setQuery("");
+      setQuery(target.query ?? "");
    }, [target]);
    useEffect(() => {
       const restore = (event: Event) => setFilter((event as CustomEvent<NavigationLocation>).detail.library);

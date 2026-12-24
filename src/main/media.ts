@@ -189,7 +189,12 @@ async function thumbnailCandidates(
    return present.filter((_, index) => (sizes[index] ?? 0) > 0);
 }
 
-export async function createThumbnail(source: string, output: string, duration: number, options: Pick<MediaOptions, "signal"> = {}): Promise<void> {
+export async function createThumbnail(
+   source: string,
+   output: string,
+   duration: number,
+   { at, ...options }: Pick<MediaOptions, "signal"> & { at?: number | undefined } = {}
+): Promise<void> {
    const inputPath = resolve(source),
       outputPath = resolve(output);
    if (process.platform === "win32" ? inputPath.toLowerCase() === outputPath.toLowerCase() : inputPath === outputPath)
@@ -210,14 +215,14 @@ export async function createThumbnail(source: string, output: string, duration: 
       const chosen = frames[pickThumbnailFrame(frames.map((frame) => frame.spread))];
       if (chosen) await rename(chosen.file, output);
    };
-   const fromStart = async () => {
+   const fromFrame = async (time: number) => {
       await runMedia(
          "ffmpeg",
          [
             ...ffmpegBase,
             "-y",
             "-ss",
-            String(Math.min(length * 0.2, 2)),
+            String(time),
             ...flags("-threads 2 -i"),
             source,
             ...flags("-map 0:v:0 -vf scale=480:-2 -pix_fmt yuvj420p -filter_threads 1 -threads 1 -frames:v 1 -f image2 -update 1"),
@@ -227,8 +232,10 @@ export async function createThumbnail(source: string, output: string, duration: 
       );
       if ((await stat(output)).size === 0) throw new Error("No thumbnail frame was decoded.");
    };
+   const fromStart = () => fromFrame(Math.min(length * 0.2, 2));
    try {
-      if (length > 0) await fromKeyframes();
+      if (at !== undefined) await fromFrame(at);
+      else if (length > 0) await fromKeyframes();
       else await fromStart();
    } catch (error) {
       if (options.signal?.aborted) throw error;
@@ -376,6 +383,8 @@ export function chooseShareRung(info: ShareSource, quantizer: number): ShareRung
 
 interface EncodeOptions extends Pick<MediaOptions, "signal"> {
    threads: number;
+   /** Encodes only what runs from here for `info.duration` seconds. */
+   from?: number | undefined;
    onProgress?: (fraction: number, adjusting: boolean) => void;
 }
 
@@ -406,6 +415,7 @@ export async function encodeShareable(
             filterThreads,
             ...flags("-filter_complex_threads 1 -y -threads"),
             threads,
+            ...(options.from === undefined ? [] : ["-ss", String(options.from), "-t", String(info.duration)]),
             "-i",
             source,
             ...flags("-map 0:v:0 -vf"),

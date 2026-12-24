@@ -6,7 +6,7 @@ import { shareableTargetAllowed } from "../../shared/shareable-target";
 import type { Category, Clip, Job, SavingClip } from "../../shared/types";
 import { ApplicationIcon } from "./ApplicationIcon";
 import { CategoryMark } from "./CategoryEditor";
-import { defaultClipFile } from "./clip-files";
+import { defaultClipFile, readyToSend } from "./clip-files";
 import { ClipActions } from "./ClipActions";
 import type { Run } from "./desktop";
 import { api, fileDragProps } from "./desktop";
@@ -317,6 +317,7 @@ export const ClipCard = memo(function ClipCard({
                         categories={categories}
                         busy={!!job}
                         creating={job?.kind === "shareable" && !job.automatic}
+                        sendable={readyToSend(clip, shareSizeMB)}
                         canCreate={shareableTargetAllowed(clip.size, shareSizeMB)}
                         ask={ask}
                         run={run}

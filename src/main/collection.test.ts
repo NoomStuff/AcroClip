@@ -270,6 +270,24 @@ describe("collection folder operations", () => {
          await rm(workspace, { recursive: true, force: true });
       }
    });
+   it("remembers clips on their way to the trash until they're gone or brought back", async () => {
+      const root = await temporaryDirectory("acroclip-deleting-");
+      try {
+         for (const name of ["A", "B"]) await writeFile(join(root, `${name}.mp4`), `video ${name}`);
+         const service = new CollectionService();
+         await service.open(root);
+         const ids = service.clips.map((clip) => clip.id);
+         await service.setDeleting(ids, true);
+         expect(service.untouched(ids[0]!)).toBe(false);
+         await service.setDeleting([ids[1]!], false);
+         let left: string[] = [];
+         const reopened: CollectionService = new CollectionService({ onOpen: () => (left = reopened.deleting) });
+         await reopened.open(root);
+         expect(left).toEqual([ids[0]]);
+      } finally {
+         await rm(root, { recursive: true, force: true });
+      }
+   });
    it("rechecks deletion contents and trashes the entire directory, including unsupported files", async () => {
       const workspace = await temporaryDirectory("acroclip-folder-trash-");
       const root = join(workspace, "collection");

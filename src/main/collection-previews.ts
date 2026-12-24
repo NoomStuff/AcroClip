@@ -19,9 +19,10 @@ type StripJob = {
    settle: (result: Promise<KeyframeStrip | null>) => void;
 };
 type ThumbnailIndex = { directory: string; files: Set<string>; urls: Map<string, { url: string; current: boolean }> };
-type ThumbnailJob = { identity: string; source: string; duration: number; order: number };
+type ThumbnailJob = { identity: string; source: string; duration: number; order: number; at: number | undefined };
 
-const thumbnailName = (identity: string) => `${identity}.content-frame-v2.jpg`;
+const thumbnailName = (identity: string, cover?: number) =>
+   cover === undefined ? `${identity}.content-frame-v2.jpg` : `${identity}.cover-${Math.round(cover * 1000)}.jpg`;
 const legacyThumbnailNames = (identity: string) => [`${identity}.last-keyframe-v1.jpg`, `${identity}.jpg`];
 
 interface PreviewHost {
@@ -48,6 +49,8 @@ interface PreviewHost {
 export class ClipPreviews {
    private readonly host: PreviewHost;
    private thumbnailFiles: ThumbnailIndex | undefined;
+   /** Frames picked as thumbnail, by the identity of their file. */
+   private covers = new Map<string, number>();
    private thumbnailSources = new Map<string, string>();
    private thumbnailJobs = new Map<string, ThumbnailJob>();
    private thumbnailsRunning = new Map<string, Promise<void>>();
@@ -105,6 +108,7 @@ export class ClipPreviews {
     * Returns whether thumbnails are available at all.
     */
    async index(keepKnown: boolean): Promise<boolean> {
+      this.covers = new Map(this.host.metadata().clips.flatMap(({ identity, cover }) => (cover?.identity === identity ? [[identity, cover.at]] : [])));
       const directory = this.directory;
       let listed: ThumbnailIndex | undefined;
       try {
@@ -130,11 +134,25 @@ export class ClipPreviews {
       const known = this.thumbnail(identity);
       if (thumbnails && !known.current && !this.thumbnailFailed.has(identity) && !this.thumbnailsRunning.has(identity)) {
          const queued = this.thumbnailJobs.get(identity);
-         if (queued) Object.assign(queued, { source, duration, order: Math.max(queued.order, createdAt) });
-         else this.thumbnailJobs.set(identity, { identity, source, duration, order: createdAt });
+         const at = this.covers.get(identity);
+         if (queued) Object.assign(queued, { source, duration, at, order: Math.max(queued.order, createdAt) });
+         else this.thumbnailJobs.set(identity, { identity, source, duration, at, order: createdAt });
          this.makeThumbnails();
       }
       return known.url;
+   }
+   /** Makes the thumbnail a clip now wants, and drops the one it had picked before. */
+   async coverChanged(clip: Clip, { identity, cover }: StoredClip): Promise<void> {
+      const previous = this.covers.get(identity);
+      if (cover) this.covers.set(identity, cover.at);
+      else this.covers.delete(identity);
+      this.thumbnailFiles?.urls.delete(identity);
+      this.thumbnailFailed.delete(identity);
+      this.want(clip.id, identity, clip.path, clip.duration, Infinity);
+      await this.thumbnailNow(clip.id);
+      if (previous === undefined || previous === cover?.at || !this.thumbnailFiles) return;
+      const old = thumbnailName(identity, previous);
+      if (this.thumbnailFiles.files.delete(old)) await rm(join(this.thumbnailFiles.directory, old), { force: true }).catch(() => undefined);
    }
    /** Forgets clips that are no longer visible. */
    keep(visible: ReadonlySet<string>): void {
@@ -192,8 +210,9 @@ export class ClipPreviews {
       if (!thumbnails) return { url: "", current: false };
       let known = thumbnails.urls.get(identity);
       if (!known) {
-         const name = [thumbnailName(identity), ...legacyThumbnailNames(identity)].find((file) => thumbnails.files.has(file));
-         known = { url: name ? this.host.url(inFolder(thumbnails.directory, name)) : "", current: name === thumbnailName(identity) };
+         const wanted = thumbnailName(identity, this.covers.get(identity));
+         const name = [wanted, thumbnailName(identity), ...legacyThumbnailNames(identity)].find((file) => thumbnails.files.has(file));
+         known = { url: name ? this.host.url(inFolder(thumbnails.directory, name)) : "", current: name === wanted };
          thumbnails.urls.set(identity, known);
       }
       return known;
@@ -220,11 +239,11 @@ export class ClipPreviews {
       }
    }
    private async makeThumbnail(job: ThumbnailJob, thumbnails: ThumbnailIndex, signal: AbortSignal): Promise<void> {
-      const name = thumbnailName(job.identity);
+      const name = thumbnailName(job.identity, job.at);
       const path = join(thumbnails.directory, name);
       const temporary = `${path}.${randomUUID()}.jpg`;
       try {
-         await createThumbnail(job.source, temporary, job.duration, { signal });
+         await createThumbnail(job.source, temporary, job.duration, { signal, at: job.at });
          if (signal.aborted) return;
          await rename(temporary, path);
          // A scan listing the folder mid-job would replace this job's listing and miss the new file.

@@ -246,8 +246,10 @@ test("real media plays, creates a verified shareable, and supports overlapping t
       await page.getByRole("option", { name: "Custom", exact: true }).click();
       await sizeDraft.fill("2000");
       await page.keyboard.press("Enter");
-      await expect(page.getByRole("button", { name: /^Create shareable/ })).toBeDisabled();
+      // The clip is under 2000 MB as it is, so there's nothing to create and it can be copied right away.
+      await expect(page.getByRole("button", { name: "Copy shareable", exact: true })).toBeEnabled();
       await page.evaluate(() => window.dispatchEvent(new CustomEvent("acroclip-shortcut", { detail: "createShareable" })));
+      await expect(page.locator(".toast")).toContainText("Copied clip");
       expect((await page.evaluate(() => window.acroClip.state())).jobs).toHaveLength(0);
       await page.getByRole("combobox", { name: /Shareable size:/ }).click();
       await page.getByRole("option", { name: "Custom", exact: true }).click();
@@ -408,11 +410,15 @@ test("real media plays, creates a verified shareable, and supports overlapping t
 
       const firstShare = result.clips[0]!.shareables[0]!;
       const firstBytes = await readFile(firstShare.path);
+      await expect(page.getByRole("button", { name: "Copy shareable (1 MB)", exact: true })).toBeEnabled();
+      await page.getByRole("combobox", { name: /Shareable size:/ }).click();
+      await expect(page.getByRole("option", { name: "Copy shareable (1 MB)", exact: true })).toHaveAttribute("aria-selected", "true");
+      await page.getByRole("option", { name: "2 MB (default)", exact: true }).click();
       await page.getByRole("button", { name: /^Create shareable/ }).click();
       await expect.poll(async () => (await page.evaluate(() => window.acroClip.state())).clips[0]?.shareables.length, { timeout: 90000 }).toBe(2);
       const copies = (await page.evaluate(() => window.acroClip.state())).clips[0]!.shareables;
       expect(new Set(copies.map((copy) => copy.path)).size).toBe(2);
-      expect(copies.map((copy) => copy.targetMB)).toEqual([1, 1]);
+      expect(copies.map((copy) => copy.targetMB)).toEqual([1, 2]);
       expect(await readFile(firstShare.path)).toEqual(firstBytes);
       expect(
          createHash("sha256")
@@ -486,11 +492,15 @@ test("real media plays, creates a verified shareable, and supports overlapping t
       await page.getByRole("button", { name: "Clip", exact: true }).click();
       await page.getByRole("button", { name: "File actions", exact: true }).click();
       await page.getByRole("menuitem", { name: "Delete clip", exact: true }).click();
-      await expect
-         .poll(() => desktop.evaluate(() => (globalThis as typeof globalThis & { testDeletePrompt?: string }).testDeletePrompt))
-         .toBe("Move this clip and its shareables to the trash?");
-      expect((await page.evaluate(() => window.acroClip.state())).clips[0]!.shareables).toHaveLength(2);
+      await expect(page.locator(".toast")).toContainText("Moving clip to the trash");
+      expect((await page.evaluate(() => window.acroClip.state())).clips).toHaveLength(0);
       expect(await readFile(firstShare.path)).toEqual(firstBytes);
+      await page.getByRole("button", { name: "Undo", exact: true }).click();
+      await page.getByRole("button", { name: "Open Desktop moment", exact: true }).click();
+      expect((await page.evaluate(() => window.acroClip.state())).clips[0]!.shareables).toHaveLength(2);
+      await selectOption(page, "Shareable size: 2 MB (default)", "custom");
+      await sizeDraft.fill("3");
+      await page.keyboard.press("Enter");
       await page.getByRole("button", { name: "Shareable", exact: true }).click();
 
       await page.getByRole("button", { name: /^Create shareable/ }).click();

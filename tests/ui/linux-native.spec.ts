@@ -93,7 +93,7 @@ test("Linux native decorations, exact application capture and source loss", asyn
             element.currentTime = element.duration / 2;
          });
       });
-      await expect(page.getByRole("button", { name: "Create shareable", exact: true })).toBeDisabled();
+      await expect(page.getByRole("button", { name: "Copy shareable", exact: true })).toBeEnabled();
       expect((await page.evaluate(() => window.acroClip.state())).recorder.state).toBe("recording");
       const folder = await page.evaluate(() => window.acroClip.createFolder("", "Saved captures"));
       await page.evaluate(({ id, folder }) => window.acroClip.moveClips([id], folder), { id: clip.id, folder });

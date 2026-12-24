@@ -350,6 +350,10 @@
    color: color-mix(in srgb, var(--tone) 25%, var(--muted));
    line-height: 1.45;
 }
+.toast-surface > .toast-undo {
+   --control-color: var(--accent);
+   margin-right: -0.5rem;
+}
 .toast-timer {
    position: absolute;
    inset: auto 0 0;
@@ -524,5 +528,32 @@
    }
    .toast-timer {
       display: none;
+   }
+}
+.toast-action {
+   align-self: center;
+   flex: none;
+   height: 2rem;
+   padding: 0 0.75rem;
+}
+.dialog.make-room {
+   width: min(42rem, 92vw);
+}
+.make-room .button {
+   min-width: 6.5rem;
+}
+.make-room .field-detail[data-tone="danger"] {
+   color: var(--red);
+}
+.make-room-size {
+   display: grid;
+   justify-items: end;
+   margin-left: auto;
+   font-size: 0.75rem;
+   color: var(--muted);
+   font-variant-numeric: tabular-nums;
+   > strong {
+      color: var(--text);
+      font-size: 0.875rem;
    }
 }
