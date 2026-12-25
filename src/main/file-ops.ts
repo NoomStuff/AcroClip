@@ -29,6 +29,16 @@ export async function publishWithoutOverwrite(source: string, destination: strin
    }
 }
 
+/** Waits until the drive holds the file, so a power cut can't take it after the file it replaces is gone. */
+export async function flushFile(path: string): Promise<void> {
+   const handle = await open(path, "r+");
+   try {
+      await handle.sync();
+   } finally {
+      await handle.close();
+   }
+}
+
 export const pathExists = (path: string) =>
    lstat(path).then(
       () => true,

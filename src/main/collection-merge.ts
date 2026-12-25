@@ -6,7 +6,7 @@ import { mergeClips } from "./clip-merge";
 import type { MergeResult } from "./clip-merge";
 import type { CollectionFiles } from "./collection-files";
 import type { MetadataStore } from "./collection-metadata";
-import { fileIdentity, normal, withinRoot } from "./file-ops";
+import { fileIdentity, flushFile, normal, withinRoot } from "./file-ops";
 import { errorText } from "./error-message";
 
 export type MergeOutcome = { merged: true; duration: number; size: number; previousKept: boolean } | { merged: false; reason: string };
@@ -65,6 +65,7 @@ export async function mergeRecordings(host: MergeHost, olderId: string, newerId:
       try {
          await files.safeDirectory(join(files.root, ".acroclip"));
          result = await mergeClips(olderPath, newerPath, temporary, join(files.root, ".acroclip", `merge-${id}.ffconcat`));
+         if (result.kind === "merged") await flushFile(temporary);
       } catch (error) {
          return refuse(errorText(error));
       }

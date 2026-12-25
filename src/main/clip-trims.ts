@@ -4,7 +4,7 @@ import { basename, dirname, extname, join, relative, resolve } from "node:path";
 import { z } from "zod";
 import type { Clip, Job, TrimResult } from "../shared/types";
 import type { Metadata, StoredClip, StoredFile } from "./collection-metadata";
-import { asideName, fileIdentity, keepOriginal, missingFile, normal, pathExists, publishWithoutOverwrite, replaceFile, safeRelative } from "./file-ops";
+import { asideName, fileIdentity, flushFile, keepOriginal, missingFile, normal, pathExists, publishWithoutOverwrite, replaceFile, safeRelative } from "./file-ops";
 import { packetsAround, planTrim, probeTrimSource, writeTrim } from "./trim";
 import { libraryMessages } from "./library-messages";
 import { errorText } from "./error-message";
@@ -166,6 +166,7 @@ export class ClipTrims {
                range = { start: plan.start, end: plan.end };
                extended = plan.extended;
             }
+            await flushFile(staged);
             signal.throwIfAborted();
             const cut = performance.now();
             const output = staged;

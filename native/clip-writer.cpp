@@ -13,7 +13,9 @@
 #include <stdexcept>
 #include <util/base.h>
 #include <util/pipe.h>
-#ifndef _WIN32
+#ifdef _WIN32
+#include <windows.h>
+#else
 #include <cerrno>
 #include <fcntl.h>
 #include <unistd.h>
@@ -42,6 +44,26 @@ bool writePacket(os_process_pipe_t *pipe, const encoder_packet &packet,
   return os_process_pipe_write(pipe, reinterpret_cast<uint8_t *>(&info),
                                sizeof(info)) == sizeof(info) &&
          os_process_pipe_write(pipe, packet.data, packet.size) == packet.size;
+}
+
+// A clip counts as saved once it survives a power cut. Until then the system may hold it in memory for half a minute.
+bool flushToDrive(const std::filesystem::path &path) {
+#ifdef _WIN32
+  const HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+  // A virus scanner can hold a new file for a moment, and then the system flushes it in its own time.
+  if (file == INVALID_HANDLE_VALUE)
+    return true;
+  const bool flushed = FlushFileBuffers(file);
+  CloseHandle(file);
+  return flushed;
+#else
+  const int file = open(path.c_str(), O_RDONLY | O_CLOEXEC);
+  if (file < 0)
+    return false;
+  const bool flushed = fsync(file) == 0 || errno == EINVAL || errno == ENOTSUP;
+  close(file);
+  return flushed;
+#endif
 }
 
 #ifndef _WIN32
@@ -279,7 +301,10 @@ ClipResult ClipWriter::write(ClipJob &job) {
     int code = os_process_pipe_destroy(pipe.release());
     okay = okay && code == 0;
   }
-  if (!okay || !clipCompleted(temporary)) {
+  okay = okay && clipCompleted(temporary);
+  if (okay && extension == ".mp4" && !job.request.tag.empty() && !appendMp4Tag(temporary, "acroclip", job.request.tag))
+    blog(LOG_WARNING, "The clip was saved without its AcroClip tag");
+  if (!okay || !flushToDrive(utf8Path(temporary))) {
     uint64_t needed = 0;
     for (size_t i = start; i < job.packets.size(); i++)
       needed += job.packets[i].p.size;
@@ -294,8 +319,6 @@ ClipResult ClipWriter::write(ClipJob &job) {
                          "folder permissions";
     return result;
   }
-  if (extension == ".mp4" && !job.request.tag.empty() && !appendMp4Tag(temporary, "acroclip", job.request.tag))
-    blog(LOG_WARNING, "The clip was saved without its AcroClip tag");
   if (destinationTaken())
     throw std::runtime_error(
         "A file already exists at the clip destination. The existing file was "
