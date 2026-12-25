@@ -4,7 +4,19 @@ import { basename, dirname, extname, join, relative, resolve } from "node:path";
 import { z } from "zod";
 import type { Clip, Job, TrimResult } from "../shared/types";
 import type { Metadata, StoredClip, StoredFile } from "./collection-metadata";
-import { asideName, fileIdentity, flushFile, keepOriginal, linkWithoutOverwrite, missingFile, moveWithoutOverwrite, normal, pathExists, replaceFile, safeRelative } from "./file-ops";
+import {
+   asideName,
+   fileIdentity,
+   flushFile,
+   keepOriginal,
+   linkWithoutOverwrite,
+   missingFile,
+   moveWithoutOverwrite,
+   normal,
+   pathExists,
+   replaceFile,
+   safeRelative,
+} from "./file-ops";
 import { packetsAround, planTrim, probeTrimSource, writeTrim } from "./trim";
 import { libraryMessages } from "./library-messages";
 import { errorMessage, errorText } from "./error-message";
@@ -506,7 +518,9 @@ export class ClipTrims {
             await this.dropStaleShareables(id).catch((failure: unknown) => host.warn(`Couldn't remove outdated shareables: ${errorText(failure)}`, "log"));
             job.update({
                state: signal.aborted ? "cancelled" : "failed",
-               message: signal.aborted ? "Shareable update canceled. Create it again to share the trim." : `Couldn't update the shareable. ${errorMessage(error)}`,
+               message: signal.aborted
+                  ? "Shareable update canceled. Create it again to share the trim."
+                  : `Couldn't update the shareable. ${errorMessage(error)}`,
             });
          } finally {
             await Promise.all(temporaryFiles.map((path) => rm(path, { force: true }).catch(() => undefined)));

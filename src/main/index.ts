@@ -538,7 +538,10 @@ function finishInterruptedSaves(): void {
          if (added.length)
             notice(added.length === 1 ? "Recovered an interrupted clip" : `Recovered ${added.length} interrupted clips`, false, "info", "native", {
                tone: "warning",
-               detail: added.length === 1 ? `${added[0]} was still saving when capture stopped, so it may end early.` : "They were still saving when capture stopped, so they may end early.",
+               detail:
+                  added.length === 1
+                     ? `${added[0]} was still saving when capture stopped, so it may end early.`
+                     : "They were still saving when capture stopped, so they may end early.",
             });
       })
       .catch((error: unknown) => log(`collection: couldn't look for interrupted saves: ${errorMessage(error)}`, "warn"));
