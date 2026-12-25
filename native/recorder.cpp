@@ -2189,11 +2189,11 @@ public:
     auto wallMs = std::chrono::duration_cast<std::chrono::milliseconds>(
                       std::chrono::system_clock::now().time_since_epoch())
                       .count();
-    int64_t age =
-        c.contains("requestedAt")
-            ? std::max(int64_t(0),
-                       int64_t(wallMs) - c.at("requestedAt").get<int64_t>())
-            : c.value("requestAgeMs", int64_t(0));
+    // The app measures the wait before sending without the wall clock. Only the time in the pipe comes from it, so a clock that
+    // jumped shows as more than the 20 s a command may take, or less than what the app measured.
+    const int64_t sent = std::max(int64_t(0), c.value("requestAgeMs", int64_t(0)));
+    const int64_t piped = c.contains("requestedAt") ? int64_t(wallMs) - c.at("requestedAt").get<int64_t>() - sent : 0;
+    const int64_t age = sent + (piped > 0 && piped <= 20000 ? piped : 0);
     Request r{c.at("requestId"), c.at("path"), sourceName,
               int64_t(os_gettime_ns() / 1000) - age * 1000};
     r.tag = c.value("tag", std::string());

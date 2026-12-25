@@ -114,6 +114,7 @@ export class SaveFlow {
       const preferences = current();
       const seconds = Math.min(requested ?? preferences.clipSeconds, preferences.clipSeconds);
       const requestedAt = Date.now();
+      const pressed = performance.now();
       const check = this.options.session.saveCheck();
       if (check.kind === "refused") throw new Error(check.message);
       if (check.kind === "off") {
@@ -160,12 +161,19 @@ export class SaveFlow {
          const screen = this.options.usage.footageScreen(footage);
          const capture = { mode: preferences.sourceKind, ...(screen ? { screen } : {}), ...(sessionClip ? { sessionClip } : {}) };
          this.requests.set(destination, { requestedAt, session, trigger, seconds, capture });
-         const waited = Date.now() - requestedAt;
+         const waited = Math.round(performance.now() - pressed);
          log(
             `save: requested by ${trigger}, ${seconds} s, ${status.availableSeconds.toFixed(1)} s available from ${footage.kind ?? "unknown"}${waited > 500 ? `, ${waited} ms after the shortcut` : ""}`
          );
          try {
-            await recorder.save(destination, requestedAt, application, seconds, { mode: capture.mode, ...(screen ? { screen } : {}), trigger });
+            await recorder.save(
+               destination,
+               requestedAt,
+               application,
+               seconds,
+               { mode: capture.mode, ...(screen ? { screen } : {}), trigger },
+               performance.now() - pressed
+            );
          } catch (error) {
             this.requests.delete(destination);
             throw error;

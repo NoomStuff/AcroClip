@@ -1307,7 +1307,8 @@ export class Recorder {
       requestedAt = Date.now(),
       application?: ApplicationArtwork,
       seconds?: number,
-      details: Pick<ClipTag, "mode" | "screen" | "trigger"> = {}
+      details: Pick<ClipTag, "mode" | "screen" | "trigger"> = {},
+      requestAgeMs = 0
    ): Promise<void> {
       if (!this.capturing) throw new Error("Start capturing before saving a clip");
       if (!file) throw new Error("A destination path is required for the clip");
@@ -1327,8 +1328,9 @@ export class Recorder {
          action: "save",
          path: file,
          requestId,
-         requestedAt,
-         requestAgeMs: Math.max(0, Date.now() - requestedAt),
+         // The wall clock now, less the measured wait, so a clock set during that wait can't move the end of the clip.
+         requestedAt: Date.now() - Math.round(requestAgeMs),
+         requestAgeMs: Math.round(requestAgeMs),
          tag: JSON.stringify(tag),
          ...(seconds ? { seconds } : {}),
       };
