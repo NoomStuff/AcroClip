@@ -812,6 +812,33 @@ describe("collection change polling", () => {
          await rm(root, { recursive: true, force: true });
       }
    });
+   it("follows the worker limit down and back up while it reads new videos", async () => {
+      const root = await temporaryDirectory("acroclip-workers-");
+      try {
+         for (let index = 0; index < 30; index++) await writeFile(join(root, `Clip ${index}.mp4`), `video ${index}`);
+         const limits = [3, 1, 3];
+         const most = [0, 0, 0];
+         let started = 0,
+            reading = 0;
+         const stage = () => Math.min(2, Math.floor(started / 10));
+         io.beforeProbe = async () => {
+            reading++;
+            // The first few of a stage can overlap reads the previous limit allowed.
+            if (started % 10 > 3) most[stage()] = Math.max(most[stage()]!, reading);
+            started++;
+            await new Promise((done) => setTimeout(done, 5));
+            reading--;
+         };
+         const collection = new CollectionService({ scanConcurrency: () => limits[stage()]! });
+         await collection.open(root);
+         expect(collection.clips).toHaveLength(30);
+         expect(most).toEqual(limits);
+         await collection.previews.thumbnailsSettled();
+      } finally {
+         io.beforeProbe = undefined;
+         await rm(root, { recursive: true, force: true });
+      }
+   });
    it("keeps one clip when a scan runs while the clip is being renamed", async () => {
       const root = await temporaryDirectory("acroclip-rename-race-");
       try {

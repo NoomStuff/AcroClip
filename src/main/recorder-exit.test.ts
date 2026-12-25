@@ -30,7 +30,8 @@ async function fixture(
       | "hang"
       | "status-error",
    invalidExecutable = false,
-   rejectRegistration = false
+   rejectRegistration = false,
+   listed?: Promise<void>
 ) {
    const root = await mkdtemp(join(tmpdir(), "acroclip-protocol-exit-"));
    roots.push(root);
@@ -83,6 +84,7 @@ readline.createInterface({input:process.stdin}).on('line',line=>{
       onSaved: (_path, source, _requestId, capture) => {
          saved.push({ source, ...(capture.application ? { application: capture.application } : {}) });
          if (rejectRegistration) throw new Error("Saved clip could not be indexed");
+         return listed;
       },
    });
    children.push(child);
@@ -149,6 +151,7 @@ describe("recorder helper termination", () => {
             await vi.advanceTimersByTimeAsync(20_001);
             await saving;
             expect(child.status.pendingSaves).toBe(1);
+            expect(child.writingClip).toBe(true);
          } finally {
             vi.useRealTimers();
          }
@@ -176,6 +179,20 @@ describe("recorder helper termination", () => {
          await child.save(join(root, "failed.mkv"));
          await expect.poll(() => failures).toEqual([{ message: "Clip write failed", context: "save" }]);
          expect(child.status).toMatchObject({ state: "recording", pendingSaves: 0 });
+      },
+      helperTestTimeout
+   );
+   it(
+      "stops counting a clip as being written while the library still has to list it",
+      async () => {
+         let list!: () => void;
+         const { child, root, saved } = await fixture("stray-output", false, false, new Promise((done) => (list = done)));
+         await child.save(join(root, "clip.mkv"));
+         await expect.poll(() => saved).toHaveLength(1);
+         expect(child.status.pendingSaves).toBe(1);
+         expect(child.writingClip).toBe(false);
+         list();
+         await expect.poll(() => child.status.pendingSaves).toBe(0);
       },
       helperTestTimeout
    );

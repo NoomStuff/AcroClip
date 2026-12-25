@@ -117,7 +117,8 @@ export class CollectionService {
          merging: this.merging,
          url: (path) => this.url(path),
          warn: (text, level) => this.warn(text, level),
-         thumbnailConcurrency: options.thumbnailConcurrency,
+         // Listing comes first: thumbnails made during a scan slow it down, and are often for clips that end up off screen.
+         thumbnailConcurrency: () => (this.phase === "ready" ? (options.thumbnailConcurrency?.() ?? 2) : 1),
          background: options.backgroundStrips === true,
       });
       this.shareables = new Shareables({
