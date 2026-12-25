@@ -140,6 +140,7 @@ const notices: AppNotices = new AppNotices({
 const notice: AppNotices["notice"] = (...args) => notices.notice(...args);
 const captureError = (error: unknown) => notices.captureError(error);
 
+const processors = availableParallelism();
 const collections: CollectionService = new CollectionService({
    applications: () => applicationArtwork(captureSources.cached),
    beforeFolderChange: assertFolderChangesAllowed,
@@ -147,7 +148,7 @@ const collections: CollectionService = new CollectionService({
    onOpen: () => void held.finish(collections.deleting),
    scanConcurrency: () => libraryWork(),
    thumbnailConcurrency: () => libraryWork(),
-   encoderThreads: () => encoderThreads({ background: activity.background, processors: availableParallelism() }),
+   encoderThreads: () => encoderThreads({ background: activity.background, processors }),
    backgroundStrips: true,
    // Until the monitors are listed there's no guess, so a scan at startup doesn't store one without its screen.
    assumeCapture: () => {
@@ -525,7 +526,7 @@ function logCaptureState(current: RecorderState): void {
 }
 
 function libraryWork(): number {
-   return libraryWorkers({ capturing: session.active, background: activity.background, processors: availableParallelism() });
+   return libraryWorkers({ capturing: session.active || recorder.writingClip, background: activity.background, processors });
 }
 
 function libraryInView(): boolean {

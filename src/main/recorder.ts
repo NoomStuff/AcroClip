@@ -128,6 +128,8 @@ export class Recorder {
    private requests = new Map<string, string>();
    // Saved clips reach the app one at a time and in order, so a later save never lands before an earlier one.
    private landing: Promise<void> = Promise.resolve();
+   /** Requests whose file is complete and only wait for the library, which can take as long as a scan. */
+   private written = new Set<string>();
    private fullscreen = false;
    private deviceQueries: Promise<unknown> = Promise.resolve();
    private commands = new Map<string, PendingCommand>();
@@ -999,6 +1001,7 @@ export class Recorder {
    }
    private landSaved(value: RecorderEventOf<"saved">): void {
       const artwork = this.requestArtwork.get(value.requestId);
+      this.written.add(value.requestId);
       const landed = this.landing.then(async () => {
          await this.options.onSaved(value.path, value.source || this.source, value.requestId, {
             previousFootage: value.previousFootage,
@@ -1012,6 +1015,7 @@ export class Recorder {
          .catch((error: unknown) => this.error(error instanceof Error ? error.message : "Couldn't add the saved clip to the library", "saved-clip"))
          .finally(() => {
             this.requests.delete(value.requestId);
+            this.written.delete(value.requestId);
             this.requestArtwork.delete(value.requestId);
             this.update({ pendingSaves: this.requests.size });
          });
@@ -1307,6 +1311,10 @@ export class Recorder {
    }
    get pendingSavePaths(): readonly string[] {
       return [...this.requests.values()];
+   }
+   /** Whether the recorder still has a clip to write, unlike `pendingSaves`, which also counts clips the library hasn't listed yet. */
+   get writingClip(): boolean {
+      return [...this.requests.keys()].some((id) => !this.written.has(id));
    }
    async save(
       file?: string,

@@ -399,12 +399,15 @@ export async function scanCollection(context: ScanContext): Promise<ScanResult> 
    };
    const limit = () => Math.max(1, Math.min(8, context.concurrency()));
    let cursor = 0;
-   await Promise.all(
-      Array.from({ length: Math.min(limit(), unread.length) }, async (_, worker) => {
-         // Capture can start midway, and then fewer workers may run.
-         while (cursor < unread.length && worker < limit()) await read(unread[cursor++]!);
-      })
-   );
+   const reading = new Set<Promise<void>>();
+   // The limit can change midway, as capture starts or stops.
+   while (cursor < unread.length || reading.size) {
+      while (cursor < unread.length && reading.size < limit()) {
+         const work = read(unread[cursor++]!).finally(() => reading.delete(work));
+         reading.add(work);
+      }
+      await Promise.race(reading);
+   }
    if (dropped.size) metadata.clips = metadata.clips.filter((stored) => !dropped.has(stored));
    for (const stored of metadata.clips) {
       if (used.has(stored.id) || (!context.full && stored.previewUnavailable && !stored.shareables.length)) continue;
