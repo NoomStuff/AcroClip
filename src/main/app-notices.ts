@@ -12,6 +12,7 @@ import { CaptureTimeout } from "./recorder";
 import { RecordingNotices, type RecordingNoticeKind } from "./recording-notices";
 import { samePath } from "./safety";
 import { SaveFailure } from "./save-failure";
+import { UnseenNotices } from "./unseen-notices";
 
 interface AppNoticesOptions {
    feedback: Feedback;
@@ -61,6 +62,7 @@ export function captureBannerTarget(status: RecorderState, sources: readonly Cap
 /** Routes every notice to the window, the native banner and sounds, and the log. */
 export class AppNotices {
    readonly recording: RecordingNotices;
+   readonly unseen: UnseenNotices;
    private queue: Promise<void> = Promise.resolve();
    private visibleAction: NotificationAction | null = null;
    private lastTarget: { target: BannerTarget; at: number } | null = null;
@@ -68,6 +70,10 @@ export class AppNotices {
 
    constructor(options: AppNoticesOptions) {
       this.options = options;
+      this.unseen = new UnseenNotices(
+         () => options.window.shown,
+         (event) => options.window.send(event)
+      );
       this.recording = new RecordingNotices(
          (entry) => this.recordingNotice(entry.kind, entry.message, entry.detail, entry.error),
          Date.now,
@@ -98,14 +104,14 @@ export class AppNotices {
    ) {
       const { window } = this.options;
       const route = routeNotice(message, error, kind, surface, options, { preferences: this.options.preferences(), focused: window.shown && window.focused });
-      if (route.app) window.send({ type: "notice", ...route.app });
+      if (route.app) this.send({ type: "notice", ...route.app });
       this.options.log(options.detail ? `${message}. ${options.detail}` : message, error ? "error" : options.tone === "warning" ? "warn" : "info");
       if (!route.feedback) return;
       this.queue = this.queue.then(() => this.showFeedback(message, error, kind, options, details)).catch(() => undefined);
    }
 
    send(event: AppEvent): void {
-      this.options.window.send(event);
+      this.unseen.send(event);
    }
 
    critical(title: string, detail: string, key: CaptureNoticeKey = "capture"): void {

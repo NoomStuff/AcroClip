@@ -66,7 +66,7 @@ export async function readPreferences(path: string, collection: string): Promise
             /* Try the backup, then the same files with their bad settings reset. */
          }
       }
-   return { ...defaultPreferences, collection };
+   return preferencesSchema.parse({ ...defaultPreferences, collection });
 }
 async function readStoredPreferences(file: string, collection: string, repair: boolean): Promise<Preferences> {
    const stored: unknown = JSON.parse(await readFile(file, "utf8"));

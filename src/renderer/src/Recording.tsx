@@ -330,6 +330,7 @@ export function Recording({
                findingSources={sourcePhase === "loading"}
                findingGames={findingGames}
                gameFound={!!detectedGame}
+               awaitedApp={active && shown.sourceKind === "app" ? shown.sourceApplicationName : ""}
             />
          </div>
          <div className="mixer" data-vertical={verticalMixer || undefined} style={dock.style("mixer")}>

@@ -199,6 +199,8 @@ export class ExitFlow {
          return true;
       }
       if (session.capturing) {
+         // Nothing stops until the person answers, so a moment clipped while the question is open is still saved.
+         session.reopen();
          const result = await dialog.showMessageBox({
             type: "question",
             message: "Stop capturing and exit?",
@@ -208,6 +210,11 @@ export class ExitFlow {
             cancelId: 1,
          });
          if (result.response !== 0) return false;
+         session.beginExit();
+         await session.settled();
+         await saves.mergesSettled();
+         await collections.finishFileChanges();
+         if (recorder.status.pendingSaves || collections.pendingJobs.length) return this.settle(options);
       }
       this.feedback(false);
       await recorder.close();

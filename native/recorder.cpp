@@ -2253,7 +2253,8 @@ public:
       listeningFailure = "Listening stopped because the capture source changed";
     }
     std::string kind = c.value("sourceKind", "screen");
-    if (kind == "auto")
+    // An app source waits like Auto does while its app isn't open.
+    if (kind == "auto" || c.value("resolvedKind", "") == "waiting")
       kind = c.value("resolvedKind", "waiting");
 #ifdef __linux__
     const bool sharedWindow = acroclip::wayland::enabled() && !direct && kind == "app" &&
