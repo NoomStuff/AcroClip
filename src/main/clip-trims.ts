@@ -4,7 +4,7 @@ import { basename, dirname, extname, join, relative, resolve } from "node:path";
 import { z } from "zod";
 import type { Clip, Job, TrimResult } from "../shared/types";
 import type { Metadata, StoredClip, StoredFile } from "./collection-metadata";
-import { asideName, fileIdentity, flushFile, keepOriginal, missingFile, normal, pathExists, publishWithoutOverwrite, replaceFile, safeRelative } from "./file-ops";
+import { asideName, fileIdentity, flushFile, keepOriginal, linkWithoutOverwrite, missingFile, moveWithoutOverwrite, normal, pathExists, replaceFile, safeRelative } from "./file-ops";
 import { packetsAround, planTrim, probeTrimSource, writeTrim } from "./trim";
 import { libraryMessages } from "./library-messages";
 import { errorMessage, errorText } from "./error-message";
@@ -145,7 +145,7 @@ export class ClipTrims {
             let extended = 0;
             if (whole) {
                if (!untrimmed) throw new Error("Move a handle to choose what to keep.");
-               await publishWithoutOverwrite(untrimmed, staged);
+               await linkWithoutOverwrite(untrimmed, staged);
             } else {
                const [startPackets, endPackets] = await Promise.all([packetsAround(source, start, signal), packetsAround(source, end, signal)]);
                const plan = planTrim(source, start, end, startPackets, endPackets);
@@ -266,7 +266,7 @@ export class ClipTrims {
          const name = `${stem} (Trim${attempt > 1 ? ` ${attempt}` : ""})`;
          const destination = join(dirname(original), `${name}${extname(original)}`);
          try {
-            await publishWithoutOverwrite(output, destination);
+            await moveWithoutOverwrite(output, destination);
             return { destination, name };
          } catch (error) {
             if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;

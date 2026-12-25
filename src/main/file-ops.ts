@@ -19,13 +19,43 @@ export const missingFile = (error: unknown) => ["ENOENT", "ENOTDIR"].includes(er
 export const deniedFile = (error: unknown) => ["EACCES", "EPERM"].includes(errorCode(error));
 const errorCode = (error: unknown) => (error as NodeJS.ErrnoException).code ?? "";
 
-export async function publishWithoutOverwrite(source: string, destination: string): Promise<void> {
+/** Removable drives may lack hard links. */
+const linkless = (error: unknown) => ["ENOTSUP", "ENOSYS", "EPERM"].includes(errorCode(error));
+
+/** Gives a file a second name, or a copy where the drive can't do that. Never replaces another file. */
+export async function linkWithoutOverwrite(source: string, destination: string): Promise<void> {
    try {
       await link(source, destination);
    } catch (error) {
-      if (!["ENOTSUP", "ENOSYS", "EPERM", "EXDEV"].includes(errorCode(error))) throw error;
-      // Removable drives may lack hard links, so the exclusive copy still protects existing files.
+      if (!linkless(error) && errorCode(error) !== "EXDEV") throw error;
       await copyFile(source, destination, constants.COPYFILE_EXCL);
+   }
+}
+
+/** Moves a file without replacing another one. Fails with everything as it was. */
+export async function moveWithoutOverwrite(source: string, destination: string): Promise<void> {
+   try {
+      await link(source, destination);
+   } catch (error) {
+      if (linkless(error)) return moveToReservedName(source, destination);
+      if (errorCode(error) !== "EXDEV") throw error;
+      await copyFile(source, destination, constants.COPYFILE_EXCL);
+   }
+   try {
+      await rm(source);
+   } catch (error) {
+      await rm(destination, { force: true });
+      throw error;
+   }
+}
+/** A rename would replace a file, so an empty one takes the name first and is the only one it can replace. */
+async function moveToReservedName(source: string, destination: string): Promise<void> {
+   await (await open(destination, "wx")).close();
+   try {
+      await rename(source, destination);
+   } catch (error) {
+      await rm(destination, { force: true });
+      throw error;
    }
 }
 
@@ -56,9 +86,8 @@ export async function keepOriginal(path: string, destination: string): Promise<v
    try {
       await link(path, destination);
    } catch (error) {
-      const code = errorCode(error);
-      if (["ENOTSUP", "ENOSYS", "EPERM"].includes(code)) return rename(path, destination);
-      if (code !== "EXDEV") throw error;
+      if (linkless(error)) return rename(path, destination);
+      if (errorCode(error) !== "EXDEV") throw error;
       try {
          await copyFile(path, destination, constants.COPYFILE_EXCL);
       } catch (failure) {

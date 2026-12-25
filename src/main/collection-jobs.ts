@@ -5,7 +5,7 @@ import type { Job } from "../shared/types";
 import type { JobControl, JobLane, JobSpec } from "./clip-trims";
 import type { CollectionFiles } from "./collection-files";
 import type { MetadataStore } from "./collection-metadata";
-import { fileIdentity, publishWithoutOverwrite } from "./file-ops";
+import { fileIdentity, moveWithoutOverwrite } from "./file-ops";
 import { encodeShareable, probe } from "./media";
 import { libraryMessages } from "./library-messages";
 import { errorMessage } from "./error-message";
@@ -182,8 +182,7 @@ export class Shareables {
                );
                job.signal.throwIfAborted();
                if ((await fileIdentity(original)) !== store.stored(id).identity) throw new Error(libraryMessages.clipChanged);
-               // Hard-link publication is atomic and cannot overwrite a pre-existing file.
-               await publishWithoutOverwrite(temporary, final);
+               await moveWithoutOverwrite(temporary, final);
                const identity = await fileIdentity(final);
                const size = (await stat(final)).size;
                store.stored(id).shareables.push({
