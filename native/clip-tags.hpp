@@ -20,6 +20,51 @@ inline std::string box(const char *type, const std::string &payload) {
   out.append(type, 4);
   return out + payload;
 }
+inline uint64_t bigEndian(const unsigned char *bytes, int count) {
+  uint64_t value = 0;
+  for (int i = 0; i < count; i++) value = (value << 8) | bytes[i];
+  return value;
+}
+struct LastBox {
+  std::string type;
+  uint64_t offset = 0, size = 0, end = 0;
+};
+/** The last top-level MP4 box whose header could be read. */
+inline LastBox lastBox(std::istream &file, uint64_t length) {
+  LastBox last;
+  while (last.end + 8 <= length) {
+    unsigned char header[16]{};
+    file.seekg(std::streamoff(last.end));
+    if (!file.read(reinterpret_cast<char *>(header), 8)) return {};
+    uint64_t size = bigEndian(header, 4);
+    if (size == 1) {
+      if (!file.read(reinterpret_cast<char *>(header + 8), 8)) return {};
+      size = bigEndian(header + 8, 8);
+    }
+    if (size < 8) return {};
+    last = {std::string(reinterpret_cast<char *>(header) + 4, 4), last.end, size, last.end + size};
+  }
+  return last;
+}
+}
+
+// The muxer exits with success when a full drive cut its file short, so the container has to prove it was completed.
+// Both formats only get there at the very end: MP4 writes its index last, Matroska fills in the size of everything before.
+inline bool clipCompleted(const std::string &path) {
+  std::ifstream file(utf8Path(path), std::ios::binary);
+  file.seekg(0, std::ios::end);
+  if (!file) return false;
+  const uint64_t length = uint64_t(file.tellg());
+  unsigned char head[64]{};
+  file.seekg(0);
+  if (!file.read(reinterpret_cast<char *>(head), sizeof(head))) return false;
+  if (detail::bigEndian(head, 4) != 0x1a45dfa3) {
+    const auto last = detail::lastBox(file, length);
+    return last.type == "moov" && last.end == length;
+  }
+  const size_t segment = 5 + (head[4] & 0x7f);
+  if (!(head[4] & 0x80) || segment + 12 > sizeof(head) || detail::bigEndian(head + segment, 4) != 0x18538067 || head[segment + 4] != 1) return false;
+  return segment + 12 + detail::bigEndian(head + segment + 5, 7) == length;
 }
 
 // Append the box before moov's size grows, so an interrupted call leaves a playable file.
@@ -30,20 +75,8 @@ inline bool appendMp4Tag(const std::string &path, const std::string &key, const 
   if (!file) return false;
   file.seekg(0, std::ios::end);
   const uint64_t length = uint64_t(file.tellg());
-  uint64_t offset = 0, lastOffset = 0, lastSize = 0;
-  std::string lastType;
-  while (offset + 8 <= length) {
-    unsigned char header[16]{};
-    file.seekg(std::streamoff(offset));
-    if (!file.read(reinterpret_cast<char *>(header), 8)) return false;
-    uint64_t size = (uint64_t(header[0]) << 24) | (uint64_t(header[1]) << 16) | (uint64_t(header[2]) << 8) | header[3];
-    if (size < 8) return false;
-    lastOffset = offset;
-    lastSize = size;
-    lastType.assign(reinterpret_cast<char *>(header) + 4, 4);
-    offset += size;
-  }
-  if (lastType != "moov" || offset != length) return false;
+  const detail::LastBox last = detail::lastBox(file, length);
+  if (last.type != "moov" || last.end != length) return false;
   std::string keys, ilst;
   bigEndian(keys, 0);
   bigEndian(keys, 1);
@@ -61,14 +94,14 @@ inline bool appendMp4Tag(const std::string &path, const std::string &key, const 
   handler += "mdta";
   handler += std::string(13, '\0');
   const std::string meta = box("meta", std::string(4, '\0') + box("hdlr", handler) + box("keys", keys) + box("ilst", ilst));
-  if (lastSize + meta.size() > 0xffffffffull) return false;
+  if (last.size + meta.size() > 0xffffffffull) return false;
   file.clear();
   file.seekp(std::streamoff(length));
   if (!file.write(meta.data(), std::streamsize(meta.size()))) return false;
   file.flush();
   std::string size;
-  bigEndian(size, uint32_t(lastSize + meta.size()));
-  file.seekp(std::streamoff(lastOffset));
+  bigEndian(size, uint32_t(last.size + meta.size()));
+  file.seekp(std::streamoff(last.offset));
   if (!file.write(size.data(), 4)) return false;
   file.flush();
   return bool(file);

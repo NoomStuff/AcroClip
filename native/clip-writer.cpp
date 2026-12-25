@@ -249,11 +249,19 @@ ClipResult ClipWriter::write(ClipJob &job) {
     int code = os_process_pipe_destroy(pipe.release());
     okay = okay && code == 0;
   }
-  std::error_code sizeError;
-  const auto written = std::filesystem::file_size(utf8Path(temporary), sizeError);
-  if (!okay || sizeError || written <= 1000) {
-    result.error = "The clip could not be finalized. Check free storage and "
-                   "folder permissions";
+  if (!okay || !clipCompleted(temporary)) {
+    uint64_t needed = 0;
+    for (size_t i = start; i < job.packets.size(); i++)
+      needed += job.packets[i].p.size;
+    std::error_code ignored;
+    const auto folder = utf8Path(temporary).parent_path();
+    std::filesystem::remove(utf8Path(temporary), ignored);
+    std::error_code unknown;
+    const auto space = std::filesystem::space(folder, unknown);
+    result.error = !unknown && space.available < needed + needed / 50 + 65536
+                       ? "The drive is full. Free up some space, then save again"
+                       : "The clip could not be finalized. Check free storage and "
+                         "folder permissions";
     return result;
   }
   if (extension == ".mp4" && !job.request.tag.empty() && !appendMp4Tag(temporary, "acroclip", job.request.tag))
