@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { basename, extname, resolve } from "node:path";
+import { basename, dirname, extname, join, resolve } from "node:path";
 import type { CaptureDetails, Clip, Shareable } from "../shared/types";
 import { normalizeApplicationLabel } from "../shared/application-label";
-import { coverAt, releaseUntrimmed } from "./clip-trims";
+import { coverAt, cutRecord, releaseUntrimmed } from "./clip-trims";
 import type { ClipTrims } from "./clip-trims";
 import type { CollectionFiles, FoundFile } from "./collection-files";
 import type { Metadata, StoredClip } from "./collection-metadata";
@@ -176,6 +176,23 @@ function indexBy<T>(items: readonly T[], key: (item: T) => string): Map<string, 
 }
 
 /**
+ * The clip a new video was cut from in another app. AcroClip's tag names the recording when the app kept it.
+ * Without one, the video has to be where the clip is, under its name or its name plus a suffix, like "Clip (Trim)" or "Clip (2)".
+ */
+function cutOrigin(relativePath: string, { tag, ...info }: MediaInfo, known: readonly StoredClip[]): StoredClip | undefined {
+   // Containers round durations differently, so a full-length export can come out a few frames longer.
+   const fits = (clip: StoredClip) => !!clip.preview && info.duration <= clip.preview.info.duration + 0.1;
+   if (tag?.savedAt) return known.find((clip) => clip.createdAt === tag.savedAt && fits(clip));
+   const suffix = / \([^()]+\)$/;
+   const stem = (path: string) => join(dirname(path), basename(path, extname(path)));
+   const sameSize = (clip: StoredClip) => clip.preview?.info.width === info.width && clip.preview.info.height === info.height;
+   for (let name = stem(relativePath); ; name = name.replace(suffix, "")) {
+      const origin = known.find((clip) => stem(clip.relativePath) === name && fits(clip) && sameSize(clip));
+      if (origin || !suffix.test(name)) return origin;
+   }
+}
+
+/**
  * Matches every video in the tree to its stored clip, by path and then by identity, and adds new ones.
  * Stored clips whose video is gone stay listed while a shareable of them remains.
  * Files that look the same as last time are matched without touching the disk.
@@ -186,8 +203,9 @@ export async function scanCollection(context: ScanContext): Promise<ScanResult> 
    let retry = false;
    const listing = tree.list();
    const folders = listing.folders.sort((a, b) => a.localeCompare(b));
-   const byPath = indexBy(metadata.clips, (clip) => clip.relativePath);
-   const byIdentity = indexBy(metadata.clips, (clip) => clip.identity);
+   const known = [...metadata.clips];
+   const byPath = indexBy(known, (clip) => clip.relativePath);
+   const byIdentity = indexBy(known, (clip) => clip.identity);
    const priorById = new Map(context.prior.map((clip) => [clip.id, clip]));
    // A saving file is only a clip once metadata registered it there and it holds the finished recording.
    const completedSaving = async (file: TreeFile): Promise<boolean> => {
@@ -268,10 +286,12 @@ export async function scanCollection(context: ScanContext): Promise<ScanResult> 
          if (tag.application) stored.application = { id: tag.application.id, ...(tag.application.name ? { name: tag.application.name } : {}) };
          if (tag.savedAt) stored.createdAt = tag.savedAt;
       }
+      const recording = context.recording(file.path);
+      const origin = discovered && !recording ? cutOrigin(file.relativePath, scanned, known) : undefined;
+      if (origin) Object.assign(stored, cutRecord(origin));
       stored.previewUnavailable = undefined;
       if (stored.preview?.stamp !== file.stamp) stored.preview = { stamp: file.stamp, size: file.size, info };
       if (stored.untrimmed && !untrimmedKept(stored.untrimmed.file)) releaseUntrimmed(stored);
-      const recording = context.recording(file.path);
       if (recording) Object.assign(stored, recording);
       // The tag is the record of how a clip was captured, so it wins. AcroClip's own older clips,
       // known by a tag or a source it set, get a one-time guess. A video from elsewhere gets none.

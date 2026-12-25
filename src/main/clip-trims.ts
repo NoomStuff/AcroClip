@@ -100,6 +100,21 @@ interface TrimHost {
    threads(): number;
 }
 
+/** What a new video cut from `stored` starts out with. The person has seen it, since they made it. */
+export function cutRecord(stored: StoredClip) {
+   const now = Date.now();
+   return {
+      source: stored.source,
+      ...(stored.application ? { application: { ...stored.application } } : {}),
+      ...(stored.capture ? { capture: { ...stored.capture } } : {}),
+      createdAt: stored.createdAt,
+      categories: [...stored.categories],
+      ...(stored.notes ? { notes: stored.notes } : {}),
+      viewedAt: now,
+      editedAt: now,
+   };
+}
+
 /**
  * Trims a clip in place, keeping its first recording in `.acroclip/untrimmed` so a later trim can widen it again,
  * and keeps the clip's shareables in step with the trim.
@@ -276,21 +291,14 @@ export class ClipTrims {
    private async publishCopy(id: string, original: string, output: string, range: TrimRange, untrimmed: Untrimmed | undefined): Promise<string> {
       const stored = this.host.stored(id);
       const { destination, name } = await this.publishBeside(original, output);
-      const now = Date.now();
       const copy: StoredClip = {
          id: randomUUID(),
          relativePath: relative(this.host.root(), destination),
          absolutePath: destination,
          identity: await fileIdentity(destination),
          name,
-         source: stored.source,
-         ...(stored.application ? { application: { ...stored.application } } : {}),
-         createdAt: stored.createdAt,
-         categories: [...stored.categories],
-         ...(stored.notes ? { notes: stored.notes } : {}),
+         ...cutRecord(stored),
          shareables: [],
-         viewedAt: now,
-         editedAt: now,
          ...(untrimmed ? { untrimmed } : {}),
       };
       if (untrimmed) copy.cover = stored.cover && { ...stored.cover };
