@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { synchronizeLegacyAudio } from "../shared/audio-model";
 import { defaultPreferences } from "../shared/defaults";
 import { mergePreferenceChanges, readPreferences, splitHeldPreferences, writePreferences } from "./preferences";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -61,6 +62,24 @@ describe("reading damaged settings", () => {
          expect((await readPreferences(file, root)).clipSeconds).toBe(45);
          await writeFile(file, "not json");
          expect(await readPreferences(file, root)).toEqual({ ...defaultPreferences, collection: root });
+      } finally {
+         await rm(root, { recursive: true, force: true });
+      }
+   });
+});
+describe("first setup", () => {
+   it("records the microphone setup leaves on, and keeps one turned off muted", async () => {
+      const root = await mkdtemp(join(tmpdir(), "acroclip-first-setup-"));
+      try {
+         const fresh = await readPreferences(join(root, "preferences.json"), join(root, "clips"));
+         const finish = (microphone: boolean) =>
+            synchronizeLegacyAudio(
+               fresh,
+               mergePreferenceChanges(fresh, { ...fresh, microphone, microphoneMuted: !microphone, setupComplete: true }, undefined)
+            );
+         const muted = (microphone: boolean) => finish(microphone).audioSources.find((source) => source.kind === "input")?.muted;
+         expect(muted(true)).toBe(false);
+         expect(muted(false)).toBe(true);
       } finally {
          await rm(root, { recursive: true, force: true });
       }
