@@ -7,7 +7,7 @@ import type { Metadata, StoredClip, StoredFile } from "./collection-metadata";
 import { asideName, fileIdentity, flushFile, keepOriginal, missingFile, normal, pathExists, publishWithoutOverwrite, replaceFile, safeRelative } from "./file-ops";
 import { packetsAround, planTrim, probeTrimSource, writeTrim } from "./trim";
 import { libraryMessages } from "./library-messages";
-import { errorText } from "./error-message";
+import { errorMessage, errorText } from "./error-message";
 
 const untrimmedName = z.string().regex(/^(?!\.\.?$)[^\\/]+$/);
 export const untrimmedSchema = z.object({
@@ -205,7 +205,7 @@ export class ClipTrims {
          } catch (error) {
             job.update({
                state: signal.aborted ? "cancelled" : "failed",
-               message: signal.aborted ? "Trim canceled. The clip is unchanged." : errorText(error),
+               message: signal.aborted ? "Trim canceled. The clip is unchanged." : errorMessage(error),
             });
          } finally {
             if (staged) await rm(staged, { force: true }).catch(() => undefined);
@@ -346,7 +346,7 @@ export class ClipTrims {
                ? "The clip is open in another app, so it was kept as it is. Close it there, then trim again."
                : code === "ENOSPC"
                  ? "Not enough free storage to keep the untrimmed recording, so the clip was kept as it is."
-                 : `The clip couldn't be replaced, so it was kept as it is. ${errorText(error)}`,
+                 : `The clip couldn't be replaced, so it was kept as it is. ${errorMessage(error)}`,
             { cause: error }
          );
       }
@@ -506,7 +506,7 @@ export class ClipTrims {
             await this.dropStaleShareables(id).catch((failure: unknown) => host.warn(`Couldn't remove outdated shareables: ${errorText(failure)}`, "log"));
             job.update({
                state: signal.aborted ? "cancelled" : "failed",
-               message: signal.aborted ? "Shareable update canceled. Create it again to share the trim." : `Couldn't update the shareable. ${errorText(error)}`,
+               message: signal.aborted ? "Shareable update canceled. Create it again to share the trim." : `Couldn't update the shareable. ${errorMessage(error)}`,
             });
          } finally {
             await Promise.all(temporaryFiles.map((path) => rm(path, { force: true }).catch(() => undefined)));

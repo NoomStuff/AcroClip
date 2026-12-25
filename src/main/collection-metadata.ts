@@ -105,6 +105,7 @@ export class MetadataStore {
    writable = true;
    private path = "";
    private written: { snapshot: string; stamp: string } | undefined;
+   private failed = false;
    private writes: Promise<void> = Promise.resolve();
    private queued: Promise<void> | undefined;
    private readonly prepare: (directory: string) => Promise<void>;
@@ -116,6 +117,7 @@ export class MetadataStore {
       this.data = emptyMetadata();
       this.writable = true;
       this.written = undefined;
+      this.failed = false;
    }
    /** Reads `path`, or its backup when it's damaged. */
    async load(path: string): Promise<"loaded" | "restored" | "damaged"> {
@@ -147,9 +149,10 @@ export class MetadataStore {
          () => undefined
       );
    }
-   /** Whether the file on disk is still the one this store last read or wrote. */
+   /** Whether the file on disk is still the one this store last read or wrote, and nothing waits to be written again. */
    async current(): Promise<boolean> {
       if (!this.writable) return true;
+      if (this.failed) return false;
       try {
          return this.written?.stamp === fileStamp(await stat(this.path, { bigint: true }));
       } catch (error) {
@@ -170,7 +173,13 @@ export class MetadataStore {
       if (!this.writable) throw new Error(libraryMessages.locked);
       this.queued ??= this.writes = this.settled().then(() => {
          this.queued = undefined;
-         return this.save();
+         return this.save().then(
+            () => void (this.failed = false),
+            (error: unknown) => {
+               this.failed = true;
+               throw error;
+            }
+         );
       });
       await this.queued;
    }

@@ -8,7 +8,7 @@ import type { MetadataStore } from "./collection-metadata";
 import { fileIdentity, publishWithoutOverwrite } from "./file-ops";
 import { encodeShareable, probe } from "./media";
 import { libraryMessages } from "./library-messages";
-import { errorText } from "./error-message";
+import { errorMessage } from "./error-message";
 
 const leftover = /^(trim-|sync-|shareable-|pass-)[\da-f]{8}-[\da-f]{4}-/i;
 
@@ -202,7 +202,7 @@ export class Shareables {
             } catch (error) {
                job.update({
                   state: job.signal.aborted ? "cancelled" : "failed",
-                  message: job.signal.aborted ? "Shareable canceled" : errorText(error),
+                  message: job.signal.aborted ? "Shareable canceled" : errorMessage(error),
                });
             } finally {
                if (temporary) await rm(temporary, { force: true }).catch(() => undefined);

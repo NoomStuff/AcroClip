@@ -3,6 +3,7 @@ import { readdir, realpath, rm, stat } from "node:fs/promises";
 import { extname, join, relative, resolve, sep } from "node:path";
 import { fileStamp, supportedVideos } from "./collection-files";
 import { mapConcurrent } from "./concurrent";
+import { libraryMessages } from "./library-messages";
 import { deniedFile, inFolder, missingFile, normal, withinRoot } from "./file-ops";
 
 const outputTemporary = /^\.acroclip-((merge|trim)-)?[\da-f-]{36}(-\d+)?\.(mp4|mkv|mov|m4v|webm)$/i;
@@ -105,7 +106,7 @@ export class CollectionTree {
 
    private async readAll(): Promise<void> {
       const root = await this.read(this.rootPath, "", this.root, "all");
-      if (!root) throw new Error("The collection folder is missing.");
+      if (!root) throw new Error(libraryMessages.missing);
       this.root = root;
    }
    private async look(paths: ReadonlySet<string>): Promise<void> {
@@ -143,7 +144,7 @@ export class CollectionTree {
          identity = `${info.dev}:${info.ino}:${info.birthtimeNs}`;
          entries = await readdir(path, { withFileTypes: true });
       } catch (error) {
-         if (!relativePath || !(missingFile(error) || (!known && deniedFile(error)))) throw error;
+         if (!missingFile(error) && (!relativePath || known || !deniedFile(error))) throw error;
          return this.gone(known);
       }
       if (known?.identity !== identity) {

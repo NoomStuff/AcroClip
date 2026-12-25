@@ -1,4 +1,4 @@
-import { mkdirSync, realpathSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { basename, dirname } from "node:path";
 import type { ApplicationArtwork, CaptureSource, Clip, Preferences, SavingClip, SourceKind } from "../shared/types";
@@ -13,6 +13,7 @@ import type { CaptureSession } from "./capture-session";
 import type { CollectionService, MergeOutcome } from "./collection";
 import { withinRoot } from "./file-ops";
 import type { LogLevel } from "./diagnostics";
+import { libraryMessages } from "./library-messages";
 import { errorMessage } from "./error-message";
 import type { FeedbackDetails } from "./feedback";
 import { footageWindow, mergeCandidate, type SavedFootage } from "./merge-policy";
@@ -150,7 +151,11 @@ export class SaveFlow {
             collections.applicationFolder(application?.id, applicationName)
          );
          this.update(saving, { name: applicationName, ...(application?.icon ? { icon: application.icon } : {}) });
-         mkdirSync(dirname(destination), { recursive: true });
+         try {
+            mkdirSync(dirname(destination), { recursive: true });
+         } catch (error) {
+            throw existsSync(collections.root) ? error : new Error(libraryMessages.missing, { cause: error });
+         }
          if (!withinRoot(collections.root, realpathSync(dirname(destination))))
             throw new Error("The capture folder points outside this collection. Choose another folder.");
          this.options.checkStorage(collections.root);

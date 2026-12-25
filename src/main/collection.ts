@@ -241,7 +241,9 @@ export class CollectionService {
       if (this.pendingJobs.length) throw new Error(libraryMessages.shareablesPending);
       await this.idle();
       await this.store.settled();
-      await mkdir(resolve(root), { recursive: true });
+      await mkdir(resolve(root), { recursive: true }).catch((error: unknown) => {
+         throw new Error(libraryMessages.missing, { cause: error });
+      });
       const nextRoot = await realpath(resolve(root));
       this.playbackLifetime.abort();
       this.playbackLifetime = new AbortController();
@@ -400,8 +402,18 @@ export class CollectionService {
       this.phase = "ready";
       this.scanError = "";
       this.notify();
-      if (this.store.writable) await this.store.write();
+      if (this.store.writable) await this.storeFound();
       this.previews.scheduleFill();
+   }
+   /** The clips are right whether or not their info can be stored, so a full or read-only drive is a warning. The next look tries again. */
+   private async storeFound(): Promise<void> {
+      try {
+         await this.store.write();
+         this.warnings = this.warnings.filter((text) => text !== libraryMessages.notStored);
+      } catch (error) {
+         this.warn(libraryMessages.notStored, "error");
+         this.options.onLog?.(`collection: couldn't write collection info: ${errorText(error)}`);
+      }
    }
 
    /** Resolves once every queued file change has finished. */

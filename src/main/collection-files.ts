@@ -81,6 +81,7 @@ export class CollectionFiles {
             break;
          } catch (error) {
             if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+            if (existing === root) throw new Error(libraryMessages.missing, { cause: error });
             const parent = dirname(existing);
             if (parent === existing) throw error;
             existing = parent;
