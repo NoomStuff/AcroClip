@@ -22,6 +22,18 @@ const errorCode = (error: unknown) => (error as NodeJS.ErrnoException).code ?? "
 /** Removable drives may lack hard links. Windows calls a link on exFAT an invalid function, which Node reports as `EISDIR`. */
 const linkless = (error: unknown) => ["ENOTSUP", "ENOSYS", "EPERM", "EISDIR"].includes(errorCode(error));
 
+/** Windows can't rename or delete a file while ffmpeg or a virus scanner reads it, so that gets a few more tries. */
+async function renameOnceFree(from: string, to: string): Promise<void> {
+   for (let attempt = 0; ; attempt++) {
+      try {
+         return await rename(from, to);
+      } catch (error) {
+         if (attempt >= 4 || !["EPERM", "EBUSY", "EACCES"].includes(errorCode(error))) throw error;
+         await new Promise((resolve) => setTimeout(resolve, 250));
+      }
+   }
+}
+
 /** Gives a file a second name, or a copy where the drive can't do that. Never replaces another file. */
 export async function linkWithoutOverwrite(source: string, destination: string): Promise<void> {
    try {
@@ -42,7 +54,7 @@ export async function moveWithoutOverwrite(source: string, destination: string):
       await copyFile(source, destination, constants.COPYFILE_EXCL);
    }
    try {
-      await rm(source);
+      await rm(source, { maxRetries: 4, retryDelay: 100 });
    } catch (error) {
       await rm(destination, { force: true });
       throw error;
@@ -65,7 +77,7 @@ export async function moveToFreeName(source: string, destination: string): Promi
 async function moveToReservedName(source: string, destination: string): Promise<void> {
    await (await open(destination, "wx")).close();
    try {
-      await rename(source, destination);
+      await renameOnceFree(source, destination);
    } catch (error) {
       await rm(destination, { force: true });
       throw error;
@@ -115,22 +127,14 @@ export const asideName = (path: string) => join(dirname(path), `.acroclip-old-${
 
 /**
  * Windows refuses to rename over a file anything has open, AcroClip's own player included, but lets an open file move.
- * So the old file moves to `aside` first and is deleted once the new one is in place. A file another program
- * holds without sharing gets a few more tries before the replace gives up.
+ * So the old file moves to `aside` first and is deleted once the new one is in place.
  */
 export async function replaceFile(source: string, destination: string, aside = asideName(destination)): Promise<void> {
-   let moved = false;
-   for (let attempt = 0; ; attempt++) {
-      try {
-         await rename(destination, aside);
-         moved = true;
-         break;
-      } catch (error) {
-         if (missingFile(error)) break;
-         if (attempt >= 4 || !["EPERM", "EBUSY", "EACCES"].includes(errorCode(error))) throw error;
-         await new Promise((resolve) => setTimeout(resolve, 250));
-      }
-   }
+   let moved = true;
+   await renameOnceFree(destination, aside).catch((error: unknown) => {
+      if (!missingFile(error)) throw error;
+      moved = false;
+   });
    try {
       await rename(source, destination);
    } catch (error) {

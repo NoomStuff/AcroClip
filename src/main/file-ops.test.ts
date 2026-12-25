@@ -1,6 +1,6 @@
 import { createReadStream } from "node:fs";
 import type * as fileOperations from "node:fs/promises";
-import { link, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { link, mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
@@ -8,7 +8,7 @@ import { keepOriginal, linkWithoutOverwrite, moveWithoutOverwrite, replaceFile }
 
 vi.mock("node:fs/promises", async (original) => {
    const fs = await original<typeof fileOperations>();
-   return { ...fs, link: vi.fn(fs.link) };
+   return { ...fs, link: vi.fn(fs.link), rename: vi.fn(fs.rename) };
 });
 
 const folders: string[] = [];
@@ -56,6 +56,7 @@ it.each([
    await writeFile(clip, "recording");
    const refuse = () => vi.mocked(link).mockRejectedValueOnce(Object.assign(new Error(`${code}: link`), { code }));
    refuse();
+   vi.mocked(rename).mockRejectedValueOnce(Object.assign(new Error("EBUSY: rename"), { code: "EBUSY" }));
    await moveWithoutOverwrite(clip, moved);
    refuse();
    await linkWithoutOverwrite(moved, copied);
