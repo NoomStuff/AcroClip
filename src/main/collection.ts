@@ -263,12 +263,7 @@ export class CollectionService {
       this.phase = "loading";
       this.scanError = "";
       this.notify();
-      const loaded = await this.store.load(join(nextRoot, ".acroclip", "collection.json"));
-      if (loaded === "restored") this.warn("Collection info was restored from its backup. Recent tag or shareable changes may be missing.");
-      if (loaded === "damaged")
-         this.warn("Collection info is damaged. Your videos still play, but tags and shareables are locked so the backup stays intact.", "error");
-      await this.trims.recover().catch((error: unknown) => this.warn(`Couldn't check for interrupted trims: ${errorText(error)}`, "log"));
-      this.files.reset(nextRoot, this.store.data);
+      await this.loadMetadata(nextRoot);
       this.clips = (await this.previews.index(false))
          ? this.store.data.clips.flatMap((stored) => cachedClip(stored, this.files, this.store.data, this.previews, this.trims, (path) => this.url(path)) ?? [])
          : [];
@@ -276,6 +271,14 @@ export class CollectionService {
       this.notify();
       await this.scan();
       void this.playbackCache.prune(join(nextRoot, ".acroclip", "playback"));
+   }
+   private async loadMetadata(root: string): Promise<void> {
+      const loaded = await this.store.load(join(root, ".acroclip", "collection.json"));
+      if (loaded === "restored") this.warn("Collection info was restored from its backup. Recent tag or shareable changes may be missing.");
+      if (loaded === "damaged")
+         this.warn("Collection info is damaged. Your videos still play, but tags and shareables are locked so the backup stays intact.", "error");
+      await this.trims.recover().catch((error: unknown) => this.warn(`Couldn't check for interrupted trims: ${errorText(error)}`, "log"));
+      this.files.reset(root, this.store.data);
    }
 
    async clearCache(): Promise<void> {
@@ -341,6 +344,11 @@ export class CollectionService {
          this.notify();
       }
       try {
+         if (await this.store.replaced()) {
+            this.options.onLog?.("collection: another collection is in this folder now, so its info is used");
+            await this.loadMetadata(this.root);
+            this.tree.reset(this.root);
+         }
          const [changed, current] = await Promise.all([this.tree.update(paths), this.store.current()]);
          if (forced || changed || !current || this.retryNeeded || phase === "error") await this.match(paths === "all");
          return this.clips;

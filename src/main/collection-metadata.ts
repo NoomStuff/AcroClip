@@ -157,6 +157,14 @@ export class MetadataStore {
          return false;
       }
    }
+   /** Whether another collection's file took this one's place, as when the drive it's on was only connected later. */
+   async replaced(): Promise<boolean> {
+      if (!this.path || (await this.current())) return false;
+      return this.foreign(await this.read(this.path));
+   }
+   private foreign(found: Metadata | undefined): boolean {
+      return !!found && found.collectionId !== this.data.collectionId;
+   }
    /** Resolves once everything changed before this call is on disk. Calls that wait for the same write share it. */
    async write(): Promise<void> {
       if (!this.writable) throw new Error(libraryMessages.locked);
@@ -182,20 +190,22 @@ export class MetadataStore {
          } finally {
             await handle.close();
          }
+         const found = ours ? undefined : await this.read(path);
+         if (this.foreign(found)) throw new Error(libraryMessages.collectionChanged);
          // Never rotate a damaged primary over the known-good recovery copy.
-         if (ours || (await this.readable(path))) await this.backUp(path);
+         if (ours || found) await this.backUp(path);
          await rename(temporary, path);
          this.written = { snapshot, stamp: fileStamp(await stat(path, { bigint: true })) };
       } finally {
          await rm(temporary, { force: true });
       }
    }
-   private async readable(path: string): Promise<boolean> {
+   /** What the file holds, or nothing when it's missing or damaged. */
+   private async read(path: string): Promise<Metadata | undefined> {
       try {
-         metadataSchema.parse(JSON.parse(await readFile(path, "utf8")));
-         return true;
+         return metadataSchema.parse(JSON.parse(await readFile(path, "utf8")));
       } catch (error) {
-         if (missingFile(error) || error instanceof SyntaxError || error instanceof z.ZodError) return false;
+         if (missingFile(error) || error instanceof SyntaxError || error instanceof z.ZodError) return undefined;
          throw error;
       }
    }
