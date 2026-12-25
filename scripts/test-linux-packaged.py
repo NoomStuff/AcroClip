@@ -24,7 +24,7 @@ if not bun:
 root = pathlib.Path.cwd()
 print("Verifying Linux UI and native capture before the independent AppImage check", flush=True)
 # Skip platform-neutral flows here: repeating them under Xvfb on slower runners only added timing failures.
-subprocess.run([sys.executable, str(root / "scripts/run-linux-ui.py"), bun, "x", "playwright", "test", "linux-native", "linux-desktop"],
+subprocess.run([sys.executable, str(root / "scripts/run-linux-ui.py"), bun, "x", "playwright", "test", "linux-native", "linux-desktop", "app-wait-native"],
                cwd=root, env=dict(os.environ, ACROCLIP_NATIVE_UI="1"), check=True)
 evidence = root / ".cache/linux-packaged" / str(uuid.uuid4())
 evidence.mkdir(parents=True)

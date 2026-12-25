@@ -41,6 +41,7 @@ export function CapturePreview({
    findingSources,
    findingGames,
    gameFound,
+   awaitedApp,
 }: {
    preview: ReturnType<typeof useSourcePreview>;
    source: CaptureSource | undefined;
@@ -55,6 +56,8 @@ export function CapturePreview({
    findingSources: boolean;
    findingGames: boolean;
    gameFound: boolean;
+   /** The chosen app capture waits for, while it isn't open. */
+   awaitedApp: string;
 }): ReactNode {
    return (
       <>
@@ -161,7 +164,17 @@ export function CapturePreview({
          ) : (
             <Empty
                icon={sourceKind === "auto" ? <Gamepad2 size={38} /> : <Monitor size={38} />}
-               title={sourceKind === "auto" ? (active ? "Waiting for a game" : gameFound ? "Game found" : "No game running") : "Choose what to capture"}
+               title={
+                  sourceKind === "auto"
+                     ? active
+                        ? "Waiting for a game"
+                        : gameFound
+                          ? "Game found"
+                          : "No game running"
+                     : awaitedApp
+                       ? `Waiting for ${awaitedApp}`
+                       : "Choose what to capture"
+               }
                detail={
                   sourceKind === "auto"
                      ? gameFound
@@ -169,7 +182,9 @@ export function CapturePreview({
                         : active
                           ? "Launch a game Auto recognizes and footage starts piling up."
                           : "Start capturing, then launch a game. Missing one? Add it on the right."
-                     : "Pick a screen or application on the right."
+                     : awaitedApp
+                       ? "Capture starts when it opens."
+                       : "Pick a screen or application on the right."
                }
             />
          )}

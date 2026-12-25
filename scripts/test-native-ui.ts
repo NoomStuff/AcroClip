@@ -24,6 +24,7 @@ for (const args of [
       "test",
       "tests/ui/preview-native.spec.ts",
       "tests/ui/auto-native.spec.ts",
+      "tests/ui/app-wait-native.spec.ts",
       "tests/ui/audio-native.spec.ts",
       "tests/ui/shortcuts-native.spec.ts",
       "tests/ui/resolution-native.spec.ts",
