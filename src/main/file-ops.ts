@@ -41,6 +41,7 @@ export async function linkWithoutOverwrite(source: string, destination: string):
    } catch (error) {
       if (!linkless(error) && errorCode(error) !== "EXDEV") throw error;
       await copyFile(source, destination, constants.COPYFILE_EXCL);
+      await flushFile(destination);
    }
 }
 
@@ -84,7 +85,7 @@ async function moveToReservedName(source: string, destination: string): Promise<
    }
 }
 
-/** Waits until the drive holds the file, so a power cut can't take it after the file it replaces is gone. */
+/** Waits until the drive holds the file, so a power cut can't take it after the last other copy is gone. Some drives take ten seconds. */
 export async function flushFile(path: string): Promise<void> {
    const handle = await open(path, "r+");
    try {

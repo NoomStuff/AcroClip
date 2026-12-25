@@ -7,7 +7,6 @@ import type { Metadata, StoredClip, StoredFile } from "./collection-metadata";
 import {
    asideName,
    fileIdentity,
-   flushFile,
    keepOriginal,
    linkWithoutOverwrite,
    missingFile,
@@ -178,7 +177,6 @@ export class ClipTrims {
                range = { start: plan.start, end: plan.end };
                extended = plan.extended;
             }
-            await flushFile(staged);
             signal.throwIfAborted();
             const cut = performance.now();
             const output = staged;
