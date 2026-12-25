@@ -1,6 +1,7 @@
 import type { Preferences } from "./types";
 export const shortcutRegistry = [
    { id: "saveClip", label: "Save clip", scope: "global", page: "all", binding: "" },
+   { id: "copyLastClip", label: "Copy last clip", scope: "global", page: "all", binding: "" },
    { id: "toggleRecording", label: "Start / stop capture", scope: "global", page: "all", binding: "CommandOrControl+Alt+Shift+C" },
    { id: "startRecording", label: "Start capture", scope: "global", page: "all", binding: "" },
    { id: "stopRecording", label: "Stop capture", scope: "global", page: "all", binding: "" },
@@ -31,6 +32,7 @@ export const shortcutRegistry = [
    { id: "mutePlayback", label: "Mute playback", scope: "local", page: "viewer", binding: "M" },
    { id: "fullscreen", label: "Fullscreen playback", scope: "local", page: "viewer", binding: "F" },
    { id: "createShareable", label: "Create shareable", scope: "local", page: "viewer", binding: "CommandOrControl+E" },
+   { id: "deleteClip", label: "Delete clip", scope: "local", page: "viewer", binding: "Delete" },
    { id: "showFile", label: "Show clip file", scope: "local", page: "viewer", binding: "CommandOrControl+Shift+O" },
    { id: "copyFile", label: "Copy file", scope: "local", page: "viewer", binding: "CommandOrControl+C" },
 ] as const;

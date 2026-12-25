@@ -1,4 +1,4 @@
-import { shareableTargetAllowed } from "../../shared/shareable-target";
+import { sendableFile } from "../../shared/sendable";
 import type { Clip, Shareable } from "../../shared/types";
 import { formatSize, formatTime } from "./format";
 
@@ -38,10 +38,8 @@ export function defaultClipFile(clip: Clip): ClipFile | undefined {
 /** What to send right away under a size limit: the shareable made for it, or the clip when it's that small already. */
 export function readyToSend(clip: Clip, limitMB: number): ClipFile | undefined {
    const { original, shareables } = clipFiles(clip);
-   const made = shareables[clip.shareables.findLastIndex((shareable) => !shareable.part && shareable.targetMB === limitMB)];
-   if (made) return made;
-   if (!original.available) return shareables.at(-1);
-   return shareableTargetAllowed(original.size, limitMB) || !original.size ? undefined : original;
+   const path = sendableFile(clip, limitMB)?.path;
+   return [original, ...shareables].find((file) => file.path === path);
 }
 
 /** Names the copy by what it copies, since a clip under the limit is sent as it is. */

@@ -6,6 +6,7 @@ interface TrayActions {
    open: () => void;
    toggleRecording: () => void;
    saveClip: (seconds?: number) => void;
+   copyLastClip: () => void;
    exit: () => void;
    showCapturing: (capturing: boolean) => void;
 }
@@ -41,6 +42,7 @@ export function trayStatus(
             { label: active ? "Stop capturing" : "Start capturing", enabled: !starting, click: actions.toggleRecording },
             { label: "Save clip", enabled: active, click: () => actions.saveClip() },
             ...shorter.map((seconds) => ({ label: clipLengthLabel(seconds), enabled: active, click: () => actions.saveClip(seconds) })),
+            { label: "Copy last clip", click: actions.copyLastClip },
             { type: "separator" },
             { label: "Exit", click: actions.exit },
          ])

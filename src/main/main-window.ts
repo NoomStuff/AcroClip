@@ -207,6 +207,7 @@ interface AppTrayActions {
    reveal: () => void;
    toggleRecording: () => void;
    saveClip: (seconds?: number) => void;
+   copyLastClip: () => void;
    exit: () => void;
    capturingChanged: (capturing: boolean) => void;
 }
@@ -221,6 +222,7 @@ export function createAppTray(actions: AppTrayActions): TrayUpdate {
       open: actions.open,
       toggleRecording: actions.toggleRecording,
       saveClip: actions.saveClip,
+      copyLastClip: actions.copyLastClip,
       exit: actions.exit,
       showCapturing: (capturing) => {
          tray.setImage(trayIcon(capturing));

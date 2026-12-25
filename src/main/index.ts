@@ -20,6 +20,7 @@ import { helperPath, iconPath } from "./app-paths";
 import { CapturePresence } from "./capture-presence";
 import { CaptureSession } from "./capture-session";
 import { CaptureSources } from "./capture-sources";
+import { copyFilesToClipboard } from "./clipboard-file";
 import { CollectionService } from "./collection";
 import { CollectionRefresh } from "./collection-refresh";
 import { Diagnostics, type LogLevel, type SessionRecord } from "./diagnostics";
@@ -39,6 +40,7 @@ import { registerMaintenanceIpc } from "./ipc/maintenance";
 import { IpcRouter } from "./ipc/router";
 import { launchOptions } from "./launch-options";
 import { encoderThreads, libraryWorkers } from "./library-work";
+import { LastClip } from "./last-clip";
 import { LivePreview } from "./live-preview";
 import { createAppTray, MainWindow, type TrayUpdate } from "./main-window";
 import { MediaFiles, registerMediaScheme } from "./media-files";
@@ -360,6 +362,19 @@ const saves: SaveFlow = new SaveFlow({
    changed: () => emitState(),
    log,
 });
+const lastClip: LastClip = new LastClip({
+   clips: () => held.visible(collections.clips),
+   jobs: () => collections.pendingJobs,
+   saving: () => saves.saving.length > 0 || saves.merging,
+   preferences,
+   create: (clipId, targetMB) => collections.createShareable(clipId, targetMB),
+   copy: async (path) => {
+      await copyFilesToClipboard([path], process.platform === "win32" ? helperPath("acroclip-notifier") : undefined);
+      void collections.markShared([path]).catch(() => undefined);
+   },
+   thumbnail: (url) => media.thumbnail(url),
+   notices,
+});
 const preview: LivePreview = new LivePreview({
    recorder,
    sources: captureSources,
@@ -379,11 +394,13 @@ const shortcuts: GlobalShortcuts = new GlobalShortcuts({
       const operation =
          id === "saveClip"
             ? saves.save("shortcut")
-            : id === "stopRecording" || (id === "toggleRecording" && on)
-              ? session.stop()
-              : on || session.starting
-                ? Promise.resolve()
-                : session.start();
+            : id === "copyLastClip"
+              ? lastClip.copy()
+              : id === "stopRecording" || (id === "toggleRecording" && on)
+                ? session.stop()
+                : on || session.starting
+                  ? Promise.resolve()
+                  : session.start();
       void operation.catch(captureError);
    },
    saveLength: (seconds) => void saves.save("shortcut", seconds).catch(captureError),
@@ -715,6 +732,7 @@ async function ready(desktopIdentityError: string): Promise<void> {
       reveal: () => mainWindow.showIfOpen(),
       toggleRecording: () => void (session.capturing ? session.stop() : session.start()).catch(captureError),
       saveClip: (seconds) => void saves.save("tray", seconds).catch(captureError),
+      copyLastClip: () => void lastClip.copy().catch(captureError),
       exit: () => void exit.request(),
       capturingChanged: (capturing) => mainWindow.setCapturing(capturing),
    });
