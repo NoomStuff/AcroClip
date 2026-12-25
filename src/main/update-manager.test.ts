@@ -1,10 +1,11 @@
 import { createHash } from "node:crypto";
-import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { link, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { app, net } from "electron";
 import type * as NodeFs from "node:fs";
+import type * as FileOperations from "node:fs/promises";
 import { UpdateManager, fetchAvailableUpdate, testUpdateServer } from "./update-manager";
 import { Updates } from "./updates";
 
@@ -12,6 +13,10 @@ vi.mock("electron", () => ({ app: { isPackaged: true, getVersion: () => "0.14.1"
 vi.mock("node:fs", async (original) => {
    const actual = await original<typeof NodeFs>();
    return { ...actual, existsSync: (path: string) => path.endsWith("app-update.yml") || actual.existsSync(path) };
+});
+vi.mock("node:fs/promises", async (original) => {
+   const actual = await original<typeof FileOperations>();
+   return { ...actual, link: vi.fn(actual.link) };
 });
 const automatic = await vi.hoisted(async () => {
    const { EventEmitter } = await import("node:events");
@@ -93,7 +98,7 @@ it.skipIf(process.platform !== "win32").each(["headers", "release body", "downlo
    vi.mocked(net.fetch).mockReset().mockRejectedValue(new Error("Retry reached network"));
    await expect(updates.downloadPortable(release.version)).rejects.toThrow("Retry reached network");
 });
-it.skipIf(process.platform !== "win32").each(["checksum", "interrupted", "success"])("portable download: %s", async (scenario) => {
+it.skipIf(process.platform !== "win32").each(["checksum", "interrupted", "success", "success on exFAT"])("portable download: %s", async (scenario) => {
    vi.stubEnv("PORTABLE_EXECUTABLE_FILE", "portable.exe");
    const folder = await mkdtemp(join(tmpdir(), "attacut-update-"));
    folders.push(folder);
@@ -123,7 +128,8 @@ it.skipIf(process.platform !== "win32").each(["checksum", "interrupted", "succes
    vi.mocked(net.fetch).mockResolvedValueOnce(new Response(body));
    const { manager: updates, send } = manager();
    await updates.offer(release);
-   if (scenario === "success") {
+   if (scenario === "success on exFAT") vi.mocked(link).mockRejectedValueOnce(Object.assign(new Error("EISDIR: link"), { code: "EISDIR" }));
+   if (scenario.startsWith("success")) {
       await updates.downloadPortable(release.version);
       expect(await readFile(updates.downloadedPath!)).toEqual(bytes);
       expect(send).toHaveBeenLastCalledWith("update:status", expect.objectContaining({ phase: "downloaded", percent: 100 }));
