@@ -96,7 +96,10 @@ const mainWindow: MainWindow = new MainWindow({
    startsInTray: () => preferences().startInTray && preferences().setupComplete && launchedAtLogin(),
    quitting: () => exit.final,
    closeRequested: () => void exit.request(),
-   pageReset: () => stateChanges.reset(),
+   pageReset: () => {
+      stateChanges.reset();
+      notices.unseen.setPageReady(false);
+   },
    pageReleased: (reason) => {
       if (reason === "reload") preview.pageReset();
       if (reason !== "navigation") playback?.cancel();
@@ -113,7 +116,10 @@ const mainWindow: MainWindow = new MainWindow({
          shortcuts.suspend(false);
          void recorder.monitorAudio(null).catch(() => undefined);
          void recorder.listenAudio(null).catch(() => undefined);
-      } else emitState();
+      } else {
+         emitState();
+         notices.unseen.show();
+      }
    },
    focusChanged: () => updateActivity(),
    log,
@@ -623,7 +629,10 @@ function registerIpc(): void {
       log,
    });
    registerAppIpc(router, {
-      state,
+      state: () => {
+         notices.unseen.setPageReady(true);
+         return state();
+      },
       preferences: preferenceFlow,
       captureBusy: () => session.active || recorder.status.pendingSaves > 0,
       updates,
