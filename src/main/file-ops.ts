@@ -19,8 +19,8 @@ export const missingFile = (error: unknown) => ["ENOENT", "ENOTDIR"].includes(er
 export const deniedFile = (error: unknown) => ["EACCES", "EPERM"].includes(errorCode(error));
 const errorCode = (error: unknown) => (error as NodeJS.ErrnoException).code ?? "";
 
-/** Removable drives may lack hard links. */
-const linkless = (error: unknown) => ["ENOTSUP", "ENOSYS", "EPERM"].includes(errorCode(error));
+/** Removable drives may lack hard links. Windows calls a link on exFAT an invalid function, which Node reports as `EISDIR`. */
+const linkless = (error: unknown) => ["ENOTSUP", "ENOSYS", "EPERM", "EISDIR"].includes(errorCode(error));
 
 /** Gives a file a second name, or a copy where the drive can't do that. Never replaces another file. */
 export async function linkWithoutOverwrite(source: string, destination: string): Promise<void> {
