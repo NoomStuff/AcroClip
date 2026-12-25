@@ -628,6 +628,38 @@ export function Viewer({
          reportFeedback({ kind: "notice", message: copiedMessage(sendable), error: false });
       });
    }, [sendable, create, run]);
+   const remove = useCallback(
+      async (shareableId?: string, scope?: "shareables") => {
+         if (!clip) return;
+         const media = video.current;
+         const watching = media?.readyState ? !media.paused || reachedEnd.current : resume.current;
+         const next = queue?.next ?? queue?.previous;
+         const moveOn = () => {
+            if (!next) return openLibrary();
+            stepDirection.current = queue?.next ? 1 : -1;
+            stepClip(next, watching);
+         };
+         await run(async () => {
+            const whole = !shareableId && !scope;
+            // Stepping first keeps the player from going blank once the clip is gone.
+            if (whole && next) {
+               moveOn();
+               try {
+                  await api.deleteClip(clip.id);
+               } catch (error) {
+                  stepClip(clip, watching);
+                  throw error;
+               }
+               return;
+            }
+            await api.deleteClip(clip.id, shareableId, scope);
+            const left = (await api.state()).clips.find((item) => item.id === clip.id);
+            if (!left) moveOn();
+            else if (!left.shareables.some((item) => item.id === shareable?.id)) setVersion("original");
+         });
+      },
+      [clip, run, shareable?.id, queue, openLibrary, stepClip]
+   );
    const cues = usePlayerCues();
    const { showFlash, showSkip, showLevel } = cues;
    const toggleWithFlash = () => {
@@ -733,6 +765,10 @@ export function Viewer({
       const command = (event: Event) => {
          const id = (event as CustomEvent<string>).detail,
             node = video.current;
+         if (id === "deleteClip") {
+            if (!trim && !trimJob && !job) void remove();
+            return;
+         }
          if (!clip || !node) return;
          if (id === "playPause") {
             const key = lastKey.current;
@@ -769,6 +805,10 @@ export function Viewer({
       visible,
       clip,
       share,
+      remove,
+      trim,
+      trimJob,
+      job,
       path,
       run,
       toggleMute,
@@ -841,18 +881,6 @@ export function Viewer({
       // eslint-disable-next-line react-hooks/exhaustive-deps
    }, [clip?.id, visible]);
 
-   const remove = async (shareableId?: string, scope?: "shareables") => {
-      if (!clip) return;
-      await run(async () => {
-         await api.deleteClip(clip.id, shareableId, scope);
-         const latest = await api.state();
-         if (!latest.clips.some((item) => item.id === clip.id)) {
-            openLibrary();
-            return;
-         }
-         if (!latest.clips.find((item) => item.id === clip.id)?.shareables.some((item) => item.id === shareable?.id)) setVersion("original");
-      });
-   };
    if (!clip && saving) return <ViewerSaving layout={layout} sidebar={sidebar} saving={saving} openLibrary={openLibrary} />;
    if (!clip)
       return (

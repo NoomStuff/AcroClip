@@ -21,6 +21,8 @@ const io = vi.hoisted(() => ({
    writeFailure: undefined as Error | undefined,
    /** The AcroClip tag each file name carries. */
    tags: new Map<string, ClipTag>(),
+   /** Seconds each file name lasts, when it isn't 10. */
+   durations: new Map<string, number>(),
 }));
 vi.mock("node:fs/promises", async (original) => {
    const fs = await original<typeof fileOperations>();
@@ -49,7 +51,15 @@ vi.mock("./media", async (original) => {
       probe: async (path: string) => {
          await io.beforeProbe?.();
          const tag = io.tags.get(basename(path));
-         return { duration: 10, width: 640, height: 360, frameRate: 30, videoCodec: "h264", tracks: [], ...(tag ? { tag } : {}) };
+         return {
+            duration: io.durations.get(basename(path)) ?? 10,
+            width: 640,
+            height: 360,
+            frameRate: 30,
+            videoCodec: "h264",
+            tracks: [],
+            ...(tag ? { tag } : {}),
+         };
       },
       runMedia: async (_name: string, args: string[]) => {
          await writeFile(args.at(-1)!, "fixture thumbnail");
@@ -118,6 +128,48 @@ describe("collection folder operations", () => {
          expect(reopened.clips.find((clip) => clip.name === "Ours")?.capture).toEqual({ mode: "screen", screen: "Screen 1" });
       } finally {
          io.tags.clear();
+         await rm(root, { recursive: true, force: true });
+      }
+   });
+   it("gives a cut made in another app the tags, notes, game and date of its clip", async () => {
+      const root = await temporaryDirectory("acroclip-outside-cut-");
+      const savedAt = Date.UTC(2026, 9, 18);
+      const cuts = ["Ace (Trim).mp4", "Ace (Trim) (2).mp4", "Best bit.mp4"];
+      const strangers = ["Ace on Mirage.mp4", "Ace (long).mp4", "Other (1).mp4"];
+      try {
+         io.tags.set("Ace.mp4", { version: 1, source: "Valorant", application: { id: "valorant", name: "Valorant" }, mode: "auto", savedAt });
+         io.tags.set("Best bit.mp4", { version: 1, source: "Valorant", savedAt });
+         for (const name of [...cuts, ...strangers]) io.durations.set(name, name === "Ace (long).mp4" ? 12 : 4);
+         await writeFile(join(root, "Ace.mp4"), "ace");
+         const service = new CollectionService();
+         await service.open(root);
+         const { id } = service.clips[0]!;
+         await service.createCategory("Clutch");
+         await service.tagClips([id], service.categories[0]!.id, true);
+         await service.setNotes(id, "Round 12");
+         for (const name of [...cuts, ...strangers]) await writeFile(join(root, name), name);
+         await service.scan();
+         const clip = (file: string) => service.clips.find((item) => item.relativePath === file);
+         for (const name of cuts)
+            expect(clip(name), name).toMatchObject({
+               source: "Valorant",
+               applicationId: "valorant",
+               createdAt: savedAt,
+               notes: "Round 12",
+               categories: [service.categories[0]!.id],
+               capture: { mode: "auto" },
+            });
+         for (const name of strangers) expect(clip(name), name).toMatchObject({ source: "Unknown", categories: [] });
+         expect(clip("Ace.mp4")).toMatchObject({ id, duration: 10 });
+
+         io.tags.delete("Ace.mp4");
+         io.durations.set("Ace.mp4", 6);
+         await writeFile(join(root, "Ace.mp4"), "ace, shortened in place");
+         await service.scan();
+         expect(clip("Ace.mp4")).toMatchObject({ source: "Valorant", createdAt: savedAt, duration: 6, categories: [service.categories[0]!.id] });
+      } finally {
+         io.tags.clear();
+         io.durations.clear();
          await rm(root, { recursive: true, force: true });
       }
    });
