@@ -317,6 +317,10 @@ private:
   std::shared_ptr<acroclip::wayland::DirectCapture> directCapture;
   std::shared_ptr<acroclip::wayland::Capture> parkedPortal;
   std::shared_ptr<acroclip::wayland::Capture> choosingPortal;
+  std::mutex x11ScreenMutex;
+  X11Area x11Screen;
+  uint64_t x11ScreenChecked = 0;
+  bool x11ScreenReadable = true;
   uint64_t restoreDeadline = 0;
   bool previewWanted = false;
   json previewTarget;
@@ -729,6 +733,15 @@ private:
       return false;
     if (windowCompatibility && !x11CompatibilityAvailable(targetWindow.load()))
       return false;
+    if (screenCapture) {
+      std::lock_guard<std::mutex> lock(x11ScreenMutex);
+      const uint64_t now = os_gettime_ns();
+      if (now - x11ScreenChecked >= 200000000) {
+        x11ScreenChecked = now;
+        x11ScreenReadable = x11Readable(x11Screen);
+      }
+      return x11ScreenReadable;
+    }
     return x11Available(targetWindow.load(), targetProcess.load());
 #endif
     return true;
@@ -2189,11 +2202,11 @@ public:
     auto wallMs = std::chrono::duration_cast<std::chrono::milliseconds>(
                       std::chrono::system_clock::now().time_since_epoch())
                       .count();
-    int64_t age =
-        c.contains("requestedAt")
-            ? std::max(int64_t(0),
-                       int64_t(wallMs) - c.at("requestedAt").get<int64_t>())
-            : c.value("requestAgeMs", int64_t(0));
+    // The app measures the wait before sending without the wall clock. Only the time in the pipe comes from it, so a clock that
+    // jumped shows as more than the 20 s a command may take, or less than what the app measured.
+    const int64_t sent = std::max(int64_t(0), c.value("requestAgeMs", int64_t(0)));
+    const int64_t piped = c.contains("requestedAt") ? int64_t(wallMs) - c.at("requestedAt").get<int64_t>() - sent : 0;
+    const int64_t age = sent + (piped > 0 && piped <= 20000 ? piped : 0);
     Request r{c.at("requestId"), c.at("path"), sourceName,
               int64_t(os_gettime_ns() / 1000) - age * 1000};
     r.tag = c.value("tag", std::string());
@@ -2510,18 +2523,19 @@ public:
       auto *props = obs_source_properties(next);
       auto *screens = props ? obs_properties_get(props, "screen") : nullptr;
       bool found = false;
+      X11Area nextScreen;
       if (screens)
         for (size_t i = 0; i < obs_property_list_item_count(screens); i++) {
           if (obs_property_list_item_disabled(screens, i))
             continue;
           int candidate = int(obs_property_list_item_int(screens, i));
+          const std::string label = obs_property_list_item_name(screens, i);
+          const auto bracket = label.find('(');
+          int w = 0, h = 0, x = 0, y = 0;
+          const bool measured = bracket != std::string::npos &&
+                                sscanf(label.c_str() + bracket, "(%dx%d @ %d,%d)", &w, &h, &x, &y) == 4;
           if (c.contains("bounds") && c["bounds"].is_object()) {
-            std::string label = obs_property_list_item_name(screens, i);
-            auto bracket = label.find('(');
-            int w = 0, h = 0, x = 0, y = 0;
-            if (bracket == std::string::npos ||
-                sscanf(label.c_str() + bracket, "(%dx%d @ %d,%d)", &w, &h, &x,
-                       &y) != 4)
+            if (!measured)
               continue;
             auto b = c["bounds"];
             // DIP rounding can lose a pixel at fractional scales, so the native origin identifies the monitor.
@@ -2532,6 +2546,7 @@ public:
           } else if (candidate != screen)
             continue;
           obs_data_set_int(s, "screen", candidate);
+          nextScreen = measured ? X11Area{x, y, w, h} : X11Area{};
           found = true;
           break;
         }
@@ -2542,6 +2557,9 @@ public:
             "The selected X11 display could not be matched safely");
       }
       obs_source_update(next, s);
+      std::lock_guard<std::mutex> screenLock(x11ScreenMutex);
+      x11Screen = nextScreen;
+      x11ScreenChecked = 0;
     } else
       throw std::runtime_error("The resolved X11 capture source is invalid");
 #else

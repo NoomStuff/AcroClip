@@ -52,7 +52,8 @@ try:
     else:
         raise RuntimeError('No private X11 display is available')
     env['DISPLAY'] = f'127.0.0.1:{display}'
-    launch(['Xvfb', f':{display}', '-screen', '0', '1280x800x24', '-nolisten', 'unix', '-listen', 'tcp', '-ac'], 'xvfb')
+    # Xvfb 26 reports a 1280x1024 monitor whatever its screen size, and a smaller screen can't be captured as that monitor.
+    launch(['Xvfb', f':{display}', '-screen', '0', '1280x1024x24', '-nolisten', 'unix', '-listen', 'tcp', '-ac'], 'xvfb')
     bus = launch(['dbus-daemon', '--session', '--nofork', '--print-address=1'], 'dbus', True)
     env['DBUS_SESSION_BUS_ADDRESS'] = bus.stdout.readline().strip()
     if shutil.which('pulseaudio'):

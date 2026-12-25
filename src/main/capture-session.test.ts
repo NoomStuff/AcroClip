@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { RecorderState } from "../shared/types";
 import { stoppedRecorder } from "../shared/defaults";
-import { CaptureSession, exitSaveRefusal, exitStartRefusal, restartSaveRefusal, type CaptureSessionOptions } from "./capture-session";
+import { CaptureSession, exitSaveRefusal, exitStartRefusal, restartSaveRefusal, startSaveRefusal, type CaptureSessionOptions } from "./capture-session";
 
 interface Deferred {
    promise: Promise<void>;
@@ -244,10 +244,14 @@ describe("CaptureSession", () => {
       expect(exiting.launches).toHaveLength(1);
    });
 
-   it("allows saves only while capturing, and explains a restart or exit", async () => {
-      const { session, halts, recorder, running } = harness();
+   it("allows saves only while capturing, and explains a start, restart or exit", async () => {
+      const { session, launches, halts, recorder } = harness();
       expect(session.saveCheck()).toEqual({ kind: "off" });
-      await running();
+      const started = session.start();
+      expect(session.saveCheck()).toEqual({ kind: "refused", message: startSaveRefusal });
+      launches[0]?.resolve();
+      await started;
+      recorder("recording");
       expect(session.saveCheck()).toEqual({ kind: "allowed" });
       const restarting = session.beginRestart();
       recorder("stopped");

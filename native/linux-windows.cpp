@@ -63,6 +63,16 @@ bool x11Available(uintptr_t window, uint32_t pid, bool requireVisible) {
   free(reply);
   return available;
 }
+bool x11Readable(const X11Area &area) {
+  std::lock_guard<std::mutex> lock(xcbMutex);
+  if (!candidateConnection || xcb_connection_has_error(candidateConnection))
+    return false;
+  const auto root = xcb_setup_roots_iterator(xcb_get_setup(candidateConnection)).data->root;
+  auto *reply = xcb_get_geometry_reply(candidateConnection, xcb_get_geometry(candidateConnection, root), nullptr);
+  const bool readable = reply && area.x + area.width <= reply->width && area.y + area.height <= reply->height;
+  free(reply);
+  return readable;
+}
 nlohmann::json linuxCandidate(uint64_t window, const std::string &name,
                               uint32_t pid, bool foreground, bool fullscreen) {
   std::error_code error;

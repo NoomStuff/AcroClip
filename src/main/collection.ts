@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { mkdir, realpath, rm } from "node:fs/promises";
+import { mkdir, realpath, rm, stat } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { defaultTagColor } from "../shared/palette";
@@ -19,7 +19,9 @@ import type { KeyframeStrip } from "./collection-previews";
 import { annotate, cachedClip, scanCollection } from "./collection-scan";
 import type { Discovery, KnownRecording } from "./collection-scan";
 import { CollectionTree } from "./collection-tree";
-import { normal, withinRoot } from "./file-ops";
+import { moveToFreeName, normal, withinRoot } from "./file-ops";
+import { probe } from "./media";
+import { finishedPath, savingPath } from "./safety";
 import { PlaybackCache } from "./playback";
 import { sameValue } from "./same-value";
 import { libraryMessages } from "./library-messages";
@@ -32,6 +34,8 @@ function hideFolder(path: string): void {
    if (process.platform !== "win32") return;
    spawn("attrib", ["+h", path], { windowsHide: true, stdio: "ignore" }).on("error", () => undefined);
 }
+
+const quietSaveMs = 10_000;
 
 interface CollectionOptions {
    applications?: () => ApplicationArtwork[];
@@ -241,7 +245,9 @@ export class CollectionService {
       if (this.pendingJobs.length) throw new Error(libraryMessages.shareablesPending);
       await this.idle();
       await this.store.settled();
-      await mkdir(resolve(root), { recursive: true });
+      await mkdir(resolve(root), { recursive: true }).catch((error: unknown) => {
+         throw new Error(libraryMessages.missing, { cause: error });
+      });
       const nextRoot = await realpath(resolve(root));
       this.playbackLifetime.abort();
       this.playbackLifetime = new AbortController();
@@ -263,12 +269,7 @@ export class CollectionService {
       this.phase = "loading";
       this.scanError = "";
       this.notify();
-      const loaded = await this.store.load(join(nextRoot, ".acroclip", "collection.json"));
-      if (loaded === "restored") this.warn("Collection info was restored from its backup. Recent tag or shareable changes may be missing.");
-      if (loaded === "damaged")
-         this.warn("Collection info is damaged. Your videos still play, but tags and shareables are locked so the backup stays intact.", "error");
-      await this.trims.recover().catch((error: unknown) => this.warn(`Couldn't check for interrupted trims: ${errorText(error)}`, "log"));
-      this.files.reset(nextRoot, this.store.data);
+      await this.loadMetadata(nextRoot);
       this.clips = (await this.previews.index(false))
          ? this.store.data.clips.flatMap((stored) => cachedClip(stored, this.files, this.store.data, this.previews, this.trims, (path) => this.url(path)) ?? [])
          : [];
@@ -276,6 +277,14 @@ export class CollectionService {
       this.notify();
       await this.scan();
       void this.playbackCache.prune(join(nextRoot, ".acroclip", "playback"));
+   }
+   private async loadMetadata(root: string): Promise<void> {
+      const loaded = await this.store.load(join(root, ".acroclip", "collection.json"));
+      if (loaded === "restored") this.warn("Collection info was restored from its backup. Recent tag or shareable changes may be missing.");
+      if (loaded === "damaged")
+         this.warn("Collection info is damaged. Your videos still play, but tags and shareables are locked so the backup stays intact.", "error");
+      await this.trims.recover().catch((error: unknown) => this.warn(`Couldn't check for interrupted trims: ${errorText(error)}`, "log"));
+      this.files.reset(root, this.store.data);
    }
 
    async clearCache(): Promise<void> {
@@ -341,6 +350,11 @@ export class CollectionService {
          this.notify();
       }
       try {
+         if (await this.store.replaced()) {
+            this.options.onLog?.("collection: another collection is in this folder now, so its info is used");
+            await this.loadMetadata(this.root);
+            this.tree.reset(this.root);
+         }
          const [changed, current] = await Promise.all([this.tree.update(paths), this.store.current()]);
          if (forced || changed || !current || this.retryNeeded || phase === "error") await this.match(paths === "all");
          return this.clips;
@@ -392,8 +406,18 @@ export class CollectionService {
       this.phase = "ready";
       this.scanError = "";
       this.notify();
-      if (this.store.writable) await this.store.write();
+      if (this.store.writable) await this.storeFound();
       this.previews.scheduleFill();
+   }
+   /** The clips are right whether or not their info can be stored, so a full or read-only drive is a warning. The next look tries again. */
+   private async storeFound(): Promise<void> {
+      try {
+         await this.store.write();
+         this.warnings = this.warnings.filter((text) => text !== libraryMessages.notStored);
+      } catch (error) {
+         this.warn(libraryMessages.notStored, "error");
+         this.options.onLog?.(`collection: couldn't write collection info: ${errorText(error)}`);
+      }
    }
 
    /** Resolves once every queued file change has finished. */
@@ -483,6 +507,31 @@ export class CollectionService {
       if (!owner) throw new Error("Saved the clip, but couldn't read it back. It's in your collection folder.");
       await this.previews.thumbnailNow(owner.clipId);
       return this.visible(owner.clipId);
+   }
+   /**
+    * Adds recordings whose save was cut off because the recorder, AcroClip or the computer stopped. The muxer closes its
+    * file on its own, so what it got usually plays. Files that don't play stay where they are. Returns the added names.
+    */
+   async finishInterruptedSaves(saving: readonly string[]): Promise<string[]> {
+      await this.refresh();
+      const active = new Set(saving.map((path) => normal(savingPath(path))));
+      const added: string[] = [];
+      for (const { path, relativePath } of this.tree.list().files.filter((file) => file.saving)) {
+         if (active.has(normal(path)) || this.store.data.clips.some((clip) => clip.relativePath === relativePath)) continue;
+         try {
+            // Another recorder may still be finishing it, as after AcroClip crashed and was started again.
+            if (Date.now() - (await stat(path)).mtimeMs < quietSaveMs || !((await probe(path)).duration > 0)) continue;
+            const destination = await this.changeFiles(async (touch) => {
+               const free = await moveToFreeName(path, finishedPath(path));
+               touch(path, free);
+               return free;
+            });
+            added.push(basename(destination));
+         } catch (error) {
+            this.options.onLog?.(`collection: left ${basename(path)} as it is: ${errorText(error)}`);
+         }
+      }
+      return added;
    }
    applicationFolder(applicationId: string | undefined, name: string): string {
       return applicationFolder(this.root, this.store.data, applicationId, name);

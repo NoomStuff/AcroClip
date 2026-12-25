@@ -1,4 +1,4 @@
-import { lstat, mkdir, rename, rm } from "node:fs/promises";
+import { lstat, mkdir, rename } from "node:fs/promises";
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
 import type { FolderContents } from "../shared/types";
 import type { ClipTrims } from "./clip-trims";
@@ -7,7 +7,7 @@ import { supportedVideos } from "./collection-files";
 import type { CollectionFiles } from "./collection-files";
 import type { MetadataStore, StoredFile } from "./collection-metadata";
 import type { JobRunner } from "./collection-jobs";
-import { normal, publishWithoutOverwrite, withinRoot } from "./file-ops";
+import { moveWithoutOverwrite, normal, withinRoot } from "./file-ops";
 import { libraryMessages } from "./library-messages";
 
 /** A clip with its shareables, one of its shareables, or all of them. */
@@ -169,15 +169,9 @@ export class CollectionEdits {
       if (normal(moved) === normal(source)) return false;
       touch(source, moved);
       try {
-         await publishWithoutOverwrite(source, moved);
+         await moveWithoutOverwrite(source, moved);
       } catch (error) {
          if ((error as NodeJS.ErrnoException).code === "EEXIST") throw new Error(libraryMessages.nameTaken, { cause: error });
-         throw error;
-      }
-      try {
-         await rm(source);
-      } catch (error) {
-         await rm(moved);
          throw error;
       }
       stored.relativePath = relative(files.root, moved);
@@ -198,10 +192,10 @@ export class CollectionEdits {
          const stored = store.stored(id);
          const original = await files.resolve(stored);
          if (!original) throw new Error(libraryMessages.clipChanged);
-         const moves: { file: StoredFile; source: string; destination: string; removed: boolean }[] = [];
+         const moves: { file: StoredFile; source: string; destination: string }[] = [];
          const addMove = (file: StoredFile, source: string, filename: string) => {
             const destination = join(dirname(source), filename);
-            if (normal(destination) !== normal(source)) moves.push({ file, source, destination, removed: false });
+            if (normal(destination) !== normal(source)) moves.push({ file, source, destination });
          };
          addMove(stored, original, `${cleaned}${extname(original)}`);
          for (const share of stored.shareables) {
@@ -210,27 +204,20 @@ export class CollectionEdits {
             addMove(share, source, `${cleaned}-${share.targetMB}MB-${share.id.slice(0, 8)}${extname(source)}`);
          }
          for (const move of moves) touch(move.source, move.destination);
-         // Publish every destination before removing any source, so a collision leaves the group intact.
-         const published: typeof moves = [];
+         const place = async (file: StoredFile, from: string, to: string) => {
+            await moveWithoutOverwrite(from, to);
+            file.relativePath = relative(files.root, to);
+            file.absolutePath = to;
+         };
+         const placed: typeof moves = [];
          try {
             for (const move of moves) {
-               await publishWithoutOverwrite(move.source, move.destination);
-               published.push(move);
+               await place(move.file, move.source, move.destination);
+               placed.push(move);
             }
          } catch (error) {
-            for (const move of published) await rm(move.destination, { force: true });
+            for (const { file, source, destination } of placed.reverse()) await place(file, destination, source).catch(() => undefined);
             if ((error as NodeJS.ErrnoException).code === "EEXIST") throw new Error(libraryMessages.nameTaken, { cause: error });
-            throw error;
-         }
-         try {
-            for (const move of moves) {
-               await rm(move.source);
-               move.removed = true;
-               move.file.relativePath = relative(files.root, move.destination);
-               move.file.absolutePath = move.destination;
-            }
-         } catch (error) {
-            for (const move of moves) if (!move.removed) await rm(move.destination, { force: true });
             throw error;
          }
          stored.name = cleaned;

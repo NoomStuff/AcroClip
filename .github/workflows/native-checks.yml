@@ -47,6 +47,8 @@ jobs:
            run: python3 scripts/smoke-wine.py resources/recorder
          - name: Verify accepted saves and capture after process interruption
            run: python3 scripts/smoke-interruption.py resources/recorder
+         - name: Verify saves on a full drive, across clock changes and with a dead recorder
+           run: python3 scripts/smoke-save-faults.py resources/recorder
          - name: Record actual screen and audio
            run: python3 scripts/smoke-linux.py resources/recorder
            env:

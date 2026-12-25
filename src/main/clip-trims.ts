@@ -4,10 +4,21 @@ import { basename, dirname, extname, join, relative, resolve } from "node:path";
 import { z } from "zod";
 import type { Clip, Job, TrimResult } from "../shared/types";
 import type { Metadata, StoredClip, StoredFile } from "./collection-metadata";
-import { asideName, fileIdentity, keepOriginal, missingFile, normal, pathExists, publishWithoutOverwrite, replaceFile, safeRelative } from "./file-ops";
+import {
+   asideName,
+   fileIdentity,
+   keepOriginal,
+   linkWithoutOverwrite,
+   missingFile,
+   moveWithoutOverwrite,
+   normal,
+   pathExists,
+   replaceFile,
+   safeRelative,
+} from "./file-ops";
 import { packetsAround, planTrim, probeTrimSource, writeTrim } from "./trim";
 import { libraryMessages } from "./library-messages";
-import { errorText } from "./error-message";
+import { errorMessage, errorText } from "./error-message";
 
 const untrimmedName = z.string().regex(/^(?!\.\.?$)[^\\/]+$/);
 export const untrimmedSchema = z.object({
@@ -160,7 +171,7 @@ export class ClipTrims {
             let extended = 0;
             if (whole) {
                if (!untrimmed) throw new Error("Move a handle to choose what to keep.");
-               await publishWithoutOverwrite(untrimmed, staged);
+               await linkWithoutOverwrite(untrimmed, staged);
             } else {
                const [startPackets, endPackets] = await Promise.all([packetsAround(source, start, signal), packetsAround(source, end, signal)]);
                const plan = planTrim(source, start, end, startPackets, endPackets);
@@ -219,7 +230,7 @@ export class ClipTrims {
          } catch (error) {
             job.update({
                state: signal.aborted ? "cancelled" : "failed",
-               message: signal.aborted ? "Trim canceled. The clip is unchanged." : errorText(error),
+               message: signal.aborted ? "Trim canceled. The clip is unchanged." : errorMessage(error),
             });
          } finally {
             if (staged) await rm(staged, { force: true }).catch(() => undefined);
@@ -280,7 +291,7 @@ export class ClipTrims {
          const name = `${stem} (Trim${attempt > 1 ? ` ${attempt}` : ""})`;
          const destination = join(dirname(original), `${name}${extname(original)}`);
          try {
-            await publishWithoutOverwrite(output, destination);
+            await moveWithoutOverwrite(output, destination);
             return { destination, name };
          } catch (error) {
             if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
@@ -340,20 +351,20 @@ export class ClipTrims {
       };
       for (const share of stored.shareables) if (stale.includes(share.id)) share.stale = true;
       host.metadata().swaps = [...(host.metadata().swaps ?? []), swap];
-      await host.writeMetadata();
       try {
+         await host.writeMetadata();
          if (created) await keepOriginal(clipPath, this.path(created));
          await replaceFile(staged, clipPath, aside);
       } catch (error) {
          await this.undoSwap(swap);
-         await host.writeMetadata();
+         await host.writeMetadata().catch((failure: unknown) => host.warn(`Couldn't store an undone trim: ${errorText(failure)}`, "log"));
          const code = (error as NodeJS.ErrnoException).code ?? "";
          throw new Error(
             ["EPERM", "EBUSY", "EACCES"].includes(code)
                ? "The clip is open in another app, so it was kept as it is. Close it there, then trim again."
                : code === "ENOSPC"
                  ? "Not enough free storage to keep the untrimmed recording, so the clip was kept as it is."
-                 : `The clip couldn't be replaced, so it was kept as it is. ${errorText(error)}`,
+                 : `The clip couldn't be replaced, so it was kept as it is. ${errorMessage(error)}`,
             { cause: error }
          );
       }
@@ -365,6 +376,13 @@ export class ClipTrims {
          const name = `${stem} (${stamp})${extname(clipPath)}`;
          if (!this.inUse(name) && !(await pathExists(this.path(name)))) return name;
       }
+   }
+   /** Whether the clip is still the file from before the swap, as when the journal outlived a trim that was called off. */
+   private async neverSwapped(swap: Swap): Promise<boolean> {
+      if (swap.createdUntrimmed && (await pathExists(this.path(swap.createdUntrimmed)))) return false;
+      const stored = this.host.metadata().clips.find((clip) => clip.id === swap.clipId);
+      const path = resolve(this.host.root(), swap.clip);
+      return !!stored && (await pathExists(path)) && (await fileIdentity(path)) === stored.identity;
    }
    private async undoSwap(swap: Swap): Promise<void> {
       const root = this.host.root();
@@ -412,7 +430,7 @@ export class ClipTrims {
          try {
             if (!safeRelative(swap.clip) || !safeRelative(swap.staged) || (swap.aside !== undefined && !safeRelative(swap.aside)))
                metadata.swaps = metadata.swaps?.filter((entry) => entry !== swap);
-            else if (await pathExists(resolve(host.root(), swap.staged))) await this.undoSwap(swap);
+            else if ((await pathExists(resolve(host.root(), swap.staged))) || (await this.neverSwapped(swap))) await this.undoSwap(swap);
             else await this.finishSwap(swap);
          } catch (error) {
             host.warn(`Couldn't finish an interrupted trim: ${errorText(error)}`, "log");
@@ -506,7 +524,9 @@ export class ClipTrims {
             await this.dropStaleShareables(id).catch((failure: unknown) => host.warn(`Couldn't remove outdated shareables: ${errorText(failure)}`, "log"));
             job.update({
                state: signal.aborted ? "cancelled" : "failed",
-               message: signal.aborted ? "Shareable update canceled. Create it again to share the trim." : `Couldn't update the shareable. ${errorText(error)}`,
+               message: signal.aborted
+                  ? "Shareable update canceled. Create it again to share the trim."
+                  : `Couldn't update the shareable. ${errorMessage(error)}`,
             });
          } finally {
             await Promise.all(temporaryFiles.map((path) => rm(path, { force: true }).catch(() => undefined)));

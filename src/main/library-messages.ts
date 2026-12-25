@@ -12,5 +12,7 @@ export const libraryMessages = {
    nameTaken: "Something with that name already exists there. Choose another name.",
    shareablesPending: "Shareables are still being made. Wait for them or cancel them first.",
    shareablePending: "A shareable of this clip is still being made. Wait for it or cancel it first.",
+   missing: "The collection folder is missing. Reconnect its drive, or choose another folder in Settings.",
+   notStored: "Couldn't store tags and other clip info. Check that the collection's drive has free space and isn't read-only.",
    collectionChanged: "The collection folder changed before this finished. Try again.",
 } as const;

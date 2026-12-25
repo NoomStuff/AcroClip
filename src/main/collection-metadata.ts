@@ -105,6 +105,7 @@ export class MetadataStore {
    writable = true;
    private path = "";
    private written: { snapshot: string; stamp: string } | undefined;
+   private failed = false;
    private writes: Promise<void> = Promise.resolve();
    private queued: Promise<void> | undefined;
    private readonly prepare: (directory: string) => Promise<void>;
@@ -116,6 +117,7 @@ export class MetadataStore {
       this.data = emptyMetadata();
       this.writable = true;
       this.written = undefined;
+      this.failed = false;
    }
    /** Reads `path`, or its backup when it's damaged. */
    async load(path: string): Promise<"loaded" | "restored" | "damaged"> {
@@ -147,9 +149,10 @@ export class MetadataStore {
          () => undefined
       );
    }
-   /** Whether the file on disk is still the one this store last read or wrote. */
+   /** Whether the file on disk is still the one this store last read or wrote, and nothing waits to be written again. */
    async current(): Promise<boolean> {
       if (!this.writable) return true;
+      if (this.failed) return false;
       try {
          return this.written?.stamp === fileStamp(await stat(this.path, { bigint: true }));
       } catch (error) {
@@ -157,12 +160,26 @@ export class MetadataStore {
          return false;
       }
    }
+   /** Whether another collection's file took this one's place, as when the drive it's on was only connected later. */
+   async replaced(): Promise<boolean> {
+      if (!this.path || (await this.current())) return false;
+      return this.foreign(await this.read(this.path));
+   }
+   private foreign(found: Metadata | undefined): boolean {
+      return !!found && found.collectionId !== this.data.collectionId;
+   }
    /** Resolves once everything changed before this call is on disk. Calls that wait for the same write share it. */
    async write(): Promise<void> {
       if (!this.writable) throw new Error(libraryMessages.locked);
       this.queued ??= this.writes = this.settled().then(() => {
          this.queued = undefined;
-         return this.save();
+         return this.save().then(
+            () => void (this.failed = false),
+            (error: unknown) => {
+               this.failed = true;
+               throw error;
+            }
+         );
       });
       await this.queued;
    }
@@ -182,20 +199,22 @@ export class MetadataStore {
          } finally {
             await handle.close();
          }
+         const found = ours ? undefined : await this.read(path);
+         if (this.foreign(found)) throw new Error(libraryMessages.collectionChanged);
          // Never rotate a damaged primary over the known-good recovery copy.
-         if (ours || (await this.readable(path))) await this.backUp(path);
+         if (ours || found) await this.backUp(path);
          await rename(temporary, path);
          this.written = { snapshot, stamp: fileStamp(await stat(path, { bigint: true })) };
       } finally {
          await rm(temporary, { force: true });
       }
    }
-   private async readable(path: string): Promise<boolean> {
+   /** What the file holds, or nothing when it's missing or damaged. */
+   private async read(path: string): Promise<Metadata | undefined> {
       try {
-         metadataSchema.parse(JSON.parse(await readFile(path, "utf8")));
-         return true;
+         return metadataSchema.parse(JSON.parse(await readFile(path, "utf8")));
       } catch (error) {
-         if (missingFile(error) || error instanceof SyntaxError || error instanceof z.ZodError) return false;
+         if (missingFile(error) || error instanceof SyntaxError || error instanceof z.ZodError) return undefined;
          throw error;
       }
    }

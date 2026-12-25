@@ -1,6 +1,7 @@
 import { fakeRecorderEmit } from "./recorder-fake";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mkdtemp, mkdir, link, copyFile, rm, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Recorder, RECORDER_EXIT_TIMEOUT_MS, type RecorderErrorContext } from "./recorder";
@@ -266,7 +267,7 @@ describe("recorder helper termination", () => {
          await child.save(join(root, "unsaved.mkv"));
          await child.stop();
          await child.close();
-         expect(errors).toEqual(["Capture stopped unexpectedly. The recorder exited with code 19."]);
+         expect(errors).toEqual(["Capture stopped unexpectedly. The recorder exited with code 19. The clip that was saving may be lost or cut short."]);
          expect(child.status).toMatchObject({ state: "error", pendingSaves: 0 });
       },
       helperTestTimeout
@@ -292,7 +293,9 @@ describe("recorder helper termination", () => {
          expect(clean.errors).toEqual([]);
          const cancelled = await fixture("normal");
          await cancelled.child.save(join(cancelled.root, "discarded.mkv"));
+         await writeFile(join(cancelled.root, "discarded.mkv.saving.mkv"), "half a clip");
          await cancelled.child.close({ cancel: true });
+         expect(existsSync(join(cancelled.root, "discarded.mkv.saving.mkv"))).toBe(false);
          expect(cancelled.child.status).toMatchObject({ state: "stopped", pendingSaves: 0, message: "" });
          expect(cancelled.errors).toEqual([]);
       },

@@ -1,4 +1,4 @@
-import { mkdirSync, realpathSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { basename, dirname } from "node:path";
 import type { ApplicationArtwork, CaptureSource, Clip, Preferences, SavingClip, SourceKind } from "../shared/types";
@@ -13,6 +13,7 @@ import type { CaptureSession } from "./capture-session";
 import type { CollectionService, MergeOutcome } from "./collection";
 import { withinRoot } from "./file-ops";
 import type { LogLevel } from "./diagnostics";
+import { libraryMessages } from "./library-messages";
 import { errorMessage } from "./error-message";
 import type { FeedbackDetails } from "./feedback";
 import { footageWindow, mergeCandidate, type SavedFootage } from "./merge-policy";
@@ -114,6 +115,7 @@ export class SaveFlow {
       const preferences = current();
       const seconds = Math.min(requested ?? preferences.clipSeconds, preferences.clipSeconds);
       const requestedAt = Date.now();
+      const pressed = performance.now();
       const check = this.options.session.saveCheck();
       if (check.kind === "refused") throw new Error(check.message);
       if (check.kind === "off") {
@@ -149,7 +151,11 @@ export class SaveFlow {
             collections.applicationFolder(application?.id, applicationName)
          );
          this.update(saving, { name: applicationName, ...(application?.icon ? { icon: application.icon } : {}) });
-         mkdirSync(dirname(destination), { recursive: true });
+         try {
+            mkdirSync(dirname(destination), { recursive: true });
+         } catch (error) {
+            throw existsSync(collections.root) ? error : new Error(libraryMessages.missing, { cause: error });
+         }
          if (!withinRoot(collections.root, realpathSync(dirname(destination))))
             throw new Error("The capture folder points outside this collection. Choose another folder.");
          this.options.checkStorage(collections.root);
@@ -160,12 +166,19 @@ export class SaveFlow {
          const screen = this.options.usage.footageScreen(footage);
          const capture = { mode: preferences.sourceKind, ...(screen ? { screen } : {}), ...(sessionClip ? { sessionClip } : {}) };
          this.requests.set(destination, { requestedAt, session, trigger, seconds, capture });
-         const waited = Date.now() - requestedAt;
+         const waited = Math.round(performance.now() - pressed);
          log(
             `save: requested by ${trigger}, ${seconds} s, ${status.availableSeconds.toFixed(1)} s available from ${footage.kind ?? "unknown"}${waited > 500 ? `, ${waited} ms after the shortcut` : ""}`
          );
          try {
-            await recorder.save(destination, requestedAt, application, seconds, { mode: capture.mode, ...(screen ? { screen } : {}), trigger });
+            await recorder.save(
+               destination,
+               requestedAt,
+               application,
+               seconds,
+               { mode: capture.mode, ...(screen ? { screen } : {}), trigger },
+               performance.now() - pressed
+            );
          } catch (error) {
             this.requests.delete(destination);
             throw error;
