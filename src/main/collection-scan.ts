@@ -10,6 +10,7 @@ import type { ClipPreviews } from "./collection-previews";
 import type { CollectionTree, TreeFile } from "./collection-tree";
 import { inFolder, normal, pathExists, safeRelative, withinRoot } from "./file-ops";
 import type { MediaInfo } from "./media";
+import { gameNames, medalClip } from "./medal-clips";
 import { sameValue } from "./same-value";
 import { errorText } from "./error-message";
 
@@ -268,6 +269,9 @@ export async function scanCollection(context: ScanContext): Promise<ScanResult> 
       }
       return shares;
    };
+   let games: Map<string, string> | undefined;
+   const knownGames = () =>
+      (games ??= gameNames([basename(root), ...folders.map((folder) => basename(folder)), ...known.flatMap((clip) => clip.application?.name ?? [])]));
    let publishedAt = 0;
    const publishProgress = () => {
       if (!context.first || !result.length || Date.now() - publishedAt < 150) return;
@@ -293,10 +297,11 @@ export async function scanCollection(context: ScanContext): Promise<ScanResult> 
       if (stored.preview?.stamp !== file.stamp) stored.preview = { stamp: file.stamp, size: file.size, info };
       if (stored.untrimmed && !untrimmedKept(stored.untrimmed.file)) releaseUntrimmed(stored);
       if (recording) Object.assign(stored, recording);
+      if (stored.source === "Unknown" && !stored.application) Object.assign(stored, medalClip(basename(file.path), knownGames));
       // The tag is the record of how a clip was captured, so it wins. AcroClip's own older clips,
       // known by a tag or a source it set, get a one-time guess. A video from elsewhere gets none.
       if (tag?.mode) stored.capture = captureDetails({ ...tag, mode: tag.mode });
-      else if (!stored.capture && (tag || stored.source !== "Unknown")) {
+      else if (!stored.capture && !stored.recorder && (tag || stored.source !== "Unknown")) {
          const guess = context.assumeCapture?.();
          if (guess) stored.capture = guess;
       }

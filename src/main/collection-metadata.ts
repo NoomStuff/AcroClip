@@ -60,6 +60,8 @@ const clipSchema = fileSchema.extend({
       .object({ mode: z.enum(["screen", "app", "auto"]), screen: z.string().max(256).optional(), trigger: z.enum(saveTriggers).optional() })
       .optional()
       .catch(undefined),
+   // The other app that recorded the clip, whose capture details AcroClip can't guess.
+   recorder: z.literal("Medal").optional().catch(undefined),
 });
 const metadataSchema = z
    .object({
