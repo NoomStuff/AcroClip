@@ -1,4 +1,4 @@
-import type { Dirent } from "node:fs";
+import type { BigIntStats, Dirent } from "node:fs";
 import { readdir, realpath, rm, stat } from "node:fs/promises";
 import { extname, join, relative, resolve, sep } from "node:path";
 import { fileStamp, supportedVideos } from "./collection-files";
@@ -37,6 +37,12 @@ interface TreeHost {
    registered(relativePath: string): boolean;
    /** Whether AcroClip is still writing this file. */
    active(path: string): boolean;
+}
+
+/** When a video was made. A copy keeps when it was last changed but counts as created now. */
+function madeAt({ birthtimeMs, mtimeMs }: BigIntStats): number {
+   const times = [birthtimeMs, mtimeMs].map(Number).filter((time) => time > 0);
+   return times.length ? Math.min(...times) : 0;
 }
 
 /**
@@ -199,7 +205,7 @@ export class CollectionTree {
       let file: TreeFile;
       try {
          const info = await stat(path, { bigint: true });
-         file = { ...base, stamp: fileStamp(info), size: Number(info.size), createdAt: Number(info.birthtimeMs || info.mtimeMs) };
+         file = { ...base, stamp: fileStamp(info), size: Number(info.size), createdAt: madeAt(info) };
       } catch (error) {
          if (missingFile(error)) return undefined;
          file = { ...base, stamp: "", size: 0, createdAt: 0, error };

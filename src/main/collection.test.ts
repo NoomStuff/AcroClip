@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { basename, dirname, resolve, join } from "node:path";
 import type { ClipTag } from "../shared/clip-tag";
-import { chmod, mkdir, symlink, mkdtemp, rm, writeFile, readFile, stat, realpath, rename } from "node:fs/promises";
+import { chmod, mkdir, symlink, mkdtemp, rm, writeFile, readFile, stat, realpath, rename, utimes } from "node:fs/promises";
 import os from "node:os";
 import { CollectionService } from "./collection";
 import { withinRoot } from "./file-ops";
@@ -173,6 +173,22 @@ describe("collection folder operations", () => {
          await rm(root, { recursive: true, force: true });
       }
    });
+   it("dates videos copied from another drive by when they were made", async () => {
+      const root = await mkdtemp(join(os.tmpdir(), "acroclip-copied-"));
+      const made = { Older: new Date("2024-03-01T20:00:00Z"), Newer: new Date("2025-06-01T20:00:00Z") };
+      for (const [name, time] of Object.entries(made)) {
+         await writeFile(join(root, `${name}.mp4`), name);
+         await utimes(join(root, `${name}.mp4`), time, time);
+      }
+      const service = new CollectionService();
+      await service.open(root);
+      expect(service.clips.map(({ name, createdAt }) => [name, createdAt])).toEqual([
+         ["Newer", made.Newer.getTime()],
+         ["Older", made.Older.getTime()],
+      ]);
+      await rm(root, { recursive: true, force: true });
+   });
+
    it("takes a new name from a file renamed outside the app, and keeps the clip", async () => {
       const root = await temporaryDirectory("acroclip-outside-rename-");
       try {
