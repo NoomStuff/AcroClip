@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { mkdir, realpath, rm } from "node:fs/promises";
+import { mkdir, realpath, rm, stat } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { defaultTagColor } from "../shared/palette";
@@ -19,7 +19,9 @@ import type { KeyframeStrip } from "./collection-previews";
 import { annotate, cachedClip, scanCollection } from "./collection-scan";
 import type { Discovery, KnownRecording } from "./collection-scan";
 import { CollectionTree } from "./collection-tree";
-import { normal, withinRoot } from "./file-ops";
+import { moveToFreeName, normal, withinRoot } from "./file-ops";
+import { probe } from "./media";
+import { finishedPath, savingPath } from "./safety";
 import { PlaybackCache } from "./playback";
 import { sameValue } from "./same-value";
 import { libraryMessages } from "./library-messages";
@@ -32,6 +34,8 @@ function hideFolder(path: string): void {
    if (process.platform !== "win32") return;
    spawn("attrib", ["+h", path], { windowsHide: true, stdio: "ignore" }).on("error", () => undefined);
 }
+
+const quietSaveMs = 10_000;
 
 interface CollectionOptions {
    applications?: () => ApplicationArtwork[];
@@ -503,6 +507,31 @@ export class CollectionService {
       if (!owner) throw new Error("Saved the clip, but couldn't read it back. It's in your collection folder.");
       await this.previews.thumbnailNow(owner.clipId);
       return this.visible(owner.clipId);
+   }
+   /**
+    * Adds recordings whose save was cut off because the recorder, AcroClip or the computer stopped. The muxer closes its
+    * file on its own, so what it got usually plays. Files that don't play stay where they are. Returns the added names.
+    */
+   async finishInterruptedSaves(saving: readonly string[]): Promise<string[]> {
+      await this.refresh();
+      const active = new Set(saving.map((path) => normal(savingPath(path))));
+      const added: string[] = [];
+      for (const { path, relativePath } of this.tree.list().files.filter((file) => file.saving)) {
+         if (active.has(normal(path)) || this.store.data.clips.some((clip) => clip.relativePath === relativePath)) continue;
+         try {
+            // Another recorder may still be finishing it, as after AcroClip crashed and was started again.
+            if (Date.now() - (await stat(path)).mtimeMs < quietSaveMs || !((await probe(path)).duration > 0)) continue;
+            const destination = await this.changeFiles(async (touch) => {
+               const free = await moveToFreeName(path, finishedPath(path));
+               touch(path, free);
+               return free;
+            });
+            added.push(basename(destination));
+         } catch (error) {
+            this.options.onLog?.(`collection: left ${basename(path)} as it is: ${errorText(error)}`);
+         }
+      }
+      return added;
    }
    applicationFolder(applicationId: string | undefined, name: string): string {
       return applicationFolder(this.root, this.store.data, applicationId, name);

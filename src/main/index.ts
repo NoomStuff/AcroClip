@@ -257,6 +257,7 @@ const recorder: Recorder = new Recorder({
             `recorder: closed with code ${event.code ?? "none"}${event.signal ? `, signal ${event.signal}` : ""}${event.expected ? "" : " (unexpected)"}`,
             event.expected ? "info" : "error"
          );
+      if (event.kind === "closed" && !event.expected) setTimeout(finishInterruptedSaves, 15_000).unref();
    },
    onState: (current) => {
       logCaptureState(current);
@@ -530,6 +531,19 @@ function cleanUpCollection(): void {
    void collections.cleanUp(preferences().cleanupDays).catch((error: unknown) => log(`cleanup: ${errorMessage(error)}`, "warn"));
 }
 
+function finishInterruptedSaves(): void {
+   void collections
+      .finishInterruptedSaves(recorder.pendingSavePaths)
+      .then((added) => {
+         if (added.length)
+            notice(added.length === 1 ? "Recovered an interrupted clip" : `Recovered ${added.length} interrupted clips`, false, "info", "native", {
+               tone: "warning",
+               detail: added.length === 1 ? `${added[0]} was still saving when capture stopped, so it may end early.` : "They were still saving when capture stopped, so they may end early.",
+            });
+      })
+      .catch((error: unknown) => log(`collection: couldn't look for interrupted saves: ${errorMessage(error)}`, "warn"));
+}
+
 function applyStartup(enabled: boolean): Promise<void> {
    return launch.systemIntegration ? applyLoginStartup(enabled, log) : Promise.resolve();
 }
@@ -731,6 +745,7 @@ async function ready(desktopIdentityError: string): Promise<void> {
    if (launch.systemIntegration) setTimeout(() => void recorder.gameCatalog().catch(() => undefined), 5000).unref();
    await collectionReady;
    setTimeout(cleanUpCollection, 60_000).unref();
+   setTimeout(finishInterruptedSaves, 15_000).unref();
    setInterval(cleanUpCollection, 60 * 60_000).unref();
    stats.record({
       type: "launch",

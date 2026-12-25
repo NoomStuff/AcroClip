@@ -48,6 +48,19 @@ export async function moveWithoutOverwrite(source: string, destination: string):
       throw error;
    }
 }
+/** Moves a file to `destination`, or to the same name with a number when that's taken. Returns where it went. */
+export async function moveToFreeName(source: string, destination: string): Promise<string> {
+   const extension = extname(destination);
+   for (let number = 1; ; number++) {
+      const path = number === 1 ? destination : `${destination.slice(0, -extension.length)} (${number})${extension}`;
+      try {
+         await moveWithoutOverwrite(source, path);
+         return path;
+      } catch (error) {
+         if (errorCode(error) !== "EEXIST" || number >= 1000) throw error;
+      }
+   }
+}
 /** A rename would replace a file, so an empty one takes the name first and is the only one it can replace. */
 async function moveToReservedName(source: string, destination: string): Promise<void> {
    await (await open(destination, "wx")).close();

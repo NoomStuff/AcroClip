@@ -4,6 +4,7 @@ import { applicationId } from "./application-identity";
 import { promisify } from "node:util";
 import { execFile, spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { existsSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { totalmem } from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
@@ -41,6 +42,7 @@ import { POLL_TICK_MS, pollDue, type PollState } from "./poll-plan";
 import { PreviewFrameReader } from "./preview-frames";
 import { allowPlasmaCapture } from "./plasma-capture";
 import { errorText } from "./error-message";
+import { savingPath } from "./safety";
 
 export type RecorderErrorContext = "capture" | "save" | "saved-clip";
 export class CaptureTimeout extends Error {
@@ -732,7 +734,7 @@ export class Recorder {
             const message = unexpected
                ? this.current.state === "error" && this.current.message
                   ? this.current.message
-                  : `Capture stopped unexpectedly.${code ? ` The recorder exited with code ${code}.` : ""}`
+                  : `Capture stopped unexpectedly.${code ? ` The recorder exited with code ${code}.` : ""}${this.unfinishedSaves()}`
                : "";
             if (unexpected && this.current.state !== "error") this.error(message);
             this.requests.clear();
@@ -760,7 +762,7 @@ export class Recorder {
       this.silentTicks = 0;
       this.timer = setInterval(() => {
          if (this.silent()) {
-            this.capturingFailed("Capture stopped responding. Start it again to keep clipping.");
+            this.capturingFailed(`Capture stopped responding. Start it again to keep clipping.${this.unfinishedSaves()}`);
             if (this.timer) clearInterval(this.timer);
             child.kill();
             return;
@@ -771,6 +773,10 @@ export class Recorder {
          if (due.has("pendingAudio")) void this.attachPendingAudio();
          if (due.has("desktopGame")) this.options.onDesktopGameTick?.();
       }, POLL_TICK_MS);
+   }
+   private unfinishedSaves(): string {
+      if (!this.requests.size) return "";
+      return this.requests.size === 1 ? " The clip that was saving may be lost or cut short." : " The clips that were saving may be lost or cut short.";
    }
    private silent(): boolean {
       if (!this.capturing && !this.requests.size) {
@@ -1348,8 +1354,11 @@ export class Recorder {
       const exited = new Promise<void>((resolve) => child.once("close", () => resolve()));
       if (options.cancel) {
          this.expectedExit = true;
+         const discarded = this.pendingSavePaths.map(savingPath);
          child.kill();
          await exited;
+         // The muxer still closes its file, which would otherwise come back as an interrupted save.
+         await Promise.all(discarded.map((path) => rm(path, { force: true, maxRetries: 10, retryDelay: 100 }).catch(() => undefined)));
          return;
       }
       if (!child.pid || child.exitCode !== null || child.signalCode !== null || !child.stdin.writable) {
