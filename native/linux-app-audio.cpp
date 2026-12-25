@@ -4,6 +4,7 @@
 #include "audio-filters.hpp"
 #include "audio-submix.hpp"
 #include "linux-device-audio.hpp"
+#include "linux-pulse.hpp"
 #include <cstring>
 #include <unistd.h>
 #include <algorithm>
@@ -15,7 +16,6 @@
 #include <map>
 #include <memory>
 #include <mutex>
-#include <pulse/pulseaudio.h>
 #include <set>
 #include <sstream>
 #include <stdexcept>
@@ -26,6 +26,7 @@
 namespace {
 std::mutex desktopExclusionsMutex;
 std::vector<uint32_t> desktopExclusions;
+std::atomic<uint64_t> desktopExclusionsGeneration{0};
 uint32_t processId(const pa_proplist *properties) {
   const char *text =
       pa_proplist_gets(properties, PA_PROP_APPLICATION_PROCESS_ID);
@@ -63,71 +64,7 @@ Process process(uint32_t pid) {
   }
   return result;
 }
-struct Connection {
-  pa_mainloop *loop = nullptr;
-  pa_context *context = nullptr;
-  std::atomic<bool> &quit;
-  Connection(std::atomic<bool> &stop) : quit(stop) {
-    try {
-      loop = pa_mainloop_new();
-      context = loop ? pa_context_new(pa_mainloop_get_api(loop),
-                                      "AcroClip application audio")
-                     : nullptr;
-      if (!context || pa_context_connect(context, nullptr,
-                                         PA_CONTEXT_NOAUTOSPAWN, nullptr) < 0)
-        throw std::runtime_error(
-            "PulseAudio application audio could not connect");
-      auto deadline =
-          std::chrono::steady_clock::now() + std::chrono::seconds(2);
-      while (!quit && pa_context_get_state(context) != PA_CONTEXT_READY) {
-        if (!PA_CONTEXT_IS_GOOD(pa_context_get_state(context)) ||
-            std::chrono::steady_clock::now() >= deadline)
-          throw std::runtime_error(
-              "PulseAudio application audio is unavailable");
-        iterate();
-      }
-    } catch (...) {
-      if (context) {
-        pa_context_disconnect(context);
-        pa_context_unref(context);
-        context = nullptr;
-      }
-      if (loop) {
-        pa_mainloop_free(loop);
-        loop = nullptr;
-      }
-      throw;
-    }
-  }
-  ~Connection() {
-    if (context) {
-      pa_context_disconnect(context);
-      pa_context_unref(context);
-    }
-    if (loop)
-      pa_mainloop_free(loop);
-  }
-  void iterate() {
-    // Sleep only when idle: sleeping after every dispatch falls behind the audio clock on small fragments.
-    if (pa_mainloop_prepare(loop, 1000) < 0 || pa_mainloop_poll(loop) < 0 ||
-        pa_mainloop_dispatch(loop) < 0)
-      throw std::runtime_error("Application audio event loop failed");
-  }
-  bool operation(pa_operation *value) {
-    if (!value)
-      return false;
-    auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
-    while (!quit && PA_CONTEXT_IS_GOOD(pa_context_get_state(context)) &&
-           pa_operation_get_state(value) == PA_OPERATION_RUNNING &&
-           std::chrono::steady_clock::now() < deadline)
-      iterate();
-    bool done = pa_operation_get_state(value) == PA_OPERATION_DONE;
-    if (!done)
-      pa_operation_cancel(value);
-    pa_operation_unref(value);
-    return done;
-  }
-};
+using acroclip::pulse::Connection;
 // PipeWire streams name their process only on the client, not on the stream.
 std::map<uint32_t, uint32_t> clientProcesses(Connection &connection) {
   std::map<uint32_t, uint32_t> result;
@@ -179,7 +116,7 @@ struct MonitoredInput {
   uint64_t processStarted;
   std::string monitor;
   std::shared_ptr<AudioLevels> levels;
-  std::atomic<bool> quit{false};
+  acroclip::pulse::Stop quit;
   std::atomic<bool> ended{false};
   uint64_t nextTimestamp = 0;
   uint64_t silentFrames = 0;
@@ -197,12 +134,12 @@ struct MonitoredInput {
     thread = std::thread([this] { capture(); });
   }
   ~MonitoredInput() {
-    quit = true;
+    quit.request();
     thread.join();
   }
   void capture() {
     try {
-      Connection connection(quit);
+      Connection connection(quit, "AcroClip application audio");
       bool verified = false;
       const auto clients = clientProcesses(connection);
       struct Verification {
@@ -305,10 +242,9 @@ struct MonitoredInput {
         ended = true;
         return;
       }
-      while (!quit &&
-             PA_CONTEXT_IS_GOOD(pa_context_get_state(connection.context)) &&
+      while (!quit && connection.good() &&
              PA_STREAM_IS_GOOD(pa_stream_get_state(stream)))
-        connection.iterate();
+        connection.wait();
       pa_stream_set_read_callback(stream, nullptr, nullptr);
       pa_stream_disconnect(stream);
       pa_stream_unref(stream);
@@ -338,14 +274,14 @@ struct ApplicationAudio {
   std::shared_ptr<AudioLevels> levels = std::make_shared<AudioLevels>();
   uint64_t processStarted;
   obs_scene_t *scene;
-  std::atomic<bool> quit{false};
+  acroclip::pulse::Stop quit;
   std::atomic<int> initialized{0};
   std::mutex errorMutex;
   std::string error;
   // Scenes do not run filters, so every verified stream carries the chain.
   std::mutex filterMutex;
   acroclip::filters::Chain filters;
-  uint64_t filterGeneration = 0;
+  std::atomic<uint64_t> filterGeneration{0};
   struct Child {
     Input input;
     obs_source_t *source;
@@ -387,7 +323,7 @@ struct ApplicationAudio {
       std::lock_guard<std::mutex> lock(levels->mutex);
       levels->callback = {};
     }
-    quit = true;
+    quit.request();
     thread.join();
     for (auto &entry : children) {
       obs_sceneitem_remove(entry.second.item);
@@ -421,13 +357,35 @@ struct ApplicationAudio {
     }
     return false;
   }
+  // Looks again when a stream comes, goes or moves, and once a second for what the server doesn't announce, like a process that ended.
+  void waitForChange(Connection &connection, acroclip::pulse::Clock::time_point looked, uint64_t exclusions, uint64_t applied) {
+    using namespace std::chrono_literals;
+    auto next = looked + 1000ms;
+    bool noticed = false;
+    while (!quit && connection.good()) {
+      const auto now = acroclip::pulse::Clock::now();
+      if (!noticed && (connection.changed || exclusions != desktopExclusionsGeneration || applied != filterGeneration)) {
+        noticed = true;
+        // Changes arrive in bursts, and a stream that ended is listed a moment longer.
+        next = std::min(next, std::max(now + 50ms, looked + 250ms));
+      }
+      if (now >= next)
+        return;
+      connection.wait(std::min<acroclip::pulse::Clock::duration>(100ms, next - now));
+    }
+  }
   void run() {
     do {
     try {
-      Connection connection(quit);
+      Connection connection(quit, "AcroClip application audio");
+      connection.subscribe(pa_subscription_mask_t(
+          PA_SUBSCRIPTION_MASK_SINK_INPUT | PA_SUBSCRIPTION_MASK_CLIENT |
+          PA_SUBSCRIPTION_MASK_SINK | PA_SUBSCRIPTION_MASK_SERVER));
       initialized = 1;
-      while (!quit &&
-             PA_CONTEXT_IS_GOOD(pa_context_get_state(connection.context))) {
+      while (!quit && connection.good()) {
+        connection.changed = false;
+        const auto looked = acroclip::pulse::Clock::now();
+        const uint64_t exclusions = desktopExclusionsGeneration, applied = filterGeneration;
         if (!pid) {
           selectedSink = PA_INVALID_INDEX;
           if (device.empty() || device == "default") {
@@ -540,10 +498,7 @@ struct ApplicationAudio {
             ++it;
         }
         if (!pid) { std::lock_guard<std::mutex> lock(errorMutex); error.clear(); }
-        auto deadline =
-            std::chrono::steady_clock::now() + std::chrono::milliseconds(250);
-        while (!quit && std::chrono::steady_clock::now() < deadline)
-          connection.iterate();
+        waitForChange(connection, looked, exclusions, applied);
       }
       if (!quit)
         throw std::runtime_error(
@@ -607,7 +562,10 @@ void registerDesktopAudio() {
 }
 void setLinuxDesktopExclusions(const std::vector<uint32_t> &pids) {
   std::lock_guard<std::mutex> lock(desktopExclusionsMutex);
+  if (desktopExclusions == pids)
+    return;
   desktopExclusions = pids;
+  desktopExclusionsGeneration++;
 }
 const char *linuxDesktopAudioType() { return "acroclip_pulse_desktop"; }
 std::string linuxDesktopAudioError(obs_source_t *source) {

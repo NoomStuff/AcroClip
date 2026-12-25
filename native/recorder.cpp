@@ -44,6 +44,7 @@
 #include "linux-app-audio.hpp"
 #include "linux-device-audio.hpp"
 #include "linux-preview.hpp"
+#include "linux-vaapi.hpp"
 #include "linux-process.hpp"
 #include "wayland/platform.hpp"
 #include "wayland/direct.hpp"
@@ -97,7 +98,7 @@ std::vector<std::string> hardwareEncoders() {
   for (const char *preferred :
        {"obs_nvenc_h264_tex", "obs_nvenc_h264", "h264_texture_amf",
         "h264_fallback_amf", "obs_qsv11_v2", "obs_qsv11_soft_v2",
-        "ffmpeg_vaapi"}) {
+        "ffmpeg_vaapi_tex", "ffmpeg_vaapi"}) {
     const char *id = nullptr;
     for (size_t i = 0; obs_enum_encoder_types(i, &id); i++)
       if (std::string(id) == preferred)
@@ -303,6 +304,8 @@ private:
   bool displayIdentityAvailable = true;
   size_t bytes = 0;
   size_t historyByteLimit = 512ULL * 1024 * 1024;
+  bool lowPower = false;
+  std::atomic<bool> lowPowerRefused{false};
   size_t savingByteLimit() const { return historyByteLimit / 2; }
   uint64_t historyLimitedAt = 0;
   int seconds = 60, width = 1920, height = 1080, fps = 60;
@@ -1937,6 +1940,8 @@ public:
     if (!p) {
       active = false;
       encoderFailed = true;
+      if (lowPower)
+        lowPowerRefused = true;
       {
         std::lock_guard<std::mutex> lock(mutex);
         for (auto &r : requests)
@@ -2906,8 +2911,19 @@ private:
     }
     if (encoder.find("amf") != std::string::npos)
       obs_data_set_string(d.get(), "preset", "balanced");
-    if (encoder == "ffmpeg_vaapi")
-      obs_data_set_int(d.get(), "qp", cq);
+    lowPower = false;
+#ifdef __linux__
+    if (encoder.find("vaapi") != std::string::npos) {
+      std::unique_ptr<obs_data_t, decltype(&obs_data_release)> defaults(obs_encoder_defaults(encoder.c_str()), &obs_data_release);
+      // Low power has no adaptive quality, so noisy footage takes up to 0.85 bits per pixel. It needs a history that still holds the whole clip then.
+      const bool roomy = double(historyByteLimit) * 8. / std::max(1, seconds) >= 0.9 * width * height * fps;
+      lowPower = roomy && !lowPowerRefused && acroclip::vaapi::lowPowerH264(obs_data_get_string(defaults.get(), "vaapi_device"));
+      // One step finer matches the regular mode's picture, measured with VMAF on game footage.
+      obs_data_set_int(d.get(), "qp", lowPower ? cq - 1 : cq);
+      if (lowPower)
+        obs_data_set_string(d.get(), "ffmpeg_opts", "low_power=1");
+    }
+#endif
     if (encoder.find("qsv") != std::string::npos) {
       obs_data_set_string(d.get(), "target_usage", "TU4");
       obs_data_set_int(d.get(), "qpi", cq);
@@ -2916,8 +2932,10 @@ private:
       obs_data_set_int(d.get(), "bframes", 0);
     }
 #endif
-    if (std::getenv("ACROCLIP_NATIVE_TEST_SOFTWARE"))
+    if (std::getenv("ACROCLIP_NATIVE_TEST_SOFTWARE")) {
       encoder.clear();
+      lowPower = false;
+    }
     if (encoder.empty() && c.value("allowSoftwareEncoder", false)) {
       for (size_t i = 0; obs_enum_encoder_types(i, &id); i++)
         if (std::string(id) == "obs_x264")
@@ -2957,8 +2975,17 @@ private:
       obs_output_set_audio_encoder(output, a, i);
     }
     active = true;
-    if (!obs_output_start(output))
-      throw std::runtime_error(obs_output_get_last_error(output));
+    if (!obs_output_start(output)) {
+      if (!lowPower)
+        throw std::runtime_error(obs_output_get_last_error(output));
+      blog(LOG_WARNING, "The low power encoder did not start, using the regular one");
+      active = false;
+      lowPowerRefused = true;
+      releaseEncoders();
+      obs_wait_for_destroy_queue();
+      startEncoding(c, cq);
+      return;
+    }
     if (std::getenv("ACROCLIP_NATIVE_TEST_LIFECYCLE") &&
         c.value("testEncoderFailure", false))
       packets(nullptr);
