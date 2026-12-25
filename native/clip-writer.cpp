@@ -13,6 +13,11 @@
 #include <stdexcept>
 #include <util/base.h>
 #include <util/pipe.h>
+#ifndef _WIN32
+#include <cerrno>
+#include <fcntl.h>
+#include <unistd.h>
+#endif
 
 namespace acroclip {
 namespace {
@@ -38,6 +43,31 @@ bool writePacket(os_process_pipe_t *pipe, const encoder_packet &packet,
                                sizeof(info)) == sizeof(info) &&
          os_process_pipe_write(pipe, packet.data, packet.size) == packet.size;
 }
+
+#ifndef _WIN32
+// POSIX rename overwrites, and a hard link doesn't. Drives without links, like exFAT, reserve the name with an empty file and replace that.
+void publishWithoutOverwrite(const std::filesystem::path &source, const std::filesystem::path &destination) {
+  std::error_code unlinked;
+  std::filesystem::create_hard_link(source, destination, unlinked);
+  if (!unlinked) {
+    std::filesystem::remove(source);
+    return;
+  }
+  if (unlinked == std::errc::file_exists)
+    throw std::filesystem::filesystem_error("The clip name was taken", source, destination, unlinked);
+  const int reserved = open(destination.c_str(), O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, 0644);
+  if (reserved < 0)
+    throw std::filesystem::filesystem_error("The clip name could not be reserved", source, destination, std::error_code(errno, std::generic_category()));
+  close(reserved);
+  std::error_code failed;
+  std::filesystem::rename(source, destination, failed);
+  if (!failed)
+    return;
+  std::error_code ignored;
+  std::filesystem::remove(destination, ignored);
+  throw std::filesystem::filesystem_error("The clip could not get its final name", source, destination, failed);
+}
+#endif
 }
 
 Packet::Packet(const encoder_packet &value) {
@@ -275,9 +305,7 @@ ClipResult ClipWriter::write(ClipJob &job) {
 #ifdef _WIN32
   std::filesystem::rename(utf8Path(temporary), utf8Path(job.request.path));
 #else
-  // POSIX rename overwrites. The hard link publishes without that race.
-  std::filesystem::create_hard_link(utf8Path(temporary), utf8Path(job.request.path));
-  std::filesystem::remove(utf8Path(temporary));
+  publishWithoutOverwrite(utf8Path(temporary), utf8Path(job.request.path));
 #endif
   previousEnd = std::max(previousEnd.load(), job.end);
   result.saved = true;
