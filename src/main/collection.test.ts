@@ -173,6 +173,47 @@ describe("collection folder operations", () => {
          await rm(root, { recursive: true, force: true });
       }
    });
+   it("names the game and recording time of Medal clips, also in a library that already lists them, and keeps both through a rename", async () => {
+      const root = await temporaryDirectory("acroclip-medal-");
+      const metadata = join(root, ".acroclip", "collection.json");
+      const recorded = new Date(2025, 7, 6, 17, 42, 0, 123).getTime();
+      try {
+         await mkdir(join(root, "Counter-Strike 2"));
+         await mkdir(join(root, "Edits"));
+         const files = {
+            [join("Counter-Strike 2", "MedalTVCounterStrike220250806174200123.mp4")]: "Counter-Strike 2",
+            [join("Edits", "MedalTVCounterStrike220250806174200123-trim-1754500000000.mp4")]: "Counter-Strike 2",
+            "MedalTVScreenRecording20250806174200123.mp4": "Desktop",
+         };
+         for (const path of [...Object.keys(files), "Other.mp4"]) await writeFile(join(root, path), path);
+         const service = new CollectionService({ assumeCapture: () => ({ mode: "auto" }) });
+         await service.open(root);
+         const shown = () =>
+            Object.fromEntries(service.clips.map(({ relativePath, source, createdAt, capture }) => [relativePath, { source, createdAt, capture }]));
+         const expected = Object.fromEntries(Object.entries(files).map(([path, source]) => [path, { source, createdAt: recorded, capture: undefined }]));
+         expect(shown()).toMatchObject({ ...expected, "Other.mp4": { source: "Unknown" } });
+
+         const earlier = JSON.parse(await readFile(metadata, "utf8")) as { clips: Array<{ source: string; createdAt: number; recorder?: string }> };
+         for (const clip of earlier.clips) {
+            Object.assign(clip, { source: "Unknown", createdAt: Date.now() });
+            delete clip.recorder;
+         }
+         await writeFile(metadata, JSON.stringify(earlier));
+         await service.open(root);
+         expect(shown()).toMatchObject(expected);
+
+         const [path] = Object.keys(files) as [string];
+         await service.edits.renameClip(service.clips.find((clip) => clip.relativePath === path)!.id, "Ace");
+         await service.open(root);
+         expect(service.clips.find((clip) => clip.name === "Ace")).toMatchObject({ source: "Counter-Strike 2", createdAt: recorded });
+         expect(service.clips.filter((clip) => clip.capture)).toEqual([]);
+         const written = await readFile(metadata, "utf8");
+         await service.open(root);
+         expect(await readFile(metadata, "utf8")).toBe(written);
+      } finally {
+         await rm(root, { recursive: true, force: true });
+      }
+   });
    it("takes a new name from a file renamed outside the app, and keeps the clip", async () => {
       const root = await temporaryDirectory("acroclip-outside-rename-");
       try {
