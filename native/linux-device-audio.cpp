@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "linux-device-audio.hpp"
 #include "linux-app-audio.hpp"
-#include <pulse/pulseaudio.h>
+#include "linux-pulse.hpp"
 #include <util/platform.h>
 #include <atomic>
 #include <algorithm>
@@ -20,47 +20,7 @@ uint64_t elapsedMs() {
     throw std::runtime_error("Audio delivery timing is unavailable");
   return uint64_t(value.tv_sec) * 1000 + uint64_t(value.tv_nsec) / 1000000;
 }
-struct Connection {
-  pa_mainloop *loop = nullptr;
-  pa_context *context = nullptr;
-  std::atomic<bool> &quit;
-  void iterate() {
-    pa_mainloop_iterate(loop, 0, nullptr);
-    std::this_thread::sleep_for(std::chrono::milliseconds(2));
-  }
-  Connection(std::atomic<bool> &stop) : quit(stop) {
-    loop = pa_mainloop_new();
-    context = loop ? pa_context_new(pa_mainloop_get_api(loop), "AcroClip device audio") : nullptr;
-    try {
-      if (!context || pa_context_connect(context, nullptr, PA_CONTEXT_NOAUTOSPAWN, nullptr) < 0)
-        throw std::runtime_error("Audio server is unavailable");
-      const auto deadline = elapsedMs() + 2000;
-      while (!quit && pa_context_get_state(context) != PA_CONTEXT_READY) {
-        if (!PA_CONTEXT_IS_GOOD(pa_context_get_state(context)) || elapsedMs() >= deadline)
-          throw std::runtime_error("Audio server is unavailable");
-        iterate();
-      }
-      if (quit) throw std::runtime_error("Audio capture stopped");
-    } catch (...) { release(); throw; }
-  }
-  void release() {
-    if (context) { pa_context_disconnect(context); pa_context_unref(context); context = nullptr; }
-    if (loop) { pa_mainloop_free(loop); loop = nullptr; }
-  }
-  ~Connection() { release(); }
-  bool operation(pa_operation *value) {
-    if (!value) return false;
-    const auto deadline = elapsedMs() + 2000;
-    while (!quit && PA_CONTEXT_IS_GOOD(pa_context_get_state(context)) &&
-           pa_operation_get_state(value) == PA_OPERATION_RUNNING && elapsedMs() < deadline)
-      iterate();
-    const bool done = pa_operation_get_state(value) == PA_OPERATION_DONE &&
-                      pa_context_get_state(context) == PA_CONTEXT_READY;
-    if (!done) pa_operation_cancel(value);
-    pa_operation_unref(value);
-    return done;
-  }
-};
+using acroclip::pulse::Connection;
 struct Device {
   std::string name;
   uint32_t index = PA_INVALID_INDEX;
@@ -103,7 +63,7 @@ struct Capture {
   obs_source_t *source;
   const bool input;
   const std::string configured;
-  std::atomic<bool> quit{false};
+  acroclip::pulse::Stop quit;
   std::atomic<uint64_t> frames{0}, lastFrame{0}, readySince{0};
   std::atomic<bool> ready{false};
   std::mutex mutex;
@@ -113,7 +73,7 @@ struct Capture {
       : source(value), input(kind), configured(obs_data_get_string(settings, "device_id")) {
     thread = std::thread([this] { run(); });
   }
-  ~Capture() { quit = true; thread.join(); }
+  ~Capture() { quit.request(); thread.join(); }
   void fail(std::string message) {
     ready = false;
     std::lock_guard<std::mutex> lock(mutex);
@@ -131,7 +91,7 @@ struct Capture {
   void run() {
     while (!quit) {
       try {
-        Connection connection(quit);
+        Connection connection(quit, "AcroClip device audio");
         const auto device = resolve(connection, input, configured);
         pa_sample_spec spec{PA_SAMPLE_FLOAT32LE, 48000, 2};
         auto *stream = pa_stream_new(connection.context, obs_source_get_name(source), &spec, nullptr);
@@ -145,8 +105,9 @@ struct Capture {
         while (!quit && pa_stream_get_state(stream) != PA_STREAM_READY) {
           if (!PA_STREAM_IS_GOOD(pa_stream_get_state(stream)) || elapsedMs() >= deadline)
             throw std::runtime_error("Audio capture did not start");
-          connection.iterate();
+          connection.wait();
         }
+        connection.subscribe(pa_subscription_mask_t(PA_SUBSCRIPTION_MASK_SOURCE | PA_SUBSCRIPTION_MASK_SINK | PA_SUBSCRIPTION_MASK_SERVER));
         // Connecting can wake an idle input, so verify identity and state after connecting.
         const auto started = resolve(connection, input, configured);
         if (started.name != device.name || started.index != device.index)
@@ -154,10 +115,11 @@ struct Capture {
         if (input && started.suspended)
           throw std::runtime_error("Audio input is suspended");
         lastFrame = 0; readySince = elapsedMs(); ready = true;
-        auto nextDeviceCheck = elapsedMs() + 250;
+        connection.changed = false;
+        auto checked = elapsedMs();
         uint64_t nextTimestamp = 0;
         while (!quit) {
-          connection.iterate();
+          connection.wait();
           if (pa_context_get_state(connection.context) != PA_CONTEXT_READY)
             throw std::runtime_error("Audio server disconnected");
           if (pa_stream_get_state(stream) != PA_STREAM_READY)
@@ -165,13 +127,14 @@ struct Capture {
           if (pa_stream_is_corked(stream))
             throw std::runtime_error("Audio capture has paused");
           // A suspended loopback source while its sink is idle is ordinary silence, not a failure.
-          if (elapsedMs() >= nextDeviceCheck) {
+          if (elapsedMs() - checked >= (connection.changed ? 250 : 1000)) {
+            connection.changed = false;
             const auto actual = resolve(connection, input, configured);
             if (actual.name != device.name || actual.index != device.index)
               throw std::runtime_error("The selected audio device changed");
             if (input && actual.suspended)
               throw std::runtime_error("Audio input is suspended");
-            nextDeviceCheck = elapsedMs() + 250;
+            checked = elapsedMs();
           }
           while (!quit && pa_stream_readable_size(stream) > 0) {
             const void *data = nullptr; size_t bytes = 0;
@@ -216,9 +179,9 @@ obs_properties_t *properties(bool input) {
   auto *result = obs_properties_create();
   auto *list = obs_properties_add_list(result, "device_id", "Device", OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_STRING);
   obs_property_list_add_string(list, "Default", "default");
-  std::atomic<bool> quit{false};
+  acroclip::pulse::Stop quit;
   try {
-    Connection connection(quit);
+    Connection connection(quit, "AcroClip device audio");
     if (input) connection.operation(pa_context_get_source_info_list(connection.context,
         [](pa_context *, const pa_source_info *info, int end, void *value) {
           if (!end && info && info->monitor_of_sink == PA_INVALID_INDEX)
