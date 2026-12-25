@@ -10,6 +10,9 @@ int main(){
  auto original=fitResolutionLimit({2560,1440},0,false);assert(original.width==2560&&original.height==1440);
  auto waiting=fitResolutionLimit({0,0},1080,false);assert(waiting.width==0&&waiting.height==0);
  bool rejected=false;try{fitResolutionLimit({9000,1440},0,true);}catch(...){rejected=true;}assert(rejected);
+ const auto grown=[](acroclip::RecordingSize from,acroclip::RecordingSize to){return acroclip::grownRecordingSize(from,[&]{return fitResolutionLimit(to,1080,true);});};
+ const auto fullscreen=grown({854,480},{1920,1080});assert(fullscreen&&fullscreen->width==1920&&fullscreen->height==1080);
+ assert(!grown({1920,1080},{1920,1080}));assert(!grown({1920,1080},{854,480}));assert(!grown({1920,1040},{1920,1080}));assert(!grown({1920,1080},{9000,5000}));
  using acroclip::matchScreenRect;using acroclip::ScreenRect;
  const std::vector<ScreenRect> monitors{{0,0,1920,1080},{1920,0,4480,1440}};
  // 1920x1080 at 121% is 1587x893 scaled, which Electron converts back to 1921x1081.

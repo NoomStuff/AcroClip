@@ -822,6 +822,25 @@ private:
       }
       if (imageReady) return;
     }
+    // A game can open in a small window and go fullscreen later. Growing starts the history over, shrinking keeps it.
+    if (active && presetRecording && !waitingForPresetSize && targetAvailable() && capture) {
+      const acroclip::RecordingSize pixels{int(obs_source_get_width(capture)), int(obs_source_get_height(capture))};
+      const auto now = os_gettime_ns();
+      if (pixels.width != initialSize.width || pixels.height != initialSize.height) {
+        initialSize = pixels;
+        initialSizeSince = now;
+      } else if (now - initialSizeSince > 3000000000ULL) {
+        const auto size = acroclip::grownRecordingSize({width, height}, [&] { return recordingSize(sessionConfiguration, pixels); });
+        if (size) try {
+          blog(LOG_INFO, "The source grew to %dx%d, so recording starts over from %dx%d", size->width, size->height, width, height);
+          restartEncoding(*size);
+          return;
+        } catch(const std::exception &error) {
+          const std::string message=error.what();stop();emit({{"event","fatal"},{"message",message}});
+          return;
+        }
+      }
+    }
     if (active && encoderBehind) try {
       blog(LOG_WARNING, "The encoder fell behind real time, likely after sleep. Starting it again");
       restartEncoding({width, height});
