@@ -317,6 +317,10 @@ private:
   std::shared_ptr<acroclip::wayland::DirectCapture> directCapture;
   std::shared_ptr<acroclip::wayland::Capture> parkedPortal;
   std::shared_ptr<acroclip::wayland::Capture> choosingPortal;
+  std::mutex x11ScreenMutex;
+  X11Area x11Screen;
+  uint64_t x11ScreenChecked = 0;
+  bool x11ScreenReadable = true;
   uint64_t restoreDeadline = 0;
   bool previewWanted = false;
   json previewTarget;
@@ -729,6 +733,15 @@ private:
       return false;
     if (windowCompatibility && !x11CompatibilityAvailable(targetWindow.load()))
       return false;
+    if (screenCapture) {
+      std::lock_guard<std::mutex> lock(x11ScreenMutex);
+      const uint64_t now = os_gettime_ns();
+      if (now - x11ScreenChecked >= 200000000) {
+        x11ScreenChecked = now;
+        x11ScreenReadable = x11Readable(x11Screen);
+      }
+      return x11ScreenReadable;
+    }
     return x11Available(targetWindow.load(), targetProcess.load());
 #endif
     return true;
@@ -2510,18 +2523,19 @@ public:
       auto *props = obs_source_properties(next);
       auto *screens = props ? obs_properties_get(props, "screen") : nullptr;
       bool found = false;
+      X11Area nextScreen;
       if (screens)
         for (size_t i = 0; i < obs_property_list_item_count(screens); i++) {
           if (obs_property_list_item_disabled(screens, i))
             continue;
           int candidate = int(obs_property_list_item_int(screens, i));
+          const std::string label = obs_property_list_item_name(screens, i);
+          const auto bracket = label.find('(');
+          int w = 0, h = 0, x = 0, y = 0;
+          const bool measured = bracket != std::string::npos &&
+                                sscanf(label.c_str() + bracket, "(%dx%d @ %d,%d)", &w, &h, &x, &y) == 4;
           if (c.contains("bounds") && c["bounds"].is_object()) {
-            std::string label = obs_property_list_item_name(screens, i);
-            auto bracket = label.find('(');
-            int w = 0, h = 0, x = 0, y = 0;
-            if (bracket == std::string::npos ||
-                sscanf(label.c_str() + bracket, "(%dx%d @ %d,%d)", &w, &h, &x,
-                       &y) != 4)
+            if (!measured)
               continue;
             auto b = c["bounds"];
             // DIP rounding can lose a pixel at fractional scales, so the native origin identifies the monitor.
@@ -2532,6 +2546,7 @@ public:
           } else if (candidate != screen)
             continue;
           obs_data_set_int(s, "screen", candidate);
+          nextScreen = measured ? X11Area{x, y, w, h} : X11Area{};
           found = true;
           break;
         }
@@ -2542,6 +2557,9 @@ public:
             "The selected X11 display could not be matched safely");
       }
       obs_source_update(next, s);
+      std::lock_guard<std::mutex> screenLock(x11ScreenMutex);
+      x11Screen = nextScreen;
+      x11ScreenChecked = 0;
     } else
       throw std::runtime_error("The resolved X11 capture source is invalid");
 #else
