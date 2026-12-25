@@ -16,7 +16,10 @@ const feedSchema = z
       version: z.string(),
       path: z.string(),
       sha512: z.string(),
-      files: z.array(z.object({ url: z.string(), sha512: z.string(), size: z.number().int().positive() })).length(1),
+      // Without blockMapSize, an AppImage update downloads the whole file instead of what changed.
+      files: z
+         .array(z.object({ url: z.string(), sha512: z.string(), size: z.number().int().positive(), blockMapSize: z.number().int().positive().optional() }))
+         .length(1),
    })
    .passthrough();
 

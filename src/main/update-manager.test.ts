@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
-import { link, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { chmod, link, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { renameSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { app, net } from "electron";
 import type * as NodeFs from "node:fs";
@@ -29,6 +30,7 @@ afterEach(async () => {
    vi.unstubAllEnvs();
    vi.resetAllMocks();
    automatic.removeAllListeners();
+   Reflect.deleteProperty(automatic, "installerPath");
    for (const folder of folders.splice(0)) await rm(folder, { recursive: true, force: true });
 });
 const release = { version: "0.15.0", name: "next", url: "https://github.com/NoomStuff/AcroClip/releases/tag/v0.15.0", mode: "releases" as const };
@@ -193,6 +195,46 @@ it.skipIf(process.platform === "darwin")("shares ready state and asks before res
    expect(updates.state).toMatchObject({ state: "error", version: "0.15.0" });
    await vi.waitFor(async () => expect(await readdir(profile)).toEqual([]));
 });
+
+it.skipIf(process.platform !== "linux").each(["installs", "download gone", "folder read-only", "install fails"])(
+   "never leaves an AppImage without an app: %s",
+   async (scenario) => {
+      const apps = await mkdtemp(join(tmpdir(), "acroclip-appimage-"));
+      const downloads = await mkdtemp(join(tmpdir(), "acroclip-appimage-download-"));
+      folders.push(apps, downloads);
+      const appImage = join(apps, "AcroClip.AppImage");
+      const download = join(downloads, "AcroClip-linux-x64.AppImage");
+      await writeFile(appImage, "old");
+      if (scenario !== "download gone") await writeFile(download, "new");
+      if (scenario === "folder read-only") await chmod(apps, 0o555);
+      vi.stubEnv("PORTABLE_EXECUTABLE_FILE", "");
+      vi.stubEnv("APPIMAGE", appImage);
+      Object.defineProperty(process, "resourcesPath", { value: tmpdir(), configurable: true });
+      const updater = Object.assign(automatic, { installerPath: download });
+      // What electron-updater does: delete the old app first, then move the new one over it.
+      updater.quitAndInstall.mockImplementation(() => {
+         if (scenario === "install fails") return void updater.emit("error", new Error("busy"));
+         expect(dirname(dirname(updater.installerPath))).toBe(apps);
+         unlinkSync(appImage);
+         renameSync(updater.installerPath, appImage);
+      });
+      updater.checkForUpdates.mockResolvedValueOnce(null);
+      const { manager: updates } = manager();
+      updates.offer(release);
+      await vi.waitFor(() => expect(updater.checkForUpdates).toHaveBeenCalled());
+      updater.emit("update-downloaded", { version: release.version });
+      const failed = vi.fn();
+      const install = () => updates.install(failed);
+      if (scenario === "download gone") expect(install).toThrow("Check for updates to download it again.");
+      else if (scenario === "folder read-only") expect(install).toThrow("Download it from the release page.");
+      else install();
+      expect(failed).toHaveBeenCalledTimes(scenario === "install fails" ? 1 : 0);
+      expect(await readFile(appImage, "utf8")).toBe(scenario === "installs" ? "new" : "old");
+      expect(await readdir(apps)).toEqual(["AcroClip.AppImage"]);
+      await chmod(apps, 0o755);
+      expect(await readdir(downloads)).toEqual(["folder read-only", "install fails"].includes(scenario) ? ["AcroClip-linux-x64.AppImage"] : []);
+   }
+);
 
 it("reports an install that did not change the version on the next launch", async () => {
    const profile = await mkdtemp(join(tmpdir(), "acroclip-update-review-"));

@@ -52,12 +52,14 @@ files:
   - url: ${name}
     size: ${bytes.length}
     sha512: ${sha512}
+    blockMapSize: 4
 `
    );
    const output = path.join(root, "feed");
    await prepareUpdateFeed(root, output, "v0.3.0", "latest.yml");
    const feed = await readFile(path.join(output, "latest.yml"), "utf8");
    expect(feed.match(/https:\/\/github.com\/NoomStuff\/AcroClip\/releases\/download\/v0.3.0\/AcroClip-windows-x64-setup.exe/g)).toHaveLength(2);
+   expect(feed).toContain("blockMapSize: 4");
    await writeFile(path.join(root, name), Buffer.alloc(bytes.length));
    await expect(prepareUpdateFeed(root, output, "v0.3.0", "latest.yml")).rejects.toThrow("checksum differs");
 });

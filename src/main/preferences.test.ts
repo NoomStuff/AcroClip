@@ -51,6 +51,17 @@ describe("reading damaged settings", () => {
          await rm(root, { recursive: true, force: true });
       }
    });
+   it("keeps the other shortcuts when a newer version stored one it doesn't know", async () => {
+      const root = await mkdtemp(join(tmpdir(), "acroclip-preference-newer-"));
+      try {
+         const file = join(root, "preferences.json");
+         const newer = JSON.stringify({ ...defaultPreferences, collection: root, shortcuts: { mutePlayback: "N", fromNewerVersion: "Alt+N" } });
+         await Promise.all([writeFile(file, newer), writeFile(`${file}.bak`, newer)]);
+         expect((await readPreferences(file, root)).shortcuts).toEqual({ mutePlayback: "N" });
+      } finally {
+         await rm(root, { recursive: true, force: true });
+      }
+   });
    it("prefers a valid backup, and starts over only when nothing is readable", async () => {
       const root = await mkdtemp(join(tmpdir(), "acroclip-preference-repair-"));
       try {

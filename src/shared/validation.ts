@@ -61,6 +61,7 @@ export const audioFilterChainSchema = z.preprocess(
       .max(audioFilterChainBound)
       .refine((items) => new Set(items.map((item) => item.id)).size === items.length, "Audio filter IDs must be unique")
 );
+const shortcutActions = z.enum(shortcutRegistry.map((item) => item.id));
 export const preferencesSchema = z
    .object({
       collection: z.string().trim().min(1).max(4096),
@@ -72,13 +73,12 @@ export const preferencesSchema = z
          .default([]),
       shortcuts: z
          .preprocess(
-            (value) => {
-               if (typeof value !== "object" || value === null || Array.isArray(value) || !("refresh" in value)) return value;
-               const shortcuts: Record<string, unknown> = { ...value };
-               delete shortcuts["refresh"];
-               return shortcuts;
-            },
-            z.partialRecord(z.enum(shortcutRegistry.map((item) => item.id)), z.string().max(100))
+            // Retired actions and those of a newer AcroClip are dropped, so going back a version keeps the other shortcuts.
+            (value) =>
+               typeof value === "object" && value !== null && !Array.isArray(value)
+                  ? Object.fromEntries(Object.entries(value).filter(([id]) => shortcutActions.safeParse(id).success))
+                  : value,
+            z.partialRecord(shortcutActions, z.string().max(100))
          )
          .default({}),
       recordingPresetVersion: z.literal(1).default(1),
