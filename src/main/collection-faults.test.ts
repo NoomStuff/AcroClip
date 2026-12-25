@@ -46,7 +46,12 @@ vi.mock("node:fs/promises", async (original) => {
    const reads = () => false;
    return {
       ...fs,
-      open: breakable("open", fs.open, (args) => args[1] !== "r"),
+      // Thousands of real flushes would starve the tests running next to these.
+      open: breakable(
+         "open",
+         async (...args: Parameters<typeof fs.open>) => Object.assign(await fs.open(...args), { sync: () => Promise.resolve() }),
+         (args) => args[1] !== "r"
+      ),
       link: breakable(
          "link",
          (from: string, to: string) => (to.includes("-linkless-") ? Promise.reject(failure("EPERM", "operation not permitted, link")) : fs.link(from, to)),
@@ -182,7 +187,9 @@ async function expectNothingLost(root: string, step: string) {
    ).toEqual([]);
 }
 
-describe.concurrent.each(["acroclip-faults-", "acroclip-linkless-"])("in a library at %s", (prefix) => {
+// Files are slow enough on Windows that five of these at once hold up every other test, and there save-faults-native.spec.ts uses a real exFAT drive.
+const windows = process.platform === "win32";
+describe.each(windows ? ["acroclip-faults-"] : ["acroclip-faults-", "acroclip-linkless-"])("in a library at %s", { concurrent: !windows }, (prefix) => {
    it.each(Object.entries(operations))("loses nothing when AcroClip dies anywhere in a %s", (_name, operation) =>
       atEveryStep(operation, "crash", prefix, ({ root, step }) => expectNothingLost(root, step))
    );
