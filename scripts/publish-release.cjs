@@ -1,4 +1,4 @@
-/* global module */
+/* global Buffer, module */
 // It stays a private draft until every byte matches, then becomes public at once.
 
 async function releaseBody(github, repo, tag, commit, notes) {
@@ -25,9 +25,13 @@ module.exports = async function publish({ github, context, core, directory = "ca
    const expected = new Map(files.map((file) => [file.path.split("/").at(-1), file]));
    if (expected.size !== files.length) throw Error("Release asset names must be unique");
 
-   const assertCurrent = async () => {
-      const main = (await github.rest.git.getRef({ ...repo, ref: "heads/main" })).data.object.sha;
-      if (main !== manifest.commit) throw Error("Main changed. Verify the new candidate before publication");
+   // Main may move on while a release is being verified. Setting its version back holds the release.
+   const assertWanted = async () => {
+      const { status } = (await github.rest.repos.compareCommitsWithBasehead({ ...repo, basehead: `${manifest.commit}...main` })).data;
+      if (status !== "identical" && status !== "ahead") throw Error("This candidate is no longer on main");
+      const { content } = (await github.rest.repos.getContent({ ...repo, path: "package.json", ref: "main" })).data;
+      if (JSON.parse(Buffer.from(content, "base64").toString("utf8")).version !== manifest.version)
+         throw Error(`Main no longer has version ${manifest.version}`);
    };
    async function optional(operation) {
       try {
@@ -43,7 +47,7 @@ module.exports = async function publish({ github, context, core, directory = "ca
    };
    const assets = (release) => github.paginate(github.rest.repos.listReleaseAssets, { ...repo, release_id: release.id });
 
-   await assertCurrent();
+   await assertWanted();
    const ref = await optional(() => github.rest.git.getRef({ ...repo, ref: `tags/${tag}` }));
    if (ref && (await github.rest.repos.getCommit({ ...repo, ref: `refs/tags/${tag}` })).data.sha !== manifest.commit)
       throw Error(`Immutable tag ${tag} points to another commit`);
@@ -88,7 +92,7 @@ module.exports = async function publish({ github, context, core, directory = "ca
    }
    const uploaded = await assets(release);
    if (uploaded.length !== files.length || !uploaded.every(matches)) throw Error("Remote release bytes differ from the sealed candidate");
-   await assertCurrent();
+   await assertWanted();
    await github.rest.repos.updateRelease({ ...repo, release_id: release.id, draft: false, make_latest: "true" });
    const finalCommit = (await github.rest.repos.getCommit({ ...repo, ref: `refs/tags/${tag}` })).data.sha;
    if (finalCommit !== manifest.commit) throw Error("Published tag differs from verified commit");

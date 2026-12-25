@@ -57,11 +57,14 @@ async function fixture() {
    const releases: Release[] = [];
    let nextId = 1;
    const assets = new Map<number, Asset[]>();
-   const refs = new Map<string, string>([["heads/main", sha]]);
+   const refs = new Map<string, string>();
+   const main = { status: "identical", version: "0.3.1" };
    const missing = () => {
       throw Object.assign(new Error("not found"), { status: 404 });
    };
    const repos = {
+      compareCommitsWithBasehead: vi.fn(async () => ({ data: { status: main.status } })),
+      getContent: vi.fn(async () => ({ data: { content: Buffer.from(JSON.stringify({ version: main.version })).toString("base64") } })),
       getCommit: vi.fn(async ({ ref }: { ref: string }) => ({ data: { sha: refs.get(ref.replace(/^refs\//, "")) ?? missing() } })),
       listReleases: vi.fn(async () => ({ data: releases })),
       createRelease: vi.fn(async (input: Omit<Release, "id">) => {
@@ -110,7 +113,7 @@ async function fixture() {
       directory,
       notes: "- Fix the thing (aaaaaaa)",
    };
-   return { args, repos, releases, refs, assets, sha, directory };
+   return { args, repos, releases, refs, assets, main, sha, directory };
 }
 
 it("publishes downloads, feeds and sources as one release with no evidence files", async () => {
@@ -137,10 +140,20 @@ it("refuses changed public bytes without overwriting them", async () => {
    expect(repos.deleteReleaseAsset).not.toHaveBeenCalled();
 });
 
-it("refuses a stale main commit before creating a release", async () => {
-   const { args, refs, repos } = await fixture();
-   refs.set("heads/main", "b".repeat(40));
-   await expect(publish(args)).rejects.toThrow("Main changed");
+it("publishes the verified commit after main moved on", async () => {
+   const { args, main, refs, sha } = await fixture();
+   main.status = "ahead";
+   await publish(args);
+   expect(refs.get("tags/v0.3.1")).toBe(sha);
+});
+
+it.each([
+   ["is no longer on main", { status: "diverged" }],
+   ["had its version set back", { version: "0.3.0" }],
+])("refuses a commit that %s", async (_, change) => {
+   const { args, main, repos } = await fixture();
+   Object.assign(main, change);
+   await expect(publish(args)).rejects.toThrow(/no longer/);
    expect(repos.createRelease).not.toHaveBeenCalled();
 });
 

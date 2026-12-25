@@ -15,10 +15,10 @@ name: Release
             default: false
 permissions:
    contents: read
-# Cancelling mid-publish is safe: the release stays a private draft until done.
+# A push to main waits for the running build instead of cancelling it. When several pushes
+# wait, GitHub keeps only the newest. One main build at a time also means one publisher.
 concurrency:
    group: release-${{ github.event_name == 'workflow_dispatch' && (inputs.verify_candidate || inputs.candidate_sha != '') && github.run_id || 'main' }}
-   cancel-in-progress: ${{ github.event_name == 'push' }}
 jobs:
    prepare:
       permissions:
