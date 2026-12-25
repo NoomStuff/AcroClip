@@ -333,13 +333,13 @@ export class ClipTrims {
       };
       for (const share of stored.shareables) if (stale.includes(share.id)) share.stale = true;
       host.metadata().swaps = [...(host.metadata().swaps ?? []), swap];
-      await host.writeMetadata();
       try {
+         await host.writeMetadata();
          if (created) await keepOriginal(clipPath, this.path(created));
          await replaceFile(staged, clipPath, aside);
       } catch (error) {
          await this.undoSwap(swap);
-         await host.writeMetadata();
+         await host.writeMetadata().catch((failure: unknown) => host.warn(`Couldn't store an undone trim: ${errorText(failure)}`, "log"));
          const code = (error as NodeJS.ErrnoException).code ?? "";
          throw new Error(
             ["EPERM", "EBUSY", "EACCES"].includes(code)
@@ -358,6 +358,13 @@ export class ClipTrims {
          const name = `${stem} (${stamp})${extname(clipPath)}`;
          if (!this.inUse(name) && !(await pathExists(this.path(name)))) return name;
       }
+   }
+   /** Whether the clip is still the file from before the swap, as when the journal outlived a trim that was called off. */
+   private async neverSwapped(swap: Swap): Promise<boolean> {
+      if (swap.createdUntrimmed && (await pathExists(this.path(swap.createdUntrimmed)))) return false;
+      const stored = this.host.metadata().clips.find((clip) => clip.id === swap.clipId);
+      const path = resolve(this.host.root(), swap.clip);
+      return !!stored && (await pathExists(path)) && (await fileIdentity(path)) === stored.identity;
    }
    private async undoSwap(swap: Swap): Promise<void> {
       const root = this.host.root();
@@ -405,7 +412,7 @@ export class ClipTrims {
          try {
             if (!safeRelative(swap.clip) || !safeRelative(swap.staged) || (swap.aside !== undefined && !safeRelative(swap.aside)))
                metadata.swaps = metadata.swaps?.filter((entry) => entry !== swap);
-            else if (await pathExists(resolve(host.root(), swap.staged))) await this.undoSwap(swap);
+            else if ((await pathExists(resolve(host.root(), swap.staged))) || (await this.neverSwapped(swap))) await this.undoSwap(swap);
             else await this.finishSwap(swap);
          } catch (error) {
             host.warn(`Couldn't finish an interrupted trim: ${errorText(error)}`, "log");
