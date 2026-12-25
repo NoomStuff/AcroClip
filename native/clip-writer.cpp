@@ -13,9 +13,7 @@
 #include <stdexcept>
 #include <util/base.h>
 #include <util/pipe.h>
-#ifdef _WIN32
-#include <windows.h>
-#else
+#ifndef _WIN32
 #include <cerrno>
 #include <fcntl.h>
 #include <unistd.h>
@@ -46,27 +44,19 @@ bool writePacket(os_process_pipe_t *pipe, const encoder_packet &packet,
          os_process_pipe_write(pipe, packet.data, packet.size) == packet.size;
 }
 
-// The system may hold a new file in memory for half a minute, and a power cut would take it. Some drives need
-// ten seconds to confirm a write, so nothing waits for this: not the clip, the next save or the exit.
+#ifndef _WIN32
+// Linux may hold a new file in memory for half a minute, and a power cut would take it. A slow drive needs seconds to
+// confirm a write, so nothing waits for this. Windows lets nobody open a file during a flush, which would hold up the library.
 void flushInBackground(std::filesystem::path path) {
   std::thread([path = std::move(path)] {
-#ifdef _WIN32
-    const HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
-    if (file == INVALID_HANDLE_VALUE)
-      return;
-    FlushFileBuffers(file);
-    CloseHandle(file);
-#else
     const int file = open(path.c_str(), O_RDONLY | O_CLOEXEC);
     if (file < 0)
       return;
     fsync(file);
     close(file);
-#endif
   }).detach();
 }
 
-#ifndef _WIN32
 // POSIX rename overwrites, and a hard link doesn't. Drives without links, like exFAT, reserve the name with an empty file and replace that.
 void publishWithoutOverwrite(const std::filesystem::path &source, const std::filesystem::path &destination) {
   std::error_code unlinked;
@@ -176,8 +166,10 @@ void ClipWriter::run() {
     }
     completion(result);
     pendingRequests--;
+#ifndef _WIN32
     if (result.saved)
       flushInBackground(utf8Path(result.request.path));
+#endif
   }
 }
 
