@@ -31,6 +31,7 @@ export interface CaptureSessionOptions {
 
 export const exitStartRefusal = "AcroClip is preparing to exit. Keep the app open to capture.";
 export const exitSaveRefusal = "AcroClip is preparing to exit. Keep the app open to save another clip.";
+export const startSaveRefusal = "Capture is still starting. Save again once it's running.";
 export const restartSaveRefusal = "Capture is restarting to apply your settings. Save again once it's back.";
 
 const recorderActive = (state: RecorderState["state"]) => state === "starting" || state === "recording" || state === "waiting";
@@ -179,6 +180,7 @@ export class CaptureSession {
       if (this.exiting) return { kind: "refused", message: exitSaveRefusal };
       if (this.capturing) return { kind: "allowed" };
       if (this.restarting) return { kind: "refused", message: restartSaveRefusal };
+      if (this.current().name === "starting") return { kind: "refused", message: startSaveRefusal };
       return { kind: "off" };
    }
 
