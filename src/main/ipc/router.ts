@@ -80,6 +80,7 @@ const policies: Record<InvokeMethod, ChannelPolicy> = {
    playback: local,
    cancelPlayback: local,
    loudness: libraryLocal,
+   killStreak: libraryLocal,
    refresh: library,
    checkUpdate: free,
    downloadUpdate: free,

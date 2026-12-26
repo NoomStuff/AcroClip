@@ -20,6 +20,7 @@ export const shortcutRegistry = [
    { id: "playPause", label: "Play / pause", scope: "local", page: "viewer", binding: "Space" },
    { id: "seekBack", label: "Seek back 5 seconds", scope: "local", page: "viewer", binding: "Left" },
    { id: "seekForward", label: "Seek forward 5 seconds", scope: "local", page: "viewer", binding: "Right" },
+   { id: "killStreak", label: "Jump to kills (Rainbow Six Siege)", scope: "local", page: "viewer", binding: "K" },
    { id: "frameBack", label: "Previous frame", scope: "local", page: "viewer", binding: "," },
    { id: "frameForward", label: "Next frame", scope: "local", page: "viewer", binding: "." },
    { id: "renameClip", label: "Rename clip", scope: "local", page: "viewer", binding: "F2" },

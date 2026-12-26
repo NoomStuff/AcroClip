@@ -438,7 +438,9 @@ export interface DesktopAPI {
    reorderCategory(id: string, beforeId: string | null): Promise<void>;
    playback(path: string, track?: number | number[], requestId?: undefined, options?: { compatible?: boolean }): Promise<string>;
    playback(path: string, track: number | number[] | undefined, requestId: string, options?: { compatible?: boolean }): Promise<string | null>;
-   loudness(path: string): Promise<number[]>;
+   loudness(path: string): Promise<readonly number[]>;
+   /** Seconds into the clip where its best run of kills starts, or null when none was recognized. */
+   killStreak(clipId: string): Promise<number | null>;
    cancelPlayback(requestId: string): Promise<void>;
    refresh(): Promise<void>;
    checkUpdate(): Promise<void>;

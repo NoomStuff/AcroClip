@@ -4,28 +4,32 @@ import { z } from "zod";
 // Each save writes the whole file, and filling a new library adds clips for minutes.
 const saveDelayMs = 15_000;
 
-export class LoudnessCache {
+interface Codec<T> {
+   encode(value: T): string;
+   decode(stored: string): T;
+}
+
+/** What was measured from each clip, in one file that can be rebuilt from the clips. */
+export class PreviewCache<T> {
    private readonly entries = new Map<string, string>();
    private loaded: Promise<void> | undefined;
    private saveTimer: ReturnType<typeof setTimeout> | undefined;
    readonly file: string;
+   private readonly codec: Codec<T>;
    private readonly limit: number;
-   constructor(file: string, limit = 50_000) {
+   constructor(file: string, codec: Codec<T>, limit = 50_000) {
       this.file = file;
+      this.codec = codec;
       this.limit = limit;
    }
 
-   static key(path: string, size: number, modified: number): string {
-      return `${path}\0${size}\0${Math.round(modified)}`;
-   }
-
-   async get(key: string): Promise<number[] | undefined> {
+   async get(key: string): Promise<T | undefined> {
       await this.load();
       const stored = this.entries.get(key);
       if (stored === undefined) return undefined;
       this.entries.delete(key);
       this.entries.set(key, stored);
-      return decodeLevels(stored);
+      return this.codec.decode(stored);
    }
 
    async has(key: string): Promise<boolean> {
@@ -33,10 +37,10 @@ export class LoudnessCache {
       return this.entries.has(key);
    }
 
-   async set(key: string, levels: readonly number[]): Promise<void> {
+   async set(key: string, value: T): Promise<void> {
       await this.load();
       this.entries.delete(key);
-      this.entries.set(key, encodeLevels(levels));
+      this.entries.set(key, this.codec.encode(value));
       for (const oldest of this.entries.keys()) {
          if (this.entries.size <= this.limit) break;
          this.entries.delete(oldest);
@@ -100,10 +104,28 @@ export class LoudnessCache {
 
 const cacheSchema = z.object({ version: z.literal(1), entries: z.array(z.tuple([z.string().max(8192), z.string().max(4096)])).max(100_000) });
 
-function encodeLevels(levels: readonly number[]): string {
-   return Buffer.from(levels.map((level) => Math.round(Math.min(1, Math.max(0, level)) * 255))).toString("base64");
+const levels: Codec<readonly number[]> = {
+   encode: (value) => Buffer.from(value.map((level) => Math.round(Math.min(1, Math.max(0, level)) * 255))).toString("base64"),
+   decode: (stored) => Array.from(Buffer.from(stored, "base64"), (byte) => byte / 255),
+};
+
+const seconds: Codec<readonly number[]> = {
+   encode: (value) => value.map((time) => time.toFixed(1)).join(" "),
+   decode: (stored) => (stored ? stored.split(" ").map(Number).filter(Number.isFinite) : []),
+};
+
+export class LoudnessCache extends PreviewCache<readonly number[]> {
+   constructor(file: string, limit?: number) {
+      super(file, levels, limit);
+   }
+   static key(path: string, size: number, modified: number): string {
+      return `${path}\0${size}\0${Math.round(modified)}`;
+   }
 }
 
-function decodeLevels(encoded: string): number[] {
-   return Array.from(Buffer.from(encoded, "base64"), (byte) => byte / 255);
+/** When each kill happens, in seconds. An empty list means the clip was searched and shows none. */
+export class KillCache extends PreviewCache<readonly number[]> {
+   constructor(file: string, limit?: number) {
+      super(file, seconds, limit);
+   }
 }

@@ -193,6 +193,16 @@ export function registerLibraryIpc(
    router.handle("setCover", (id, at) => collections.setCover(idSchema.parse(id), z.number().finite().min(0).nullable().parse(at)));
    router.handle("setNotes", (id, notes) => collections.setNotes(idSchema.parse(id), z.string().max(10_000).parse(notes)));
    router.handle("keyframes", (id) => collections.keyframeStrip(idSchema.parse(id)));
+   let killSearch: AbortController | undefined;
+   router.handle("killStreak", (id) => {
+      const clipId = idSchema.parse(id);
+      killSearch?.abort();
+      const { signal } = (killSearch = new AbortController());
+      return collections.killStreak(clipId, signal).catch((error: unknown) => {
+         if (signal.aborted) return null;
+         throw error;
+      });
+   });
    router.handle("recordView", (value) => {
       const event = viewEventSchema.parse(value);
       if (collections.clip(event.clipId)) stats.record(event);

@@ -52,6 +52,7 @@ interface CollectionOptions {
    thumbnailConcurrency?: () => number;
    encoderThreads?: () => number;
    backgroundStrips?: boolean;
+   capturing?: () => boolean;
    /** The capture setup now, stored once as a guess on AcroClip's own clips that predate capture details. */
    assumeCapture?: () => CaptureDetails | undefined;
 }
@@ -120,6 +121,7 @@ export class CollectionService {
          // Listing comes first: thumbnails made during a scan slow it down, and are often for clips that end up off screen.
          thumbnailConcurrency: () => (this.phase === "ready" ? (options.thumbnailConcurrency?.() ?? 2) : 1),
          background: options.backgroundStrips === true,
+         capturing: () => options.capturing?.() ?? false,
       });
       this.shareables = new Shareables({
          files: this.files,
@@ -728,7 +730,10 @@ export class CollectionService {
    keyframeStrip(id: string): Promise<KeyframeStrip | null> {
       return this.previews.keyframeStrip(this.visible(id), this.store.stored(id));
    }
-   storedLoudness(path: string): Promise<{ key: string; levels: number[] | undefined } | null> {
+   killStreak(id: string, signal: AbortSignal): Promise<number | null> {
+      return this.previews.killStreak(this.visible(id), this.store.stored(id), signal);
+   }
+   storedLoudness(path: string): Promise<{ key: string; levels: readonly number[] | undefined } | null> {
       const owner = this.owner(path);
       return this.previews.storedLoudness(owner?.file === "clip" && !this.clip(owner.clipId)?.originalMissing ? this.store.find(owner.clipId) : undefined);
    }

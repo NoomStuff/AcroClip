@@ -583,6 +583,16 @@ textarea.viewer-name {
    width: var(--played);
    background: var(--accent);
 }
+.player-streak {
+   position: absolute;
+   inset-block: calc(var(--track-inset) - 0.125rem);
+   width: 3px;
+   translate: -50% 0;
+   border-radius: 9999px;
+   background: color-mix(in srgb, var(--text) 75%, transparent);
+   pointer-events: none;
+   transition: inset-block 160ms var(--ease);
+}
 /* The handle uses translate, not transform, so its scale grows from the center. */
 .player-progress > i {
    position: absolute;

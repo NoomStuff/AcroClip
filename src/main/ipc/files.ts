@@ -10,7 +10,7 @@ import type { CollectionService } from "../collection";
 import { withinRoot } from "../file-ops";
 import { errorMessage } from "../error-message";
 import { openPath } from "../launch-environment";
-import { LoudnessCache } from "../loudness-cache";
+import { LoudnessCache } from "../preview-cache";
 import { trayIcon } from "../main-window";
 import { loudnessEnvelope, probe } from "../media";
 import { OpenWith, openWithPlatform } from "../open-with";
@@ -103,9 +103,9 @@ export function registerFilesIpc(router: IpcRouter, { collections, stats, notice
       }
    });
 
-   const loudness = new Map<string, Promise<number[]>>();
-   app.once("will-quit", () => void collections.previews.flushLoudness());
-   let loudnessJob: { key: string; envelope: Promise<number[]>; controller: AbortController } | undefined;
+   const loudness = new Map<string, Promise<readonly number[]>>();
+   app.once("will-quit", () => void collections.previews.flush());
+   let loudnessJob: { key: string; envelope: Promise<readonly number[]>; controller: AbortController } | undefined;
    router.handle("loudness", async (path) => {
       const source = trustedPath(path);
       const file = await stat(source);

@@ -47,6 +47,8 @@ export interface StartRequest {
 }
 
 const holdMs = 350;
+// Enough to see the first kill coming.
+const streakLeadIn = 3;
 const wheelStep = 100;
 
 const autoAdvanceKey = "acroclip.player.autoAdvance";
@@ -230,7 +232,7 @@ export function Viewer({
    }, [playbackIdentity, urlGeneration]);
    const ownsMedia = (media: HTMLVideoElement) =>
       visible && urlOwner === currentPlayback.current.identity && urlGeneration === currentPlayback.current.generation && media.currentSrc === url;
-   const [loudness, setLoudness] = useState<{ path: string; revision: number; levels: number[] } | null>(null);
+   const [loudness, setLoudness] = useState<{ path: string; revision: number; levels: readonly number[] } | null>(null);
    const clipPath = clip?.originalMissing ? undefined : (savingPath ?? untrimmed?.path ?? clip?.path);
    const loudnessCurrent = !!loudness && loudness.path === clipPath && loudness.revision === revision;
    useEffect(() => {
@@ -244,6 +246,19 @@ export function Viewer({
          current = false;
       };
    }, [clipPath, visible, loudnessCurrent, revision]);
+   const [streak, setStreak] = useState<{ clipId: string; revision: number; at: number | null } | null>(null);
+   const streakClip = clip && !clip.originalMissing && clip.width > 0 ? clip.id : undefined;
+   const streakCurrent = !!streak && streak.clipId === streakClip && streak.revision === revision;
+   useEffect(() => {
+      if (!streakClip || !visible || streakCurrent) return;
+      let current = true;
+      const found = (at: number | null) => current && setStreak({ clipId: streakClip, revision, at });
+      void api.killStreak(streakClip).then(found, () => found(null));
+      return () => {
+         current = false;
+      };
+   }, [streakClip, visible, streakCurrent, revision]);
+   const streakAt = streakCurrent && streak.at !== null && !savingPath ? streak.at + (untrimmed?.start ?? 0) : undefined;
    const fade = usePlaybackFade(video, playbackIdentity, url, urlOwner === playbackIdentity, visible, urlGeneration);
    const shareTarget = override ? target : state.preferences.shareSizeMB;
    const targetAllowed = shareableTargetAllowed(clip?.size ?? 0, shareTarget);
@@ -788,6 +803,11 @@ export function Viewer({
             const from = seeker.pendingTime() ?? node.currentTime;
             const moved = seekTo(id === "seekBack" ? Math.max(0, from - 5) : Math.min(node.duration, from + 5)) - from;
             if (Math.abs(moved) >= 0.05) showSkip(moved);
+         } else if (id === "killStreak") {
+            if (streakAt === undefined) return;
+            const from = seeker.pendingTime() ?? node.currentTime;
+            const moved = seekTo(Math.max(0, streakAt - streakLeadIn)) - from;
+            if (Math.abs(moved) >= 0.05) showSkip(moved);
          } else if (id === "volumeUp" || id === "volumeDown") changeVolume(id === "volumeUp" ? 0.05 : -0.05);
          else if (id === "mutePlayback") toggleMute();
          else if (id === "previousClip") stepBack();
@@ -823,6 +843,7 @@ export function Viewer({
       changeVolume,
       holdKey,
       trimAtPlayhead,
+      streakAt,
    ]);
    useEffect(() => {
       if (video.current) {
@@ -1187,6 +1208,7 @@ export function Viewer({
                onPrevious={stepBack}
                onNext={stepForward}
                loudness={loudnessCurrent ? loudness.levels : undefined}
+               streakAt={streakAt}
                preview={clip}
                scrubPreview={!untrimmed}
                onSeek={seekTo}

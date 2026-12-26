@@ -40,6 +40,7 @@ export function ViewerTransport({
    onPrevious,
    onNext,
    loudness,
+   streakAt,
    preview,
    scrubPreview,
    onSeek,
@@ -75,7 +76,9 @@ export function ViewerTransport({
    onAutoAdvance: (value: boolean) => void;
    onPrevious: () => void;
    onNext: () => void;
-   loudness: number[] | undefined;
+   loudness: readonly number[] | undefined;
+   /** Where the best run of kills starts, when one was recognized. */
+   streakAt: number | undefined;
    preview: Pick<Clip, "id" | "thumbnail" | "width" | "height" | "frameRate">;
    /** False while the player shows footage the preview strip doesn't cover. */
    scrubPreview: boolean;
@@ -239,6 +242,9 @@ export function ViewerTransport({
             <span className="player-progress-track" />
             <span className="player-progress-hover" />
             <span className="player-progress-fill" />
+            {streakAt !== undefined && duration > 0 && streakAt <= duration && (
+               <span className="player-streak" aria-hidden="true" style={{ left: `${(streakAt / duration) * 100}%` }} />
+            )}
             <i aria-hidden="true" />
             {trim && (
                <>

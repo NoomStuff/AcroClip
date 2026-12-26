@@ -28,6 +28,8 @@ export interface MediaOptions {
    belowNormal?: boolean;
    timeoutMs?: number;
    maxOutput?: number;
+   /** Returns the output byte for byte, one character each, to read as latin1. */
+   binary?: boolean;
 }
 /** Fixed arguments, written as in a terminal. */
 export const flags = (line: string): string[] => line.split(" ");
@@ -67,7 +69,7 @@ export function runMedia(name: "ffmpeg" | "ffprobe", args: string[], options: Me
       };
       options.signal?.addEventListener("abort", stop, { once: true });
       arm();
-      child.stdout.setEncoding("utf8");
+      child.stdout.setEncoding(options.binary ? "latin1" : "utf8");
       child.stderr.setEncoding("utf8");
       child.stdout.on("data", (data: string) => {
          arm();
@@ -76,12 +78,13 @@ export function runMedia(name: "ffmpeg" | "ffprobe", args: string[], options: Me
             error = new Error("This video's details couldn't be read.");
             stop();
          }
+         if (!options.onProgress) return;
          pending += data;
          const lines = pending.split(/\r?\n/);
          pending = lines.pop() ?? "";
          for (const line of lines) {
             const match = /^out_time_us=(\d+)$/.exec(line);
-            if (match && options.duration) options.onProgress?.(Math.min(0.99, Number(match[1]) / 1e6 / options.duration));
+            if (match && options.duration) options.onProgress(Math.min(0.99, Number(match[1]) / 1e6 / options.duration));
          }
       });
       child.stderr.on("data", (data: string) => {

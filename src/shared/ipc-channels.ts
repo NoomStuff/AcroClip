@@ -63,6 +63,7 @@ export const invokeChannels = {
    playback: "playback",
    cancelPlayback: "cancel-playback",
    loudness: "loudness",
+   killStreak: "kill-streak",
    refresh: "refresh",
    checkUpdate: "update-check",
    downloadUpdate: "update-download",

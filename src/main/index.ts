@@ -150,6 +150,7 @@ const collections: CollectionService = new CollectionService({
    thumbnailConcurrency: () => libraryWork(),
    encoderThreads: () => encoderThreads({ background: activity.background, processors }),
    backgroundStrips: true,
+   capturing: () => session.active || recorder.writingClip,
    // Until the monitors are listed there's no guess, so a scan at startup doesn't store one without its screen.
    assumeCapture: () => {
       const current = usage.currentScreen();

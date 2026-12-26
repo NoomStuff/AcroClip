@@ -7,9 +7,10 @@ import type { CollectionFiles } from "./collection-files";
 import { coverAt } from "./clip-trims";
 import type { Metadata, StoredClip } from "./collection-metadata";
 import { inFolder } from "./file-ops";
-import { LoudnessCache } from "./loudness-cache";
+import { KillCache, LoudnessCache } from "./preview-cache";
 import { createKeyframeStrip, createThumbnail, keyframeStripColumns, keyframeStripFrames, loudnessEnvelope } from "./media";
 import { errorText } from "./error-message";
+import { bestStreak, showsSiege, siegeKills } from "./siege-kills";
 
 export type KeyframeStrip = { url: string; frames: number; columns: number };
 type StripJob = {
@@ -41,10 +42,12 @@ interface PreviewHost {
    thumbnailConcurrency?: (() => number) | undefined;
    /** Prepares hover strips and peak moments for every clip while idle, not only on request. */
    background: boolean;
+   /** Someone is likely playing, so the search for kills waits. */
+   capturing(): boolean;
 }
 
 /**
- * Thumbnails, hover keyframe strips and loudness envelopes in `.acroclip/thumbnails`. All of it is a cache that can be
+ * Thumbnails, hover keyframe strips, loudness envelopes and kill times in `.acroclip/thumbnails`. All of it is a cache that can be
  * rebuilt from the clips, so failures are logged and remembered rather than retried in a loop.
  */
 export class ClipPreviews {
@@ -70,6 +73,14 @@ export class ClipPreviews {
    private loudnessFill: ReturnType<typeof setTimeout> | undefined;
    private loudnessFilling = false;
    private loudnessFailed = new Set<string>();
+   private killStore: { root: string; cache: KillCache } | undefined;
+   private killFill: ReturnType<typeof setTimeout> | undefined;
+   private killFilling = false;
+   private killsFailed = new Set<string>();
+   private killSearches = new Set<Promise<unknown>>();
+   private killLifetime = new AbortController();
+   private resumed = Promise.resolve();
+   private markResumed: () => void = () => undefined;
    constructor(host: PreviewHost) {
       this.host = host;
    }
@@ -89,6 +100,7 @@ export class ClipPreviews {
    async clear(): Promise<void> {
       clearTimeout(this.stripFill);
       clearTimeout(this.loudnessFill);
+      clearTimeout(this.killFill);
       this.stripGeneration++;
       for (const [output, job] of this.stripJobs)
          if (!job.started) {
@@ -102,6 +114,9 @@ export class ClipPreviews {
       this.loudnessFailed.clear();
       this.loudnessStore?.cache.discard();
       this.loudnessStore = undefined;
+      this.killsFailed.clear();
+      this.killStore?.cache.discard();
+      this.killStore = undefined;
    }
 
    /**
@@ -175,13 +190,15 @@ export class ClipPreviews {
       });
       return changed ? next : clips;
    }
-   /** Holds new thumbnail work and waits for running ffmpeg to let go of the clips. Pair with `resume`. */
+   /** Holds new thumbnail work and waits for running ffmpeg to let go of the clips. Searches for kills take longer, so they stop and start over. Pair with `resume`. */
    async pause(): Promise<void> {
-      this.thumbnailsPaused++;
-      await Promise.all(this.thumbnailsRunning.values());
+      if (!this.thumbnailsPaused++) this.resumed = new Promise((resolve) => (this.markResumed = resolve));
+      this.killLifetime.abort();
+      this.killLifetime = new AbortController();
+      await Promise.all([...this.thumbnailsRunning.values(), ...this.killSearches]);
    }
    resume(): void {
-      this.thumbnailsPaused--;
+      if (!--this.thumbnailsPaused) this.markResumed();
       this.makeThumbnails();
    }
    /** Makes the clip's thumbnail before anything else that's queued, and waits for it. */
@@ -406,7 +423,7 @@ export class ClipPreviews {
       return this.loudnessStore.cache;
    }
    /** The clip's cached loudness, keyed by its identity. */
-   async storedLoudness(stored: StoredClip | undefined): Promise<{ key: string; levels: number[] | undefined } | null> {
+   async storedLoudness(stored: StoredClip | undefined): Promise<{ key: string; levels: readonly number[] | undefined } | null> {
       const root = this.host.files.root;
       if (!stored || !/^[a-f0-9]{64}$/i.test(stored.identity) || !root) return null;
       return { key: stored.identity, levels: await this.loudnessCache(root).get(stored.identity) };
@@ -418,8 +435,8 @@ export class ClipPreviews {
       await this.host.files.safeDirectory(dirname(cache.file));
       if (root === this.host.files.root) await cache.set(key, levels);
    }
-   flushLoudness(): Promise<void> {
-      return this.loudnessStore?.cache.flush() ?? Promise.resolve();
+   async flush(): Promise<void> {
+      await Promise.all([this.loudnessStore?.cache.flush(), this.killStore?.cache.flush()]);
    }
    private scheduleLoudnessFill(delay = 3000): void {
       if (!this.host.background) return;
@@ -456,8 +473,83 @@ export class ClipPreviews {
             }
          }
          if (root === this.host.files.root) await cache.retain(new Set(this.host.metadata().clips.map((stored) => stored.identity)));
+         this.scheduleKillFill(0);
       } finally {
          this.loudnessFilling = false;
+      }
+   }
+
+   private killCache(root: string): KillCache {
+      if (this.killStore?.root !== root) this.killStore = { root, cache: new KillCache(join(root, ".acroclip", "thumbnails", "kills-v1.json")) };
+      return this.killStore.cache;
+   }
+   /** Where the clip's best run of kills starts, searching the clip when that hasn't happened yet. */
+   async killStreak(clip: Clip, stored: StoredClip, signal: AbortSignal): Promise<number | null> {
+      const root = this.host.files.root;
+      if (!root || clip.originalMissing || !showsSiege(clip)) return null;
+      return bestStreak((await this.killCache(root).get(stored.identity)) ?? (await this.findKills(root, stored, signal)) ?? []);
+   }
+   private async findKills(root: string, stored: StoredClip, signal?: AbortSignal): Promise<readonly number[] | undefined> {
+      for (;;) {
+         await this.resumed;
+         const { identity } = stored;
+         const source = await this.host.files.resolve(stored);
+         if (!source || root !== this.host.files.root) return undefined;
+         if (this.thumbnailsPaused) continue;
+         const lifetime = this.killLifetime.signal;
+         const search = siegeKills(source, { signal: signal ? AbortSignal.any([signal, lifetime]) : lifetime });
+         const released = search.catch(() => undefined);
+         this.killSearches.add(released);
+         try {
+            const kills = await search;
+            if (root !== this.host.files.root) return undefined;
+            const cache = this.killCache(root);
+            await this.host.files.safeDirectory(dirname(cache.file));
+            await cache.set(identity, kills);
+            return kills;
+         } catch (error) {
+            if (!lifetime.aborted || signal?.aborted) throw error;
+         } finally {
+            this.killSearches.delete(released);
+         }
+      }
+   }
+   private scheduleKillFill(delay: number): void {
+      if (!this.host.background) return;
+      clearTimeout(this.killFill);
+      this.killFill = setTimeout(
+         () => void this.fillKills().catch((error: unknown) => this.host.warn(`Kills could not be searched for: ${errorText(error)}`, "log")),
+         delay
+      );
+      this.killFill.unref?.();
+   }
+   private async fillKills(): Promise<void> {
+      const root = this.host.files.root;
+      if (this.killFilling || !root || !this.host.ready()) return;
+      this.killFilling = true;
+      try {
+         const cache = this.killCache(root);
+         const storedClips = new Map(this.host.metadata().clips.map((stored) => [stored.id, stored]));
+         for (const clip of this.host
+            .clips()
+            .filter(showsSiege)
+            .sort((a, b) => b.createdAt - a.createdAt)) {
+            const stored = storedClips.get(clip.id);
+            if (!stored || this.host.merging.has(clip.id) || clip.originalMissing || !(clip.duration > 0) || this.killsFailed.has(stored.identity)) continue;
+            if (await cache.has(stored.identity)) continue;
+            if (root !== this.host.files.root || !this.host.ready()) return;
+            if (this.host.capturing()) return this.scheduleKillFill(60_000);
+            if (this.thumbnailJobs.size || this.thumbnailsRunning.size || this.stripJobs.size || this.loudnessFilling) return this.scheduleKillFill(3000);
+            try {
+               await this.findKills(root, stored);
+            } catch (error) {
+               this.killsFailed.add(stored.identity);
+               this.host.warn(`Kills could not be found in ${clip.name}: ${errorText(error)}`, "log");
+            }
+         }
+         if (root === this.host.files.root) await cache.retain(new Set(this.host.metadata().clips.map((stored) => stored.identity)));
+      } finally {
+         this.killFilling = false;
       }
    }
 }

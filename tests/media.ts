@@ -14,12 +14,14 @@ import {
    createKeyframeStrip,
    createThumbnail,
    ffmpegBase,
+   flags,
    keyframeStripColumns,
    keyframeStripFrames,
    loudnessEnvelope,
    probe,
    runMedia,
 } from "../src/main/media";
+import { bestStreak, siegeKills } from "../src/main/siege-kills";
 import { checkCuts } from "./media-cuts";
 import { checkMediaHeaders } from "./media-probe";
 
@@ -290,7 +292,7 @@ try {
          await delay(200);
       }
    }
-   await filling.previews.flushLoudness();
+   await filling.previews.flush();
    assert.ok(existsSync(join(fillStrips, "loudness-v1.json")), "measured loudness is kept with the thumbnails");
    const filledTile = join(fillRoot, "first-tile.png");
    await sharp(join(fillStrips, expected[1]!)).extract({ left: 8, top: 8, width: 400, height: 224 }).toFile(filledTile);
@@ -317,6 +319,39 @@ try {
       "-shortest",
       burst,
    ]);
+   // Drawn like Siege's score lines: a blue bar with "+100" and "Kill" as white blocks on its left, in 640x360 terms.
+   const scoreLine = (top: number, from: number, to: number) =>
+      [
+         { x: 597, y: top, w: 2, h: 17, color: "0x2060ff" },
+         ...[579, 585, 591].map((x) => ({ x, y: top + 4, w: 4, h: 4, color: "white" })),
+         ...[586, 592].map((x) => ({ x, y: top + 13, w: 4, h: 2, color: "white" })),
+      ].map(({ x, y, w, h, color }) => `drawbox=x=${x * 4}:y=${y * 4}:w=${w * 4}:h=${h * 4}:color=${color}:t=fill:enable='between(t,${from},${to})'`);
+   const siegeRoot = join(workspace, "siege-proof");
+   const siegeFolder = join(siegeRoot, "Rainbow Six Siege");
+   await mkdir(siegeFolder, { recursive: true });
+   const siege = join(siegeFolder, "Streak.mp4");
+   await runMedia("ffmpeg", [
+      ...ffmpegBase,
+      ...flags("-y -f lavfi -i color=c=0x404040:s=2560x1440:r=30:d=40 -vf"),
+      [...scoreLine(189, 5, 8), ...scoreLine(189, 28, 34), ...scoreLine(170, 31, 34), "format=yuv420p"].join(","),
+      ...flags("-c:v libx264 -preset ultrafast -g 1"),
+      siege,
+   ]);
+   const kills = await siegeKills(siege);
+   assert.equal(kills.length, 3, `one time per kill, got ${kills.join(", ")}`);
+   assert.ok(Math.abs(bestStreak(kills)! - 28) <= 1, `the double kill at 28 s wins, got ${bestStreak(kills)}`);
+   assert.deepEqual(await siegeKills(burst), [], "a video without score lines has no kills");
+   const siegeCollection = new CollectionService({ backgroundStrips: true });
+   await siegeCollection.open(siegeRoot);
+   const siegeClip = siegeCollection.clips.find((clip) => clip.path === siege);
+   assert.ok(siegeClip, "the generated clip is listed");
+   const searching = siegeCollection.killStreak(siegeClip.id, new AbortController().signal);
+   await delay(150);
+   await siegeCollection.edits.renameClip(siegeClip.id, "Renamed");
+   assert.ok(existsSync(join(siegeFolder, "Renamed.mp4")), "a clip can be renamed while it's searched for kills");
+   assert.equal(await searching, bestStreak(kills), "the search starts over after the rename");
+   await siegeCollection.previews.flush();
+   assert.ok(existsSync(join(siegeRoot, ".acroclip", "thumbnails", "kills-v1.json")), "kill times are kept with the thumbnails");
    const levels = await loudnessEnvelope(burst, 5, 50);
    assert.ok(levels.length >= 48 && levels.length <= 51, `about one level per bucket, got ${levels.length}`);
    const loudest = levels.indexOf(Math.max(...levels));
@@ -1153,7 +1188,7 @@ try {
    assert.equal((await readdir(join(trimRoot, ".acroclip"))).filter((name) => name.startsWith("trim-")).length, 0, "no trim work remains");
    assert.equal(trimming.clips.filter((entry) => entry.path.includes("(Trim")).length, 3);
    console.log(
-      "Media verification passed: in-process header reads matching ffprobe, thumbnails that skip flat endings and cache migration, keyframe hover strips, loudness envelopes, real multi-track video, full-duration size-target export, playback decode, categories, cancellation, folder conflicts, relative moves, metadata recovery, deletion boundaries, lossless merging of overlapping saves, and trimming as a copy or in place with untrimmed recordings, shareable sync, crash recovery and cleanup."
+      "Media verification passed: in-process header reads matching ffprobe, thumbnails that skip flat endings and cache migration, keyframe hover strips, loudness envelopes, Siege kill times, real multi-track video, full-duration size-target export, playback decode, categories, cancellation, folder conflicts, relative moves, metadata recovery, deletion boundaries, lossless merging of overlapping saves, and trimming as a copy or in place with untrimmed recordings, shareable sync, crash recovery and cleanup."
    );
 } finally {
    assert.ok(withinRoot(await realpath(tmpdir()), workspace), "test cleanup stays within isolated temporary workspace");
