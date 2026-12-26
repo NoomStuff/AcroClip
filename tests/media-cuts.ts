@@ -13,6 +13,9 @@ interface Fixture {
    filter?: string;
    /** Color code written over the container's own, so it disagrees with the stream. */
    containerColor?: number;
+   /** Which seconds to keep, when not the usual middle. */
+   keep?: [start: number, end: number];
+   audioSeconds?: number;
    /** The trim starts at the keyframe before the chosen start, since nothing can be encoded in front of the next one. */
    widens?: boolean;
 }
@@ -22,6 +25,9 @@ const fixtures: Fixture[] = [
    { name: "timecode.mp4", video: `${h264} -timecode 01:00:00:00` },
    { name: "color-conflict.mp4", filter: smpte170m, containerColor: 1 },
    { name: "open-groups.mp4", video: "-c:v libx264 -preset fast -x264-params open-gop=1:keyint=90:bframes=3:b-adapt=0:scenecut=0", widens: true },
+   { name: "dark.mp4", filter: ",drawbox=color=black:t=fill", keep: [5.8, 8.5] },
+   // A recorder that stops before its last reordered frame leaves the frame after it stamped at the clip's very end.
+   { name: "unfinished.mp4", video: `${h264} -bsf:v noise=drop='eq(n,${seconds * 30 - 1})'`, audioSeconds: seconds - 0.1, keep: [4, seconds - 1 / 30] },
 ];
 
 async function values(path: string, stream: string, entries: string, extra: string[] = []): Promise<string[]> {
@@ -33,13 +39,13 @@ async function values(path: string, stream: string, entries: string, extra: stri
 }
 const sum = (list: string[]) => list.reduce((total, value) => total + Number(value), 0);
 
-async function makeFixture(directory: string, { name, video = h264, filter = "", containerColor }: Fixture): Promise<string> {
+async function makeFixture(directory: string, { name, video = h264, filter = "", containerColor, audioSeconds = seconds }: Fixture): Promise<string> {
    const path = join(directory, name);
    await runMedia("ffmpeg", [
       ...ffmpegBase,
       ...flags("-y -f lavfi -i"),
       `testsrc2=size=320x180:rate=30${filter}`,
-      ...flags(`-f lavfi -i sine=frequency=440:sample_rate=48000 -t ${seconds} -pix_fmt yuv420p ${video} -c:a aac`),
+      ...flags(`-f lavfi -i sine=frequency=440:sample_rate=48000:duration=${audioSeconds} -t ${seconds} -pix_fmt yuv420p ${video} -c:a aac`),
       path,
    ]);
    if (containerColor !== undefined) {
@@ -53,13 +59,13 @@ async function makeFixture(directory: string, { name, video = h264, filter = "",
 }
 
 async function checkTrim(directory: string, fixture: Fixture): Promise<void> {
-   const { name } = fixture;
+   const { name, keep: [start, end] = [4, 8.5] } = fixture;
    const source = await probeTrimSource(await makeFixture(directory, fixture));
-   const [startPackets, endPackets] = await Promise.all([packetsAround(source, 4), packetsAround(source, 8.5)]);
-   const plan = planTrim(source, 4, 8.5, startPackets, endPackets);
+   const [startPackets, endPackets] = await Promise.all([packetsAround(source, start), packetsAround(source, end)]);
+   const plan = planTrim(source, start, end, startPackets, endPackets);
    assert.ok(plan.kind === "cut", `${name} trims`);
-   assert.ok(Math.abs(plan.start - (fixture.widens ? 3 : 4)) < 0.04, `${name} starts at ${plan.start}`);
-   assert.ok(plan.end >= 8.46 && plan.end < 8.7, `${name} ends within a few frames of the chosen end, not at a keyframe: ${plan.end}`);
+   assert.ok(Math.abs(plan.start - (fixture.widens ? 3 : start)) < 0.04, `${name} starts at ${plan.start}`);
+   assert.ok(plan.end >= end - 0.04 && plan.end < end + 0.2, `${name} ends within a few frames of the chosen end, not at a keyframe: ${plan.end}`);
    const work = join(directory, `${name}-work`);
    await mkdir(work);
    const output = join(work, `trimmed${extname(name)}`);
