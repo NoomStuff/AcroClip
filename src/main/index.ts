@@ -1,7 +1,7 @@
 import { app, dialog, screen, shell } from "electron";
 import { createHash } from "node:crypto";
 import { availableParallelism } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import type { AppState, ApplicationArtwork, CaptureSource, Preferences, RecorderState, RecordingCapabilities } from "../shared/types";
 import { clipArgument } from "../shared/clip-lengths";
 import { recordingSourceLabel } from "./safety";
@@ -179,6 +179,13 @@ const collections: CollectionService = new CollectionService({
    },
    onWarning: (message, level) => (level === "log" ? log(message, "warn") : notice(message, level === "error", "info", "app", { tone: level })),
    onLog: (message) => log(message),
+   onCarried: (clips, root) =>
+      notice(
+         `Brought over what you added to ${clips} ${clips === 1 ? "clip" : "clips"} in ${basename(root) || root}. The old folder keeps its own copy.`,
+         false,
+         "info",
+         "app"
+      ),
    mediaUrl: media.url,
 });
 const stats: StatsLog = new StatsLog({
