@@ -91,6 +91,7 @@ let playback: PlaybackRequests | undefined;
 let knownCapabilities: RecordingCapabilities | null = null;
 const jobStarts = new Map<string, number>();
 const preferences = (): Preferences => preferenceFlow.value;
+const autoCapture = (): boolean => preferences().autoRecord && preferences().setupComplete && launch.systemIntegration;
 
 const mainWindow: MainWindow = new MainWindow({
    rendererUrl: process.env["ELECTRON_RENDERER_URL"],
@@ -431,6 +432,9 @@ const preferenceFlow: PreferenceFlow = new PreferenceFlow({
    windowShown: () => mainWindow.shown,
    sourceChanged: () => preview.clear(),
    extraClipsChanged: () => updateTray(),
+   setupFinished: () => {
+      if (autoCapture()) void session.start().catch(captureError);
+   },
    cleanUp: cleanUpCollection,
    changed: () => emitState(),
    state,
@@ -449,7 +453,7 @@ const exit: ExitFlow = new ExitFlow({
    usage,
    stats,
    notices,
-   autoCapture: () => preferences().autoRecord && preferences().setupComplete && launch.systemIntegration,
+   autoCapture,
    release: releaseServices,
    log,
 });
@@ -779,8 +783,7 @@ async function ready(desktopIdentityError: string): Promise<void> {
    shortcuts.installSaved(preferences());
    const command = clipArgument(process.argv);
    if (command) void saves.save("command", command.seconds).catch(captureError);
-   if (loaded.autoRecord && loaded.setupComplete && launch.systemIntegration)
-      void session.start({ quiet: !(loaded.startInTray && launchedAtLogin()) }).catch(captureError);
+   if (autoCapture()) void session.start({ quiet: !(loaded.startInTray && launchedAtLogin()) }).catch(captureError);
    if (launch.systemIntegration) setTimeout(() => void recorder.gameCatalog().catch(() => undefined), 5000).unref();
    await collectionReady;
    setTimeout(cleanUpCollection, 60_000).unref();
