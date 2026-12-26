@@ -258,7 +258,7 @@ export function Onboarding({ state, run }: { state: AppState; run: Run }) {
                               icon={Mic}
                               label="Microphone"
                               className="setup-microphone"
-                              detail={micPending ? "Waiting for microphone permission…" : micMessage || "Your voice, recorded alongside the game."}
+                              detail={micPending ? "Waiting for microphone permission…" : micMessage}
                            >
                               <Select
                                  label="Microphone input"
