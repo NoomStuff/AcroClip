@@ -46,6 +46,7 @@ import { createAppTray, MainWindow, type TrayUpdate } from "./main-window";
 import { MediaFiles, registerMediaScheme } from "./media-files";
 import { ensureMicrophoneAccess, PreferenceFlow } from "./preference-flow";
 import { portalTokenStore } from "./portal-token";
+import { removePortableLeftovers } from "./portable-leftovers";
 import { guardRealCopy } from "./real-copy-guard";
 import { Recorder } from "./recorder";
 import { SaveFlow } from "./save-flow";
@@ -555,6 +556,13 @@ function cleanUpCollection(): void {
    void collections.cleanUp(preferences().cleanupDays).catch((error: unknown) => log(`cleanup: ${errorMessage(error)}`, "warn"));
 }
 
+function cleanUpPortable(): void {
+   void removePortableLeftovers(process.execPath)
+      .then((removed) => {
+         if (removed) log(`portable: removed ${removed} folder(s) earlier runs left in temp`);
+      })
+      .catch((error: unknown) => log(`portable: ${errorMessage(error)}`, "warn"));
+}
 function finishInterruptedSaves(): void {
    void collections
       .finishInterruptedSaves(recorder.pendingSavePaths)
@@ -778,6 +786,7 @@ async function ready(desktopIdentityError: string): Promise<void> {
    setTimeout(cleanUpCollection, 60_000).unref();
    setTimeout(finishInterruptedSaves, 15_000).unref();
    setInterval(cleanUpCollection, 60 * 60_000).unref();
+   if (process.platform === "win32") setTimeout(cleanUpPortable, 10_000).unref();
    stats.record({
       type: "launch",
       version: app.getVersion(),

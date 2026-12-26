@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { spawn, execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { copyFile, mkdtemp, mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { copyFile, mkdtemp, mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, extname, join, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -43,11 +43,37 @@ await writeFile(
    })
 );
 const portable = process.env["ACROCLIP_PACKAGED_PORTABLE"] === "1";
+/** Ends a portable copy together with its launcher, like signing out does, and returns the folder it leaves in temp. */
+async function abandonPortable(): Promise<string> {
+   const temp = tmpdir();
+   const before = new Set(await readdir(temp));
+   const abandoned = join(profile, "abandoned");
+   const launcher = spawn(executable, ["--disable-gpu-sandbox"], {
+      windowsHide: true,
+      stdio: "ignore",
+      env: { ...process.env, ACROCLIP_TEST: "1", ACROCLIP_PROFILE: abandoned, ACROCLIP_COLLECTION: join(abandoned, "clips") },
+   });
+   let folder = "";
+   await expect
+      .poll(
+         async () => {
+            const name = (await readdir(temp)).find((name) => !before.has(name) && existsSync(join(temp, name, "app", "AcroClip-app.exe")));
+            if (name) folder = join(temp, name);
+            return !!name && existsSync(join(abandoned, "instance-owner"));
+         },
+         { timeout: 60000 }
+      )
+      .toBe(true);
+   await promisify(execFile)("taskkill", ["/F", "/T", "/PID", String(launcher.pid)], { windowsHide: true });
+   assert(existsSync(folder), "Ending the launcher must leave its folder behind for this check to mean anything");
+   return folder;
+}
 let closeApplication: (() => Promise<void>) | undefined;
 let startAgain: (() => Promise<void>) | undefined;
 try {
    let page;
    if (portable) {
+      const leftover = await abandonPortable();
       const reservation = createServer();
       await new Promise<void>((resolve, reject) => {
          reservation.once("error", reject);
@@ -77,6 +103,7 @@ try {
       page = browser.contexts()[0]?.pages()[0];
       if (!page) throw new Error("Portable application did not open its window");
       const portablePage = page;
+      await expect.poll(() => existsSync(leftover), { timeout: 60000, message: "A portable copy must remove what an earlier one left in temp" }).toBe(false);
       startAgain = async () => {
          const second = spawn(executable, ["--disable-gpu-sandbox"], {
             windowsHide: true,
