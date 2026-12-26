@@ -17,6 +17,7 @@ using std::max;
 #include <string>
 #include <thread>
 #include <json.hpp>
+#include "../windows/exclusive-fullscreen.hpp"
 
 using json = nlohmann::json;
 using namespace Gdiplus;
@@ -45,6 +46,7 @@ ULONGLONG started = 0;
 int lifetime = 2400;
 float scale = 1;
 RECT area{};
+HMONITOR screen = nullptr;
 std::wstring proofPath;
 
 ULONGLONG proofClock = 0;
@@ -364,6 +366,22 @@ HMONITOR bannerMonitor(const json &input, HWND foreground) {
   return MonitorFromWindow(foreground, MONITOR_DEFAULTTOPRIMARY);
 }
 
+HMONITOR visibleMonitor(HMONITOR wanted) {
+  if (!acroclip::windows::exclusivelyOwned(wanted)) return wanted;
+  struct Search {
+    HMONITOR wanted, found;
+  } search{wanted, nullptr};
+  EnumDisplayMonitors(
+      nullptr, nullptr,
+      [](HMONITOR monitor, HDC, LPRECT, LPARAM data) -> BOOL {
+        auto *search = reinterpret_cast<Search *>(data);
+        if (monitor != search->wanted && !acroclip::windows::exclusivelyOwned(monitor)) search->found = monitor;
+        return !search->found;
+      },
+      reinterpret_cast<LPARAM>(&search));
+  return search.found ? search.found : wanted;
+}
+
 LRESULT CALLBACK events(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
   if (message == metricsMessage) {
     PROCESS_MEMORY_COUNTERS memory{sizeof(PROCESS_MEMORY_COUNTERS)};
@@ -428,8 +446,9 @@ LRESULT CALLBACK events(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
       proofPath = wide(input->value("proofPath", ""));
     lifetime = error ? 6500 : 3200;
     HWND foreground = GetForegroundWindow();
-    if (!wasVisible) {
-      HMONITOR screen = bannerMonitor(*input, foreground);
+    const HMONITOR place = visibleMonitor(wasVisible ? screen : bannerMonitor(*input, foreground));
+    if (!wasVisible || place != screen) {
+      screen = place;
       MONITORINFO monitor{sizeof(MONITORINFO)};
       GetMonitorInfo(screen, &monitor);
       area = monitor.rcWork;
