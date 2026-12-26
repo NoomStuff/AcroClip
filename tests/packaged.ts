@@ -44,6 +44,7 @@ await writeFile(
 );
 const portable = process.env["ACROCLIP_PACKAGED_PORTABLE"] === "1";
 let closeApplication: (() => Promise<void>) | undefined;
+let startAgain: (() => Promise<void>) | undefined;
 try {
    let page;
    if (portable) {
@@ -76,6 +77,19 @@ try {
       page = browser.contexts()[0]?.pages()[0];
       if (!page) throw new Error("Portable application did not open its window");
       const portablePage = page;
+      startAgain = async () => {
+         const second = spawn(executable, ["--disable-gpu-sandbox"], {
+            windowsHide: true,
+            stdio: "ignore",
+            env: { ...process.env, ACROCLIP_TEST: "1", ACROCLIP_PROFILE: profile, ACROCLIP_COLLECTION: collection },
+         });
+         const code = await Promise.race([
+            new Promise<number | null>((resolve) => second.once("exit", resolve)),
+            new Promise<"still running">((resolve) => setTimeout(() => resolve("still running"), 60000)),
+         ]);
+         if (code !== 0) second.kill();
+         assert.equal(code, 0, "Starting the portable again must hand over to the running copy and exit");
+      };
       closeApplication = async () => {
          await portablePage.evaluate(() => window.acroClip.exit()).catch(() => undefined);
          await browser.close().catch(() => undefined);
@@ -118,6 +132,8 @@ try {
    await expect.poll(() => page.evaluate(async () => (await window.acroClip.state()).recorder.state), { timeout: 30000 }).toBe("recording");
    if (linux) await page.evaluate(() => window.acroClip.window("minimize"));
    await expect.poll(() => page.evaluate(async () => (await window.acroClip.state()).recorder.availableSeconds), { timeout: 30000 }).toBeGreaterThanOrEqual(5);
+   // Saving starts programs from the unpacked folder, so it fails if the second start deleted them.
+   await startAgain?.();
    await page.evaluate(() => window.acroClip.saveClip());
    await page.waitForTimeout(1000);
    await page.evaluate(async () => {
