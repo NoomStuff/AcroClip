@@ -139,7 +139,7 @@ export function StatsLibrary({
                                  {just ? "Just watched" : "Viewed"}
                               </small>
                            ) : (
-                              <small>Saved {age(clip.createdAt)}</small>
+                              <small>{age(clip.createdAt)}</small>
                            )}
                         </button>
                      );

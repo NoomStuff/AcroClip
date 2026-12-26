@@ -7,14 +7,25 @@ export const formatTime = (seconds: number): string => {
 export const folderName = (path: string): string => path.split(/[\\/]/).filter(Boolean).at(-1) ?? "Choose a folder";
 const clipDate = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
 const datedClip = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
-export const age = (timestamp: number, now = Date.now()): string => {
+const inYearOf = (date: Date, now: number) => date.getFullYear() === new Date(now).getFullYear();
+/** "3h ago", "Yesterday", "Monday", then the date. The hours run on past midnight, so a late session doesn't turn into yesterday halfway. */
+export const age = (timestamp: number, now = Date.now(), locale?: string): string => {
    const minutes = Math.max(0, (now - timestamp) / 60000);
    if (minutes < 1) return "Just now";
    if (minutes < 60) return `${Math.floor(minutes)}m ago`;
-   if (minutes < 1440) return `${Math.floor(minutes / 60)}h ago`;
    const date = new Date(timestamp);
    if (Number.isNaN(date.getTime())) return "Unknown date";
-   return (date.getFullYear() === new Date(now).getFullYear() ? clipDate : datedClip).format(date);
+   const daysAgo = Math.round((startOfDay(now) - startOfDay(timestamp)) / 86_400_000);
+   if (daysAgo === 0 || minutes < 360) return `${Math.floor(minutes / 60)}h ago`;
+   if (daysAgo === 1) return "Yesterday";
+   if (daysAgo < 7) return dateFormat(locale, { weekday: "long" }).format(date);
+   return (inYearOf(date, now) ? clipDate : datedClip).format(date);
+};
+/** The exact date and time, with the year only when it isn't this one. */
+export const dateAndTime = (timestamp: number, now = Date.now(), locale?: string): string => {
+   const date = new Date(timestamp);
+   const year = inYearOf(date, now) ? {} : ({ year: "numeric" } as const);
+   return dateFormat(locale, { day: "numeric", month: "short", ...year, hour: "2-digit", minute: "2-digit" }).format(date);
 };
 
 const relativeTime = new Intl.RelativeTimeFormat("en", { numeric: "always" });
