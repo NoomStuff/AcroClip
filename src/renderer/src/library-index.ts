@@ -1,4 +1,3 @@
-import { capturedApplicationName } from "../../shared/application-label";
 import type { Clip } from "../../shared/types";
 import type { ClipSearch } from "./clip-search";
 export type LibrarySectionId = "tags" | "applications" | "folders";
@@ -12,25 +11,6 @@ export function orderLibrarySections(populated: Record<LibrarySectionId, boolean
    sections.sort((a, b) => position(a.id) - position(b.id));
    return sections;
 }
-export function applicationKeys(clips: readonly Clip[]): Map<string, string> {
-   const labels = new Map<string, string>();
-   const known = new Map<string, string>();
-   for (const clip of clips) {
-      let label = labels.get(clip.source);
-      if (label === undefined) {
-         label = capturedApplicationName(clip.source)?.toLowerCase() ?? "";
-         labels.set(clip.source, label);
-      }
-      if (clip.applicationId && label) known.set(label, clip.applicationId);
-   }
-   const keys = new Map<string, string>();
-   for (const clip of clips) {
-      const label = labels.get(clip.source)!;
-      if (label) keys.set(clip.id, clip.applicationId ?? known.get(label) ?? `label:${label}`);
-   }
-   return keys;
-}
-
 export function summarizeClips(clips: readonly Clip[]): { size: number; categories: Map<string, number> } {
    let size = 0;
    const categories = new Map<string, number>();

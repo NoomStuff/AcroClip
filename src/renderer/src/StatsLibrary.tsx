@@ -3,7 +3,7 @@ import type { CSSProperties } from "react";
 import { Eye, Check } from "lucide-react";
 import type { Category, Clip } from "../../shared/types";
 import type { StatsSummary } from "../../shared/stats-summary";
-import { isGameLabel } from "../../shared/application-label";
+import { applicationKeys } from "../../shared/application-label";
 import { ApplicationIcon } from "./ApplicationIcon";
 import { CategoryMark } from "./CategoryEditor";
 import { categoryColors } from "./category-color";
@@ -22,9 +22,10 @@ interface Shelf {
 /** The library's clips by game, biggest first, each with its newest clip as a cover. */
 function gameShelves(clips: Clip[]): Shelf[] {
    const shelves = new Map<string, Shelf>();
+   const keys = applicationKeys(clips);
    for (const clip of clips) {
-      if (!isGameLabel(clip.source)) continue;
-      const key = clip.applicationId || `source:${clip.source}`;
+      const key = keys.get(clip.id);
+      if (!key) continue;
       const shelf = shelves.get(key) ?? { key, name: clip.source, clips: [], seconds: 0, cover: undefined };
       shelf.clips.push(clip);
       shelf.seconds += clip.duration;
@@ -294,6 +295,7 @@ function GameShelves({
 }
 /** Tags by size, each with the game most of its clips come from: what you tag, and where it happens. */
 function TopTags({ clips, categories, icons, looks }: { clips: Clip[]; categories: Category[]; icons: Record<string, string>; looks: GameLooks }) {
+   const keys = useMemo(() => applicationKeys(clips), [clips]);
    const tags = useMemo(
       () =>
          categories
@@ -301,8 +303,8 @@ function TopTags({ clips, categories, icons, looks }: { clips: Clip[]; categorie
                const tagged = clips.filter((clip) => clip.categories.includes(category.id));
                const games = new Map<string, { name: string; key: string; count: number }>();
                for (const clip of tagged) {
-                  if (!isGameLabel(clip.source)) continue;
-                  const key = clip.applicationId || `source:${clip.source}`;
+                  const key = keys.get(clip.id);
+                  if (!key) continue;
                   const game = games.get(key) ?? { name: clip.source, key, count: 0 };
                   game.count++;
                   games.set(key, game);
@@ -312,7 +314,7 @@ function TopTags({ clips, categories, icons, looks }: { clips: Clip[]; categorie
             })
             .filter((tag) => tag.count > 0)
             .sort((a, b) => b.count - a.count),
-      [clips, categories]
+      [clips, categories, keys]
    );
    const largest = tags[0]?.count ?? 1;
    // A ranking of one or two tags says nothing the library doesn't.

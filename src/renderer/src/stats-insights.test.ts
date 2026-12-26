@@ -107,9 +107,14 @@ describe("stats insights", () => {
          { v: 1, at: at(1, 14), type: "capture", startedAt: at(1, 11), seconds: 3600, application: "old-path", source: "REPO" },
          saveFrom(at(2, 12), "b", "catalog", "R.E.P.O."),
       ];
-      const clips = [clip("a", { applicationId: "catalog", source: "R.E.P.O." }), clip("b", { applicationId: "catalog", source: "R.E.P.O." })];
+      const clips = [
+         clip("a", { applicationId: "catalog", source: "R.E.P.O." }),
+         clip("b", { applicationId: "catalog", source: "R.E.P.O." }),
+         clip("c", { applicationId: "added-by-hand", source: "R.E.P.O." }),
+      ];
       const summary = summarizeStats(events, clips, { now: at(3, 12) });
       expect(summary.applications.map((entry) => [entry.key, entry.name, entry.moments, entry.captureSeconds])).toEqual([["catalog", "R.E.P.O.", 3, 3600]]);
+      expect(summary.library.applications.map((entry) => [entry.key, entry.clips])).toEqual([["catalog", 3]]);
       expect(summary.days.flatMap((entry) => Object.keys(entry.games))).toEqual(["R.E.P.O.", "R.E.P.O."]);
    });
 

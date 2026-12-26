@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { applicationKeys, summarizeFolders, selectChildFolders, selectLibraryClips, sortClips } from "./library-index";
+import { summarizeFolders, selectChildFolders, selectLibraryClips, sortClips } from "./library-index";
 import { parseSearch, SearchIndex, searchText } from "./clip-search";
+import { applicationKeys } from "../../shared/application-label";
 import type { Clip } from "../../shared/types";
 
 describe("library indexes", () => {
@@ -18,6 +19,14 @@ describe("library indexes", () => {
       expect(keys.has("desktop")).toBe(false);
       expect(keys.get("legacy")).toBe(keys.get("known"));
       expect(keys.get("other")).not.toBe(keys.get("known"));
+   });
+   it("lists a game once when its clips were saved under several ids", () => {
+      const keys = applicationKeys([
+         { id: "added", source: "Racer", applicationId: "by-executable" },
+         { id: "first", source: "Racer", applicationId: "by-catalog" },
+         { id: "second", source: "racer", applicationId: "by-catalog" },
+      ] as Clip[]);
+      expect(new Set(keys.values())).toEqual(new Set(["by-catalog"]));
    });
 });
 

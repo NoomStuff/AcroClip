@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { ChartNoAxesColumn } from "lucide-react";
 import type { Clip } from "../../shared/types";
-import { normalizeApplicationLabel } from "../../shared/application-label";
+import { applicationKeys, normalizeApplicationLabel } from "../../shared/application-label";
 import { api, describeError } from "./desktop";
-import { applicationKeys } from "./library-index";
+
 import { useApplicationColors } from "./useApplicationColors";
 import { Empty, Segmented } from "./ui";
 import { Highlights } from "./StatsHighlights";
