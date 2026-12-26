@@ -15,6 +15,7 @@ import {
    SignalHigh,
    SignalLow,
    SignalMedium,
+   WandSparkles,
 } from "lucide-react";
 import type { AppState, OverlapClips, Preferences, RecordingCapabilities } from "../../shared/types";
 import { api, describeError } from "./desktop";
@@ -29,6 +30,8 @@ import { WarningIcon } from "./WarningIcon";
 import { clipLengthWarning, useInstalledMemory } from "./replay-estimate";
 import { overlapDetail } from "./overlap-copy";
 import { settingCopy, startWithOSDetail } from "./settings-catalog";
+import { mergeAudioFilterPreset, voiceCleanup } from "../../shared/audio-filters";
+import { withMicrophoneFilters } from "../../shared/audio-model";
 import { withToggleShortcut } from "../../shared/shortcuts";
 
 const steps = [
@@ -49,6 +52,7 @@ export function Onboarding({ state, run }: { state: AppState; run: Run }) {
    const navigationPending = useRef(false);
    const [draft, setDraft] = useState(() => ({ ...state.preferences, microphone: true, microphoneMuted: false }));
    const [busy, setBusy] = useState(false);
+   const [cleanVoice, setCleanVoice] = useState(false);
    const [micPending, setMicPending] = useState(false);
    const [micMessage, setMicMessage] = useState("");
    const [audioDevices, setAudioDevices] = useState<{ id: string; name: string }[]>([]);
@@ -107,7 +111,7 @@ export function Onboarding({ state, run }: { state: AppState; run: Run }) {
             if (!disposed) setAudioDevices(devices);
          })
          .catch(() => {
-            if (!disposed) setMicMessage("Couldn't list microphones. Default is still available.");
+            if (!disposed) setMicMessage("Couldn't list microphones. Default still works.");
          });
       return () => {
          disposed = true;
@@ -132,7 +136,7 @@ export function Onboarding({ state, run }: { state: AppState; run: Run }) {
          setDraft((current) => ({ ...current, microphone: true, microphoneDevice: device, microphoneMuted: false }));
       } catch {
          setDraft((current) => ({ ...current, microphone: false, microphoneDevice: "default", microphoneMuted: true }));
-         setMicMessage("Microphone unavailable. Allow access in system settings, then try again.");
+         setMicMessage("Unavailable. Allow access in system settings.");
       } finally {
          setMicPending(false);
       }
@@ -142,6 +146,7 @@ export function Onboarding({ state, run }: { state: AppState; run: Run }) {
          const folder = await api.chooseFolder();
          if (folder) change("collection", folder);
       });
+   const microphoneOn = draft.microphone && !draft.microphoneMuted;
    const canRecord = !capabilityError && capabilities?.supported !== false;
    const autoRecord = draft.autoRecord && canRecord;
    const lengthValid = Number.isInteger(draft.clipSeconds) && draft.clipSeconds >= 5 && draft.clipSeconds <= 1800;
@@ -149,6 +154,7 @@ export function Onboarding({ state, run }: { state: AppState; run: Run }) {
    const lengthWarning = lengthValid ? clipLengthWarning(draft, memoryBytes) : null;
    const finish = async () => {
       if (busy || navigationPending.current || micPending || !lengthValid || !draft.collection) return;
+      navigationPending.current = true;
       setBusy(true);
       const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       await root.current?.animate([{ opacity: 1 }, { opacity: 0, transform: "translateY(-8px)" }], {
@@ -156,11 +162,12 @@ export function Onboarding({ state, run }: { state: AppState; run: Run }) {
          fill: "forwards",
          easing: "ease-in",
       }).finished;
-      const saved = await run(() =>
-         api.savePreferences({ ...draft, shortcuts: withToggleShortcut(draft, state.platform === "darwin"), autoRecord, setupComplete: true })
-      );
+      const finished = { ...draft, shortcuts: withToggleShortcut(draft, state.platform === "darwin"), autoRecord, setupComplete: true };
+      const filters = cleanVoice && microphoneOn ? mergeAudioFilterPreset([], voiceCleanup.kinds, () => crypto.randomUUID()) : [];
+      const saved = await run(() => api.savePreferences(withMicrophoneFilters(state.preferences, finished, filters)));
       if (!saved) root.current?.getAnimations().forEach((animation) => animation.cancel());
       setBusy(false);
+      navigationPending.current = false;
    };
    const navigate = async (next: number) => {
       if (navigationPending.current || busy) return;
@@ -250,11 +257,12 @@ export function Onboarding({ state, run }: { state: AppState; run: Run }) {
                            <Field
                               icon={Mic}
                               label="Microphone"
+                              className="setup-microphone"
                               detail={micPending ? "Waiting for microphone permission…" : micMessage || "Your voice, recorded alongside the game."}
                            >
                               <Select
                                  label="Microphone input"
-                                 value={draft.microphone && !draft.microphoneMuted ? draft.microphoneDevice : "none"}
+                                 value={microphoneOn ? draft.microphoneDevice : "none"}
                                  disabled={micPending}
                                  onChange={(value) => void microphone(value)}
                               >
@@ -271,6 +279,15 @@ export function Onboarding({ state, run }: { state: AppState; run: Run }) {
                                     <option value={draft.microphoneDevice}>Unavailable microphone</option>
                                  )}
                               </Select>
+                              <Button
+                                 className="setup-voice"
+                                 aria-pressed={cleanVoice && microphoneOn}
+                                 disabled={!microphoneOn || micPending}
+                                 onClick={() => setCleanVoice((current) => !current)}
+                              >
+                                 <WandSparkles size={16} />
+                                 {voiceCleanup.label}
+                              </Button>
                            </Field>
                         </section>
                         {capabilities?.supported && capabilities.hardwareEncoders.length === 0 && (

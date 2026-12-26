@@ -35,6 +35,7 @@ interface PreferenceFlowOptions {
    /** The capture source changed, so a live preview of the old one ends. */
    sourceChanged: () => void;
    extraClipsChanged: () => void;
+   setupFinished: () => void;
    cleanUp: () => void;
    changed: () => void;
    state: () => AppState;
@@ -101,11 +102,12 @@ export class PreferenceFlow {
 
    change(build: (capture: PreferenceCapture) => Preferences, options: { restartCapture?: boolean } = {}): Promise<AppState> {
       let restarted = false;
+      // A change made while capture starts applies to the started capture. A start that comes later waits for this change instead.
+      const started = this.options.session.settled();
       const operation = this.writes
          .catch(() => undefined)
          .then(async () => {
-            // A change made while capture starts applies to the started capture, by switching or restarting it.
-            await this.options.session.settled();
+            await started;
             const previous = this.current;
             const capture = this.capture();
             const next = describeCaptureSource(build(capture), previous, this.options.sources.cached);
@@ -316,5 +318,6 @@ export class PreferenceFlow {
       if (changed.includes("extraClips")) this.options.extraClipsChanged();
       if (changed.includes("cleanupDays") || changed.includes("collection")) this.options.cleanUp();
       this.options.changed();
+      if (next.setupComplete && !previous.setupComplete) this.options.setupFinished();
    }
 }

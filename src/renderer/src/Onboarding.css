@@ -135,6 +135,23 @@
       gap: 0.375rem;
    }
 }
+.setup-microphone .field-control {
+   display: flex;
+   align-items: center;
+   gap: 0.5rem;
+   max-width: none;
+   .custom-select {
+      width: 10rem;
+      min-width: 0;
+   }
+}
+.setup-voice {
+   padding-inline: 0.75rem;
+   &[aria-pressed="true"] {
+      --control-color: var(--accent);
+      background: var(--accent-soft);
+   }
+}
 /* The clip shortcut is a big key you press. */
 .setup-body > .shortcut-input {
    min-height: 4rem;
