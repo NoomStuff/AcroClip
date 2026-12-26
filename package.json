@@ -118,7 +118,8 @@
          "include": "build/installer.nsh"
       },
       "portable": {
-         "splashImage": "build/portableSplash.bmp"
+         "splashImage": "build/portableSplash.bmp",
+         "unpackDirName": true
       },
       "mac": {
          "icon": "build/icon.icns",
