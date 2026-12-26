@@ -383,11 +383,7 @@ textarea.viewer-name {
 .player-skip-arrows {
    display: flex;
 }
-.player-skip[data-side="back"] .player-flash > svg,
-.player-skip-arrows > svg {
-   filter: drop-shadow(0 1px 2px #0006);
-}
-.player-skip-arrows {
+.player-skip[data-side="back"] .player-skip-arrows {
    flex-direction: row-reverse;
    scale: -1 1;
 }
