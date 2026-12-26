@@ -132,6 +132,7 @@ export const states: Record<string, Test> = {
    vertical: (clip) => clip.height > clip.width,
    silent: (clip) => !clip.availability && !clip.tracks.length,
    missing: (clip) => !!clip.originalMissing,
+   unreadable: (clip) => clip.availability === "unreadable",
 };
 
 const units = {

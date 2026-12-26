@@ -29,6 +29,8 @@ export interface MediaOptions {
    timeoutMs?: number;
    maxOutput?: number;
 }
+/** The file itself is the problem, so reading it again won't help. */
+export class UnreadableMedia extends Error {}
 /** Fixed arguments, written as in a terminal. */
 export const flags = (line: string): string[] => line.split(" ");
 export const ffmpegBase = ["-hide_banner", "-loglevel", "error", "-nostdin"];
@@ -98,7 +100,10 @@ export function runMedia(name: "ffmpeg" | "ffprobe", args: string[], options: Me
          if (options.signal?.aborted) reject(new Error("Cancelled"));
          else if (error) reject(error);
          else if (code === 0) resolve(stdout);
-         else reject(new Error(mediaFailure(stderr) || `${name} exited with code ${code}.`));
+         else {
+            const reason = mediaFailure(stderr);
+            reject(reason ? new UnreadableMedia(reason) : new Error(`${name} exited with code ${code}.`));
+         }
       });
    });
 }
@@ -261,7 +266,7 @@ export async function probeWithFfprobe(path: string, options: Pick<MediaOptions,
    return mediaInfo(path, await ffprobeResult(path, options), options);
 }
 async function mediaInfo(path: string, result: ProbeResult, options: Pick<MediaOptions, "signal" | "belowNormal">): Promise<MediaInfo> {
-   if (!Array.isArray(result.streams)) throw new Error("This file has no video in it.");
+   if (!Array.isArray(result.streams)) throw new UnreadableMedia("This file has no video in it.");
    const video = result.streams.find((stream) => stream.codec_type === "video");
    let duration = Number(result.format?.duration);
    const durationFromPackets = !Number.isFinite(duration) || duration <= 0;
@@ -273,7 +278,7 @@ async function mediaInfo(path: string, result: ProbeResult, options: Pick<MediaO
       });
       duration = Math.max(0, ...Array.from(progress.matchAll(/^out_time_us=(\d+)$/gm), (match) => Number(match[1]) / 1e6));
    }
-   if (!video || !Number.isFinite(duration) || duration <= 0 || !video.width || !video.height) throw new Error("This file has no video in it.");
+   if (!video || !Number.isFinite(duration) || duration <= 0 || !video.width || !video.height) throw new UnreadableMedia("This file has no video in it.");
    const rate = video.avg_frame_rate?.split("/").map(Number);
    const frameRate = rate?.[1] ? (rate[0] ?? 30) / rate[1] : 30;
    const tag = parseClipTag(result.format?.tags?.["acroclip"]);
