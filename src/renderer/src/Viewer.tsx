@@ -34,7 +34,7 @@ import { usePlayerFullscreen } from "./usePlayerFullscreen";
 import { useViewTracking } from "./useViewTracking";
 import { watchSeek, watchTick } from "./view-stats";
 import { ClipStrip } from "./ClipStrip";
-import { dateAndTime, formatSize } from "./format";
+import { formatSize } from "./format";
 import type { TrimMode } from "./ViewerPanels";
 import { TrimActions, ViewerFileActions, ViewerName, ViewerNotes, ViewerPreview, ViewerSaving, ViewerTags } from "./ViewerPanels";
 import { ViewerTransport } from "./ViewerTransport";
@@ -946,7 +946,9 @@ export function Viewer({
                            {sourceName}
                         </span>
                      )}
-                     <time dateTime={new Date(clip.createdAt).toISOString()}>{dateAndTime(clip.createdAt)}</time>
+                     <time dateTime={new Date(clip.createdAt).toISOString()}>
+                        {new Date(clip.createdAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
+                     </time>
                      {shownSize > 0 && <span className="viewer-size tabular">{formatSize(shownSize)}</span>}
                   </div>
                   <ViewerTags key={`tags:${clip.id}`} clip={clip} categories={state.categories} run={run} createTag={() => setCreatingTagFor(clip.id)} />

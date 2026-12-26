@@ -11,13 +11,15 @@ import type { ClipFile } from "./clip-files";
 import { api } from "./desktop";
 import type { Run } from "./desktop";
 import { DropdownSelect } from "./DropdownSelect";
-import { dateAndTime, formatSize } from "./format";
+import { formatSize } from "./format";
 import { PaneDivider } from "./layout";
 import { Menu } from "./Menu";
 import { MotionFlow } from "./MotionFlow";
 import type { usePaneSize } from "./layout";
 import { Popover } from "./Popover";
 import { Button, Empty, IconButton, NumberInput } from "./ui";
+
+const savingDate = (at: number) => new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 
 /** Stands in for the player while a clip it was opened for is still saving. */
 export function ViewerSaving({
@@ -39,7 +41,7 @@ export function ViewerSaving({
                   <h1>{saving.saving.name || "New clip"}</h1>
                   <div className="viewer-metadata">
                      {saving.saving.icon && <ApplicationIcon src={saving.saving.icon} size={14} />}
-                     <time dateTime={new Date(saving.saving.requestedAt).toISOString()}>{dateAndTime(saving.saving.requestedAt)}</time>
+                     <time dateTime={new Date(saving.saving.requestedAt).toISOString()}>{savingDate(saving.saving.requestedAt)}</time>
                   </div>
                </header>
             </div>
