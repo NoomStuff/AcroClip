@@ -481,7 +481,7 @@ export class Recorder {
    }
    private chooseApp(preferences: Preferences, sources: CaptureSource[]): void {
       const pid = preferences.sourceKind === "app" ? captureSourceFor(sources, preferences)?.processId : undefined;
-      this.chosenApp = process.platform === "linux" && pid && preferences.sourceApplicationId ? { preferences, pid } : null;
+      this.chosenApp = pid && preferences.sourceApplicationId ? { preferences, pid } : null;
    }
    private awaitClosedApp(): void {
       if (!this.chosenApp || this.waitingApp || this.current.state !== "waiting") return;
