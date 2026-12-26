@@ -1,4 +1,4 @@
-import { capturedApplicationName, isGameLabel, normalizeApplicationLabel } from "./application-label";
+import { applicationKeys, capturedApplicationName, isGameLabel, normalizeApplicationLabel } from "./application-label";
 import { saveTriggers, statsActions, watchedBuckets } from "./stats";
 import type { SaveTrigger, StatsAction } from "./stats";
 import type { CaptureShare, StatsEvent } from "./stats-log";
@@ -305,10 +305,12 @@ const countBy = <K extends string>(keys: readonly K[]) => Object.fromEntries(key
 function currentApplications(events: StatsEvent[], clips: Clip[], clipById: Map<string, Clip>) {
    const byId = new Map<string, { id: string; name: string }>();
    const byName = new Map<string, { id: string; name: string }>();
+   const keys = applicationKeys(clips);
    for (const clip of clips) {
       const name = capturedApplicationName(clip.source);
-      if (!clip.applicationId || !name) continue;
-      const entry = { id: clip.applicationId, name };
+      const id = keys.get(clip.id);
+      if (!clip.applicationId || !name || !id) continue;
+      const entry = { id, name };
       byId.set(clip.applicationId, entry);
       byName.set(name.toLowerCase(), entry);
    }
@@ -699,6 +701,7 @@ function longestBreak(dates: string[]): number | null {
 
 function librarySummary(clips: Clip[]): StatsSummary["library"] {
    const applications = new Map<string, { key: string; name: string; clips: number; seconds: number }>();
+   const keys = applicationKeys(clips);
    const months = new Map<string, number>();
    const total = { bytes: 0, seconds: 0, unwatched: 0, tagged: 0, withShareables: 0, shareableBytes: 0, merged: 0 };
    let longest = clips[0];
@@ -718,7 +721,7 @@ function librarySummary(clips: Clip[]): StatsSummary["library"] {
       if (clip.createdAt < oldest!.createdAt) oldest = clip;
       if (clip.createdAt > newest!.createdAt) newest = clip;
       const name = capturedApplicationName(clip.source);
-      const key = clip.applicationId || (name ? `source:${clip.source}` : "other");
+      const key = keys.get(clip.id) ?? clip.applicationId ?? "other";
       let entry = applications.get(key);
       if (!entry) applications.set(key, (entry = { key, name: name || clip.applicationId || "Other", clips: 0, seconds: 0 }));
       entry.clips++;

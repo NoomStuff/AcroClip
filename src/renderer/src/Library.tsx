@@ -1,4 +1,4 @@
-import { capturedApplicationName } from "../../shared/application-label";
+import { applicationKeys, capturedApplicationName, normalizeApplicationLabel } from "../../shared/application-label";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { CSSProperties } from "react";
@@ -63,7 +63,6 @@ import { parseStrings, readStored, useStoredState, writeStored } from "./stored-
 import {
    groupFolders,
    storedSize,
-   applicationKeys,
    summarizeClips,
    orderLibrarySections,
    summarizeFolders,
@@ -258,22 +257,6 @@ export function Library({
       setFilter("all");
       setQuery("");
    }, [collectionRoot]);
-   const [addedApplications, setAddedApplications] = useState<Array<{ id: string; name: string }>>([]);
-   useEffect(() => {
-      let cancelled = false;
-      void Promise.all(
-         state.preferences.customGames.map(async (game) => {
-            const executable = state.platform === "win32" ? game.executable.toLowerCase() : game.executable;
-            const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(executable));
-            return { id: Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join(""), name: game.name };
-         })
-      ).then((items) => {
-         if (!cancelled) setAddedApplications(items);
-      });
-      return () => {
-         cancelled = true;
-      };
-   }, [state.preferences.customGames, state.platform]);
    const applicationCounts = useMemo(() => {
       const counts = new Map<string, number>();
       for (const id of appKeys.values()) counts.set(id, (counts.get(id) ?? 0) + 1);
@@ -286,9 +269,13 @@ export function Library({
          const name = capturedApplicationName(clip.source);
          if (id && name && !apps.has(id)) apps.set(id, { id, name, icon: state.applicationIcons[id] });
       }
-      for (const game of addedApplications) apps.set(game.id, { ...game, icon: state.applicationIcons[game.id] });
+      const listed = new Set([...apps.values()].map((app) => app.name.toLowerCase()));
+      for (const game of state.preferences.customGames) {
+         const label = normalizeApplicationLabel(game.name).toLowerCase();
+         if (!listed.has(label)) apps.set(`label:${label}`, { id: `label:${label}`, name: game.name });
+      }
       return [...apps.values()].sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
-   }, [state.clips, state.applicationIcons, appKeys, addedApplications]);
+   }, [state.clips, state.applicationIcons, appKeys, state.preferences.customGames]);
    useEffect(() => {
       if (filter.startsWith("source:") && !sources.some((source) => `source:${source.id}` === filter)) setFilter("all");
       if (filter.startsWith("category:") && !state.categories.some((category) => `category:${category.id}` === filter)) setFilter("all");
