@@ -114,6 +114,14 @@ export async function validateRecorderBuild(parsed: RecorderBuildProvenance, sta
       inputs.push("native/windows/audio-health.hpp", "native/windows/audio-health-policy.hpp", "native/windows/audio-health-test.cpp");
    if (existsSync(path.join(project, "native/windows/screen-recovery.hpp")) || parsed.sourceHashes?.["native/windows/screen-recovery.hpp"])
       inputs.push("native/windows/screen-recovery.hpp", "native/windows/screen-recovery-test.cpp", "native/windows/screen-state.hpp");
+   if (existsSync(path.join(project, "native/windows/screen-source.cpp")) || parsed.sourceHashes?.["native/windows/screen-source.cpp"])
+      inputs.push(
+         "native/windows/screen-source.cpp",
+         "native/windows/screen-source.hpp",
+         "native/windows/exclusive-fullscreen.hpp",
+         "native/vendor/win-capture/cursor-capture.c",
+         "native/vendor/win-capture/cursor-capture.h"
+      );
    if (
       existsSync(path.join(project, "native/windows/wasapi/CMakeLists.txt")) ||
       parsed.controlledWasapi ||
