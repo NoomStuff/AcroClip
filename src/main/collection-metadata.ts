@@ -1,6 +1,6 @@
 import { copyFile, link, open, readFile, rename, rm, stat } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import { z } from "zod";
 import { saveTriggers } from "../shared/stats";
 import { swapSchema, untrimmedSchema } from "./clip-trims";
@@ -54,6 +54,11 @@ const clipSchema = fileSchema.extend({
    // so a pick that a trim crops off comes back once the trim is widened.
    cover: z.object({ identity: z.string(), at: z.number().nonnegative() }).optional().catch(undefined),
    notes: z.string().optional().catch(undefined),
+   // What the person emptied here, so another folder's copy doesn't bring it back.
+   emptied: z
+      .array(z.enum(["categories", "notes", "cover"]))
+      .optional()
+      .catch(undefined),
    untrimmed: untrimmedSchema.optional().catch(undefined),
    // A copy of the capture details in the file's tag, which wins whenever the file has them.
    capture: z
@@ -70,6 +75,8 @@ const metadataSchema = z
       viewsTrackedSince: z.number().optional(),
       applicationFolders: z.record(z.string().max(512), z.string().max(255)).optional(),
       swaps: z.array(swapSchema).optional(),
+      // The collection open before this one, until what it knows about the same clips is copied here.
+      carryFrom: z.string().optional().catch(undefined),
    })
    .superRefine((metadata, context) => {
       const unique = (ids: string[], path: (string | number)[]) => {
@@ -95,6 +102,25 @@ export type StoredFile = z.infer<typeof fileSchema>;
 export type StoredPreview = z.infer<typeof previewSchema>;
 
 const emptyMetadata = (): Metadata => ({ version: 1, collectionId: randomUUID(), categories: [], clips: [] });
+
+export const metadataPath = (root: string) => join(root, ".acroclip", "collection.json");
+/** What the file holds, or nothing when it's missing or damaged. */
+async function readMetadata(path: string): Promise<Metadata | undefined> {
+   try {
+      return metadataSchema.parse(JSON.parse(await readFile(path, "utf8")));
+   } catch (error) {
+      if (missingFile(error) || error instanceof SyntaxError || error instanceof z.ZodError) return undefined;
+      throw error;
+   }
+}
+/** What another collection folder knows about its clips, read without changing anything there. */
+export async function readCollection(root: string): Promise<Metadata | undefined> {
+   const path = metadataPath(root);
+   return (await readMetadata(path)) ?? (await readMetadata(`${path}.bak`));
+}
+export function markEmptied(clip: StoredClip, field: NonNullable<StoredClip["emptied"]>[number]): void {
+   clip.emptied = [...new Set([...(clip.emptied ?? []), field])];
+}
 
 /**
  * collection.json, written whole through a synced temporary file and renamed into place, with the previous good copy kept as `.bak`.
@@ -163,7 +189,7 @@ export class MetadataStore {
    /** Whether another collection's file took this one's place, as when the drive it's on was only connected later. */
    async replaced(): Promise<boolean> {
       if (!this.path || (await this.current())) return false;
-      return this.foreign(await this.read(this.path));
+      return this.foreign(await readMetadata(this.path));
    }
    private foreign(found: Metadata | undefined): boolean {
       return !!found && found.collectionId !== this.data.collectionId;
@@ -199,7 +225,7 @@ export class MetadataStore {
          } finally {
             await handle.close();
          }
-         const found = ours ? undefined : await this.read(path);
+         const found = ours ? undefined : await readMetadata(path);
          if (this.foreign(found)) throw new Error(libraryMessages.collectionChanged);
          // Never rotate a damaged primary over the known-good recovery copy.
          if (ours || found) await this.backUp(path);
@@ -207,15 +233,6 @@ export class MetadataStore {
          this.written = { snapshot, stamp: fileStamp(await stat(path, { bigint: true })) };
       } finally {
          await rm(temporary, { force: true });
-      }
-   }
-   /** What the file holds, or nothing when it's missing or damaged. */
-   private async read(path: string): Promise<Metadata | undefined> {
-      try {
-         return metadataSchema.parse(JSON.parse(await readFile(path, "utf8")));
-      } catch (error) {
-         if (missingFile(error) || error instanceof SyntaxError || error instanceof z.ZodError) return undefined;
-         throw error;
       }
    }
    /** The file about to be replaced lives on as the backup. A second name for it is enough where drives allow that. */
@@ -273,7 +290,12 @@ export class MetadataStore {
    }
    deleteCategory(id: string): void {
       this.data.categories = this.data.categories.filter((category) => category.id !== id);
-      for (const clip of this.data.clips) clip.categories = clip.categories.filter((category) => category !== id);
+      for (const clip of this.data.clips)
+         if (clip.categories.includes(id))
+            this.setCategories(
+               clip,
+               clip.categories.filter((category) => category !== id)
+            );
    }
    tagClips(ids: readonly string[], id: string, tagged: boolean): void {
       if (!this.data.categories.some((category) => category.id === id)) throw new Error(libraryMessages.tagGone);
@@ -284,12 +306,18 @@ export class MetadataStore {
    }
    setNotes(id: string, notes: string): void {
       const clip = this.stored(id);
-      clip.notes = notes.trim() ? notes.trimEnd() : undefined;
+      const kept = notes.trim() ? notes.trimEnd() : undefined;
+      if (clip.notes && !kept) markEmptied(clip, "notes");
+      clip.notes = kept;
       clip.editedAt ??= Date.now();
    }
    private assign(clip: StoredClip, ids: string[]): void {
-      clip.categories = [...new Set(ids)];
+      this.setCategories(clip, [...new Set(ids)]);
       clip.editedAt ??= Date.now();
+   }
+   private setCategories(clip: StoredClip, ids: string[]): void {
+      if (clip.categories.length && !ids.length) markEmptied(clip, "categories");
+      clip.categories = ids;
    }
    private uniqueName(name: string, except?: string): void {
       if (this.data.categories.some((category) => category.id !== except && category.name.toLowerCase() === name.toLowerCase()))
