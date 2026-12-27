@@ -1,4 +1,4 @@
-import { stat, writeFile } from "node:fs/promises";
+import { appendFile, stat, writeFile } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { z } from "zod";
 import { ffmpegBase, flags, runMedia } from "./media";
@@ -56,6 +56,8 @@ interface TrimSpan {
    end: number;
    encode: boolean;
    readStart: number;
+   /** Copies to the last packet. A recording can stop on a frame stamped at its very end that earlier frames decode from. */
+   toEnd: boolean;
 }
 type TrimPlan =
    | {
@@ -248,14 +250,14 @@ export function planTrim(
       return unsupported("This clip's lossless audio can't be trimmed in AcroClip. Trim it in a video editor instead.");
    if (!startPackets.length || !endPackets.length) return unsupported("This clip has no readable frames near the cuts.");
    const snappedStart = nearestFrame(startPackets, start, source.duration);
-   const snappedEnd = nearestFrame(endPackets, end, source.duration);
+   const snappedEnd = Math.min(source.duration, nearestFrame(endPackets, end, source.duration));
    if (snappedEnd - snappedStart < 0.001) return unsupported("The part to keep is shorter than one frame. Move the handles further apart.");
    const nextKey = startPackets.find((packet) => packet.key && packet.time >= snappedStart - epsilon)?.time;
    const copyStart = Math.max(snappedStart, nextKey ?? snappedEnd);
    const atEnd = Math.abs(snappedEnd - source.duration) < epsilon;
    const ends = cleanEnds(endPackets);
    const copyEnd = Math.min(snappedEnd, atEnd ? source.duration : (ends.findLast((time) => time <= snappedEnd + epsilon) ?? snappedStart));
-   let spans: Omit<TrimSpan, "readStart">[] = [];
+   let spans: Pick<TrimSpan, "start" | "end" | "encode">[] = [];
    if ([...startPackets, ...endPackets].every((packet) => packet.key)) spans.push({ start: snappedStart, end: snappedEnd, encode: false });
    else if (copyEnd <= copyStart + epsilon) spans.push({ start: snappedStart, end: snappedEnd, encode: true });
    else {
@@ -277,8 +279,9 @@ export function planTrim(
    }
    if (encodedSeconds > maximumEncodedSeconds) return unsupported("This clip has too few keyframes for a quick trim. Trim it in a video editor instead.");
    const points = [...startPackets, ...endPackets].sort((a, b) => a.time - b.time);
-   const inside = (span: Omit<TrimSpan, "readStart">) => [
-      ...new Set(points.filter((point) => point.time >= span.start - epsilon && point.time < span.end - epsilon).map((point) => point.time)),
+   const toEnd = (span: (typeof spans)[number]) => !span.encode && Math.abs(span.end - source.duration) < epsilon;
+   const inside = (span: (typeof spans)[number]) => [
+      ...new Set(points.filter((point) => point.time >= span.start - epsilon && (toEnd(span) || point.time < span.end - epsilon)).map((point) => point.time)),
    ];
    let frameDuration = 0;
    for (const [index, point] of points.entries())
@@ -290,6 +293,7 @@ export function planTrim(
       extended,
       spans: spans.map((span) => ({
          ...span,
+         toEnd: toEnd(span),
          readStart: Math.max(0, (points.findLast((point) => point.key && point.time <= span.start + epsilon)?.time ?? 0) - (span.encode ? 0 : copyPreroll)),
       })),
       encodedSeconds,
@@ -346,7 +350,9 @@ function encoderArguments(video: TrimStream, { maxBitrate, threads = 2 }: TrimOp
 }
 /** Keeps the packet that crosses the start and the one before it, which primes the decoder. */
 const dropBeforeStart = "noise=drop='lte((pts+2*duration)*tb,0)'";
-const dropOutside = (start: number, end: number) => `noise=drop='lt(pts*tb,${start})+gte(pts*tb,${end})'`;
+const dropOutside = (start: number, end?: number) => `noise=drop='lt(pts*tb,${start})${end === undefined ? "" : `+gte(pts*tb,${end})`}'`;
+/** FFmpeg needs ten packets to recognize MPEG-TS, and a few dark frames encode to fewer. Players skip these empty ones. */
+const emptyPackets = Buffer.alloc(188 * 10, Buffer.concat([Buffer.from([0x47, 0x1f, 0xff, 0x10]), Buffer.alloc(184, 0xff)]));
 const concatList = (paths: string[], durations: number[]) =>
    `ffconcat version 1.0\n${paths.map((path, index) => `file '${path.replaceAll("\\", "/").replaceAll("'", "'\\''")}'\nduration ${durations[index]!}`).join("\n")}\n`;
 
@@ -404,7 +410,7 @@ export async function writeTrim(
          else
             args.push(
                ...flags("-c:v copy -bsf:v"),
-               `${keyframeHeaders}${dropOutside(absoluteStart - epsilon, absoluteEnd - epsilon)},setts=pts=PTS-${absoluteStart}/TB:dts=DTS-${absoluteStart}/TB`,
+               `${keyframeHeaders}${dropOutside(absoluteStart - epsilon, span.toEnd ? undefined : absoluteEnd - epsilon)},setts=pts=PTS-${absoluteStart}/TB:dts=DTS-${absoluteStart}/TB`,
                "-t",
                String(absoluteEnd)
             );
@@ -423,6 +429,7 @@ export async function writeTrim(
          // FFmpeg succeeds even when nothing passed the trim. Name the problem before the join hides it.
          if (!((await stat(path).catch(() => null))?.size ?? 0))
             throw new Error("One of the cuts landed between frames. Move the handle a little and try again.");
+         if (segmentType === ".ts") await appendFile(path, emptyPackets);
          done[index] = weight(span);
          return path;
       }),

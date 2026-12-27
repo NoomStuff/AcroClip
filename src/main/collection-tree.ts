@@ -1,4 +1,4 @@
-import type { Dirent } from "node:fs";
+import type { BigIntStats, Dirent } from "node:fs";
 import { readdir, realpath, rm, stat } from "node:fs/promises";
 import { extname, join, relative, resolve, sep } from "node:path";
 import { fileStamp, supportedVideos } from "./collection-files";
@@ -15,7 +15,12 @@ export interface TreeFile {
    relativePath: string;
    stamp: string;
    size: number;
+   /** When the video was recorded, as far as the file system knows. */
    createdAt: number;
+   /** When this copy of the video was made, if that was later. */
+   copiedAt?: number;
+   /** When the file last changed or arrived here. */
+   changedAt: number;
    /** Named like a recording in progress, so it's only a clip once metadata lists it. */
    saving: boolean;
    /** Why the file couldn't be read. */
@@ -37,6 +42,14 @@ interface TreeHost {
    registered(relativePath: string): boolean;
    /** Whether AcroClip is still writing this file. */
    active(path: string): boolean;
+}
+
+// Some archives and cameras leave a file's time at 1970 or 1980.
+const earliestRecording = Date.UTC(1990);
+/** Copying a video keeps when it was last changed, but the copy counts as created now. */
+export function recordedAt({ birthtimeMs, mtimeMs }: Pick<BigIntStats, "birthtimeMs" | "mtimeMs">): Pick<TreeFile, "createdAt" | "copiedAt"> {
+   const [created, changed] = [Number(birthtimeMs || mtimeMs), Number(mtimeMs)];
+   return changed < created && changed >= earliestRecording ? { createdAt: changed, copiedAt: created } : { createdAt: created };
 }
 
 /**
@@ -199,10 +212,16 @@ export class CollectionTree {
       let file: TreeFile;
       try {
          const info = await stat(path, { bigint: true });
-         file = { ...base, stamp: fileStamp(info), size: Number(info.size), createdAt: Number(info.birthtimeMs || info.mtimeMs) };
+         file = {
+            ...base,
+            stamp: fileStamp(info),
+            size: Number(info.size),
+            ...recordedAt(info),
+            changedAt: Math.max(Number(info.mtimeMs), Number(info.birthtimeMs)),
+         };
       } catch (error) {
          if (missingFile(error)) return undefined;
-         file = { ...base, stamp: "", size: 0, createdAt: 0, error };
+         file = { ...base, stamp: "", size: 0, createdAt: 0, changedAt: 0, error };
       }
       if (before?.stamp === file.stamp && before.path === path) return before;
       this.noteFile(file);

@@ -46,6 +46,7 @@ import { createAppTray, MainWindow, type TrayUpdate } from "./main-window";
 import { MediaFiles, registerMediaScheme } from "./media-files";
 import { ensureMicrophoneAccess, PreferenceFlow } from "./preference-flow";
 import { portalTokenStore } from "./portal-token";
+import { removePortableLeftovers } from "./portable-leftovers";
 import { guardRealCopy } from "./real-copy-guard";
 import { Recorder } from "./recorder";
 import { SaveFlow } from "./save-flow";
@@ -90,6 +91,7 @@ let playback: PlaybackRequests | undefined;
 let knownCapabilities: RecordingCapabilities | null = null;
 const jobStarts = new Map<string, number>();
 const preferences = (): Preferences => preferenceFlow.value;
+const autoCapture = (): boolean => preferences().autoRecord && preferences().setupComplete && launch.systemIntegration;
 
 const mainWindow: MainWindow = new MainWindow({
    rendererUrl: process.env["ELECTRON_RENDERER_URL"],
@@ -430,6 +432,9 @@ const preferenceFlow: PreferenceFlow = new PreferenceFlow({
    windowShown: () => mainWindow.shown,
    sourceChanged: () => preview.clear(),
    extraClipsChanged: () => updateTray(),
+   setupFinished: () => {
+      if (autoCapture()) void session.start().catch(captureError);
+   },
    cleanUp: cleanUpCollection,
    changed: () => emitState(),
    state,
@@ -448,7 +453,7 @@ const exit: ExitFlow = new ExitFlow({
    usage,
    stats,
    notices,
-   autoCapture: () => preferences().autoRecord && preferences().setupComplete && launch.systemIntegration,
+   autoCapture,
    release: releaseServices,
    log,
 });
@@ -555,6 +560,13 @@ function cleanUpCollection(): void {
    void collections.cleanUp(preferences().cleanupDays).catch((error: unknown) => log(`cleanup: ${errorMessage(error)}`, "warn"));
 }
 
+function cleanUpPortable(): void {
+   void removePortableLeftovers(process.execPath)
+      .then((removed) => {
+         if (removed) log(`portable: removed ${removed} folder(s) earlier runs left in temp`);
+      })
+      .catch((error: unknown) => log(`portable: ${errorMessage(error)}`, "warn"));
+}
 function finishInterruptedSaves(): void {
    void collections
       .finishInterruptedSaves(recorder.pendingSavePaths)
@@ -771,13 +783,13 @@ async function ready(desktopIdentityError: string): Promise<void> {
    shortcuts.installSaved(preferences());
    const command = clipArgument(process.argv);
    if (command) void saves.save("command", command.seconds).catch(captureError);
-   if (loaded.autoRecord && loaded.setupComplete && launch.systemIntegration)
-      void session.start({ quiet: !(loaded.startInTray && launchedAtLogin()) }).catch(captureError);
+   if (autoCapture()) void session.start({ quiet: !(loaded.startInTray && launchedAtLogin()) }).catch(captureError);
    if (launch.systemIntegration) setTimeout(() => void recorder.gameCatalog().catch(() => undefined), 5000).unref();
    await collectionReady;
    setTimeout(cleanUpCollection, 60_000).unref();
    setTimeout(finishInterruptedSaves, 15_000).unref();
    setInterval(cleanUpCollection, 60 * 60_000).unref();
+   if (process.platform === "win32") setTimeout(cleanUpPortable, 10_000).unref();
    stats.record({
       type: "launch",
       version: app.getVersion(),

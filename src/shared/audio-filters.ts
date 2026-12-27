@@ -97,7 +97,7 @@ export interface AudioFilterPreset {
    label: string;
    kinds: readonly AudioFilterKind[];
 }
-const voiceCleanup: AudioFilterPreset = { label: "Voice cleanup", kinds: voiceCleanupKinds };
+export const voiceCleanup: AudioFilterPreset = { label: "Voice cleanup", kinds: voiceCleanupKinds };
 const noiseRemoval: AudioFilterPreset = { label: "Noise removal", kinds: ["high-pass", "noise-suppression"] };
 const evenOut: AudioFilterPreset = { label: "Even out volume", kinds: ["compressor", "limiter"] };
 const loudPeaks: AudioFilterPreset = { label: "Catch loud peaks", kinds: ["limiter"] };

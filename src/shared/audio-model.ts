@@ -1,3 +1,4 @@
+import type { AudioFilter } from "./audio-filters";
 import type { AdditionalAudioSource, Preferences } from "./types";
 import { normalizeApplicationLabel } from "./application-label";
 const sourceBase = { deviceId: "", sourceId: "", executable: "", volume: 1, muted: false, includeInMaster: false, filters: [] };
@@ -89,6 +90,11 @@ export function synchronizeLegacyAudio(previous: Preferences, next: Preferences)
       microphoneVolume: microphone?.volume ?? next.microphoneVolume,
       microphoneMuted: microphone?.muted ?? false,
    };
+}
+/** Settles legacy microphone changes into its source first, because they are ignored once the sources differ too. */
+export function withMicrophoneFilters(previous: Preferences, next: Preferences, filters: AudioFilter[]): Preferences {
+   const settled = synchronizeLegacyAudio(previous, next);
+   return { ...settled, audioSources: settled.audioSources.map((source) => (isDefaultMicrophone(source) ? { ...source, filters } : source)) };
 }
 
 // Missing capture selections must not silence independent microphones or devices.
