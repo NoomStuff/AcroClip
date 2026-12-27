@@ -118,6 +118,8 @@ test("a game that grows is recorded at its full size, and the footage from befor
       expect(grown!.width).toBeGreaterThan(small.width * 1.3);
       expect(grown!.height).toBeGreaterThan(small.height * 1.3);
       expect(before!.duration + grown!.duration).toBeGreaterThan(3.5);
+      // The software encoder still holds about a second of frames when it stops.
+      expect((grown!.createdAt - before!.createdAt) / 1000 - grown!.duration).toBeLessThan(1.8);
       resizeWindow(id, { width: 640, height: 400 });
       await page.waitForTimeout(4000);
       // The earlier part is still within the clip length, but it already has its own file.

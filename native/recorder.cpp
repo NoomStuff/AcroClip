@@ -780,8 +780,11 @@ private:
     obs_wait_for_destroy_queue();
     width=size.width;height=size.height;
     configureVideoOutput();
-    captureImageSince = 0;
-    captureImageReady = false;
+    // Footage only continues from a picture that was already confirmed. Confirming it again would drop the first seconds at the new size.
+    if (!keepFootage) {
+      captureImageSince = 0;
+      captureImageReady = false;
+    }
 #ifdef _WIN32
     resetBlackWatch();
 #endif
