@@ -97,6 +97,7 @@ export async function carryClips(from: Collection, to: Collection & { shown: Rea
       else if (application?.iconFile && target.application?.id === application.id) target.application.iconFile ??= application.iconFile;
       // A copied file can look newer than the recording, never older.
       target.createdAt = Math.min(target.createdAt, source.createdAt);
+      target.recorder ??= source.recorder;
       target.capture ??= source.capture;
       target.mergedFrom ??= source.mergedFrom;
       target.viewedAt ??= source.viewedAt;

@@ -94,6 +94,15 @@ describe("switching to another folder with the same clips", () => {
       await service.open(parent);
       expect((await info(parent)).clips).toEqual((JSON.parse(settled) as { clips: StoredClip[] }).clips);
    });
+   it("doesn't guess how a renamed Medal clip was captured", async () => {
+      await writeFile(join(child, "MedalTVRoblox20250806174200123.mp4"), "medal");
+      const service = new CollectionService({ assumeCapture: () => ({ mode: "auto" }) });
+      await service.open(child);
+      await service.edits.renameClip(clipAt(service, "MedalTVRoblox20250806174200123.mp4").id, "Obby");
+      await service.open(parent);
+      expect(clipAt(service, "Screen/Obby.mp4").source).toBe("Roblox");
+      expect(clipAt(service, "Screen/Obby.mp4").capture).toBeUndefined();
+   });
    it("matches copies by what's in them, each to its own place", async () => {
       const copy = await realpath(await mkdtemp(join(os.tmpdir(), "acroclip-carry-copy-")));
       try {
