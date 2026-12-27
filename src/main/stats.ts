@@ -1,9 +1,10 @@
-import { appendFile, readdir, readFile, rm, stat } from "node:fs/promises";
+import { appendFile, open, readdir, readFile, rm, stat, truncate } from "node:fs/promises";
 import { join } from "node:path";
 import { statsFileName, statsVersion } from "../shared/stats";
 import { parseStatsLog, statsEventSchema } from "../shared/stats-log";
 import type { StatsEvent, StatsEventInput } from "../shared/stats-log";
 import { errorText } from "./error-message";
+import { missingFile } from "./file-ops";
 
 interface StatsOptions {
    root: () => string;
@@ -15,6 +16,9 @@ interface StatsOptions {
 
 // Long enough to look around the stats page, without keeping years of history in memory while a game runs.
 const keepMs = 60_000;
+const retryMs = 30_000;
+// Events waiting for a folder that can't be written, as when its drive is unplugged. Past this the oldest go.
+const maxWaiting = 10_000;
 
 // Stats failures must never fail a save, share or delete, so writes never throw into callers.
 export class StatsLog {
@@ -38,7 +42,11 @@ export class StatsLog {
          return;
       }
       this.pending.push({ root, event: { ...parsed.data, v: statsVersion, at } });
-      this.timer ??= setTimeout(() => void this.flush(), this.options.delayMs ?? 2000);
+      this.schedule(this.options.delayMs ?? 2000);
+   }
+
+   private schedule(delayMs: number): void {
+      this.timer ??= setTimeout(() => void this.flush(), delayMs);
    }
 
    flush(): Promise<void> {
@@ -73,27 +81,34 @@ export class StatsLog {
       const stamp = `${info.size}:${info.mtimeMs}`;
       const known = this.months.get(path);
       if (known?.stamp === stamp) return known.events;
-      const events = parseStatsLog(await readFile(path, "utf8").catch(() => ""));
+      const text = await readFile(path, "utf8").catch(() => undefined);
+      if (text === undefined) return known?.events ?? [];
+      const events = parseStatsLog(text);
       this.months.set(path, { stamp, events });
       return events;
    }
 
    private async write(batch: Array<{ root: string; event: StatsEvent }>): Promise<void> {
-      const files = new Map<string, { root: string; name: string; lines: string[] }>();
-      for (const { root, event } of batch) {
-         const name = statsFileName(event.at);
-         const key = `${root}\n${name}`;
-         const file = files.get(key) ?? { root, name, lines: [] };
-         file.lines.push(JSON.stringify(event));
+      const files = new Map<string, { root: string; name: string; entries: typeof batch }>();
+      for (const entry of batch) {
+         const name = statsFileName(entry.event.at);
+         const key = `${entry.root}\n${name}`;
+         const file = files.get(key) ?? { root: entry.root, name, entries: [] };
+         file.entries.push(entry);
          files.set(key, file);
       }
       for (const file of files.values()) {
          try {
             const directory = await this.options.directory(file.root);
-            await appendFile(join(directory, file.name), `${file.lines.join("\n")}\n`, "utf8");
+            await appendLines(
+               join(directory, file.name),
+               file.entries.map(({ event }) => JSON.stringify(event))
+            );
             this.failed = false;
          } catch (error) {
             this.report(`stats: ${errorText(error)}`);
+            this.pending = [...file.entries, ...this.pending].slice(-maxWaiting);
+            this.schedule(retryMs);
          }
       }
    }
@@ -102,5 +117,31 @@ export class StatsLog {
       if (this.failed) return;
       this.failed = true;
       this.options.onError?.(message);
+   }
+}
+
+/** Adds whole lines or nothing. A line torn by a power cut is closed first, or it would take the next event with it. */
+async function appendLines(path: string, lines: string[]): Promise<void> {
+   const { size, torn } = await lineEnd(path);
+   try {
+      await appendFile(path, `${torn ? "\n" : ""}${lines.join("\n")}\n`, "utf8");
+   } catch (error) {
+      await truncate(path, size).catch(() => undefined);
+      throw error;
+   }
+}
+
+async function lineEnd(path: string): Promise<{ size: number; torn: boolean }> {
+   const handle = await open(path, "r").catch((error: unknown) => {
+      if (missingFile(error)) return undefined;
+      throw error;
+   });
+   if (!handle) return { size: 0, torn: false };
+   try {
+      const { size } = await handle.stat();
+      const last = size ? (await handle.read(Buffer.alloc(1), 0, 1, size - 1)).buffer : undefined;
+      return { size, torn: !!last && last[0] !== 10 };
+   } finally {
+      await handle.close();
    }
 }

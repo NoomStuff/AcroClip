@@ -1,6 +1,6 @@
 import type { ApplicationArtwork, CaptureSource, GameCandidate, Preferences, RecorderState, SourceKind } from "../shared/types";
 import { bufferedCaptureSource } from "../shared/capture-policy";
-import type { CaptureShare } from "../shared/stats-log";
+import type { CaptureShare, StatsEventInput } from "../shared/stats-log";
 import type { StatsLog } from "./stats";
 
 export type CaptureFootage = ReturnType<typeof bufferedCaptureSource>;
@@ -14,6 +14,8 @@ interface UsageTrackingOptions {
    capturableApplications: () => Promise<GameCandidate[]>;
    recordedApplication: () => string | undefined;
    shownApplication: () => ApplicationArtwork | undefined;
+   /** A capture session or window visit was just recorded. */
+   ended: () => void;
 }
 
 interface CaptureUsage {
@@ -91,14 +93,31 @@ export class UsageTracking {
    }
 
    endCapture(ended: CaptureEnd): void {
-      if (!this.capture) return;
-      this.shownChanged();
-      const { startedAt, ...rest } = this.capture;
-      const played = [...this.played.values()].filter((share) => share.seconds > 0);
+      const event = this.captureEvent();
+      if (!event) return;
       this.capture = null;
       this.showing = null;
       this.played = new Map();
-      this.options.stats.record({ type: "capture", startedAt, seconds: Math.max(0, (Date.now() - startedAt) / 1000), ...rest, ended, played });
+      this.options.stats.record({ ...event, ended });
+      this.options.ended();
+   }
+
+   /** What would be recorded if the running capture session and window visit ended now. */
+   ongoing(): StatsEventInput[] {
+      return [this.captureEvent(), this.windowEvent()].filter((event) => event !== undefined);
+   }
+
+   private captureEvent() {
+      if (!this.capture) return undefined;
+      this.shownChanged();
+      const { startedAt, ...rest } = this.capture;
+      const played = [...this.played.values()].filter((share) => share.seconds > 0).map((share) => ({ ...share }));
+      return { type: "capture" as const, startedAt, seconds: Math.max(0, (Date.now() - startedAt) / 1000), ...rest, played };
+   }
+
+   private windowEvent() {
+      if (this.windowShownSince === null) return undefined;
+      return { type: "window" as const, seconds: Math.max(0, (Date.now() - this.windowShownSince) / 1000) };
    }
 
    /** Numbers a save within its capture session. A save that fails still uses its number, so the order stays honest. */
@@ -107,11 +126,15 @@ export class UsageTracking {
    }
 
    windowVisible(visible: boolean): void {
-      if (visible) this.windowShownSince ??= Date.now();
-      else if (this.windowShownSince !== null) {
-         this.options.stats.record({ type: "window", seconds: Math.max(0, (Date.now() - this.windowShownSince) / 1000) });
-         this.windowShownSince = null;
+      if (visible) {
+         this.windowShownSince ??= Date.now();
+         return;
       }
+      const event = this.windowEvent();
+      if (!event) return;
+      this.windowShownSince = null;
+      this.options.stats.record(event);
+      this.options.ended();
    }
 
    footageScreen(footage: CaptureFootage): string | undefined {

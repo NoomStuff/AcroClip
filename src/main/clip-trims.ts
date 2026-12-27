@@ -123,6 +123,7 @@ export function cutRecord(stored: StoredClip) {
       categories: [...stored.categories],
       ...(stored.notes ? { notes: stored.notes } : {}),
       viewedAt: now,
+      watchedAt: now,
       editedAt: now,
    };
 }

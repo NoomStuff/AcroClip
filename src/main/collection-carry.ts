@@ -101,6 +101,7 @@ export async function carryClips(from: Collection, to: Collection & { shown: Rea
       target.capture ??= source.capture;
       target.mergedFrom ??= source.mergedFrom;
       target.viewedAt ??= source.viewedAt;
+      target.watchedAt ??= source.watchedAt;
       target.editedAt ??= source.editedAt;
       target.sharedAt ??= source.sharedAt;
       if (JSON.stringify(target) !== before) changed++;

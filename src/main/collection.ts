@@ -39,6 +39,8 @@ function hideFolder(path: string): void {
 const quietSaveMs = 10_000;
 
 interface CollectionOptions {
+   /** The running AcroClip version. The first open after an update keeps a copy of the collection info. */
+   version?: string;
    applications?: () => ApplicationArtwork[];
    beforeFolderChange?: () => void;
    /** Finishes what still belongs to the open collection before another one opens. */
@@ -77,7 +79,10 @@ export class CollectionService {
    warnings: string[] = [];
    private readonly options: CollectionOptions;
    private readonly files = new CollectionFiles((text) => this.warn(text));
-   private readonly store = new MetadataStore((directory) => this.files.safeDirectory(directory));
+   private readonly store = new MetadataStore(
+      (directory) => this.files.safeDirectory(directory),
+      () => this.options.version
+   );
    private readonly tree = new CollectionTree({
       shareablesOwned: () => this.files.shareablesOwned(this.store.data.collectionId),
       registered: (relativePath) => this.store.data.clips.some((clip) => clip.relativePath === relativePath),
@@ -652,6 +657,12 @@ export class CollectionService {
       const stored = this.store.find(id);
       if (!this.store.writable || !stored || stored.viewedAt !== undefined) return;
       stored.viewedAt = Date.now();
+      await this.store.write();
+   }
+   async markWatched(id: string): Promise<void> {
+      const stored = this.store.find(id);
+      if (!this.store.writable || !stored || stored.watchedAt !== undefined) return;
+      stored.watchedAt = Date.now();
       this.updateClips((clips) => clips.map((clip) => (clip.id === id ? { ...clip, watched: true } : clip)));
       await this.store.write();
    }

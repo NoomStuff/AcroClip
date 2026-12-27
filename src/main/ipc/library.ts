@@ -5,6 +5,7 @@ import { defaultTagColor } from "../../shared/palette";
 import { shareableTargetAllowed } from "../../shared/shareable-target";
 import type { StatsAction } from "../../shared/stats";
 import { viewEventSchema } from "../../shared/stats-log";
+import { ViewRule } from "../../shared/view-rule";
 import { categoryRequest, idSchema } from "../../shared/validation";
 import type { CollectionService } from "../collection";
 import type { Deletion } from "../collection-edits";
@@ -193,9 +194,12 @@ export function registerLibraryIpc(
    router.handle("setCover", (id, at) => collections.setCover(idSchema.parse(id), z.number().finite().min(0).nullable().parse(at)));
    router.handle("setNotes", (id, notes) => collections.setNotes(idSchema.parse(id), z.string().max(10_000).parse(notes)));
    router.handle("keyframes", (id) => collections.keyframeStrip(idSchema.parse(id)));
-   router.handle("recordView", (value) => {
+   const views = new ViewRule();
+   router.handle("recordView", async (value) => {
       const event = viewEventSchema.parse(value);
-      if (collections.clip(event.clipId)) stats.record(event);
+      if (!collections.clip(event.clipId)) return;
+      stats.record(event);
+      if (views.counts(event, Date.now())) await collections.markWatched(event.clipId);
    });
    router.handle("trimClip", async (id, start, end, mode) => {
       const clipId = idSchema.parse(id);

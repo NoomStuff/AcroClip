@@ -13,6 +13,7 @@ import { errorMessage } from "../error-message";
 import type { ExitFlow } from "../exit-flow";
 import { openExternal } from "../launch-environment";
 import type { MainWindow } from "../main-window";
+import { removePreferences } from "../preferences";
 import type { StatsLog } from "../stats";
 import type { SystemDiagnostics } from "../system-diagnostics";
 import type { IpcRouter } from "./router";
@@ -53,7 +54,7 @@ export function registerMaintenanceIpc(router: IpcRouter, options: MaintenanceIp
          layout: () => session.defaultSession.clearStorageData({ storages: ["localstorage"] }),
          settings: async () => {
             if (options.preferences().startWithOS) await options.applyStartup(false);
-            for (const path of [options.preferencePath, `${options.preferencePath}.bak`]) await rm(path, { force: true });
+            await removePreferences(options.preferencePath);
          },
          logs: () => diagnostics.clear(),
       };

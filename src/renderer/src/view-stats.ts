@@ -9,10 +9,12 @@ export interface WatchSession {
    last: number | null;
    bucket: number;
    completed: boolean;
+   /** Playback was started at a picked moment, which says nothing about where people replay on their own. */
+   guided: boolean;
 }
 
 export function startWatch(clipId: string, duration: number): WatchSession {
-   return { clipId, duration, seconds: 0, watched: Array<number>(watchedBuckets).fill(0), last: null, bucket: -1, completed: false };
+   return { clipId, duration, seconds: 0, watched: Array<number>(watchedBuckets).fill(0), last: null, bucket: -1, completed: false, guided: false };
 }
 
 const bucketAt = (session: WatchSession, time: number) => Math.min(watchedBuckets - 1, Math.max(0, Math.floor((time / session.duration) * watchedBuckets)));
@@ -41,14 +43,17 @@ export function watchSeek(session: WatchSession): void {
    session.bucket = -1;
 }
 
-export function watchEvent(session: WatchSession): ViewEvent | null {
-   if (session.seconds < 1) return null;
-   return {
+/** Takes what was watched since the last call. The session goes on from the same moment. */
+export function takeWatched(session: WatchSession): ViewEvent | null {
+   if (!session.seconds || session.seconds < Math.min(1, session.duration / 2)) return null;
+   const event: ViewEvent = {
       type: "view",
       clipId: session.clipId,
       seconds: Math.round(session.seconds * 10) / 10,
       duration: Math.round(session.duration * 10) / 10,
-      watched: [...session.watched],
+      watched: session.guided ? session.watched.map(() => 0) : session.watched,
       completed: session.completed,
    };
+   Object.assign(session, { seconds: 0, watched: session.watched.map(() => 0), completed: false });
+   return event;
 }
