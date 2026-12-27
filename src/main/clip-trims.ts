@@ -118,6 +118,7 @@ export function cutRecord(stored: StoredClip) {
       source: stored.source,
       ...(stored.application ? { application: { ...stored.application } } : {}),
       ...(stored.capture ? { capture: { ...stored.capture } } : {}),
+      ...(stored.recorder ? { recorder: stored.recorder } : {}),
       createdAt: stored.createdAt,
       categories: [...stored.categories],
       ...(stored.notes ? { notes: stored.notes } : {}),
