@@ -790,9 +790,10 @@ private:
     startEncoding(sessionConfiguration,sessionCQ,keepFootage);
   }
   // A window keeps its identity when it changes size or capture method. Screens and shared pickers don't have one to compare.
-  bool sameWindow(const std::string &sourceId) {
+  // A new name starts over, because one clip carries one name.
+  bool sameWindow(const std::string &sourceId, const std::string &name) {
     std::lock_guard<std::mutex> lock(mutex);
-    return sourceId.rfind("window:", 0) == 0 && sourceId == bufferedSourceId;
+    return sourceId.rfind("window:", 0) == 0 && sourceId == bufferedSourceId && name == bufferedSourceName;
   }
   // A game can open in a small window and go fullscreen later. Growing starts a new stream at the new size, shrinking keeps the current one.
   void growRecording(acroclip::RecordingSize size) {
@@ -845,7 +846,7 @@ private:
           return;
         }
         waitingForPresetSize=false;
-        restartEncoding(size, sameWindow(selectedSourceId));
+        restartEncoding(size, sameWindow(selectedSourceId, sourceName));
       } catch(const std::exception &error) {
         const std::string message=error.what();stop();emit({{"event","fatal"},{"message",message}});
       }
@@ -2688,7 +2689,7 @@ public:
       obs_source_release(next);
       throw;
     }
-    beginSourceSwitch(sameWindow(c.value("sourceId", "")));
+    beginSourceSwitch(sameWindow(c.value("sourceId", ""), c.value("sourceName", "Application")));
     obs_volmeter_detach_source(captureMeter);
     {
       std::lock_guard<std::mutex> audioLock(audioSourcesMutex);
@@ -2707,7 +2708,7 @@ public:
     }
 #endif
 #ifndef __linux__
-    beginSourceSwitch(sameWindow(c.value("sourceId", "")));
+    beginSourceSwitch(sameWindow(c.value("sourceId", ""), c.value("sourceName", "Application")));
 #endif
     targetWindow = target;
     targetProcess = targetPid;
