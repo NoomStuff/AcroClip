@@ -2,12 +2,25 @@ import { useCallback, useEffect, useRef } from "react";
 import type { RefObject } from "react";
 import { api } from "./desktop";
 import type { JustWatched } from "./Library";
-import { startWatch, watchEvent } from "./view-stats";
+import { startWatch, takeWatched, watchTick } from "./view-stats";
 import type { WatchSession } from "./view-stats";
 
+// A view reaches the log in parts, so quitting mid-clip loses seconds instead of the whole view. Stats join them again.
+const reportSeconds = 30;
+
+export function reportWatched(session: WatchSession): void {
+   const event = takeWatched(session);
+   if (event) void api.recordView(event).catch(() => undefined);
+}
+
+export function trackWatched(session: WatchSession, time: number): void {
+   watchTick(session, time);
+   if (session.seconds >= reportSeconds) reportWatched(session);
+}
+
 /**
- * Records how a shown clip is watched, marks it viewed and tells the library where playback stopped.
- * A clip counts as viewed once it is on screen, which keeps a later save from merging it away.
+ * Records how a shown clip is watched, marks it opened and tells the library where playback stopped.
+ * A clip counts as opened once it is on screen, which keeps a later save from merging it away.
  */
 export function useViewTracking(
    visible: boolean,
@@ -20,9 +33,8 @@ export function useViewTracking(
    useEffect(() => {
       if (!visible || !clipId) return;
       const finish = () => {
-         const event = watch.current && watchEvent(watch.current);
+         if (watch.current) reportWatched(watch.current);
          watch.current = null;
-         if (event) void api.recordView(event).catch(() => undefined);
       };
       watch.current = startWatch(clipId, duration);
       const hidden = () => {

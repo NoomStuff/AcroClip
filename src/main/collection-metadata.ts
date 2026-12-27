@@ -46,7 +46,9 @@ const clipSchema = fileSchema.extend({
    createdAt: z.number(),
    categories: z.array(z.string()),
    shareables: z.array(shareSchema),
+   // First opened, which keeps a later save from merging it away. Watched is stricter, by ViewRule.
    viewedAt: z.number().optional(),
+   watchedAt: z.number().optional(),
    editedAt: z.number().optional(),
    sharedAt: z.number().optional(),
    // Deleted a moment ago, while undo is still possible. Still set on the next open when AcroClip ended before the trash.
@@ -77,6 +79,9 @@ const metadataSchema = z
       categories: z.array(categorySchema),
       clips: z.array(clipSchema),
       viewsTrackedSince: z.number().optional(),
+      watchedTracked: z.literal(true).optional(),
+      // The AcroClip version that wrote this.
+      savedBy: z.string().max(100).optional().catch(undefined),
       applicationFolders: z.record(z.string().max(512), z.string().max(255)).optional(),
       swaps: z.array(swapSchema).optional(),
       // The collection open before this one, until what it knows about the same clips is copied here.
@@ -99,13 +104,19 @@ const metadataSchema = z
             clip.shareables.map((share) => share.id),
             ["clips", index, "shareables"]
          );
+   })
+   // Opening a clip used to be all it took to count as watched, so clips opened until then stay watched.
+   .transform((metadata) => {
+      if (metadata.watchedTracked) return metadata;
+      const clips = metadata.clips.map((clip) => (clip.viewedAt === undefined ? clip : { ...clip, watchedAt: clip.watchedAt ?? clip.viewedAt }));
+      return { ...metadata, clips, watchedTracked: true as const };
    });
 export type Metadata = z.infer<typeof metadataSchema>;
 export type StoredClip = Metadata["clips"][number];
 export type StoredFile = z.infer<typeof fileSchema>;
 export type StoredPreview = z.infer<typeof previewSchema>;
 
-const emptyMetadata = (): Metadata => ({ version: 1, collectionId: randomUUID(), categories: [], clips: [] });
+const emptyMetadata = (): Metadata => ({ version: 1, collectionId: randomUUID(), categories: [], clips: [], watchedTracked: true });
 
 export const metadataPath = (root: string) => join(root, ".acroclip", "collection.json");
 /** What the file holds, or nothing when it's missing or damaged. */
@@ -139,8 +150,10 @@ export class MetadataStore {
    private writes: Promise<void> = Promise.resolve();
    private queued: Promise<void> | undefined;
    private readonly prepare: (directory: string) => Promise<void>;
-   constructor(prepare: (directory: string) => Promise<void>) {
+   private readonly version: () => string | undefined;
+   constructor(prepare: (directory: string) => Promise<void>, version: () => string | undefined = () => undefined) {
       this.prepare = prepare;
+      this.version = version;
    }
 
    reset(): void {
@@ -160,6 +173,12 @@ export class MetadataStore {
             this.data = metadataSchema.parse(JSON.parse(text));
             if (candidate === path) this.written = { snapshot: text, stamp: fileStamp(await stat(path, { bigint: true })) };
             this.data.viewsTrackedSince ??= Date.now();
+            const version = this.version();
+            if (version && this.data.savedBy !== version) {
+               // The usual backup holds only the last change, so an update keeps what the version before it wrote.
+               await copyFile(candidate, `${path}.pre-update`).catch(() => undefined);
+               this.data.savedBy = version;
+            }
             return broken ? "restored" : "loaded";
          } catch (error) {
             if ((error as NodeJS.ErrnoException).code !== "ENOENT") broken = true;

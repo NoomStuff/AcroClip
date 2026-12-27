@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { synchronizeLegacyAudio } from "../shared/audio-model";
 import { defaultPreferences } from "../shared/defaults";
-import { mergePreferenceChanges, readPreferences, splitHeldPreferences, writePreferences } from "./preferences";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { keepPreviousVersion, mergePreferenceChanges, readPreferences, splitHeldPreferences, writePreferences } from "./preferences";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { notificationActions } from "../shared/notifications";
@@ -73,6 +73,42 @@ describe("reading damaged settings", () => {
          expect((await readPreferences(file, root)).clipSeconds).toBe(45);
          await writeFile(file, "not json");
          expect(await readPreferences(file, root)).toEqual({ ...defaultPreferences, collection: root });
+         expect(await readFile(`${file}.damaged`, "utf8")).toBe("not json");
+      } finally {
+         await rm(root, { recursive: true, force: true });
+      }
+   });
+   it("keeps the last change over an older backup after going back a version", async () => {
+      const root = await mkdtemp(join(tmpdir(), "acroclip-preference-downgrade-"));
+      try {
+         const file = join(root, "preferences.json");
+         await writeFile(file, JSON.stringify({ ...defaultPreferences, collection: root, clipSeconds: 45, fromNewerVersion: true }));
+         await writeFile(`${file}.bak`, JSON.stringify({ ...defaultPreferences, collection: root, clipSeconds: 30 }));
+         expect((await readPreferences(file, root)).clipSeconds).toBe(45);
+      } finally {
+         await rm(root, { recursive: true, force: true });
+      }
+   });
+   it("never starts over because the settings can't be opened", async () => {
+      const root = await mkdtemp(join(tmpdir(), "acroclip-preference-locked-"));
+      try {
+         // A folder in its place fails to read like a locked file does.
+         await mkdir(join(root, "preferences.json"));
+         await expect(readPreferences(join(root, "preferences.json"), root)).rejects.toThrow("can't read its settings");
+      } finally {
+         await rm(root, { recursive: true, force: true });
+      }
+   });
+   it("keeps the settings from before an update through later saves", async () => {
+      const root = await mkdtemp(join(tmpdir(), "acroclip-preference-update-"));
+      try {
+         const file = join(root, "preferences.json");
+         await keepPreviousVersion(file);
+         const before = JSON.stringify({ ...defaultPreferences, collection: root, clipSeconds: 45 });
+         await writeFile(file, before);
+         await keepPreviousVersion(file);
+         for (const clipSeconds of [50, 60, 70]) await writePreferences(file, { ...defaultPreferences, collection: root, clipSeconds });
+         expect(await readFile(`${file}.pre-update`, "utf8")).toBe(before);
       } finally {
          await rm(root, { recursive: true, force: true });
       }

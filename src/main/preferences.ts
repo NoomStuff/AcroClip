@@ -10,6 +10,9 @@ import { applyRecordingPreset } from "../shared/recording-presets";
 import { releaseTakenDefaults } from "../shared/shortcuts";
 import { preferencesSchema } from "../shared/validation";
 import { z } from "zod";
+import { setTimeout as delay } from "node:timers/promises";
+import { errorText } from "./error-message";
+import { missingFile } from "./file-ops";
 import { migrateNotificationPreferences } from "../shared/notifications";
 function parsePreferences(value: unknown): Preferences {
    const result = preferencesSchema.safeParse(value);
@@ -58,25 +61,48 @@ function repairPreferences(candidate: Record<string, unknown>, collection: strin
    return preferencesSchema.parse(repaired);
 }
 export async function readPreferences(path: string, collection: string): Promise<Preferences> {
+   const files = [path, `${path}.bak`];
+   const texts = await Promise.all(files.map(readSettled));
    for (const repair of [false, true])
-      for (const candidate of [path, `${path}.bak`]) {
+      for (const text of texts) {
+         if (text === undefined) continue;
          try {
-            return await readStoredPreferences(candidate, collection, repair);
+            return parseStoredPreferences(text, collection, repair);
          } catch {
             /* Try the backup, then the same files with their bad settings reset. */
          }
       }
+   // The next save replaces both files, so what couldn't be read stays around under another name.
+   for (const [index, file] of files.entries()) if (texts[index] !== undefined) await copyFile(file, `${file}.damaged`).catch(() => undefined);
    return preferencesSchema.parse({ ...defaultPreferences, collection });
 }
-async function readStoredPreferences(file: string, collection: string, repair: boolean): Promise<Preferences> {
-   const stored: unknown = JSON.parse(await readFile(file, "utf8"));
+/** Waits out a file that is locked for a moment, as by a virus scan. Starting without it would replace the settings with defaults. */
+async function readSettled(file: string): Promise<string | undefined> {
+   for (let attempt = 1; ; attempt++) {
+      try {
+         return await readFile(file, "utf8");
+      } catch (error) {
+         if (missingFile(error)) return undefined;
+         if (attempt === 10) throw new Error(`AcroClip can't read its settings: ${errorText(error)}`, { cause: error });
+         await delay(200);
+      }
+   }
+}
+/** Keeps the settings as the previous version left them. The usual backup holds only the last change. */
+export async function keepPreviousVersion(path: string): Promise<void> {
+   await copyFile(path, `${path}.pre-update`).catch((error: unknown) => {
+      if (!missingFile(error)) throw error;
+   });
+}
+function parseStoredPreferences(text: string, collection: string, repair: boolean): Preferences {
+   const stored: unknown = JSON.parse(text);
    const legacy = migrateStoredPreferences(stored);
    const candidatePreferences = { ...defaultPreferences, collection, ...legacy };
    if (legacy.audioSourcesVersion !== 2) {
       candidatePreferences.audioSources = migrateAudioSources(candidatePreferences, (legacy.audioSources as AdditionalAudioSource[]) ?? []);
       candidatePreferences.audioSourcesVersion = 2;
    }
-   const parsed = repair ? repairPreferences(candidatePreferences, collection) : preferencesSchema.parse(candidatePreferences);
+   const parsed = repair ? repairPreferences(candidatePreferences, collection) : preferencesSchema.strip().parse(candidatePreferences);
    const migrated =
       typeof stored === "object" && stored && !("recordingPresetVersion" in stored) && parsed.quality !== "custom"
          ? applyRecordingPreset(parsed, parsed.quality)
@@ -107,7 +133,7 @@ export async function writePreferences(path: string, value: Preferences): Promis
          await handle.close();
       }
       try {
-         preferencesSchema.parse(migrateStoredPreferences(JSON.parse(await readFile(path, "utf8"))));
+         preferencesSchema.strip().parse(migrateStoredPreferences(JSON.parse(await readFile(path, "utf8"))));
          await copyFile(path, `${path}.bak`);
       } catch (error) {
          if ((error as NodeJS.ErrnoException).code !== "ENOENT" && !(error instanceof SyntaxError) && !(error instanceof Error && error.name === "ZodError"))

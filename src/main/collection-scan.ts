@@ -73,7 +73,7 @@ function clipRecord(
       ...(stored.notes ? { notes: stored.notes } : {}),
       ...(stored.capture ? { capture: captureDetails(stored.capture) } : {}),
       ...(stored.sharedAt === undefined ? {} : { shared: true }),
-      watched: stored.viewedAt !== undefined || (viewsTrackedSince !== undefined && stored.createdAt < viewsTrackedSince),
+      watched: stored.watchedAt !== undefined || (viewsTrackedSince !== undefined && stored.createdAt < viewsTrackedSince),
       ...files,
    };
 }

@@ -57,6 +57,8 @@ import { pretendLowSpace, StorageMonitor } from "./storage";
 import { SystemDiagnostics, systemDescription } from "./system-diagnostics";
 import { testUpdateServer } from "./update-manager";
 import { BACKGROUND_CHECK_INTERVAL, Updates } from "./updates";
+import { keepPreviousVersion } from "./preferences";
+import { UsageCheckpoint } from "./usage-checkpoint";
 import { UsageTracking } from "./usage-tracking";
 
 registerMediaScheme();
@@ -144,6 +146,7 @@ const captureError = (error: unknown) => notices.captureError(error);
 
 const processors = availableParallelism();
 const collections: CollectionService = new CollectionService({
+   version: app.getVersion(),
    applications: () => applicationArtwork(captureSources.cached),
    beforeFolderChange: assertFolderChangesAllowed,
    beforeClose: () => held.flush(),
@@ -361,7 +364,9 @@ const usage: UsageTracking = new UsageTracking({
    capturableApplications: () => recorder.capturableApplications(),
    recordedApplication: () => presence.recordedApplication?.id,
    shownApplication: () => presence.shownApplication,
+   ended: () => void checkpoint.settle(),
 });
+const checkpoint: UsageCheckpoint = new UsageCheckpoint({ path: userData("usage-checkpoint.json"), root: () => collections.root, stats, usage, log });
 const saves: SaveFlow = new SaveFlow({
    session,
    recorder,
@@ -458,7 +463,7 @@ const exit: ExitFlow = new ExitFlow({
    collections,
    window: mainWindow,
    usage,
-   stats,
+   checkpoint,
    notices,
    autoCapture,
    release: releaseServices,
@@ -763,6 +768,10 @@ async function ready(desktopIdentityError: string): Promise<void> {
       );
    registerWindowsIdentity(process.execPath);
    if (process.platform === "darwin") app.dock?.setIcon(iconPath());
+   if (previousSession?.version !== app.getVersion())
+      await keepPreviousVersion(userData("preferences.json")).catch((error: unknown) =>
+         log(`preferences: couldn't keep a copy: ${errorMessage(error)}`, "warn")
+      );
    const loaded = await preferenceFlow.load(launch.defaultCollection ?? join(app.getPath("videos"), "AcroClip"));
    collectionReady = loaded.setupComplete ? collections.open(loaded.collection) : Promise.resolve();
    feedback.start();
@@ -797,6 +806,7 @@ async function ready(desktopIdentityError: string): Promise<void> {
    setTimeout(finishInterruptedSaves, 15_000).unref();
    setInterval(cleanUpCollection, 60 * 60_000).unref();
    if (process.platform === "win32") setTimeout(cleanUpPortable, 10_000).unref();
+   void checkpoint.start();
    stats.record({
       type: "launch",
       version: app.getVersion(),

@@ -19,6 +19,7 @@ function tracking() {
       capturableApplications: () => Promise.resolve([]),
       recordedApplication: () => undefined,
       shownApplication: () => shown.application,
+      ended: () => undefined,
    });
    const state = (value: Partial<RecorderState>) =>
       usage.captureState({ ...stoppedRecorder, sourceKind: "screen", sourceId: "screen:1:0", sourceName: "Screen 1", startedAt: 1_000_000, ...value });

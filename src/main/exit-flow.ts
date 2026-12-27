@@ -9,7 +9,7 @@ import type { MainWindow } from "./main-window";
 import type { Recorder } from "./recorder";
 import type { SaveFlow } from "./save-flow";
 import { fadeForExit } from "./splash";
-import type { StatsLog } from "./stats";
+import type { UsageCheckpoint } from "./usage-checkpoint";
 import type { UsageTracking } from "./usage-tracking";
 
 interface ExitFlowOptions {
@@ -20,7 +20,7 @@ interface ExitFlowOptions {
    collections: Pick<CollectionService, "finishFileChanges" | "pendingJobs" | "runner">;
    window: MainWindow;
    usage: Pick<UsageTracking, "endCapture" | "windowVisible">;
-   stats: Pick<StatsLog, "flush">;
+   checkpoint: Pick<UsageCheckpoint, "settle">;
    notices: Pick<AppNotices, "notice" | "captureError">;
    /** Whether capture starts by itself, as after an update that didn't install. */
    autoCapture: () => boolean;
@@ -61,9 +61,7 @@ export class ExitFlow {
    async exit(then: () => Promise<void> = async () => undefined): Promise<boolean> {
       if (!(await this.prepare())) return false;
       try {
-         this.options.usage.endCapture("exit");
-         this.options.usage.windowVisible(false);
-         await this.options.stats.flush();
+         await this.settleRecords();
       } catch (error) {
          this.options.session.reopen();
          throw error;
@@ -72,6 +70,14 @@ export class ExitFlow {
       await then();
       this.options.release();
       return true;
+   }
+
+   private async settleRecords(): Promise<void> {
+      // Settings held back during capture apply once the recorder closes, after the first wait for them.
+      await this.options.preferencesSettled();
+      this.options.usage.endCapture("exit");
+      this.options.usage.windowVisible(false);
+      await this.options.checkpoint.settle();
    }
 
    async request(): Promise<void> {
@@ -98,6 +104,7 @@ export class ExitFlow {
          return false;
       }
       this.options.window.hide();
+      await this.settleRecords();
       // before-quit must not run the exit flow again while the installer waits for this process.
       this.quitting = true;
       return true;
