@@ -3,6 +3,7 @@ import { saveTriggers, statsActions, watchedBuckets } from "./stats";
 import type { SaveTrigger, StatsAction } from "./stats";
 import type { CaptureShare, StatsEvent } from "./stats-log";
 import type { Clip } from "./types";
+import { ViewRule } from "./view-rule";
 
 interface DayStats {
    date: string;
@@ -38,7 +39,6 @@ interface ClipStats {
    exists: boolean;
    views: number;
    watchSeconds: number;
-   completions: number;
    copies: number;
    replayPeak: number | null;
    /** How often playback passed each stretch of the clip, start to end. */
@@ -86,7 +86,6 @@ export interface StatsSummary {
    watching: {
       views: number;
       seconds: number;
-      completions: number;
       clipsViewed: number;
       topClips: ClipStats[];
    };
@@ -182,6 +181,21 @@ function assumeCapture(event: StatsEvent, assume: CaptureAssumption | undefined,
 type CaptureEvent = Extract<StatsEvent, { type: "capture" }>;
 type SaveEvent = Extract<StatsEvent, { type: "save" }>;
 const NEAR_SAVE_MS = 15 * 60_000;
+
+const SAME_LENGTH_SECONDS = 0.5;
+
+/** The events that make a view count. A view that began before the range counts where it reached that point. */
+function countedViews(events: StatsEvent[]): Set<StatsEvent> {
+   const rule = new ViewRule();
+   const views = events.flatMap((event) => (event.type === "view" ? [event] : [])).sort((a, b) => a.at - b.at);
+   return new Set<StatsEvent>(views.filter((event) => rule.counts(event, event.at)));
+}
+
+/** Seconds a save brought in. Older extensions logged only their whole length, but nothing from before the last save was new. */
+function newFootage(event: SaveEvent, lastSave: number | undefined): number {
+   if (event.outcome !== "extended") return event.seconds;
+   return Math.min(event.seconds, event.added ?? (lastSave === undefined ? Infinity : (event.at - lastSave) / 1000));
+}
 
 /** Where the first save at or after `at` is, in saves ordered by time. */
 function firstFrom(saves: readonly SaveEvent[], at: number): number {
@@ -338,6 +352,7 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
       .map((event) => assumeCapture(event, options.assume, clipById))
       .sort((a, b) => a.at - b.at);
    const saves = events.filter((event) => event.type === "save").sort((a, b) => a.at - b.at);
+   const counted = countedViews(events);
    const days = localDays();
    const day = (at: number) => days.at(at).stats;
    const applications = new Map<string, ApplicationStats>();
@@ -372,7 +387,6 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
             exists: !!clip,
             views: 0,
             watchSeconds: 0,
-            completions: 0,
             copies: 0,
             replayPeak: null,
             heat: zeros(watchedBuckets),
@@ -403,7 +417,7 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
          perCaptureHour: null,
          bufferUse: null,
       },
-      watching: { views: 0, seconds: 0, completions: 0, clipsViewed: 0, topClips: [] },
+      watching: { views: 0, seconds: 0, clipsViewed: 0, topClips: [] },
       sharing: { shareables: 0, automatic: 0, bytes: 0, bytesSaved: 0, encodeSeconds: 0, copies: { clipboard: 0, drag: 0, clip: 0, shareable: 0 } },
       cleanup: {
          deleted: 0,
@@ -478,7 +492,8 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
                summary.saves.newClips++;
                reached.saved.add(event.clipId);
             }
-            summary.saves.savedSeconds += event.seconds;
+            const saved = newFootage(event, lastSave);
+            summary.saves.savedSeconds += saved;
             if (lastSave !== undefined) {
                const gap = (event.at - lastSave) / 1000;
                if (summary.records.quickestFollowUpSeconds === null || gap < summary.records.quickestFollowUpSeconds)
@@ -493,13 +508,13 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
             }
             const owner = application(event.application, event.source, event.screen);
             owner.moments++;
-            owner.savedSeconds += event.seconds;
+            owner.savedSeconds += saved;
             clipApplication.set(event.clipId, owner);
             if (event.into) clipApplication.set(event.into, owner);
             const on = days.at(event.at);
             const entry = on.stats;
             entry.moments++;
-            entry.savedSeconds += event.seconds;
+            entry.savedSeconds += saved;
             if (event.outcome !== "extended") {
                entry.clips++;
                const game = owner.screen ? "Desktop" : owner.name;
@@ -512,22 +527,24 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
             break;
          }
          case "view": {
-            summary.watching.views++;
+            const views = counted.has(event) ? 1 : 0;
+            summary.watching.views += views;
             summary.watching.seconds += event.seconds;
-            reached.watched.add(event.clipId);
-            if (event.completed) summary.watching.completions++;
+            if (views) reached.watched.add(event.clipId);
             const entry = clipEntry(event.clipId);
-            entry.views++;
+            entry.views += views;
             entry.watchSeconds += event.seconds;
-            if (event.completed) entry.completions++;
-            event.watched.forEach((count, index) => (entry.heat[index]! += count));
+            // A trim moves every moment, so slices of the clip at another length point somewhere else now.
+            const length = clipById.get(event.clipId)?.duration;
+            if (length !== undefined && Math.abs(length - event.duration) < SAME_LENGTH_SECONDS)
+               event.watched.forEach((count, index) => (entry.heat[index]! += count));
             const owner = clipApplication.get(event.clipId) ?? libraryApplication(clipById.get(event.clipId), application);
             if (owner) {
-               owner.views++;
+               owner.views += views;
                owner.watchSeconds += event.seconds;
             }
             const today = day(event.at);
-            today.views++;
+            today.views += views;
             today.watchSeconds += event.seconds;
             break;
          }
@@ -569,7 +586,7 @@ export function summarizeStats(events: StatsEvent[], clips: Clip[], options: Sum
       .map(([key, changes]) => ({ key, changes }))
       .sort((a, b) => b.changes - a.changes || a.key.localeCompare(b.key))
       .slice(0, 10);
-   if (summary.saves.moments) summary.saves.averageClipSeconds = round(summary.saves.savedSeconds / summary.saves.moments);
+   if (summary.saves.newClips) summary.saves.averageClipSeconds = round(summary.saves.savedSeconds / summary.saves.newClips);
    if (latencies.length) {
       const sorted = latencies.sort((a, b) => a - b);
       summary.saves.latency = { median: percentile(sorted, 0.5), p95: percentile(sorted, 0.95), fastest: sorted[0]! };

@@ -31,8 +31,8 @@ import { useExitValue } from "./useExitValue";
 import { useKeyframeScrub } from "./useKeyframeScrub";
 import { usePlaybackFade } from "./usePlaybackFade";
 import { usePlayerFullscreen } from "./usePlayerFullscreen";
-import { useViewTracking } from "./useViewTracking";
-import { watchSeek, watchTick } from "./view-stats";
+import { reportWatched, trackWatched, useViewTracking } from "./useViewTracking";
+import { watchSeek } from "./view-stats";
 import { ClipStrip } from "./ClipStrip";
 import { formatSize } from "./format";
 import type { TrimMode } from "./ViewerPanels";
@@ -200,6 +200,12 @@ export function Viewer({
    const watch = useViewTracking(visible, clip?.id, clip?.duration ?? 0, video, left);
    const shareable = clip?.shareables.find((item) => item.id === shareId) ?? clip?.shareables.at(-1);
    const shownShareable = version === "shareable" ? shareable : undefined;
+   // Playback in the trim editor is editing, not watching. A shareable of one part starts partway into the clip.
+   const trackPlayback = (media: HTMLVideoElement) => {
+      if (!watch.current) return;
+      if (trimRef.current) watchSeek(watch.current);
+      else trackWatched(watch.current, media.currentTime + Math.max(0, (shownShareable?.part?.start ?? 0) - (clip?.untrimmed?.start ?? 0)));
+   };
    // A trimmed clip is trimmed again on its untrimmed recording, with the handles where the current trim sits.
    const untrimmed = trim ? clip?.untrimmed : undefined;
    const filePath = version === "shareable" ? shareable?.path : clip?.path;
@@ -290,6 +296,7 @@ export function Viewer({
       const time = Math.max(0, startRequest.time);
       seek.current = time;
       resume.current = startRequest.play;
+      if (startRequest.play && watch.current) watch.current.guided = true;
       setTime(time);
       const media = video.current;
       if (media && loaded.current.identity === currentPlayback.current.identity && media.readyState >= HTMLMediaElement.HAVE_METADATA) {
@@ -1120,7 +1127,7 @@ export function Viewer({
                         onTimeUpdate={(event) => {
                            if (switching.current || !ownsMedia(event.currentTarget)) return;
                            seek.current = event.currentTarget.currentTime;
-                           if (watch.current && !event.currentTarget.paused) watchTick(watch.current, event.currentTarget.currentTime);
+                           if (!event.currentTarget.paused) trackPlayback(event.currentTarget);
                         }}
                         onSeeking={() => watch.current && watchSeek(watch.current)}
                         onPlay={(event) => {
@@ -1128,11 +1135,13 @@ export function Viewer({
                            if (ownsMedia(event.currentTarget)) setPlaying(true);
                         }}
                         onPause={(event) => {
-                           if (ownsMedia(event.currentTarget)) setPlaying(false);
+                           if (!ownsMedia(event.currentTarget)) return;
+                           setPlaying(false);
+                           if (watch.current) reportWatched(watch.current);
                         }}
                         onEnded={(event) => {
                            if (!ownsMedia(event.currentTarget)) return;
-                           if (watch.current) watchTick(watch.current, event.currentTarget.currentTime);
+                           trackPlayback(event.currentTarget);
                            resume.current = false;
                            reachedEnd.current = true;
                            setPlaying(false);

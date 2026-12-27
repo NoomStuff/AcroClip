@@ -140,6 +140,42 @@ describe("stats insights", () => {
       ]);
    });
 
+   it("counts a view from 5 seconds, and joins playback less than 15 minutes apart", () => {
+      const view = (minute: number, seconds: number, clipId = "a", duration = 30): StatsEvent => ({
+         v: 1,
+         at: at(2, 12, minute),
+         type: "view",
+         clipId,
+         seconds,
+         duration,
+         watched: [1, 1],
+         completed: false,
+      });
+      const watching = (events: StatsEvent[], clips = [clip("a")]) => summarizeStats(events, clips, { now: at(3, 12) }).watching;
+      expect(watching([view(0, 4)])).toMatchObject({ views: 0, seconds: 4, clipsViewed: 0, topClips: [] });
+      expect(watching([view(0, 4), view(10, 4), view(20, 30)]).views).toBe(1);
+      expect(watching([view(0, 30), view(16, 30)]).views).toBe(2);
+      expect(watching([view(0, 2, "a", 4)]).views).toBe(1);
+      // The first view is from before a trim cut the clip to 30 seconds, so only the second says where it's replayed.
+      const trimmed = watching([view(0, 60, "a", 90), view(30, 30)]);
+      expect(trimmed.views).toBe(2);
+      expect(trimmed.topClips[0]!.heat.slice(0, 3)).toEqual([1, 1, 0]);
+   });
+
+   it("counts only the footage an extension adds", () => {
+      const extension = (minute: number, added?: number): StatsEvent => ({
+         ...(save(at(1, 12, minute), "b") as Extract<StatsEvent, { type: "save" }>),
+         outcome: "extended",
+         into: "a",
+         seconds: 90,
+         ...(added === undefined ? {} : { added }),
+      });
+      const saved = (extended: StatsEvent) => summarizeStats([save(at(1, 12), "a"), extended], [], { now: at(2, 12) }).saves;
+      expect(saved(extension(1, 20))).toMatchObject({ savedSeconds: 50, averageClipSeconds: 50 });
+      // Older extensions didn't log it, so it's the time since the save before.
+      expect(saved(extension(1)).savedSeconds).toBe(90);
+   });
+
    it("says nothing about style before a handful of saves", () => {
       expect(clipperTraits(summarizeStats([save(at(1, 23), "a")], [], { now: at(2, 0) }))).toEqual([]);
    });

@@ -132,6 +132,37 @@ describe("collection folder operations", () => {
          await rm(root, { recursive: true, force: true });
       }
    });
+   it("tells opened from watched, and keeps clips opened before that difference watched", async () => {
+      const root = await temporaryDirectory("acroclip-watched-");
+      try {
+         const service = new CollectionService();
+         await service.open(root);
+         for (const name of ["Before", "Opened", "Watched"]) {
+            await writeFile(join(root, `${name}.mp4`), name);
+            await service.registerRecording(join(root, `${name}.mp4`), "Desktop");
+         }
+         const id = (name: string) => service.clips.find((clip) => clip.name === name)!.id;
+         const watched = (collection: CollectionService) => Object.fromEntries(collection.clips.map((clip) => [clip.name, clip.watched]));
+         await service.markViewed(id("Before"));
+         const path = join(root, ".acroclip", "collection.json");
+         const { watchedTracked, ...older } = JSON.parse(await readFile(path, "utf8")) as Record<string, unknown>;
+         expect(watchedTracked).toBe(true);
+         await writeFile(path, JSON.stringify(older));
+
+         const updated = new CollectionService({ version: "2.0.0" });
+         await updated.open(root);
+         await updated.markViewed(id("Opened"));
+         await updated.markWatched(id("Watched"));
+         expect(JSON.parse(await readFile(`${path}.pre-update`, "utf8"))).toEqual(older);
+         expect(watched(updated)).toEqual({ Before: true, Opened: false, Watched: true });
+         expect(updated.untouched(id("Opened"))).toBe(false);
+         const reopened = new CollectionService();
+         await reopened.open(root);
+         expect(watched(reopened)).toEqual({ Before: true, Opened: false, Watched: true });
+      } finally {
+         await rm(root, { recursive: true, force: true });
+      }
+   });
    it("gives a cut made in another app the tags, notes, game and date of its clip", async () => {
       const root = await temporaryDirectory("acroclip-outside-cut-");
       const savedAt = Date.UTC(2026, 9, 18);

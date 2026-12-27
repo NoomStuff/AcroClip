@@ -239,7 +239,7 @@ export class SaveFlow {
       const previous = this.chain.previous;
       const landedAt = Date.now();
       // One press is one save in the stats, however many files it takes.
-      const record = (outcome: "saved" | "extended", into?: string) =>
+      const record = (outcome: "saved" | "extended", extension?: { into: string; added: number }) =>
          !capture.earlierPartOf &&
          this.options.stats.record(
             {
@@ -248,7 +248,7 @@ export class SaveFlow {
                ...(request ? { latencyMs: Math.max(0, landedAt - request.requestedAt) } : {}),
                seconds: clip.duration,
                outcome,
-               ...(into ? { into } : {}),
+               ...extension,
                ...(capture.application?.id ? { application: capture.application.id } : {}),
                ...(clip.source ? { source: clip.source } : {}),
                ...(request ? { trigger: request.trigger, ...request.capture } : {}),
@@ -285,7 +285,7 @@ export class SaveFlow {
       log(`merge: extending "${olderName}" with "${basename(path)}"${this.chain.busy ? " after the merges before it" : ""}`);
       this.chain.extend(footage, (result) => {
          const merged = !(result.outcome instanceof Error) && result.outcome.merged;
-         record(merged ? "extended" : "saved", merged ? previous.clipId : undefined);
+         record(merged ? "extended" : "saved", merged ? { into: previous.clipId, added: candidate.added } : undefined);
          this.reportMerge(result, olderName, basename(path));
          if (!merged && !capture.earlierPartOf) this.options.presence.countClip();
          for (const id of result.share) this.autoShare(id);
