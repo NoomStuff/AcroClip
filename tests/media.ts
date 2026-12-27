@@ -81,6 +81,34 @@ try {
       await createThumbnail(file, thumbnail, (await probe(file)).duration);
       await checkColor(thumbnail, "blue");
    }
+   const recorded = join(thumbnailRoot, "recorded.mp4");
+   await runMedia("ffmpeg", [
+      ...ffmpegBase,
+      "-y",
+      "-f",
+      "lavfi",
+      "-i",
+      "color=c=0x00A000:s=1280x720:r=10:d=2",
+      "-vf",
+      "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p",
+      "-colorspace",
+      "bt709",
+      "-color_range",
+      "tv",
+      "-c:v",
+      "libx264",
+      "-preset",
+      "ultrafast",
+      recorded,
+   ]);
+   const recordedImages = ["recorded.jpg", "recorded-cover.jpg", "recorded-strip.jpg"].map((name) => join(thumbnailRoot, name));
+   await createThumbnail(recorded, recordedImages[0]!, 2);
+   await createThumbnail(recorded, recordedImages[1]!, 2, { at: 1 });
+   await createKeyframeStrip(recorded, recordedImages[2]!, 2);
+   for (const image of recordedImages) {
+      const [red, green, blue] = await sharp(image).resize(1, 1).removeAlpha().toColourspace("srgb").raw().toBuffer();
+      assert.ok(red! < 5 && Math.abs(green! - 160) < 5 && blue! < 5, `${image} keeps the video's green, got ${red}, ${green}, ${blue}`);
+   }
    const finalFrame = join(thumbnailRoot, "final-frame.jpg");
    await runMedia("ffmpeg", [...ffmpegBase, "-y", "-ss", "4.8", "-i", colored, "-frames:v", "1", "-pix_fmt", "yuvj420p", finalFrame]);
    await checkColor(finalFrame, "black");

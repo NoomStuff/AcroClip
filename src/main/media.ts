@@ -169,7 +169,7 @@ async function decodeKeyframes(source: string, from: number, output: string[], s
          ...flags("-noaccurate_seek -skip_frame nokey -threads 2 -i"),
          source,
          ...flags(
-            "-filter_complex [0:v:0]scale=480:-2,format=yuvj420p,split=2[frame][probe];[probe]scale=64:36:flags=area,signalstats,metadata=mode=print:file=-,nullsink -filter_complex_threads 1 -map [frame] -threads 1 -fps_mode passthrough -f image2"
+            "-filter_complex [0:v:0]scale=480:-2:out_color_matrix=bt601,format=yuvj420p,split=2[frame][probe];[probe]scale=64:36:flags=area,signalstats,metadata=mode=print:file=-,nullsink -filter_complex_threads 1 -map [frame] -threads 1 -fps_mode passthrough -f image2"
          ),
          ...output,
       ],
@@ -230,7 +230,7 @@ export async function createThumbnail(
             String(time),
             ...flags("-threads 2 -i"),
             source,
-            ...flags("-map 0:v:0 -vf scale=480:-2 -pix_fmt yuvj420p -filter_threads 1 -threads 1 -frames:v 1 -f image2 -update 1"),
+            ...flags("-map 0:v:0 -vf scale=480:-2:out_color_matrix=bt601 -pix_fmt yuvj420p -filter_threads 1 -threads 1 -frames:v 1 -f image2 -update 1"),
             output,
          ],
          { ...options, belowNormal: true }
@@ -325,7 +325,7 @@ export async function createKeyframeStrip(source: string, output: string, durati
             // Each slot shows the keyframe at or before its start. Cloning the last keyframe
             // past the end fills the final slots, which would otherwise flush as black padding.
             "-vf",
-            `tpad=stop_mode=clone:stop_duration=${Math.ceil(duration)},fps=${(frames / duration).toFixed(6)}:round=down,scale=-2:240:flags=bilinear,tile=${columns}x${Math.ceil(frames / columns)}`,
+            `tpad=stop_mode=clone:stop_duration=${Math.ceil(duration)},fps=${(frames / duration).toFixed(6)}:round=down,scale=-2:240:flags=bilinear:out_color_matrix=bt601,tile=${columns}x${Math.ceil(frames / columns)}`,
             ...flags("-frames:v 1 -q:v 6 -filter_threads 1"),
             // Progress lines keep the stall timeout from killing a long single-image encode.
             ...flags("-progress pipe:1 -f image2"),
