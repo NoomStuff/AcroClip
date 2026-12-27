@@ -1,4 +1,5 @@
 import { memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { readStored, writeStored } from "./stored-state";
 import type { JustWatched, LibraryTarget } from "./Library";
 import type { StartRequest } from "./Viewer";
@@ -269,10 +270,13 @@ export function App() {
    const viewerOpen = page === "viewer";
    const queueLookup = useMemo(() => (viewerOpen && allClips ? resolveQueue(allClips, queue, readLibraryView().sort) : null), [viewerOpen, allClips, queue]);
    const position = useMemo(() => (clip && queueLookup ? queueLookup(clip) : null), [clip, queueLookup]);
+   // Finished before the next key press is handled, or a quick Delete after a step would still delete the clip before it.
    const stepClip = useCallback((value: Clip, play: boolean) => {
-      setAwaiting(null);
-      setSelected(value.id);
-      setAutoplay(play ? value.id : null);
+      flushSync(() => {
+         setAwaiting(null);
+         setSelected(value.id);
+         setAutoplay(play ? value.id : null);
+      });
    }, []);
    useEffect(() => {
       if (page === "viewer" && selected === null && clip) setSelected(clip.id);
