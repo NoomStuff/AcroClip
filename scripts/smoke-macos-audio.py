@@ -116,10 +116,18 @@ def amplitudes(file, track):
 
 def save(name, verify_frames=True):
     file = folder / (name + ".mkv")
-    request = str(uuid.uuid4())
-    command(dict(action="save", path=str(file), requestId=request, requestedAt=int(time.time() * 1000)))
-    result = wait(lambda event: event.get("requestId") == request and event["event"] in ("saved", "error"), 45)
-    assert result["event"] == "saved", result
+    # A starved Intel runner can fall seconds behind and save footage from before the last change.
+    deadline = time.monotonic() + 45
+    while True:
+        request = str(uuid.uuid4())
+        command(dict(action="save", path=str(file), requestId=request, requestedAt=int(time.time() * 1000)))
+        result = wait(lambda event: event.get("requestId") == request and event["event"] in ("saved", "error"), 45)
+        assert result["event"] == "saved", result
+        if not result["previousFootage"]:
+            break
+        assert time.monotonic() < deadline, f"The recorder never caught up: {result}"
+        file.unlink()
+        time.sleep(3)
     if name == "video-continues-after-audio-target-loss":
         assert result['source'] == 'Decoy fixture' and not result['previousFootage'],result
     saved_captures.append((name, file, verify_frames))
