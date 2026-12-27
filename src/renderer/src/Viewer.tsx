@@ -47,6 +47,7 @@ export interface StartRequest {
 }
 
 const holdMs = 350;
+const nothingLoaded = { identity: "", url: "", clipVersion: "", path: "" };
 const wheelStep = 100;
 
 const autoAdvanceKey = "acroclip.player.autoAdvance";
@@ -153,10 +154,16 @@ export function Viewer({
    const [autoAdvance, setAutoAdvance] = useStoredState(autoAdvanceKey, parseSwitch, String);
    const reachedEnd = useRef(false);
    const stepDirection = useRef<-1 | 0 | 1>(0);
+   // A video that is still loading is paused until it starts, so what it is about to do counts instead.
+   const isPlaying = useCallback(() => {
+      const media = video.current;
+      return (!!media && !media.paused) || ((!media || switching.current) && resume.current);
+   }, []);
    const stepBack = useCallback(() => {
       const media = video.current;
       const range = trimRef.current;
-      if (media && (range || media.currentTime > restartThreshold || !queue?.previous)) {
+      const position = switching.current ? seek.current : (media?.currentTime ?? 0);
+      if (media && (range || position > restartThreshold || !queue?.previous)) {
          const start = range?.start ?? 0;
          seeker.seek(start);
          seek.current = start;
@@ -169,22 +176,22 @@ export function Viewer({
       }
       if (queue?.previous) {
          stepDirection.current = -1;
-         stepClip(queue.previous, !!media && !media.paused);
+         stepClip(queue.previous, isPlaying());
       }
-   }, [queue?.previous, stepClip, seeker]);
+   }, [queue?.previous, stepClip, seeker, isPlaying]);
    const stepForward = useCallback(() => {
       if (!queue?.next || trimRef.current) return;
       stepDirection.current = 1;
-      stepClip(queue.next, !!video.current && !video.current.paused);
-   }, [queue?.next, stepClip]);
+      stepClip(queue.next, isPlaying());
+   }, [queue?.next, stepClip, isPlaying]);
    const [stripOpen, setStripOpen] = useStoredState("acroclip.player.next-up", parseSwitch, String);
    const queueIndex = queue?.index ?? 0;
    const openFromStrip = useCallback(
       (next: Clip, index: number) => {
          stepDirection.current = index > queueIndex ? 1 : -1;
-         stepClip(next, autoAdvance || (!!video.current && !video.current.paused));
+         stepClip(next, autoAdvance || isPlaying());
       },
-      [queueIndex, stepClip, autoAdvance]
+      [queueIndex, stepClip, autoAdvance, isPlaying]
    );
    const trimming = !!trim;
    useEffect(() => {
@@ -233,7 +240,7 @@ export function Viewer({
    const nativeTracks = singleTrack ? selectedTracks : selectedTracks.slice(0, 1);
    const playbackIdentity = JSON.stringify([clip?.id, path, version, compatible, revision]);
    const clipVersion = JSON.stringify([clip?.id, version, revision]);
-   const loaded = useRef({ identity: "", url: "", clipVersion: "", path: "" });
+   const loaded = useRef(nothingLoaded);
    const currentPlayback = useRef({ identity: playbackIdentity, generation: urlGeneration });
    useLayoutEffect(() => {
       currentPlayback.current = { identity: playbackIdentity, generation: urlGeneration };
@@ -267,6 +274,7 @@ export function Viewer({
          seek.current = 0;
          setDuration(0);
          resume.current = autoplayRef.current;
+         reachedEnd.current = false;
          setTime(0);
          setVersion(clip?.originalMissing ? "shareable" : "original");
          setTrack(undefined);
@@ -311,7 +319,7 @@ export function Viewer({
    }, [clip?.originalMissing]);
    useEffect(() => {
       if (!visible) {
-         loaded.current = { identity: "", url: "", clipVersion: "", path: "" };
+         loaded.current = nothingLoaded;
          setPlaying(false);
          setUrlOwner("");
          video.current?.pause();
@@ -320,7 +328,7 @@ export function Viewer({
          return;
       }
       if (!path) {
-         loaded.current = { identity: "", url: "", clipVersion: "", path: "" };
+         loaded.current = nothingLoaded;
          setUrl("");
          setUrlOwner("");
          setLoading(false);
@@ -334,6 +342,8 @@ export function Viewer({
       else {
          // A rename or move gives the clip on screen a new path. Keep its place and whether it was playing.
          if (loaded.current.url && loaded.current.clipVersion === clipVersion && loaded.current.path !== path) rememberPlayback();
+         // Coming back to this file before another one loaded has to start it again, not count as a track switch.
+         loaded.current = nothingLoaded;
          switching.current = true;
          setPlaying(false);
          video.current?.pause();
@@ -379,7 +389,7 @@ export function Viewer({
                setTrack(audible.current);
                return;
             }
-            loaded.current = { identity: "", url: "", clipVersion: "", path: "" };
+            loaded.current = nothingLoaded;
             setUrl("");
             setUrlOwner("");
             setMediaError(describeError(error));
@@ -642,8 +652,7 @@ export function Viewer({
    const remove = useCallback(
       async (shareableId?: string, scope?: "shareables") => {
          if (!clip) return;
-         const media = video.current;
-         const watching = media?.readyState ? !media.paused || reachedEnd.current : resume.current;
+         const watching = isPlaying() || reachedEnd.current;
          const next = queue?.next ?? queue?.previous;
          const moveOn = () => {
             if (!next) return openLibrary();
@@ -669,7 +678,7 @@ export function Viewer({
             else if (!left.shareables.some((item) => item.id === shareable?.id)) setVersion("original");
          });
       },
-      [clip, run, shareable?.id, queue, openLibrary, stepClip]
+      [clip, run, shareable?.id, queue, openLibrary, stepClip, isPlaying]
    );
    const cues = usePlayerCues();
    const { showFlash, showSkip, showLevel } = cues;
