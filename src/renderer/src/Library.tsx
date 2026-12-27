@@ -276,10 +276,20 @@ export function Library({
       }
       return [...apps.values()].sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
    }, [state.clips, state.applicationIcons, appKeys, state.preferences.customGames]);
+   const filteredApplication = useRef("");
+   useLayoutEffect(() => {
+      if (!filter.startsWith("source:")) {
+         filteredApplication.current = "";
+         return;
+      }
+      // Deleting clips can change which id a game's clips share, so the name finds it again.
+      const source = sources.find((item) => `source:${item.id}` === filter) ?? sources.find((item) => item.name.toLowerCase() === filteredApplication.current);
+      filteredApplication.current = source?.name.toLowerCase() ?? "";
+      setFilter(source ? `source:${source.id}` : "all");
+   }, [filter, sources]);
    useEffect(() => {
-      if (filter.startsWith("source:") && !sources.some((source) => `source:${source.id}` === filter)) setFilter("all");
       if (filter.startsWith("category:") && !state.categories.some((category) => `category:${category.id}` === filter)) setFilter("all");
-   }, [filter, sources, state.categories]);
+   }, [filter, state.categories]);
    const folderPath = filter.startsWith("folder:") ? filter.slice(7) : null;
    const sorted = useMemo(() => sortClips(state.clips, sort), [state.clips, sort]);
    const found = useMemo(() => (search ? sorted.filter(search.matches) : sorted), [sorted, search]);
