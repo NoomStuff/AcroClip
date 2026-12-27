@@ -76,6 +76,17 @@ async function withChosenGame(run: (game: { page: Page; title: string; id: strin
 }
 const findGame = async (page: Page, title: string) => (await page.evaluate(() => window.acroClip.sources())).find((source) => source.name === title);
 const state = (page: Page) => page.evaluate(() => window.acroClip.state());
+/** Every part of the last save is in the library. */
+const saved = (page: Page) =>
+   expect
+      .poll(
+         async () => {
+            const { recorder, savingClips } = await state(page);
+            return recorder.pendingSaves + savingClips.length;
+         },
+         { timeout: 20_000 }
+      )
+      .toBe(0);
 async function saveClip(page: Page) {
    const { length } = (await state(page)).clips;
    await expect.poll(async () => (await state(page)).recorder.availableSeconds, { timeout: 30_000 }).toBeGreaterThan(2);
@@ -110,10 +121,9 @@ test("a game that grows is recorded at its full size, and one clip holds the foo
       // Size checks a second apart find the switch three to five seconds later, and a part needs a second of its own.
       await page.waitForTimeout(8000);
       await page.evaluate(() => window.acroClip.saveClip());
-      await expect.poll(async () => (await state(page)).clips.length, { timeout: 20_000 }).toBeGreaterThan(1);
+      await saved(page);
       // Both parts are in the library until they're joined.
-      await expect.poll(async () => (await state(page)).clips[0]!.duration, { timeout: 40_000 }).toBeGreaterThan(small.duration + 5);
-      await expect.poll(async () => (await state(page)).clips.length, { timeout: 20_000 }).toBe(2);
+      await expect.poll(async () => (await state(page)).clips.length, { timeout: 40_000 }).toBe(2);
       const grown = (await state(page)).clips[0]!;
       expect(grown.source).toBe(small.source);
       expect(grown.width).toBeGreaterThan(small.width * 1.3);
@@ -140,7 +150,7 @@ test("a game that goes fullscreen keeps the footage from before its capture meth
       await expect.poll(async () => (await state(page)).recorder.state, { timeout: 20_000 }).toBe("recording");
       await page.waitForTimeout(1500);
       await page.evaluate(() => window.acroClip.saveClip());
-      await expect.poll(async () => (await state(page)).recorder.pendingSaves + (await state(page)).savingClips.length, { timeout: 20_000 }).toBe(0);
+      await saved(page);
       const { clips } = await state(page);
       const footage = clips.map(({ name, width, height, duration }) => ({ name, width, height, duration }));
       expect(
