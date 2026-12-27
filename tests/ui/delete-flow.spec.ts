@@ -76,6 +76,8 @@ test("deleting in the player moves on to the next clip and keeps playing", async
       await expect(title).toHaveText("Fourth");
       await expect.poll(paused).toBe(false);
       await expect.poll(names).toEqual(["First", "Fourth"]);
+      await page.keyboard.press("ControlOrMeta+z");
+      await expect.poll(names).toEqual(["First", "Fourth", "Third"]);
 
       await desktop.evaluate(({ ipcMain }) => {
          ipcMain.removeHandler("delete");
@@ -86,7 +88,7 @@ test("deleting in the player moves on to the next clip and keeps playing", async
       await page.keyboard.press("Delete");
       await expect(page.locator(".toast.error")).toContainText("Fixture delete failure");
       await expect(title).toHaveText("Fourth");
-      expect(await names()).toEqual(["First", "Fourth"]);
+      expect(await names()).toEqual(["First", "Fourth", "Third"]);
       expect(await page.evaluate(() => document.body.dataset["wentBlank"])).toBeUndefined();
    } finally {
       await desktop.close();

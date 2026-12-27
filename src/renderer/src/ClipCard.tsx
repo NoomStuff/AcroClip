@@ -233,6 +233,7 @@ export const ClipCard = memo(function ClipCard({
                   </span>
                )}
                {clip.duration > 0 && <Duration duration={clip.duration} position={shownTime} />}
+               {clip.availability === "unreadable" && <span className="duration">Unreadable</span>}
                {shareable && (
                   <span className="copy-indicator" data-tooltip={`${clip.shareables.length} shareable${clip.shareables.length === 1 ? "" : "s"}`}>
                      <Share2 size={12} />

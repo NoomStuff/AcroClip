@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { basename, dirname, resolve, join } from "node:path";
 import type { ClipTag } from "../shared/clip-tag";
-import { chmod, mkdir, symlink, mkdtemp, rm, writeFile, readFile, stat, realpath, rename } from "node:fs/promises";
+import { chmod, mkdir, symlink, mkdtemp, rm, writeFile, readFile, stat, realpath, rename, utimes } from "node:fs/promises";
 import os from "node:os";
 import { CollectionService } from "./collection";
 import { withinRoot } from "./file-ops";
@@ -50,6 +50,7 @@ vi.mock("./media", async (original) => {
       ...media,
       probe: async (path: string) => {
          await io.beforeProbe?.();
+         if (basename(path).startsWith("Broken")) throw new media.UnreadableMedia("moov atom not found");
          const tag = io.tags.get(basename(path));
          return {
             duration: io.durations.get(basename(path)) ?? 10,
@@ -170,6 +171,105 @@ describe("collection folder operations", () => {
       } finally {
          io.tags.clear();
          io.durations.clear();
+         await rm(root, { recursive: true, force: true });
+      }
+   });
+   it("names the game and recording time of Medal clips, also in a library that already lists them, and keeps both through a rename", async () => {
+      const root = await temporaryDirectory("acroclip-medal-");
+      const metadata = join(root, ".acroclip", "collection.json");
+      const recorded = new Date(2025, 7, 6, 17, 42, 0, 123).getTime();
+      try {
+         await mkdir(join(root, "Counter-Strike 2"));
+         await mkdir(join(root, "Edits"));
+         const files = {
+            [join("Counter-Strike 2", "MedalTVCounterStrike220250806174200123.mp4")]: "Counter-Strike 2",
+            [join("Edits", "MedalTVCounterStrike220250806174200123-trim-1754500000000.mp4")]: "Counter-Strike 2",
+            "MedalTVScreenRecording20250806174200123.mp4": "Desktop",
+         };
+         for (const path of [...Object.keys(files), "Other.mp4"]) await writeFile(join(root, path), path);
+         const service = new CollectionService({ assumeCapture: () => ({ mode: "auto" }) });
+         await service.open(root);
+         const shown = () =>
+            Object.fromEntries(service.clips.map(({ relativePath, source, createdAt, capture }) => [relativePath, { source, createdAt, capture }]));
+         const expected = Object.fromEntries(Object.entries(files).map(([path, source]) => [path, { source, createdAt: recorded, capture: undefined }]));
+         expect(shown()).toMatchObject({ ...expected, "Other.mp4": { source: "Unknown" } });
+
+         const earlier = JSON.parse(await readFile(metadata, "utf8")) as { clips: Array<{ source: string; createdAt: number; recorder?: string }> };
+         for (const clip of earlier.clips) {
+            Object.assign(clip, { source: "Unknown", createdAt: Date.now() });
+            delete clip.recorder;
+         }
+         await writeFile(metadata, JSON.stringify(earlier));
+         await service.open(root);
+         expect(shown()).toMatchObject(expected);
+
+         const [path] = Object.keys(files) as [string];
+         await service.edits.renameClip(service.clips.find((clip) => clip.relativePath === path)!.id, "Ace");
+         await service.open(root);
+         expect(service.clips.find((clip) => clip.name === "Ace")).toMatchObject({ source: "Counter-Strike 2", createdAt: recorded });
+         expect(service.clips.filter((clip) => clip.capture)).toEqual([]);
+         const written = await readFile(metadata, "utf8");
+         await service.open(root);
+         expect(await readFile(metadata, "utf8")).toBe(written);
+      } finally {
+         await rm(root, { recursive: true, force: true });
+      }
+   });
+   it("dates a copied video by when it was recorded, also in a library that dated it by the copy", async () => {
+      const root = await temporaryDirectory("acroclip-copied-dates-");
+      const recorded = new Date(2025, 6, 12, 21, 30);
+      const unset = new Date(0);
+      try {
+         for (const [name, changed] of [
+            ["Copied.mp4", recorded],
+            ["Unset.mp4", unset],
+         ] as const) {
+            await writeFile(join(root, name), name);
+            await utimes(join(root, name), changed, changed);
+         }
+         const createdAt = (service: CollectionService, name: string) => service.clips.find((clip) => clip.name === name)?.createdAt;
+         const service = new CollectionService();
+         await service.open(root);
+         expect(createdAt(service, "Copied")).toBe(recorded.getTime());
+         if (process.platform === "win32") expect(createdAt(service, "Unset")).toBeGreaterThan(recorded.getTime());
+
+         const path = join(root, ".acroclip", "collection.json");
+         const metadata = JSON.parse(await readFile(path, "utf8")) as { clips: Array<{ name: string; createdAt: number }> };
+         const copied = metadata.clips.find((clip) => clip.name === "Copied")!;
+         copied.createdAt = Number((await stat(join(root, "Copied.mp4"), { bigint: true })).birthtimeMs);
+         await writeFile(path, JSON.stringify(metadata));
+         const reopened = new CollectionService();
+         await reopened.open(root);
+         expect(createdAt(reopened, "Copied")).toBe(recorded.getTime());
+      } finally {
+         await rm(root, { recursive: true, force: true });
+      }
+   });
+   it("lists a video it can't read, without trying it again until the file changes", async () => {
+      const root = await temporaryDirectory("acroclip-unreadable-");
+      const later = Date.now() + 120_000;
+      const clock = vi.spyOn(Date, "now").mockImplementation(() => later);
+      let probes = 0;
+      io.beforeProbe = async () => void probes++;
+      try {
+         await writeFile(join(root, "Broken.mp4"), "half a recording");
+         const warnings: string[] = [];
+         const service = new CollectionService({ onWarning: (text, level) => level !== "log" && warnings.push(text) });
+         await service.open(root);
+         await service.refresh();
+         await service.refresh();
+         expect(service.clips.map((clip) => [clip.name, clip.availability])).toEqual([["Broken", "unreadable"]]);
+         expect([probes, warnings]).toEqual([1, []]);
+
+         await writeFile(join(root, "Broken.mp4"), "still half, but another half");
+         await service.refresh();
+         expect(probes).toBe(2);
+         await rename(join(root, "Broken.mp4"), join(root, "Whole.mp4"));
+         await service.refresh();
+         expect(service.clips.map((clip) => [clip.name, clip.availability])).toEqual([["Whole", undefined]]);
+      } finally {
+         clock.mockRestore();
+         io.beforeProbe = undefined;
          await rm(root, { recursive: true, force: true });
       }
    });

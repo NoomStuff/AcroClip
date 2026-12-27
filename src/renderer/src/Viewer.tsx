@@ -50,7 +50,11 @@ const holdMs = 350;
 const wheelStep = 100;
 
 const autoAdvanceKey = "acroclip.player.autoAdvance";
-const parseAutoAdvance = (raw: string | null) => raw === "true";
+const parseSwitch = (raw: string | null) => raw === "true";
+const parseVolume = (raw: string | null) => {
+   const volume = Number(raw ?? 1);
+   return volume > 0 && volume <= 1 ? volume : 1;
+};
 
 export function Viewer({
    state,
@@ -98,9 +102,9 @@ export function Viewer({
    const [playing, setPlaying] = useState(false);
    const [time, setTime] = useState(0);
    const [duration, setDuration] = useState(0);
-   const [volume, setVolume] = useState(1);
-   const [muted, setMuted] = useState(false);
-   const toggleMute = useCallback(() => setMuted((current) => !current), []);
+   const [volume, setVolume] = useStoredState("acroclip.player.volume", parseVolume, String);
+   const [muted, setMuted] = useStoredState("acroclip.player.muted", parseSwitch, String);
+   const toggleMute = useCallback(() => setMuted((current) => !current), [setMuted]);
    const [controlsShown, setControlsShown] = useState(true);
    const controlsTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
    const [track, setTrack] = useState<number[] | undefined>(undefined);
@@ -146,7 +150,7 @@ export function Viewer({
    useLayoutEffect(() => {
       autoplayRef.current = autoplay;
    }, [autoplay]);
-   const [autoAdvance, setAutoAdvance] = useStoredState(autoAdvanceKey, parseAutoAdvance, String);
+   const [autoAdvance, setAutoAdvance] = useStoredState(autoAdvanceKey, parseSwitch, String);
    const reachedEnd = useRef(false);
    const stepDirection = useRef<-1 | 0 | 1>(0);
    const stepBack = useCallback(() => {
@@ -173,7 +177,7 @@ export function Viewer({
       stepDirection.current = 1;
       stepClip(queue.next, !!video.current && !video.current.paused);
    }, [queue?.next, stepClip]);
-   const [stripOpen, setStripOpen] = useStoredState("acroclip.player.next-up", (raw) => raw === "true", String);
+   const [stripOpen, setStripOpen] = useStoredState("acroclip.player.next-up", parseSwitch, String);
    const queueIndex = queue?.index ?? 0;
    const openFromStrip = useCallback(
       (next: Clip, index: number) => {
@@ -683,7 +687,7 @@ export function Viewer({
          setMuted(audio.current.muted);
          showLevel(Math.round(next * 100));
       },
-      [showLevel]
+      [showLevel, setMuted, setVolume]
    );
    const wheel = useRef(0);
    const wheelVolume = (event: WheelEvent<HTMLDivElement>) => {

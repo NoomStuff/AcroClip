@@ -9,7 +9,9 @@ import type { Metadata, StoredClip } from "./collection-metadata";
 import type { ClipPreviews } from "./collection-previews";
 import type { CollectionTree, TreeFile } from "./collection-tree";
 import { inFolder, normal, pathExists, safeRelative, withinRoot } from "./file-ops";
+import { UnreadableMedia } from "./media";
 import type { MediaInfo } from "./media";
+import { gameNames, medalClip } from "./medal-clips";
 import { sameValue } from "./same-value";
 import { errorText } from "./error-message";
 
@@ -89,6 +91,9 @@ function captureDetails({
    return { mode, ...(screen ? { screen } : {}), ...(trigger ? { trigger } : {}) };
 }
 
+/** A file that changed this recently may still be on its way in, so failing to read it says nothing yet. */
+const stillWriting = 60_000;
+
 /** The clip as collection.json last saw it, shown while the scan checks its file. */
 export function cachedClip(
    stored: StoredClip,
@@ -121,7 +126,7 @@ export function cachedClip(
          thumbnail: previews.known(stored.id, stored.identity),
          playbackUrl: url(path),
          shareables: shares,
-         availability: "unverified",
+         availability: stored.unreadable ? "unreadable" : "unverified",
          ...trims.record(stored),
       },
       stored.preview?.info,
@@ -268,6 +273,9 @@ export async function scanCollection(context: ScanContext): Promise<ScanResult> 
       }
       return shares;
    };
+   let games: Map<string, string> | undefined;
+   const knownGames = () =>
+      (games ??= gameNames([basename(root), ...folders.map((folder) => basename(folder)), ...known.flatMap((clip) => clip.application?.name ?? [])]));
    let publishedAt = 0;
    const publishProgress = () => {
       if (!context.first || !result.length || Date.now() - publishedAt < 150) return;
@@ -278,9 +286,14 @@ export async function scanCollection(context: ScanContext): Promise<ScanResult> 
          previews.withThumbnails([...result, ...context.prior.filter((clip) => !ids.has(clip.id) && !paths.has(normal(clip.path)))]).sort(byNewest)
       );
    };
+   // Earlier versions dated a copied video by its copy.
+   const correctDate = (file: TreeFile, stored: StoredClip) => {
+      if (stored.createdAt === file.copiedAt) stored.createdAt = file.createdAt;
+   };
    /** Shows `file` as the clip `stored`, once what's in the file is known. */
    const accept = (file: TreeFile, stored: StoredClip, identity: string, scanned: MediaInfo, discovered: boolean, shareables: Shareable[]) => {
       const { tag, ...info } = scanned;
+      correctDate(file, stored);
       if (discovered && tag) {
          if (tag.source) stored.source = tag.source;
          if (tag.application) stored.application = { id: tag.application.id, ...(tag.application.name ? { name: tag.application.name } : {}) };
@@ -290,13 +303,15 @@ export async function scanCollection(context: ScanContext): Promise<ScanResult> 
       const origin = discovered && !recording ? cutOrigin(file.relativePath, scanned, known) : undefined;
       if (origin) Object.assign(stored, cutRecord(origin));
       stored.previewUnavailable = undefined;
+      stored.unreadable = undefined;
       if (stored.preview?.stamp !== file.stamp) stored.preview = { stamp: file.stamp, size: file.size, info };
       if (stored.untrimmed && !untrimmedKept(stored.untrimmed.file)) releaseUntrimmed(stored);
       if (recording) Object.assign(stored, recording);
+      if (stored.source === "Unknown" && !stored.application) Object.assign(stored, medalClip(basename(file.path), knownGames));
       // The tag is the record of how a clip was captured, so it wins. AcroClip's own older clips,
       // known by a tag or a source it set, get a one-time guess. A video from elsewhere gets none.
       if (tag?.mode) stored.capture = captureDetails({ ...tag, mode: tag.mode });
-      else if (!stored.capture && (tag || stored.source !== "Unknown")) {
+      else if (!stored.capture && !stored.recorder && (tag || stored.source !== "Unknown")) {
          const guess = context.assumeCapture?.();
          if (guess) stored.capture = guess;
       }
@@ -317,8 +332,29 @@ export async function scanCollection(context: ScanContext): Promise<ScanResult> 
          )
       );
    };
+   const showUnreadable = (file: TreeFile, stored: StoredClip, shareables: Shareable[]) => {
+      used.add(stored.id);
+      retainedPaths.add(file.path);
+      stored.unreadable = file.stamp;
+      stored.preview = undefined;
+      correctDate(file, stored);
+      const { path, relativePath, size } = file;
+      show(
+         clipRecord(
+            stored,
+            { path, relativePath, size, thumbnail: "", playbackUrl: context.url(path), shareables, availability: "unreadable", ...trims.record(stored) },
+            undefined,
+            metadata.viewsTrackedSince
+         )
+      );
+   };
    const unread: TreeFile[] = [];
    for (const file of files) {
+      const unreadable = context.first ? undefined : byPath.get(file.relativePath)?.find((clip) => clip.unreadable === file.stamp && !used.has(clip.id));
+      if (unreadable) {
+         showUnreadable(file, unreadable, await verifiedShareables(unreadable).catch(() => []));
+         continue;
+      }
       const identity = collectionFiles.knownIdentity(file.path, file.stamp);
       const stored = byPath
          .get(file.relativePath)
@@ -384,6 +420,13 @@ export async function scanCollection(context: ScanContext): Promise<ScanResult> 
          if (!(await pathExists(path).catch(() => true))) {
             if (matched?.discovered) dropped.add(matched.stored);
             else if (matched) used.delete(matched.stored.id);
+            return;
+         }
+         if (matched && error instanceof UnreadableMedia && Date.now() - file.changedAt > stillWriting) {
+            const { stored } = matched;
+            if (stored.unreadable !== file.stamp) context.warn(`Could not read ${basename(path)}: ${errorText(error)}`, "log");
+            showUnreadable(file, stored, await verifiedShareables(stored).catch(() => []));
+            publishProgress();
             return;
          }
          retry = true;

@@ -8,7 +8,7 @@ GNU GPL version 2 or later. The native helper links with libOBS. Runtime version
 
 Source and build instructions: https://github.com/obsproject/obs-studio
 
-The recorder also compiles OBS Studio 32.2.2's audio filters (gain, noise gate, compressor, limiter, expander, upward compressor, 3-band equalizer and polarity inversion) from native/vendor/obs-filters, and on Windows its NVIDIA audio effects filter from native/vendor/nv-filters, under the same license. The NVIDIA filter loads NVIDIA's Audio Effects runtime only when the user has installed it; AcroClip does not ship it.
+The recorder also compiles OBS Studio 32.2.2's audio filters (gain, noise gate, compressor, limiter, expander, upward compressor, 3-band equalizer and polarity inversion) from native/vendor/obs-filters, and on Windows its NVIDIA audio effects filter from native/vendor/nv-filters and its cursor capture from native/vendor/win-capture, under the same license. The NVIDIA filter loads NVIDIA's Audio Effects runtime only when the user has installed it; AcroClip does not ship it.
 
 ## RNNoise
 

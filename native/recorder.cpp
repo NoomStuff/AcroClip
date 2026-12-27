@@ -33,6 +33,7 @@
 #include "windows/listen-safety.hpp"
 #include "windows/frame-pacing.hpp"
 #include "windows/screen-recovery.hpp"
+#include "windows/screen-source.hpp"
 #include "windows/screen-state.hpp"
 #endif
 #ifdef __APPLE__
@@ -267,6 +268,8 @@ private:
   std::mutex blackWatchMutex;
   acroclip::windows::BlackWatch blackWatch;
   bool desktopCovered = false;
+  bool screenOwned = false;
+  acroclip::windows::ScreenLossLog screenLosses;
 #endif
   acroclip::RecordingSize initialSize{0, 0};
   uint64_t initialSizeSince = 0;
@@ -704,7 +707,7 @@ private:
         if (now - displayIdentityChecked < 200000000)
           return displayIdentityAvailable;
         displayIdentityChecked = now;
-        displayIdentityAvailable = monitorHandle(selectedDisplayIdentity) != nullptr;
+        displayIdentityAvailable = acroclip::windows::monitorHandle(selectedDisplayIdentity) != nullptr;
         if (!displayIdentityAvailable)
           return false;
       }
@@ -1039,7 +1042,9 @@ private:
       return samples && samples->black();
     };
     if (!black()) return false;
-    const auto shown = acroclip::windows::screenSamples(monitorHandle(displayIdentity()));
+    const HMONITOR monitor = acroclip::windows::monitorHandle(displayIdentity());
+    if (acroclip::windows::exclusivelyOwned(monitor)) return false;
+    const auto shown = acroclip::windows::screenSamples(monitor);
     return shown && shown->plainlyLit() && black();
   }
   void refreshImageState() {
@@ -1078,12 +1083,22 @@ private:
     std::lock_guard<std::mutex> lock(blackWatchMutex);
     return blackWatch.due(std::chrono::steady_clock::now());
   }
+  void noteScreenLosses(std::chrono::steady_clock::time_point now) {
+    const auto report = acroclip::windows::screenSourceReport(capture);
+    const auto note = screenLosses.next(report.losses, captureImageReady && !report.held, now);
+    if (note.empty()) return;
+    blog(LOG_INFO, "%s (%s, refused %llu times, last with %08lX, %llu pictures of the desktop behind left out)", note.c_str(),
+         acroclip::windows::foregroundState(acroclip::windows::monitorHandle(displayIdentity())).c_str(), static_cast<unsigned long long>(report.refusals),
+         static_cast<unsigned long>(report.refusal), static_cast<unsigned long long>(report.strays));
+  }
   void recoverScreen() {
     using acroclip::windows::ScreenMethod;
     using acroclip::windows::ScreenStep;
     const auto now = std::chrono::steady_clock::now();
     HMONITOR monitor = nullptr;
-    const auto connected = [&] { return (monitor = monitorHandle(displayIdentity())) != nullptr; };
+    const auto connected = [&] { return (monitor = acroclip::windows::monitorHandle(displayIdentity())) != nullptr; };
+    screenOwned = (!captureImageReady || screenRecovery.method() == ScreenMethod::graphics) && connected() && acroclip::windows::exclusivelyOwned(monitor);
+    noteScreenLosses(now);
     if (!captureImageReady && !desktopCovered && !connected()) return;
     if (captureImageReady && !desktopCovered && blackLookDue() && falselyBlack(capture)) {
       blog(LOG_WARNING, "The screen capture is black but the screen isn't. Opening it again");
@@ -1091,7 +1106,7 @@ private:
       resetBlackWatch();
       screenRecovery.distrust(now);
     }
-    const auto step = screenRecovery.next(captureImageReady, desktopCovered, now, [&] { return connected() && duplicable(monitor); });
+    const auto step = screenRecovery.next(captureImageReady, desktopCovered, screenOwned, now, [&] { return connected() && duplicable(monitor); });
     if (step == ScreenStep::none) return;
     if (step == ScreenStep::reopen && screenMethod(monitor) == ScreenMethod::duplication) screenRecovery.prefer(ScreenMethod::duplication);
     const ScreenMethod method = screenRecovery.method();
@@ -1155,28 +1170,6 @@ private:
     if (duplicator) gs_duplicator_destroy(duplicator);
     obs_leave_graphics();
     return duplicator != nullptr;
-  }
-  static HMONITOR monitorHandle(const std::string &identity) {
-    struct Match {
-      const std::string *wanted;
-      HMONITOR handle = nullptr;
-    } match{&identity};
-    EnumDisplayMonitors(
-        nullptr, nullptr,
-        [](HMONITOR monitor, HDC, LPRECT, LPARAM data) -> BOOL {
-          auto *match = reinterpret_cast<Match *>(data);
-          MONITORINFOEXA info{};
-          info.cbSize = sizeof(info);
-          if (!GetMonitorInfoA(monitor, &info)) return TRUE;
-          DISPLAY_DEVICEA device{};
-          device.cb = sizeof(device);
-          const std::string current = EnumDisplayDevicesA(info.szDevice, 0, &device, EDD_GET_DEVICE_INTERFACE_NAME) ? device.DeviceID : info.szDevice;
-          if (current != *match->wanted) return TRUE;
-          match->handle = monitor;
-          return FALSE;
-        },
-        reinterpret_cast<LPARAM>(&match));
-    return match.handle;
   }
   static bool selectedWindowFullscreen(HWND window) {
     RECT rect{};
@@ -2351,12 +2344,12 @@ public:
       if (monitor.empty())
         throw std::runtime_error("The selected screen is unavailable");
       obs_data_set_string(s, "monitor_id", monitor.c_str());
-      nextScreenMethod = screenMethod(monitorHandle(monitor));
+      nextScreenMethod = screenMethod(acroclip::windows::monitorHandle(monitor));
       obs_data_set_int(s, "method", int(nextScreenMethod));
       nextDisplayIdentity = monitor;
       obs_data_set_bool(s, "capture_cursor", true);
       obs_data_set_bool(s, "force_sdr", true);
-      next = createCaptureSource("monitor_capture", s);
+      next = createCaptureSource(acroclip::windows::screenSourceId, s);
     } else if (kind == "app") {
       std::string window = c.value("window", "");
       std::string sourceId = c.value("sourceId", "");
@@ -2671,6 +2664,8 @@ public:
     screenCapture = kind == "screen";
 #ifdef _WIN32
     screenRecovery.start(nextScreenMethod, std::chrono::steady_clock::now());
+    screenLosses = {};
+    screenOwned = false;
     hookMissing.reset(std::chrono::steady_clock::now());
     resetBlackWatch();
 #endif
@@ -3128,7 +3123,10 @@ public:
       captureError = "Waiting for recording to resume";
 #ifdef _WIN32
     if (captureError.empty() && active && captureEnabled && !captureImageReady)
-      captureError = desktopCovered ? "Paused while the Windows security screen is open" : "Waiting for video from the source";
+      captureError = desktopCovered ? "Paused while the Windows security screen is open"
+                     : screenOwned && screenRecovery.method() == acroclip::windows::ScreenMethod::graphics
+                         ? "A game in exclusive fullscreen hides this screen. Switch it to borderless, or capture the game as an app"
+                         : "Waiting for video from the source";
 #endif
     if (captureError.empty() && active && captureEnabled && waitingForPresetSize)
       captureError = "Waiting for video from the source";
@@ -3431,6 +3429,7 @@ int main(int argc, char **argv) {
     });
 #ifdef _WIN32
     acroclip::windows::registerDesktopAudio();
+    acroclip::windows::registerScreenSource();
 #elif defined(__APPLE__)
     acroclip::macos::registerDesktopAudio();
 #endif

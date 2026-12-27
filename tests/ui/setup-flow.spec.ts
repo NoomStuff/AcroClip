@@ -21,7 +21,13 @@ test("onboarding UI persists choices without starting recording or OS startup", 
       const page = await desktop.firstWindow();
       await expect(page.getByRole("heading", { name: "How should clips look and sound?", exact: true })).toBeVisible();
       await expect(page.getByRole("combobox", { name: "Microphone input", exact: true })).toHaveAttribute("data-value", "default");
+      const cleanup = page.getByRole("button", { name: "Voice cleanup", exact: true });
+      await expect(cleanup).toHaveAttribute("aria-pressed", "false");
+      await cleanup.click();
+      await expect(cleanup).toHaveAttribute("aria-pressed", "true");
       await selectOption(page, "Microphone input", "none");
+      await expect(cleanup).toBeDisabled();
+      await expect(cleanup).toHaveAttribute("aria-pressed", "false");
       const standard = page.getByRole("radio", { name: /^Standard/ });
       const high = page.getByRole("radio", { name: /^High/ });
       await standard.click();
@@ -83,6 +89,7 @@ test("onboarding UI persists choices without starting recording or OS startup", 
          resolutionLimit: 0,
          sourceKind: "screen",
       });
+      expect(state.preferences.audioSources.find((source) => source.kind === "input")!.filters).toEqual([]);
       expect(state.recorder.state).toBe("stopped");
       await page.getByRole("slider", { name: "Desktop level", exact: true }).fill("0.5");
       await expect.poll(async () => (await page.evaluate(() => window.acroClip.state())).preferences.captureVolume).toBe(0.125);
@@ -142,6 +149,28 @@ test("onboarding UI persists choices without starting recording or OS startup", 
       await expect
          .poll(async () => (await page.evaluate(() => window.acroClip.state())).preferences)
          .toMatchObject({ filenamePreset: "custom", filenameTemplate: "Moment {source} {date} {time}", folderLayout: "application" });
+   } finally {
+      await desktop.close();
+   }
+});
+
+test("voice cleanup chosen in setup shows on the Capture page's microphone", async () => {
+   test.skip(process.platform === "darwin", "Saving an active microphone asks macOS for permission");
+   const profile = await mkdtemp(join(tmpdir(), "acroclip-setup-voice-"));
+   const desktop = await electron.launch({
+      args: [resolve("."), "--disable-gpu-sandbox"],
+      env: { ...process.env, ACROCLIP_TEST: "1", ACROCLIP_PROFILE: profile, ACROCLIP_COLLECTION: join(profile, "clips") },
+   });
+   try {
+      const page = await desktop.firstWindow();
+      await page.getByRole("button", { name: "Voice cleanup", exact: true }).click();
+      await page.getByRole("button", { name: "Skip setup", exact: true }).click();
+      await expect(page.locator(".onboarding")).toHaveCount(0);
+      await expect(
+         page.getByRole("button", { name: "Microphone filters: High-pass, Noise suppression, Soft gate, Compressor, Limiter", exact: true })
+      ).toBeVisible();
+      const { preferences } = await page.evaluate(() => window.acroClip.state());
+      expect(preferences).toMatchObject({ microphone: true, microphoneMuted: false, microphoneDevice: "default" });
    } finally {
       await desktop.close();
    }

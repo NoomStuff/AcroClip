@@ -16,7 +16,7 @@ const auto no = [] { ++asked; return false; };
 template <class Duplicable>
 Step untilStep(ScreenRecovery &recovery, Time &now, Duplicable &&duplicable) {
   for (int i = 0; i < 400; ++i, now += 250ms)
-    if (const auto step = recovery.next(false, false, now, duplicable); step != Step::none) return step;
+    if (const auto step = recovery.next(false, false, false, now, duplicable); step != Step::none) return step;
   return Step::none;
 }
 }
@@ -27,22 +27,22 @@ int main() {
     ScreenRecovery recovery;
     recovery.start(ScreenMethod::duplication, start);
     Time now = start + 2h;
-    require(recovery.next(true, false, now, yes) == Step::none);
+    require(recovery.next(true, false, false, now, yes) == Step::none);
     for (int second = 0; second < 900; ++second)
-      require(recovery.next(false, true, now += 1s, yes) == Step::none);
-    require(recovery.next(false, false, now += 250ms, yes) == Step::reopen);
+      require(recovery.next(false, true, false, now += 1s, yes) == Step::none);
+    require(recovery.next(false, false, false, now += 250ms, yes) == Step::reopen);
     require(recovery.method() == ScreenMethod::duplication && !recovery.fellBack());
-    require(recovery.next(true, false, now += 250ms, yes) == Step::none);
-    require(recovery.next(false, false, now += 250ms, yes) == Step::none);
+    require(recovery.next(true, false, false, now += 250ms, yes) == Step::none);
+    require(recovery.next(false, false, false, now += 250ms, yes) == Step::none);
     now += 1s;
-    require(recovery.next(false, false, now, yes) == Step::reopen);
+    require(recovery.next(false, false, false, now, yes) == Step::reopen);
   }
   {
     ScreenRecovery recovery;
     recovery.start(ScreenMethod::duplication, start);
     Time now = start;
     for (int round = 0; round < 200; ++round) {
-      require(recovery.next(true, false, now += 250ms, yes) == Step::none);
+      require(recovery.next(true, false, false, now += 250ms, yes) == Step::none);
       require(untilStep(recovery, now, yes) == Step::reopen);
     }
   }
@@ -50,7 +50,7 @@ int main() {
     ScreenRecovery recovery;
     recovery.start(ScreenMethod::duplication, start);
     Time now = start + 1s;
-    require(recovery.next(true, false, now, no) == Step::none);
+    require(recovery.next(true, false, false, now, no) == Step::none);
     int reopened = 0;
     Step step;
     while ((step = untilStep(recovery, now, no)) == Step::reopen) ++reopened;
@@ -59,51 +59,103 @@ int main() {
     now += 250ms;
     require(untilStep(recovery, now, no) == Step::reopen && recovery.fellBack());
     asked = 0;
-    for (int second = 0; second < 600; ++second) require(recovery.next(true, false, now += 1s, no) == Step::none);
+    for (int second = 0; second < 600; ++second) require(recovery.next(true, false, false, now += 1s, no) == Step::none);
     require(asked >= 5 && asked <= 8);
     now += ScreenRecovery::returnLimit;
-    require(recovery.next(true, false, now, yes) == Step::goBack);
+    require(recovery.next(true, false, false, now, yes) == Step::goBack);
     require(recovery.method() == ScreenMethod::duplication && !recovery.fellBack());
   }
   {
     ScreenRecovery recovery;
     recovery.start(ScreenMethod::duplication, start);
     Time now = start + 1s;
-    require(recovery.next(true, false, now, no) == Step::none);
+    require(recovery.next(true, false, false, now, no) == Step::none);
     while (untilStep(recovery, now, no) != Step::fallBack) {}
-    require(recovery.next(false, true, now += 1s, yes) == Step::none);
-    require(recovery.next(false, false, now += 1s, yes) == Step::goBack);
+    require(recovery.next(false, true, false, now += 1s, yes) == Step::none);
+    require(recovery.next(false, false, false, now += 1s, yes) == Step::goBack);
   }
   {
     ScreenRecovery recovery;
     recovery.start(ScreenMethod::duplication, start);
     Time now = start;
-    require(recovery.next(false, false, now += 2999ms, no) == Step::none);
-    require(recovery.next(false, false, now += 1ms, no) == Step::fallBack);
+    require(recovery.next(false, false, false, now += 2999ms, no) == Step::none);
+    require(recovery.next(false, false, false, now += 1ms, no) == Step::fallBack);
     asked = 0;
-    for (int second = 0; second < 3600; ++second) require(recovery.next(true, false, now += 1s, yes) == Step::none);
+    for (int second = 0; second < 3600; ++second) require(recovery.next(true, false, false, now += 1s, yes) == Step::none);
     require(asked == 0);
     recovery.start(ScreenMethod::duplication, start);
     now = start;
-    for (int second = 0; second < 60; ++second) require(recovery.next(false, true, now += 1s, no) == Step::none);
-    require(recovery.next(false, false, now += 1s, no) == Step::reopen && !recovery.fellBack());
+    for (int second = 0; second < 60; ++second) require(recovery.next(false, true, false, now += 1s, no) == Step::none);
+    require(recovery.next(false, false, false, now += 1s, no) == Step::reopen && !recovery.fellBack());
   }
   {
     ScreenRecovery recovery;
     recovery.start(ScreenMethod::graphics, start);
     Time now = start;
     asked = 0;
-    require(recovery.next(true, false, now += 1s, yes) == Step::none);
-    require(recovery.next(false, true, now += 1s, yes) == Step::none);
-    require(recovery.next(false, false, now += 1s, yes) == Step::reopen);
+    require(recovery.next(true, false, false, now += 1s, yes) == Step::none);
+    require(recovery.next(false, true, false, now += 1s, yes) == Step::none);
+    require(recovery.next(false, false, false, now += 1s, yes) == Step::reopen);
     require(untilStep(recovery, now += 250ms, yes) == Step::reopen && !recovery.fellBack() && asked == 0);
-    require(recovery.next(true, false, now += 1s, yes) == Step::none);
-    require(recovery.next(true, true, now += 1s, yes) == Step::none);
-    require(recovery.next(true, false, now += 1s, yes) == Step::none);
+    require(recovery.next(true, false, false, now += 1s, yes) == Step::none);
+    require(recovery.next(true, true, false, now += 1s, yes) == Step::none);
+    require(recovery.next(true, false, false, now += 1s, yes) == Step::none);
     recovery.distrust(now += 1s);
-    require(recovery.next(false, false, now, yes) == Step::reopen);
+    require(recovery.next(false, false, false, now, yes) == Step::reopen);
     recovery.prefer(ScreenMethod::duplication);
     require(recovery.method() == ScreenMethod::duplication);
+  }
+  {
+    // Regression: a game in exclusive fullscreen ended duplication after every frame, and graphics capture then recorded the desktop behind it.
+    ScreenRecovery recovery;
+    recovery.start(ScreenMethod::duplication, start);
+    Time now = start + 1s;
+    require(recovery.next(true, false, false, now, no) == Step::none);
+    int reopened = 0;
+    for (int second = 0; second < 600; ++second) reopened += recovery.next(false, false, true, now += 1s, no) == Step::reopen;
+    require(reopened == 600 && !recovery.fellBack());
+    require(recovery.next(true, false, false, now += 1s, no) == Step::none);
+    while (untilStep(recovery, now, no) != Step::fallBack) {}
+    require(recovery.next(true, false, true, now += 1s, no) == Step::goBack && !recovery.fellBack());
+  }
+  {
+    ScreenRecovery recovery;
+    recovery.start(ScreenMethod::duplication, start);
+    Time now = start;
+    while (untilStep(recovery, now, no) != Step::fallBack) {}
+    require(recovery.next(true, false, true, now += 1s, yes) == Step::none && recovery.fellBack());
+  }
+  {
+    ScreenRecovery recovery;
+    recovery.start(ScreenMethod::duplication, start);
+    Time now = start + 1s;
+    require(recovery.next(true, false, false, now, yes) == Step::none);
+    while (untilStep(recovery, now, no) != Step::fallBack) {}
+    const auto untilReturn = [&] {
+      const Time fell = now;
+      while (recovery.next(true, false, false, now += 250ms, yes) != Step::goBack) require(now - fell < 1h);
+      return now - fell;
+    };
+    const auto first = untilReturn();
+    int reopened = 0;
+    while (untilStep(recovery, now, yes) == Step::reopen) ++reopened;
+    require(reopened == ScreenRecovery::reopensBeforeGivingUpReturn && recovery.fellBack());
+    const auto second = untilReturn();
+    require(second >= first * 2 - 1s);
+    for (int tick = 0; tick < 31; ++tick) require(recovery.next(true, false, false, now += 1s, yes) == Step::none);
+    while (untilStep(recovery, now, no) != Step::fallBack) {}
+    require(untilReturn() < second);
+  }
+  {
+    ScreenLossLog log;
+    Time now = start + 1h;
+    require(log.next(0, true, now).empty());
+    require(log.next(1, true, now += 250ms) == "Screen duplication ended");
+    for (int tick = 0; tick < 8; ++tick) require(log.next(uint64_t(2 + tick), true, now += 250ms).empty());
+    require(log.next(9, true, now += 10s) == "Screen duplication ended 9 times in 2000 ms and was opened again");
+    require(log.next(9, true, now += 1min).empty());
+    require(log.next(9, false, now += 1s) == "The screen has no new picture");
+    require(log.next(9, true, now += 1500ms) == "The screen's picture is back after 1500 ms");
   }
   {
     PictureSamples black, pointer, text, desktop;

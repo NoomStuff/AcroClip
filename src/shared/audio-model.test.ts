@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { defaultPreferences } from "./defaults";
-import { defaultAudioSources, migrateAudioSources, nativeAudioPreferences, synchronizeLegacyAudio } from "./audio-model";
+import { defaultAudioSources, migrateAudioSources, nativeAudioPreferences, synchronizeLegacyAudio, withMicrophoneFilters } from "./audio-model";
+import { createAudioFilter } from "./audio-filters";
 import { preferencesSchema } from "./validation";
 describe("unified audio source preferences", () => {
    it("migrates source scope, gain, mute and the microphone device and retains custom source identities", () => {
@@ -34,5 +35,13 @@ describe("unified audio source preferences", () => {
       expect(parsed.audioSources[0]).toMatchObject({ enabled: true, muted: true });
       expect(parsed.audioSources[1]).toEqual(custom);
       expect(nativeAudioPreferences({ ...defaultPreferences, audioSources: [oldMic] }).audioSources[0]).toMatchObject({ enabled: true, muted: true });
+   });
+   it("keeps the microphone chosen in the same change as its filters", () => {
+      const filters = [createAudioFilter("limiter", "limiter")];
+      const next = withMicrophoneFilters(defaultPreferences, { ...defaultPreferences, microphone: true, microphoneDevice: "usb-mic" }, filters);
+      const saved = synchronizeLegacyAudio(defaultPreferences, next);
+      expect(saved).toMatchObject({ microphone: true, microphoneDevice: "usb-mic", microphoneMuted: false });
+      expect(saved.audioSources.map((source) => source.filters)).toEqual([[], filters]);
+      expect(saved.audioSources[1]).toMatchObject({ deviceId: "usb-mic", muted: false });
    });
 });

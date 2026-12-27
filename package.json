@@ -1,6 +1,6 @@
 {
    "name": "acroclip",
-   "version": "0.45.0",
+   "version": "0.46.0",
    "description": "Clip it. Watch it. Share It.",
    "license": "GPL-3.0-or-later",
    "type": "module",
@@ -118,7 +118,8 @@
          "include": "build/installer.nsh"
       },
       "portable": {
-         "splashImage": "build/portableSplash.bmp"
+         "splashImage": "build/portableSplash.bmp",
+         "unpackDirName": true
       },
       "mac": {
          "icon": "build/icon.icns",

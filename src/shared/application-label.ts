@@ -1,4 +1,5 @@
 import { memoize } from "./memoize";
+import type { Clip } from "./types";
 
 const known: Record<string, string> = {
    explorer: "Explorer",
@@ -46,4 +47,27 @@ export const capturedApplicationName = memoize((source: string | undefined): str
 
 export function isGameLabel(name: string): boolean {
    return capturedApplicationName(name) !== undefined;
+}
+
+/**
+ * The game or app each clip belongs to, by clip id. A game gets another id when it's added by hand, joins the catalog or has a
+ * second executable, so clips with the same name share the id most of them have.
+ */
+export function applicationKeys(clips: readonly Clip[]): Map<string, string> {
+   const uses = new Map<string, Map<string, number>>();
+   for (const clip of clips) {
+      const label = capturedApplicationName(clip.source)?.toLowerCase();
+      if (!label) continue;
+      const ids = uses.get(label) ?? new Map<string, number>();
+      if (clip.applicationId) ids.set(clip.applicationId, (ids.get(clip.applicationId) ?? 0) + 1);
+      uses.set(label, ids);
+   }
+   const byLabel = new Map<string, string>();
+   for (const [label, ids] of uses) byLabel.set(label, [...ids].sort(([a, x], [b, y]) => y - x || a.localeCompare(b))[0]?.[0] ?? `label:${label}`);
+   const keys = new Map<string, string>();
+   for (const clip of clips) {
+      const key = byLabel.get(capturedApplicationName(clip.source)?.toLowerCase() ?? "");
+      if (key) keys.set(clip.id, key);
+   }
+   return keys;
 }

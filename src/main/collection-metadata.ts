@@ -37,6 +37,8 @@ const previewSchema = z.object({
 const clipSchema = fileSchema.extend({
    preview: previewSchema.optional().catch(undefined),
    previewUnavailable: z.boolean().optional(),
+   // The file stamp at which this video couldn't be read, so it isn't tried and reported over and over.
+   unreadable: z.string().optional(),
    application: z.object({ id: z.string().max(512), name: z.string().max(256).optional(), iconFile: z.string().max(4096).optional() }).optional(),
    id: z.string(),
    name: z.string(),
@@ -65,6 +67,8 @@ const clipSchema = fileSchema.extend({
       .object({ mode: z.enum(["screen", "app", "auto"]), screen: z.string().max(256).optional(), trigger: z.enum(saveTriggers).optional() })
       .optional()
       .catch(undefined),
+   // The other app that recorded the clip, whose capture details AcroClip can't guess.
+   recorder: z.literal("Medal").optional().catch(undefined),
 });
 const metadataSchema = z
    .object({
