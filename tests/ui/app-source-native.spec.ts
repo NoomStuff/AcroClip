@@ -107,8 +107,8 @@ test("a game that grows is recorded at its full size, and the footage from befor
       await page.evaluate(() => window.acroClip.startRecording());
       const small = await saveClip(page);
       resizeWindow(id, { width: 1000, height: 600 });
-      // The switch comes three seconds after the window settles, and a part needs a second of its own.
-      await page.waitForTimeout(5500);
+      // Size checks a second apart find the switch three to five seconds later, and a part needs a second of its own.
+      await page.waitForTimeout(8000);
       await page.evaluate(() => window.acroClip.saveClip());
       await expect.poll(async () => (await files()).length, { timeout: 20_000 }).toBe(3);
       const [grown, before] = (await state(page)).clips;
