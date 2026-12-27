@@ -8,6 +8,7 @@ import { defaultPreferences } from "../../src/shared/defaults";
 
 test.skip(!["win32", "linux"].includes(process.platform) || process.env["ACROCLIP_NATIVE_UI"] !== "1", "Requires the native recorder");
 test.setTimeout(120_000);
+const clipSeconds = 15;
 
 const openGame = (title: string): ChildProcess =>
    process.platform === "win32"
@@ -44,7 +45,7 @@ async function withChosenGame(run: (game: { page: Page; title: string; id: strin
          shortcut: "Control+Alt+Shift+F6",
          shortcuts: { ...defaultPreferences.shortcuts, toggleRecording: "" },
          allowSoftwareEncoder: process.env["ACROCLIP_NATIVE_TEST_SOFTWARE"] === "1",
-         clipSeconds: 15,
+         clipSeconds,
          quality: "custom",
          customFPS: 24,
       })
@@ -101,29 +102,29 @@ test("capture waits for a chosen game that isn't open and records once it opens"
    });
 });
 
-test("a game that grows is recorded at its full size, and the footage from before stays", async () => {
+test("a game that grows is recorded at its full size, and one clip holds the footage from both sizes", async () => {
    await withChosenGame(async ({ page, id }) => {
-      const files = async () => (await state(page)).clips.map(({ name, width, height, duration }) => ({ name, width, height, duration }));
       await page.evaluate(() => window.acroClip.startRecording());
       const small = await saveClip(page);
       resizeWindow(id, { width: 1000, height: 600 });
       // Size checks a second apart find the switch three to five seconds later, and a part needs a second of its own.
       await page.waitForTimeout(8000);
       await page.evaluate(() => window.acroClip.saveClip());
-      await expect.poll(async () => (await files()).length, { timeout: 20_000 }).toBe(3);
-      const [grown, before] = (await state(page)).clips;
-      expect(before).toMatchObject({ width: small.width, height: small.height, source: small.source });
-      expect(before!.name).toBe(`${grown!.name} (${small.width}x${small.height})`);
-      expect(before!.createdAt).toBeLessThan(grown!.createdAt);
-      expect(grown!.width).toBeGreaterThan(small.width * 1.3);
-      expect(grown!.height).toBeGreaterThan(small.height * 1.3);
-      expect(before!.duration + grown!.duration).toBeGreaterThan(3.5);
-      // The software encoder still holds about a second of frames when it stops.
-      expect((grown!.createdAt - before!.createdAt) / 1000 - grown!.duration).toBeLessThan(1.8);
+      await expect.poll(async () => (await state(page)).clips.length, { timeout: 20_000 }).toBeGreaterThan(1);
+      // Both parts are in the library until they're joined.
+      await expect.poll(async () => (await state(page)).clips[0]!.duration, { timeout: 40_000 }).toBeGreaterThan(small.duration + 5);
+      await expect.poll(async () => (await state(page)).clips.length, { timeout: 20_000 }).toBe(2);
+      const grown = (await state(page)).clips[0]!;
+      expect(grown.source).toBe(small.source);
+      expect(grown.width).toBeGreaterThan(small.width * 1.3);
+      expect(grown.height).toBeGreaterThan(small.height * 1.3);
+      // Only the time the encoder took to start again is missing. The software encoder still holds about a second of frames when it stops.
+      const played = small.duration + (grown.createdAt - small.createdAt) / 1000;
+      expect(grown.duration).toBeGreaterThan(Math.min(clipSeconds, played) - 1.8);
       resizeWindow(id, { width: 640, height: 400 });
       await page.waitForTimeout(4000);
-      // The earlier part is still within the clip length, but it already has its own file.
-      expect(await saveClip(page)).toMatchObject({ width: grown!.width, height: grown!.height });
+      // The footage from before is still within the clip length, but it's already in a clip.
+      expect(await saveClip(page)).toMatchObject({ width: grown.width, height: grown.height });
    });
 });
 
@@ -146,5 +147,6 @@ test("a game that goes fullscreen keeps the footage from before its capture meth
          clips.reduce((total, { duration }) => total + duration, 0),
          JSON.stringify(footage)
       ).toBeGreaterThan(before + 1);
+      await expect.poll(async () => (await state(page)).clips.length, { timeout: 40_000 }).toBe(1);
    });
 });

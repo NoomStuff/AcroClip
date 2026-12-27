@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defaultPreferences } from "../shared/defaults";
 import type { Clip, OverlapClips } from "../shared/types";
 import { stoppedRecorder } from "../shared/defaults";
+import type { MergeOutcome } from "./collection";
 import { SaveFlow } from "./save-flow";
 
 let root: string;
@@ -22,7 +23,9 @@ function flow(overlapClips: OverlapClips) {
    const notice = vi.fn();
    const record = vi.fn();
    const countClip = vi.fn();
-   const mergeRecordings = vi.fn(() => Promise.resolve({ merged: true as const, duration: 70, size: 1, previousKept: false }));
+   const mergeRecordings = vi.fn<(older: string, newer: string, trash: unknown, signal: AbortSignal) => Promise<MergeOutcome>>(() =>
+      Promise.resolve({ merged: true, duration: 70, size: 1, previousKept: false })
+   );
    let landing: Pick<Clip, "width" | "height" | "duration">;
    const saves = new SaveFlow({
       session: { saveCheck: () => ({ kind: "save" }), closing: false } as never,
@@ -72,25 +75,73 @@ function flow(overlapClips: OverlapClips) {
       await saves.save("shortcut");
       return pending.at(-1)!;
    };
-   const messages = () => notice.mock.calls.filter(([, , kind]) => kind === "saved").map(([message]: unknown[]) => message);
+   const messages = () => notice.mock.calls.filter(([, , kind]) => kind !== "saving").map(([message]: unknown[]) => message);
    return { saves, press, land, messages, record, countClip, mergeRecordings };
 }
 
 describe("a save split by a size change", () => {
-   it("counts and reports one press, after both clips landed", async () => {
+   it("becomes one clip, reported and counted once", async () => {
       const { saves, press, land, messages, record, countClip, mergeRecordings } = flow("merge");
       const path = await press();
       await land(`${path} (640x360)`, small, 40, 20, path);
       expect(messages()).toEqual([]);
       expect(saves.saving).toHaveLength(1);
       await land(path, large, 19);
-      expect(messages()).toEqual(["Saved as 2 clips"]);
+      expect(messages()).toEqual(["Clip saved"]);
       expect(saves.saving).toHaveLength(0);
       expect(record).toHaveBeenCalledTimes(1);
+      expect(record.mock.calls[0]![0]).toMatchObject({ outcome: "saved", seconds: 60 });
       expect(countClip).toHaveBeenCalledTimes(1);
-      expect(mergeRecordings).not.toHaveBeenCalled();
+      await saves.mergesSettled();
+      expect(mergeRecordings.mock.calls.map(([older, newer]) => [older, newer])).toEqual([[`${path} (640x360)`, path]]);
+      expect(messages()).toEqual(["Clip saved"]);
    });
-   it("extends the clip saved before the switch with the earlier part only", async () => {
+   it("joins every part when the window grew more than once, even with extending off", async () => {
+      const { saves, press, land, record, mergeRecordings } = flow("keep");
+      const path = await press();
+      await land(`${path} (640x360)`, small, 20, 40, path);
+      await land(`${path} (1280x720)`, { width: 1280, height: 720 }, 20, 19, path);
+      await land(path, large, 18);
+      await vi.waitFor(() => expect(saves.merging).toBe(false));
+      expect(mergeRecordings.mock.calls.map(([older, newer]) => [older, newer])).toEqual([
+         [`${path} (640x360)`, `${path} (1280x720)`],
+         [`${path} (1280x720)`, path],
+      ]);
+      expect(record).toHaveBeenCalledTimes(1);
+   });
+   it("never extends a joined clip with a later save", async () => {
+      const { saves, press, land, mergeRecordings } = flow("merge");
+      const path = await press();
+      await land(`${path} (640x360)`, small, 40, 20, path);
+      await land(path, large, 19);
+      const next = await press();
+      await land(next, large, 19);
+      await vi.waitFor(() => expect(saves.merging).toBe(false));
+      expect(mergeRecordings).toHaveBeenCalledTimes(1);
+   });
+   it("says so when the parts couldn't be joined", async () => {
+      const { saves, press, land, messages, mergeRecordings } = flow("keep");
+      mergeRecordings.mockResolvedValue({ merged: false, reason: "Not enough free storage to merge." });
+      const path = await press();
+      await land(`${path} (640x360)`, small, 40, 20, path);
+      await land(path, large, 19);
+      await vi.waitFor(() => expect(saves.merging).toBe(false));
+      expect(messages()).toEqual(["Clip saved", "Saved as separate clips"]);
+   });
+   it("stops joining when AcroClip exits", async () => {
+      const { saves, press, land, mergeRecordings } = flow("keep");
+      mergeRecordings.mockImplementation(
+         (_older, _newer, _trash, signal) =>
+            new Promise((resolve) => signal.addEventListener("abort", () => resolve({ merged: false, reason: "Cancelled" }), { once: true }))
+      );
+      const path = await press();
+      await land(`${path} (640x360)`, small, 40, 20, path);
+      await land(path, large, 19);
+      await vi.waitFor(() => expect(mergeRecordings).toHaveBeenCalled());
+      await saves.mergesSettled();
+      expect(saves.merging).toBe(false);
+   });
+   it("extends the clip saved before the switch with the earlier part, and keeps the rest as the new clip", async () => {
       const { saves, press, land, messages, mergeRecordings } = flow("merge");
       const first = await press();
       await land(first, small, 60);
@@ -101,7 +152,7 @@ describe("a save split by a size change", () => {
       await land(earlier, small, 48, 12, second);
       await land(second, large, 11.7);
       await saves.mergesSettled();
-      expect(mergeRecordings.mock.calls).toEqual([[first, earlier, expect.anything()]]);
+      expect(mergeRecordings.mock.calls.map(([older, newer]) => [older, newer])).toEqual([[first, earlier]]);
       expect(messages()).toEqual(["Clip saved", "Clip saved"]);
    });
 });

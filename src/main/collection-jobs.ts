@@ -10,9 +10,9 @@ import { encodeShareable, probe } from "./media";
 import { libraryMessages } from "./library-messages";
 import { errorMessage } from "./error-message";
 
-const leftover = /^(trim-|sync-|shareable-|pass-)[\da-f]{8}-[\da-f]{4}-/i;
+const leftover = /^(trim-|sync-|shareable-|pass-|merge-)[\da-f]{8}-[\da-f]{4}-/i;
 
-/** Removes what a trim or shareable was working with in the `.acroclip` folder when AcroClip was closed or crashed midway. */
+/** Removes what a trim, shareable or merge was working with in the `.acroclip` folder when AcroClip was closed or crashed midway. */
 export async function clearJobLeftovers(directory: string): Promise<void> {
    const names = await readdir(directory).catch(() => [] as string[]);
    await Promise.all(

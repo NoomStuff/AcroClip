@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { parsePacketListing, planMerge, verifyMerged } from "./clip-merge";
+import { parsePacketListing, planContinuation, planMerge, verifyMerged } from "./clip-merge";
 
 const md5 = (value: string) => createHash("md5").update(value).digest("hex");
 interface SessionPacket {
@@ -93,6 +93,19 @@ describe("lossless clip merging", () => {
       expect(planMerge(older, parsePacketListing(clip(session(14, false), 3, 10)))).toMatchObject({ kind: "refuse" });
       expect(planMerge(older, parsePacketListing(clip(recorded, 3, 10, "hevc")))).toMatchObject({ kind: "refuse" });
       expect(planMerge(older, parsePacketListing(clip(recorded, 7, 12)))).toMatchObject({ kind: "refuse" });
+   });
+
+   it("puts a clip from another encoder run right after the older one, without sound playing twice", () => {
+      const resized = parsePacketListing(clip(recorded, 0, 6, "other size"));
+      const next = parsePacketListing(clip(session(14, false), 0, 4));
+      const plan = planContinuation(resized, next);
+      if (plan.kind !== "join") throw new Error("expected a join");
+      expect(plan.offset).toBeCloseTo(6, 6);
+      expect(plan.duration).toBeCloseTo(10, 3);
+      expect(plan.cuts[0]).toBe(180);
+      for (const [index, stream] of plan.expected.entries())
+         for (let at = 1; at < stream.length; at++) expect(stream[at]!.time - stream[at - 1]!.time).toBeGreaterThan(index ? 0.02 : 0.03);
+      expect(planContinuation(resized, { streams: next.streams.slice(0, 2) })).toMatchObject({ kind: "refuse" });
    });
 
    it("recognizes a newer clip that already holds all of the older one", () => {

@@ -740,7 +740,7 @@ export class CollectionService {
       );
    }
 
-   async mergeRecordings(olderId: string, newerId: string, trash: (path: string) => Promise<void>): Promise<MergeOutcome> {
+   async mergeRecordings(olderId: string, newerId: string, trash: (path: string) => Promise<void>, signal?: AbortSignal): Promise<MergeOutcome> {
       this.merging.add(olderId).add(newerId);
       try {
          return await mergeRecordings(
@@ -755,7 +755,8 @@ export class CollectionService {
             },
             olderId,
             newerId,
-            trash
+            trash,
+            signal
          );
       } catch (error) {
          return { merged: false, reason: errorText(error) };

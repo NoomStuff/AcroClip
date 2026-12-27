@@ -61,8 +61,8 @@ interface SaveRequest {
    session: string;
    trigger: SaveTrigger;
    seconds: number;
-   /** Clips this save made from footage before the window changed size. */
-   earlierParts: number;
+   /** The clip with this save's footage from before the window changed size, which the next part joins. */
+   earlierPart?: string;
    capture: { mode?: SourceKind; screen?: string; sessionClip?: number };
 }
 
@@ -82,12 +82,13 @@ export class SaveFlow {
    private readonly requests = new Map<string, SaveRequest>();
    private readonly chain: SaveChain<MergeOutcome & { sharesCancelled: boolean }>;
    private readonly options: SaveFlowOptions;
+   private joins = new AbortController();
 
    constructor(options: SaveFlowOptions) {
       this.options = options;
       this.chain = new SaveChain(async (olderId, newerId) => {
          const sharesCancelled = await options.collections.cancelAutomaticShareables(olderId);
-         const outcome = await options.collections.mergeRecordings(olderId, newerId, options.trash);
+         const outcome = await options.collections.mergeRecordings(olderId, newerId, options.trash, this.joins.signal);
          options.changed();
          return { ...outcome, sharesCancelled };
       });
@@ -105,7 +106,10 @@ export class SaveFlow {
       return this.chain.busy;
    }
 
+   /** For an exit. Joining parts takes a while and both are already saved, so that stops instead of holding the exit up. */
    mergesSettled(): Promise<void> {
+      this.joins.abort();
+      this.joins = new AbortController();
       return this.chain.idle();
    }
 
@@ -173,7 +177,7 @@ export class SaveFlow {
          const sessionClip = this.options.usage.nextSessionClip();
          const screen = this.options.usage.footageScreen(footage);
          const capture = { mode: preferences.sourceKind, ...(screen ? { screen } : {}), ...(sessionClip ? { sessionClip } : {}) };
-         this.requests.set(destination, { requestedAt, session, trigger, seconds, earlierParts: 0, capture });
+         this.requests.set(destination, { requestedAt, session, trigger, seconds, capture });
          const waited = Math.round(performance.now() - pressed);
          log(
             `save: requested by ${trigger}, ${seconds} s, ${status.availableSeconds.toFixed(1)} s available from ${footage.kind ?? "unknown"}${waited > 500 ? `, ${waited} ms after the shortcut` : ""}`
@@ -241,6 +245,8 @@ export class SaveFlow {
          `save: ready after ${request ? Date.now() - request.requestedAt : "?"} ms, ${clip.duration.toFixed(1)} s ending ${capture.secondsSinceCapture.toFixed(2)} s before the request, ${clip.width}x${clip.height}, ${clip.tracks.length} audio tracks, ${Math.round(clip.size / 1024)} KiB${capture.earlierPartOf ? ", from before the window changed size" : ""}${capture.previousFootage ? ", from previous footage" : ""}${capture.gapSeconds > 0 ? `, ${capture.gapSeconds.toFixed(1)} s cut while the source was away` : ""}`
       );
       const previous = this.chain.previous;
+      const joining = !!previous && request?.earlierPart === previous.clipId;
+      const length = joining ? (footage.end - previous.start) / 1000 : clip.duration;
       const landedAt = Date.now();
       // One press is one save in the stats, however many files it takes.
       const record = (outcome: "saved" | "extended", extension?: { into: string; added: number }) =>
@@ -250,7 +256,7 @@ export class SaveFlow {
                type: "save",
                clipId: clip.id,
                ...(request ? { latencyMs: Math.max(0, landedAt - request.requestedAt) } : {}),
-               seconds: clip.duration,
+               seconds: length,
                outcome,
                ...extension,
                ...(capture.application?.id ? { application: capture.application.id } : {}),
@@ -266,21 +272,32 @@ export class SaveFlow {
          previousUntouched: !!previous && collections.untouched(previous.clipId),
       });
       const banner: FeedbackDetails = {
-         detail: `${capture.application?.name ?? normalizeApplicationLabel(source)} · ${clipLength(clip.duration)}`,
+         detail: `${capture.application?.name ?? normalizeApplicationLabel(source)} · ${clipLength(length)}`,
          open: { clip: clip.id, path },
          ...bannerArtwork(this.options.thumbnail(clip.thumbnail), capture.application?.icon),
       };
+      const saved = () => {
+         record("saved");
+         if (capture.earlierPartOf) return;
+         if (!capture.previousFootage) this.options.presence.countClip();
+         this.report({ kind: "saved", previousFootage: capture.previousFootage, secondsSinceCapture: capture.secondsSinceCapture }, banner);
+      };
+      if (request && capture.earlierPartOf && (joining || !candidate.merge)) request.earlierPart = clip.id;
+      if (joining) {
+         saved();
+         const names = [previous.clipId, clip.id].map((id) => `"${basename(collections.clip(id)?.path ?? id)}"`).join(" and ");
+         log(`merge: joining ${names}, because the window changed size between them`);
+         // Later saves can't extend a clip with two sizes in it.
+         this.chain.extend({ ...footage, size: `${previous.size}, ${footage.size}` }, (result) => {
+            this.reportJoin(result, names);
+            for (const id of result.share) this.autoShare(id);
+         });
+         return;
+      }
       if (!candidate.merge || !previous) {
          if (!candidate.merge && previous && preferences.overlapClips === "merge") log(`save: kept as its own clip, ${candidate.reason}`);
          this.chain.saved(footage);
-         record("saved");
-         if (capture.earlierPartOf) {
-            if (request) request.earlierParts++;
-         } else {
-            if (!capture.previousFootage) this.options.presence.countClip();
-            const parts = 1 + (request?.earlierParts ?? 0);
-            this.report({ kind: "saved", previousFootage: capture.previousFootage, secondsSinceCapture: capture.secondsSinceCapture, parts }, banner);
-         }
+         saved();
          this.autoShare(clip.id);
          return;
       }
@@ -304,11 +321,11 @@ export class SaveFlow {
    }
 
    private report(outcome: SaveOutcome, details: FeedbackDetails = {}): void {
-      const correction = outcome.kind === "kept-both" || outcome.kind === "extended-previous-kept";
+      const correction = outcome.kind === "kept-both" || outcome.kind === "kept-parts" || outcome.kind === "extended-previous-kept";
       // A failed save stays up, because this clip doesn't bring that footage back. A slow one may be this clip.
       if (!correction) this.options.notices.send({ type: "notice-clear", key: "save-timeout" });
       const { message, detail } = saveOutcomeNotice(outcome);
-      const keptBoth = outcome.kind === "kept-both";
+      const keptBoth = outcome.kind === "kept-both" || outcome.kind === "kept-parts";
       this.options.notices.notice(
          message,
          false,
@@ -317,6 +334,18 @@ export class SaveFlow {
          { ...(detail ? { detail } : {}), ...(keptBoth ? { tone: "warning" as const, silent: true } : {}) },
          details
       );
+   }
+
+   private reportJoin({ outcome, milliseconds }: ChainSettled<MergeOutcome & { sharesCancelled: boolean }>, names: string): void {
+      const took = `${(milliseconds / 1000).toFixed(1)} s`;
+      if (!(outcome instanceof Error) && outcome.merged) {
+         this.options.log(
+            `merge: joined ${names} in ${took}, now ${outcome.duration.toFixed(1)} s and ${Math.round(outcome.size / 1024)} KiB${outcome.previousKept ? ", but the earlier part couldn't go to the trash" : ""}`
+         );
+         return;
+      }
+      this.options.log(`merge: kept ${names} apart after ${took}: ${outcome instanceof Error ? outcome.message : outcome.reason}`, "warn");
+      this.report({ kind: "kept-parts" });
    }
 
    private reportMerge(result: ChainSettled<MergeOutcome & { sharesCancelled: boolean }>, older: string, newer: string): void {
