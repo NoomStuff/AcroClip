@@ -178,7 +178,7 @@ export interface Clip {
    applicationId?: string;
    id: string;
    originalMissing?: boolean;
-   availability?: "unverified";
+   availability?: "unverified" | "unreadable";
    path: string;
    relativePath: string;
    name: string;
