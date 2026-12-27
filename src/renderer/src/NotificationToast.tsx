@@ -1,4 +1,4 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AlertCircle, Check, Trash2, TriangleAlert, Undo2, X } from "lucide-react";
 import { closeOpen, dismiss, expire, useNotifications, type NotificationEntry, type NotificationTone } from "./notifications";
 import { flyFromChip, flyToChip, glide, leave } from "./notification-motion";
@@ -43,6 +43,28 @@ function Toast({ entry, pinned }: { entry: NotificationEntry; pinned: boolean })
    const { undo } = entry;
    const duration = undo ? UNDO_MS : entry.tone === "success" ? NOTICE_MS : ERROR_MS;
 
+   const undoDelete = useCallback(() => {
+      leave(element.current, () => dismiss(entry.id));
+      void api.undoDelete().catch(() => undefined);
+   }, [entry.id]);
+   useEffect(() => {
+      if (!undo || pinned) return;
+      // Focus often returns to the search field after a delete. Once someone types, undo is for their text again.
+      let typed = false;
+      const input = () => (typed = true);
+      const key = (event: KeyboardEvent) => {
+         if (typed || event.defaultPrevented || !(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || event.key.toLowerCase() !== "z") return;
+         event.preventDefault();
+         undoDelete();
+      };
+      window.addEventListener("input", input);
+      window.addEventListener("keydown", key);
+      return () => {
+         window.removeEventListener("input", input);
+         window.removeEventListener("keydown", key);
+      };
+   }, [undo, pinned, undoDelete]);
+
    useEffect(() => {
       if (!counting) return;
       const timer = window.setTimeout(() => {
@@ -71,14 +93,7 @@ function Toast({ entry, pinned }: { entry: NotificationEntry; pinned: boolean })
             {entry.detail && <p>{entry.detail}</p>}
          </div>
          {undo && (
-            <IconButton
-               label="Undo"
-               className="toast-undo"
-               onClick={() => {
-                  leave(element.current, () => dismiss(entry.id));
-                  void api.undoDelete().catch(() => undefined);
-               }}
-            >
+            <IconButton label="Undo" className="toast-undo" onClick={undoDelete}>
                <Undo2 size={16} />
             </IconButton>
          )}
