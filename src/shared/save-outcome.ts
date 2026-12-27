@@ -1,5 +1,5 @@
 export type SaveOutcome =
-   | { kind: "saved"; previousFootage: boolean; secondsSinceCapture: number }
+   | { kind: "saved"; previousFootage: boolean; secondsSinceCapture: number; parts?: number }
    | { kind: "extended"; seconds: number; added: number }
    | { kind: "kept-both" }
    | { kind: "extended-previous-kept" };
@@ -28,7 +28,9 @@ export function saveOutcomeNotice(outcome: SaveOutcome): SaveNotice {
       case "saved":
          return outcome.previousFootage
             ? { message: `Saved up to ${ago(outcome.secondsSinceCapture)} ago`, detail: "Nothing was captured after that." }
-            : { message: "Clip saved" };
+            : outcome.parts && outcome.parts > 1
+              ? { message: `Saved as ${outcome.parts} clips`, detail: "The window changed size partway through." }
+              : { message: "Clip saved" };
       case "extended":
          return { message: `Clip extended to ${length(outcome.seconds)}`, detail: `Added ${length(outcome.added)} to the previous clip` };
       case "kept-both":

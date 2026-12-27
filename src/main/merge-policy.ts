@@ -7,6 +7,8 @@ export interface SavedFootage {
    end: number;
    // One capture session and source. Clips from different sessions never share packets.
    session: string;
+   /** Picture size. Growing starts a new recording inside the same session. */
+   size?: string;
 }
 
 export function footageWindow(requestedAt: number, secondsSinceCapture: number, duration: number): { start: number; end: number } {
@@ -31,6 +33,7 @@ export function mergeCandidate(
    if (!next.session) return refuse("it holds footage from before capture paused");
    if (!previous.session) return refuse("the previous clip holds footage from before capture paused");
    if (previous.session !== next.session) return refuse("the previous clip is from another capture session or source");
+   if (previous.size && next.size && previous.size !== next.size) return refuse("the window changed size between them");
    if (!options.previousUntouched) return refuse("the previous clip was opened, changed or shared");
    if (!(next.end > previous.end)) return refuse("it ends before the previous clip");
    if (!(next.start < previous.end)) return refuse(`it starts ${seconds(next.start - previous.end)} after the previous clip ends`);

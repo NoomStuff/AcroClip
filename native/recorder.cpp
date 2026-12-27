@@ -232,7 +232,7 @@ private:
   std::mutex mutex;
   std::deque<Packet> ring;
   std::deque<Request> requests;
-  std::vector<std::vector<uint8_t>> streamHeaders;
+  std::shared_ptr<acroclip::Stream> stream;
   std::unique_ptr<acroclip::ClipWriter> clipWriter;
   bool captureInterrupted = false;
   // Footage survives a source that went away and came back; a switch or a frozen process starts the history again.
@@ -250,7 +250,7 @@ private:
   json sessionConfiguration = json::object();
   std::atomic<bool> waitingForPresetSize{false};
   int sessionCQ = 23;
-  bool presetRecording = false;
+  bool presetRecording = false, growthRefused = false;
   std::atomic<bool> encoderFailed{false};
   // After sleep OBS encodes every missed frame, and packets keep pre-sleep times until it catches up.
   std::atomic<bool> encoderBehind{false};
@@ -491,15 +491,17 @@ public:
             emit({{"event", "saved"},
                   {"requestId", result.request.id},
                   {"path", result.request.path},
-                  {"previousFootage", result.secondsSinceCapture > 0.25},
+                  {"previousFootage", !result.request.earlier && result.secondsSinceCapture > 0.25},
                   {"secondsSinceCapture", result.secondsSinceCapture},
                   {"source", result.request.source},
                   {"sourceId", result.request.sourceId},
+                  {"earlier", result.request.earlier},
                   {"overlapSeconds", result.overlapSeconds},
                   {"gapSeconds", result.gapSeconds}});
           else
             emit({{"event", "error"},
                   {"requestId", result.request.id},
+                  {"earlier", result.request.earlier},
                   {"message", result.error}});
         });
   }
@@ -649,7 +651,7 @@ public:
       bufferedSourceId.clear();
       bytes = 0;
       historyLimitedAt = 0;
-      streamHeaders.clear();
+      stream.reset();
       encoderFailed = false;
       encoderBehind = false;
       captureInterrupted = false;
@@ -752,25 +754,26 @@ private:
 #endif
     return true;
   }
-  // Footage from before cannot share the new stream headers, so accepted saves take it and the history restarts.
-  void restartEncoding(acroclip::RecordingSize size) {
+  // Footage from before can't share a file with the new stream. A window that only changed size keeps it as its own part.
+  void restartEncoding(acroclip::RecordingSize size, bool keepFootage = false) {
     active=false;
     if(output && obs_output_active(output))obs_output_force_stop(output);
     {
       std::lock_guard<std::mutex> lock(mutex);
       for (auto &request : requests) snapshot(request);
       requests.clear();
-      ring.clear();
-      bytes = 0;
-      historyLimitedAt = 0;
-      streamHeaders.clear();
+      if (!keepFootage) {
+        ring.clear();
+        bytes = 0;
+        historyLimitedAt = 0;
+        bufferedSourceName.clear();
+        bufferedSourceId.clear();
+      }
       captureInterrupted = false;
       retainAcrossGap = false;
       deliveryInterrupted = false;
       lastVideoClock = 0;
       recoveryBoundary = 0;
-      bufferedSourceName.clear();
-      bufferedSourceId.clear();
     }
     encoderBehind = false;
     releaseEncoders();
@@ -784,7 +787,30 @@ private:
 #endif
     vec2 bounds{float(width),float(height)},pos{width/2.f,height/2.f};
     obs_sceneitem_set_bounds(item,&bounds);obs_sceneitem_set_pos(item,&pos);
-    startEncoding(sessionConfiguration,sessionCQ);
+    startEncoding(sessionConfiguration,sessionCQ,keepFootage);
+  }
+  // A window keeps its identity when it changes size or capture method. Screens and shared pickers don't have one to compare.
+  bool sameWindow(const std::string &sourceId) {
+    std::lock_guard<std::mutex> lock(mutex);
+    return sourceId.rfind("window:", 0) == 0 && sourceId == bufferedSourceId;
+  }
+  // A game can open in a small window and go fullscreen later. Growing starts a new stream at the new size, shrinking keeps the current one.
+  void growRecording(acroclip::RecordingSize size) {
+    const acroclip::RecordingSize previous{width, height};
+    blog(LOG_INFO, "The source grew, so recording continues at %dx%d instead of %dx%d", size.width, size.height, width, height);
+    try {
+      restartEncoding(size, true);
+    } catch (const std::exception &error) {
+      blog(LOG_WARNING, "Recording could not continue at the new size: %s", error.what());
+      growthRefused = true;
+      try {
+        restartEncoding(previous, true);
+      } catch (const std::exception &failure) {
+        const std::string message = failure.what();
+        stop();
+        emit({{"event", "fatal"}, {"message", message}});
+      }
+    }
   }
   void refreshCapture() {
 #ifdef _WIN32
@@ -819,11 +845,25 @@ private:
           return;
         }
         waitingForPresetSize=false;
-        restartEncoding(size);
+        restartEncoding(size, sameWindow(selectedSourceId));
       } catch(const std::exception &error) {
         const std::string message=error.what();stop();emit({{"event","fatal"},{"message",message}});
       }
       if (imageReady) return;
+    }
+    if (active && presetRecording && !growthRefused && !waitingForPresetSize && targetAvailable() && capture) {
+      const acroclip::RecordingSize pixels{int(obs_source_get_width(capture)), int(obs_source_get_height(capture))};
+      const auto now = os_gettime_ns();
+      if (pixels.width != initialSize.width || pixels.height != initialSize.height) {
+        initialSize = pixels;
+        initialSizeSince = now;
+      } else if (now - initialSizeSince > 3000000000ULL) {
+        const auto size = acroclip::grownRecordingSize({width, height}, [&] { return recordingSize(sessionConfiguration, pixels); });
+        if (size) {
+          growRecording(*size);
+          return;
+        }
+      }
     }
     if (active && encoderBehind) try {
       blog(LOG_WARNING, "The encoder fell behind real time, likely after sleep. Starting it again");
@@ -1976,7 +2016,7 @@ public:
     if (!active)
       return;
     checkDeliveryGap();
-    if (streamHeaders.empty())
+    if (stream->headers.empty())
       readStreamHeaders();
     if (p->type == OBS_ENCODER_VIDEO) {
       lastVideoClock = deliveryClock();
@@ -2005,7 +2045,7 @@ public:
       bufferedSourceId = selectedSourceId;
       bufferedScreen = screenCapture && !portalWindow;
     }
-    ring.emplace_back(*p);
+    ring.emplace_back(*p, stream);
     ring.back().gapFrames = gapFrames;
     bytes += p->size;
     int64_t cutoff = p->sys_dts_usec - int64_t(seconds) * 1000000;
@@ -2062,6 +2102,8 @@ private:
   int64_t framesSinceLastVideo(const encoder_packet &resumed) const {
     for (auto i = ring.rbegin(); i != ring.rend(); ++i)
       if (i->p.type == OBS_ENCODER_VIDEO) {
+        if (i->stream != stream)
+          return 0;
         if (i->p.timebase_den != resumed.timebase_den || i->p.timebase_num != resumed.timebase_num || resumed.dts <= i->p.dts)
           return -1;
         return resumed.dts - i->p.dts - 1;
@@ -2087,14 +2129,14 @@ private:
       snapshot(request);
     requests.clear();
   }
-  void beginSourceSwitch() {
+  void beginSourceSwitch(bool keepFootage) {
     if (!active) return;
     std::lock_guard<std::mutex> lock(mutex);
     captureEnabled = false;
     for (auto &request : requests) snapshot(request);
     requests.clear();
     captureInterrupted = true;
-    retainAcrossGap = false;
+    retainAcrossGap = keepFootage;
     recoveryBoundary = int64_t(os_gettime_ns() / 1000);
   }
   void readStreamHeaders() {
@@ -2108,7 +2150,7 @@ private:
         return;
       headers.emplace_back(data, data + size);
     }
-    streamHeaders = std::move(headers);
+    stream->headers = std::move(headers);
   }
   void snapshot(const Request &r) {
     int64_t end = r.end;
@@ -2142,41 +2184,65 @@ private:
       }
       last = i;
     }
-    Job j;
-    j.request = r;
-    j.request.source = bufferedSourceName;
-    j.request.sourceId = bufferedSourceId;
-    j.request.tag = clipTag(r.tag, bufferedSourceName, bufferedSourceId);
-    j.end = end;
-    j.reduceOverlap = avoidOverlap;
-    j.width = width;
-    j.height = height;
-    j.fps = fps;
-    j.secondsSinceCapture = std::max(0., double(r.end - end) / 1000000.);
-    for (size_t i = start; i < ring.size(); i++)
-      if (ring[i].p.sys_dts_usec <= end)
-        j.packets.emplace_back(ring[i]);
-    if (j.packets.empty()) {
+    // One file can't change size, so a clip across a size change becomes a file for each part.
+    std::vector<Job> parts;
+    for (size_t i = start; i < ring.size(); i++) {
+      const Packet &packet = ring[i];
+      if (packet.p.sys_dts_usec > end)
+        continue;
+      const bool video = packet.p.type == OBS_ENCODER_VIDEO;
+      if (parts.empty() || parts.back().packets.front().stream != packet.stream) {
+        if (!video || !packet.p.keyframe)
+          continue;
+        parts.emplace_back();
+      }
+      if (video)
+        parts.back().end = packet.p.sys_dts_usec;
+      parts.back().packets.emplace_back(packet);
+    }
+    if (parts.empty()) {
       clipWriter->reject(r, "No recorded footage is available yet");
       return;
     }
-    if (streamHeaders.empty()) {
+    const auto tooShort = [](const Job &part) { return part.end - part.packets.front().p.sys_dts_usec < acroclip::shortestPartUsec; };
+    while (parts.size() > 1 && tooShort(parts.back()))
+      parts.pop_back();
+    if (parts.back().packets.front().stream->headers.empty()) {
       clipWriter->reject(r, "The encoder did not provide the clip's playback headers");
       return;
     }
-    j.headers = streamHeaders;
-    j.audioNames = audioNames;
-    if ((!sessionConfiguration.value("automaticMaster", false) || sessionConfiguration.value("sourceAudioPresent", false)) && j.audioNames.size() > 1)
-      j.audioNames[1] = bufferedScreen ? "Desktop" : "Application";
-    clipWriter->submit(std::move(j));
+    // The part up to the request goes last, so everything it saves has landed once its own file has.
+    for (Job &j : parts) {
+      const bool earlier = &j != &parts.back();
+      const auto &source = j.packets.front().stream;
+      if (earlier && (tooShort(j) || source->headers.empty()))
+        continue;
+      j.streamEnded = source != stream;
+      if (!j.streamEnded)
+        j.end = end;
+      j.secondsSinceCapture = std::max(0., double(r.end - j.end) / 1000000.);
+      j.request = r;
+      j.request.earlier = earlier;
+      j.request.source = bufferedSourceName;
+      j.request.sourceId = bufferedSourceId;
+      j.request.tag = clipTag(r.tag, bufferedSourceName, bufferedSourceId, earlier ? (r.end - j.end) / 1000 : 0);
+      j.reduceOverlap = avoidOverlap;
+      j.audioNames = source->audioNames;
+      if ((!sessionConfiguration.value("automaticMaster", false) || sessionConfiguration.value("sourceAudioPresent", false)) && j.audioNames.size() > 1)
+        j.audioNames[1] = bufferedScreen ? "Desktop" : "Application";
+      if (earlier)
+        clipWriter->accept();
+      clipWriter->submit(std::move(j));
+    }
   }
-  static std::string clipTag(const std::string &requested, const std::string &source, const std::string &sourceId) {
+  static std::string clipTag(const std::string &requested, const std::string &source, const std::string &sourceId, int64_t earlierMs) {
     try {
       json tag = json::parse(requested, nullptr, false);
       if (!tag.is_object()) return {};
       if (tag.value("sourceId", std::string()) != sourceId) tag.erase("application");
       tag.erase("sourceId");
       tag["source"] = source;
+      if (tag.contains("savedAt")) tag["savedAt"] = tag["savedAt"].get<int64_t>() - earlierMs;
       return tag.dump();
     } catch (const std::exception &) {
       return {};
@@ -2622,7 +2688,7 @@ public:
       obs_source_release(next);
       throw;
     }
-    beginSourceSwitch();
+    beginSourceSwitch(sameWindow(c.value("sourceId", "")));
     obs_volmeter_detach_source(captureMeter);
     {
       std::lock_guard<std::mutex> audioLock(audioSourcesMutex);
@@ -2641,7 +2707,7 @@ public:
     }
 #endif
 #ifndef __linux__
-    beginSourceSwitch();
+    beginSourceSwitch(sameWindow(c.value("sourceId", "")));
 #endif
     targetWindow = target;
     targetProcess = targetPid;
@@ -2696,6 +2762,7 @@ public:
       selectedSourceId = c.value("sourceId", "");
       if (active) recoveryBoundary = int64_t(os_gettime_ns() / 1000);
     }
+    growthRefused = false;
     if (active && presetRecording) {
       initialSize = {0, 0};
       initialSizeSince = 0;
@@ -2882,7 +2949,7 @@ private:
     const double pixelKbps = 0.4 * double(width) * double(height) * double(fps) / 1000.;
     return int(std::clamp(std::min(historyKbps, pixelKbps), 15000., 100000.));
   }
-  void startEncoding(const json &c, int cq) {
+  void startEncoding(const json &c, int cq, bool resuming = false) {
     std::unique_ptr<obs_data_t, decltype(&obs_data_release)> d(obs_data_create(), &obs_data_release);
     obs_data_set_string(d.get(), "rate_control", "CQP");
     obs_data_set_int(d.get(), "cqp", cq);
@@ -2970,6 +3037,10 @@ private:
       audio.push_back(a);
       obs_output_set_audio_encoder(output, a, i);
     }
+    {
+      std::lock_guard<std::mutex> lock(mutex);
+      stream = std::make_shared<acroclip::Stream>(width, height, fps, audioNames);
+    }
     active = true;
     if (!obs_output_start(output)) {
       if (!lowPower)
@@ -2979,7 +3050,7 @@ private:
       lowPowerRefused = true;
       releaseEncoders();
       obs_wait_for_destroy_queue();
-      startEncoding(c, cq);
+      startEncoding(c, cq, resuming);
       return;
     }
     if (std::getenv("ACROCLIP_NATIVE_TEST_LIFECYCLE") &&
@@ -2987,7 +3058,8 @@ private:
       packets(nullptr);
     if (!active || encoderFailed)
       throw std::runtime_error("The recording encoder stopped during startup");
-    emit({{"event", "recording"}, {"encoder", encoder}});
+    if (!resuming)
+      emit({{"event", "recording"}, {"encoder", encoder}});
 #ifdef __APPLE__
     if (std::getenv("ACROCLIP_NATIVE_TEST_AUDIO_TIMING"))
       emit({{"event","audio-timing"},{"phase","recording"},{"reportedNs",os_gettime_ns()},{"sources",acroclip::macos::audioTiming()}});

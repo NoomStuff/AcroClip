@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <deque>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <obs.h>
 #include <string>
@@ -14,11 +15,23 @@
 
 namespace acroclip {
 
+// Footage from one encoder run. One file holds one stream, because the picture size can't change partway through.
+struct Stream {
+  int width = 0, height = 0, fps = 0;
+  std::vector<std::string> audioNames;
+  std::vector<std::vector<uint8_t>> headers;
+  // Start of the longest saved clip that runs up to the end of this stream.
+  std::atomic<int64_t> savedFrom{INT64_MAX};
+  Stream(int width, int height, int fps, std::vector<std::string> audioNames)
+      : width(width), height(height), fps(fps), audioNames(std::move(audioNames)) {}
+};
+
 struct Packet {
   encoder_packet p{};
+  std::shared_ptr<Stream> stream;
   // Video frames cut from the timeline before this packet, so footage on both sides of a lost source plays back to back.
   int64_t gapFrames = 0;
-  explicit Packet(const encoder_packet &value);
+  Packet(const encoder_packet &value, std::shared_ptr<Stream> stream);
   Packet(Packet &&value) noexcept;
   Packet(const Packet &value);
   ~Packet();
@@ -30,6 +43,8 @@ struct ClipRequest {
   std::string sourceId;
   std::string tag;
   int seconds = 0;
+  // The part of a clip from before the picture size changed, saved next to the clip that was asked for.
+  bool earlier = false;
 };
 
 // The writer only reads sealed job data, never live encoders or capture sources.
@@ -37,19 +52,22 @@ struct ClipJob {
   ClipRequest request;
   int64_t end = 0;
   bool reduceOverlap = false;
-  int width = 0, height = 0, fps = 0;
+  // Nothing more is coming in this job's stream.
+  bool streamEnded = false;
   double secondsSinceCapture = 0;
   std::vector<Packet> packets;
-  std::vector<std::vector<uint8_t>> headers;
   std::vector<std::string> audioNames;
 };
 
 struct ClipResult {
   ClipRequest request;
-  bool saved = false;
+  bool saved = false, alreadySaved = false;
   double secondsSinceCapture = 0, overlapSeconds = 0, gapSeconds = 0;
   std::string error;
 };
+
+// Footage shorter than this is never its own clip when a size change splits it off.
+inline constexpr int64_t shortestPartUsec = 1000000;
 
 class ClipWriter {
 public:

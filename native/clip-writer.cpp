@@ -44,6 +44,16 @@ bool writePacket(os_process_pipe_t *pipe, const encoder_packet &packet,
          os_process_pipe_write(pipe, packet.data, packet.size) == packet.size;
 }
 
+// The picture size tells both files of one save apart, and sizes only grow while a source stays the same.
+std::string earlierPath(const std::string &path, const Stream &stream) {
+  const auto extension = utf8Path(path).extension().string();
+  const auto stem = path.substr(0, path.size() - extension.size()) + " (" + std::to_string(stream.width) + "x" + std::to_string(stream.height) + ")";
+  auto free = stem + extension;
+  for (int number = 2; std::filesystem::exists(utf8Path(free)); number++)
+    free = stem + " (" + std::to_string(number) + ")" + extension;
+  return free;
+}
+
 #ifndef _WIN32
 // Linux may hold a new file in memory for half a minute, and a power cut would take it. A slow drive needs seconds to
 // confirm a write, so nothing waits for this. Windows lets nobody open a file during a flush, which would hold up the library.
@@ -82,12 +92,12 @@ void publishWithoutOverwrite(const std::filesystem::path &source, const std::fil
 #endif
 }
 
-Packet::Packet(const encoder_packet &value) {
+Packet::Packet(const encoder_packet &value, std::shared_ptr<Stream> stream) : stream(std::move(stream)) {
   auto copy = value;
   obs_encoder_packet_ref(&p, &copy);
 }
-Packet::Packet(Packet &&value) noexcept : p(value.p), gapFrames(value.gapFrames) { value.p = {}; }
-Packet::Packet(const Packet &value) : Packet(value.p) { gapFrames = value.gapFrames; }
+Packet::Packet(Packet &&value) noexcept : p(value.p), stream(std::move(value.stream)), gapFrames(value.gapFrames) { value.p = {}; }
+Packet::Packet(const Packet &value) : Packet(value.p, value.stream) { gapFrames = value.gapFrames; }
 Packet::~Packet() {
   if (p.data)
     obs_encoder_packet_release(&p);
@@ -101,7 +111,10 @@ ClipWriter::~ClipWriter() { finish(); }
 void ClipWriter::accept() { pendingRequests++; }
 int ClipWriter::pending() const { return pendingRequests.load(); }
 void ClipWriter::reject(const ClipRequest &request, const std::string &error) {
-  completion({request, false, 0, 0, 0, error});
+  ClipResult result;
+  result.request = request;
+  result.error = error;
+  completion(result);
   pendingRequests--;
 }
 void ClipWriter::submit(ClipJob job) {
@@ -164,7 +177,8 @@ void ClipWriter::run() {
       std::lock_guard<std::mutex> lock(mutex);
       writing = nullptr;
     }
-    completion(result);
+    if (!result.alreadySaved)
+      completion(result);
     pendingRequests--;
 #ifndef _WIN32
     if (result.saved)
@@ -181,9 +195,11 @@ ClipResult ClipWriter::write(ClipJob &job) {
   ClipResult result;
   result.request = job.request;
   result.secondsSinceCapture = job.secondsSinceCapture;
-  if (job.packets.empty() || job.headers.empty() ||
-      job.audioNames.size() + 1 != job.headers.size())
+  if (job.packets.empty() || job.packets.front().stream->headers.empty() ||
+      job.audioNames.size() + 1 != job.packets.front().stream->headers.size())
     throw std::runtime_error("The saved clip has incomplete encoded media");
+  Stream &stream = *job.packets.front().stream;
+  const int64_t jobStart = job.packets.front().p.sys_dts_usec;
   size_t start = 0;
   int64_t cutoff = job.reduceOverlap ? previousEnd.load() : 0;
   if (cutoff)
@@ -196,6 +212,13 @@ ClipResult ClipWriter::write(ClipJob &job) {
                                      job.packets[start].p.sys_dts_usec) /
                                    1000000.)
                  : 0.;
+  if (job.request.earlier) {
+    if (stream.savedFrom <= jobStart || job.end - job.packets[start].p.sys_dts_usec < shortestPartUsec) {
+      result.alreadySaved = true;
+      return result;
+    }
+    job.request.path = result.request.path = earlierPath(job.request.path, stream);
+  }
   // The muxer picks its container from the temporary file's extension.
   auto extension = utf8Path(job.request.path).extension().string();
   std::transform(extension.begin(), extension.end(), extension.begin(),
@@ -228,17 +251,17 @@ ClipResult ClipWriter::write(ClipJob &job) {
   };
   add(temporary);
   add("1");
-  add(std::to_string(job.headers.size() - 1));
+  add(std::to_string(stream.headers.size() - 1));
   add("h264");
   add("10000");
-  add(std::to_string(job.width));
-  add(std::to_string(job.height));
+  add(std::to_string(stream.width));
+  add(std::to_string(stream.height));
   for (auto value : {1, 1, 1, 1, 1, 0})
     add(std::to_string(value));
-  add(std::to_string(job.fps));
+  add(std::to_string(stream.fps));
   add("1");
   add("0");
-  if (job.headers.size() > 1) {
+  if (stream.headers.size() > 1) {
     add("aac");
     for (const auto &name : job.audioNames) {
       add(name);
@@ -260,10 +283,10 @@ ClipResult ClipWriter::write(ClipJob &job) {
             &os_process_pipe_destroy);
   bool okay = bool(pipe);
   if (pipe) {
-    for (size_t i = 0; i < job.headers.size(); i++) {
+    for (size_t i = 0; i < stream.headers.size(); i++) {
       encoder_packet packet{};
-      packet.data = job.headers[i].data();
-      packet.size = job.headers[i].size();
+      packet.data = stream.headers[i].data();
+      packet.size = stream.headers[i].size();
       packet.type = i ? OBS_ENCODER_AUDIO : OBS_ENCODER_VIDEO;
       packet.track_idx = i ? i - 1 : 0;
       packet.timebase_den = 1;
@@ -325,6 +348,8 @@ ClipResult ClipWriter::write(ClipJob &job) {
   publishWithoutOverwrite(utf8Path(temporary), utf8Path(job.request.path));
 #endif
   previousEnd = std::max(previousEnd.load(), job.end);
+  if (job.streamEnded)
+    stream.savedFrom = std::min(stream.savedFrom.load(), jobStart);
   result.saved = true;
   return result;
 }

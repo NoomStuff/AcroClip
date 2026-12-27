@@ -61,6 +61,8 @@ interface SaveRequest {
    session: string;
    trigger: SaveTrigger;
    seconds: number;
+   /** Clips this save made from footage before the window changed size. */
+   earlierParts: number;
    capture: { mode?: SourceKind; screen?: string; sessionClip?: number };
 }
 
@@ -69,6 +71,8 @@ interface LandedCapture {
    secondsSinceCapture: number;
    /** Time the recorder cut out because the source was away, which makes the clip shorter than the time it spans. */
    gapSeconds: number;
+   /** The clip that was asked for, when this is the part of it from before the window changed size. It lands right after. */
+   earlierPartOf?: string;
    application?: ApplicationArtwork;
 }
 
@@ -165,7 +169,7 @@ export class SaveFlow {
          const sessionClip = this.options.usage.nextSessionClip();
          const screen = this.options.usage.footageScreen(footage);
          const capture = { mode: preferences.sourceKind, ...(screen ? { screen } : {}), ...(sessionClip ? { sessionClip } : {}) };
-         this.requests.set(destination, { requestedAt, session, trigger, seconds, capture });
+         this.requests.set(destination, { requestedAt, session, trigger, seconds, earlierParts: 0, capture });
          const waited = Math.round(performance.now() - pressed);
          log(
             `save: requested by ${trigger}, ${seconds} s, ${status.availableSeconds.toFixed(1)} s available from ${footage.kind ?? "unknown"}${waited > 500 ? `, ${waited} ms after the shortcut` : ""}`
@@ -217,23 +221,26 @@ export class SaveFlow {
       try {
          clip = await collections.registerRecording(path, source, capture.application, preferences.folderLayout === "application");
       } finally {
-         this.savingClips = this.savingClips.filter((item) => !item.path || !samePath(item.path, path));
+         if (!capture.earlierPartOf) this.savingClips = this.savingClips.filter((item) => !item.path || !samePath(item.path, path));
       }
       this.options.changed();
-      const match = [...this.requests].find(([requested]) => samePath(requested, path));
-      if (match) this.requests.delete(match[0]);
+      const match = [...this.requests].find(([requested]) => samePath(requested, capture.earlierPartOf ?? path));
+      if (match && !capture.earlierPartOf) this.requests.delete(match[0]);
       const request = match?.[1];
       const footage: SavedFootage = {
          clipId: clip.id,
          session: capture.previousFootage || capture.gapSeconds > 0 ? "" : (request?.session ?? ""),
          ...footageWindow(request?.requestedAt ?? Date.now(), capture.secondsSinceCapture, clip.duration),
+         size: `${clip.width}x${clip.height}`,
       };
       log(
-         `save: ready after ${request ? Date.now() - request.requestedAt : "?"} ms, ${clip.duration.toFixed(1)} s ending ${capture.secondsSinceCapture.toFixed(2)} s before the request, ${clip.width}x${clip.height}, ${clip.tracks.length} audio tracks, ${Math.round(clip.size / 1024)} KiB${capture.previousFootage ? ", from previous footage" : ""}${capture.gapSeconds > 0 ? `, ${capture.gapSeconds.toFixed(1)} s cut while the source was away` : ""}`
+         `save: ready after ${request ? Date.now() - request.requestedAt : "?"} ms, ${clip.duration.toFixed(1)} s ending ${capture.secondsSinceCapture.toFixed(2)} s before the request, ${clip.width}x${clip.height}, ${clip.tracks.length} audio tracks, ${Math.round(clip.size / 1024)} KiB${capture.earlierPartOf ? ", from before the window changed size" : ""}${capture.previousFootage ? ", from previous footage" : ""}${capture.gapSeconds > 0 ? `, ${capture.gapSeconds.toFixed(1)} s cut while the source was away` : ""}`
       );
       const previous = this.chain.previous;
       const landedAt = Date.now();
+      // One press is one save in the stats, however many files it takes.
       const record = (outcome: "saved" | "extended", into?: string) =>
+         !capture.earlierPartOf &&
          this.options.stats.record(
             {
                type: "save",
@@ -263,19 +270,24 @@ export class SaveFlow {
          if (!candidate.merge && previous && preferences.overlapClips === "merge") log(`save: kept as its own clip, ${candidate.reason}`);
          this.chain.saved(footage);
          record("saved");
-         if (!capture.previousFootage) this.options.presence.countClip();
-         this.report({ kind: "saved", previousFootage: capture.previousFootage, secondsSinceCapture: capture.secondsSinceCapture }, banner);
+         if (capture.earlierPartOf) {
+            if (request) request.earlierParts++;
+         } else {
+            if (!capture.previousFootage) this.options.presence.countClip();
+            const parts = 1 + (request?.earlierParts ?? 0);
+            this.report({ kind: "saved", previousFootage: capture.previousFootage, secondsSinceCapture: capture.secondsSinceCapture, parts }, banner);
+         }
          this.autoShare(clip.id);
          return;
       }
-      this.report({ kind: "extended", seconds: candidate.seconds, added: candidate.added }, banner);
+      if (!capture.earlierPartOf) this.report({ kind: "extended", seconds: candidate.seconds, added: candidate.added }, banner);
       const olderName = basename(collections.clip(previous.clipId)?.path ?? previous.clipId);
       log(`merge: extending "${olderName}" with "${basename(path)}"${this.chain.busy ? " after the merges before it" : ""}`);
       this.chain.extend(footage, (result) => {
          const merged = !(result.outcome instanceof Error) && result.outcome.merged;
          record(merged ? "extended" : "saved", merged ? previous.clipId : undefined);
          this.reportMerge(result, olderName, basename(path));
-         if (!merged) this.options.presence.countClip();
+         if (!merged && !capture.earlierPartOf) this.options.presence.countClip();
          for (const id of result.share) this.autoShare(id);
       });
    }
