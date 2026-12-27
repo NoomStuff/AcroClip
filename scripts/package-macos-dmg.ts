@@ -2,6 +2,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { detachImage } from "./detach-image";
 import { compareMacTrees, macTree } from "./macos-file-tree";
 import { hashFile } from "./release-sources";
 
@@ -56,6 +57,6 @@ try {
    );
    console.log(`Verified DMG contains the unchanged ${path.basename(archive)} application.`);
 } finally {
-   if (attached) execFileSync("hdiutil", ["detach", mount], { stdio: "inherit" });
+   if (attached) detachImage(mount);
    await rm(scratch, { recursive: true, force: true });
 }
