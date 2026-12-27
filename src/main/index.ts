@@ -1,4 +1,4 @@
-import { app, dialog, screen, shell } from "electron";
+import { app, dialog, powerMonitor, screen, shell } from "electron";
 import { createHash } from "node:crypto";
 import { availableParallelism } from "node:os";
 import { basename, join, resolve } from "node:path";
@@ -15,7 +15,7 @@ import {
    startSingleInstance,
    startupArgument,
 } from "./app-instance";
-import { AppNotices, captureBannerTarget } from "./app-notices";
+import { AppNotices, captureBannerTarget, chosenBannerTarget } from "./app-notices";
 import { helperPath, iconPath } from "./app-paths";
 import { CapturePresence } from "./capture-presence";
 import { CaptureSession } from "./capture-session";
@@ -56,6 +56,7 @@ import { linuxDesktopName } from "./startup";
 import { pretendLowSpace, StorageMonitor } from "./storage";
 import { SystemDiagnostics, systemDescription } from "./system-diagnostics";
 import { testUpdateServer } from "./update-manager";
+import { UpdateNotice } from "./update-notice";
 import { BACKGROUND_CHECK_INTERVAL, Updates } from "./updates";
 import { keepPreviousVersion } from "./preferences";
 import { UsageCheckpoint } from "./usage-checkpoint";
@@ -85,6 +86,8 @@ if (process.platform === "win32") app.setAppUserModelId(windowsAppId());
 
 // Wayland has no global key grabs, so Hyprland binds are written per shortcut and other desktops use the portal.
 const portalDesktop = process.platform === "linux" && !!process.env["WAYLAND_DISPLAY"] && !process.env["HYPRLAND_INSTANCE_SIGNATURE"];
+// A controller doesn't count as input, so a fullscreen game is never treated as nobody being there.
+const AWAY_AFTER_SECONDS = 120;
 const stateChanges = new StateChanges();
 const media = new MediaFiles();
 let collectionReady: Promise<void> = Promise.resolve();
@@ -136,7 +139,12 @@ const notices: AppNotices = new AppNotices({
    sounds: launch.privateDesktop,
    clips: () => collections.clips,
    recorderErrored: () => recorder.status.state === "error",
-   captureTarget: () => (session.active ? captureBannerTarget(recorder.status, captureSources.cached, process.platform) : undefined),
+   away: () => powerMonitor.getSystemIdleTime() >= AWAY_AFTER_SECONDS && recorder.status.foregroundFullscreen !== true,
+   captureTarget: () =>
+      session.active
+         ? (captureBannerTarget(recorder.status, captureSources.cached, process.platform) ??
+           chosenBannerTarget(preferences(), captureSources.cached, process.platform))
+         : undefined,
    recordedIcon: () => presence.recordedApplication?.icon,
    chosenApplicationClosed,
    log,
@@ -225,9 +233,18 @@ const activity: ActivityTracker = new ActivityTracker((background) => {
    emitState();
 });
 const updates: Updates = new Updates(
-   () => emitState(),
+   () => {
+      emitState();
+      updateNotice.changed();
+   },
    (message) => log(message)
 );
+const updateNotice: UpdateNotice = new UpdateNotice({
+   path: userData("update-notice.json"),
+   update: () => updates.state,
+   calm: calmForUpdate,
+   show: (message, detail) => notices.notice(message, false, "update", "native", { detail }, { recordingStatus: "update", lingers: true }),
+});
 const storage: StorageMonitor = new StorageMonitor({
    onChange: () => emitState(),
    onWarning: (message, detail) => notice(message, false, "info", "native", { tone: "warning", detail }),
@@ -550,6 +567,15 @@ function libraryInView(): boolean {
    return mainWindow.shown && !activity.background;
 }
 
+async function calmForUpdate(): Promise<boolean> {
+   if (feedback.showing || mainWindow.focused || saves.busy) return false;
+   if (session.starting || session.restarting || recorder.status.pendingSaves > 0) return false;
+   // Auto only ever captures an app when it found a game.
+   if (preferences().sourceKind === "auto" && recorder.status.sourceKind === "app") return false;
+   if (["idle", "locked"].includes(powerMonitor.getSystemIdleState(60))) return false;
+   return !(await recorder.foregroundFullscreen());
+}
+
 function updateActivity(): void {
    if (!launch.trackActivity) return;
    activity.update({ visible: mainWindow.shown, focused: mainWindow.focused, fullscreen: recorder.status.foregroundFullscreen === true });
@@ -586,6 +612,7 @@ function finishInterruptedSaves(): void {
          if (added.length)
             notice(added.length === 1 ? "Recovered an interrupted clip" : `Recovered ${added.length} interrupted clips`, false, "info", "native", {
                tone: "warning",
+               silent: true,
                detail:
                   added.length === 1
                      ? `${added[0]} was still saving when capture stopped, so it may end early.`
@@ -797,9 +824,9 @@ async function ready(desktopIdentityError: string): Promise<void> {
    // AppImage updates can replace the versioned executable path, and older login items lack the startup argument.
    if (isPackagedApp() && loaded.startWithOS) await applyStartup(true).catch((error: unknown) => notice(errorMessage(error), true));
    shortcuts.installSaved(preferences());
+   if (autoCapture()) void session.start({ quiet: !(loaded.startInTray && launchedAtLogin()) }).catch(captureError);
    const command = clipArgument(process.argv);
    if (command) void saves.save("command", command.seconds).catch(captureError);
-   if (autoCapture()) void session.start({ quiet: !(loaded.startInTray && launchedAtLogin()) }).catch(captureError);
    if (launch.systemIntegration) setTimeout(() => void recorder.gameCatalog().catch(() => undefined), 5000).unref();
    await collectionReady;
    setTimeout(cleanUpCollection, 60_000).unref();
@@ -817,11 +844,11 @@ async function ready(desktopIdentityError: string): Promise<void> {
    const previousInstall = await updates.reviewPreviousInstall();
    if (previousInstall) notice(previousInstall, true);
    if (isPackagedApp() && (launch.systemIntegration || testUpdateServer())) {
-      const check = () => {
-         if (preferences().updateCheck) void updates.check(false);
-      };
+      const check = () => void updates.check(false);
       setTimeout(check, 10000).unref();
       setInterval(check, BACKGROUND_CHECK_INTERVAL).unref();
+      powerMonitor.on("resume", () => setTimeout(check, 30_000).unref());
+      if (launch.systemIntegration) void updateNotice.start();
    }
 }
 

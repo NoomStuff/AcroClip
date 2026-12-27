@@ -11,7 +11,6 @@ import {
    FileArchive,
    FolderTree,
    History,
-   Info,
    Keyboard,
    PanelBottomClose,
    Power,
@@ -22,6 +21,7 @@ import {
    SearchX,
    Trash2,
 } from "lucide-react";
+import { AppVersion } from "./AppVersion";
 import { requiresCaptureRestart } from "../../shared/capture-restart";
 import { captureRunning, confirmCaptureRestart } from "./capture-restart";
 import { ClipLengths } from "./ClipLengths";
@@ -49,15 +49,23 @@ import { QualityPresets, RecordingPresets } from "./RecordingPresets";
 import { clipLengthWarning, useInstalledMemory } from "./replay-estimate";
 import { SelectionIndicator } from "./SelectionIndicator";
 import type { SettingGroup, SettingId, SettingSection } from "./settings-catalog";
-import { searchSettings, sectionLabel, settingCopy, settingAvailable, settingGroups, settingSections, startWithOSDetail } from "./settings-catalog";
-import { Field, FilenameEditor, LastChecked, Toggle } from "./SettingsControls";
+import {
+   searchesUpdates,
+   searchSettings,
+   sectionLabel,
+   settingCopy,
+   settingAvailable,
+   settingGroups,
+   settingSections,
+   startWithOSDetail,
+} from "./settings-catalog";
+import { Field, FilenameEditor, Toggle } from "./SettingsControls";
 import { useSearchHighlight } from "./settings-search-highlight";
 import { useSettingsMaintenance } from "./useSettingsMaintenance";
 import { ShortcutInput } from "./ShortcutInput";
 import { SidebarTab } from "./SidebarTab";
 import { Button, Empty, SearchInput, Select } from "./ui";
 import { noMatchTitle } from "./empty-flavor";
-import { updateAction, updateDownloading, updateDownloadLabel } from "./update-action";
 import { useSettingsAutosave } from "./useSettingsAutosave";
 import { useDirectionalContent } from "./useDirectionalContent";
 
@@ -203,8 +211,6 @@ export function Settings({
       });
    };
    const { exporting, exportLogs, maintaining, resetSettings, clearCache, clearHistory, factoryReset } = useSettingsMaintenance(run, ask, flush);
-   const update = updateAction(state.update);
-   const downloading = updateDownloading(state.update);
    const shortcutRow = (id: ShortcutAction) => {
       const item = shortcutRegistry.find((entry) => entry.id === id)!;
       const clashes = shortcutClashes(draft, id, mac);
@@ -409,38 +415,6 @@ export function Settings({
                   onChange={(value) => change("startInTray", value)}
                />
             );
-         case "updates":
-            return (
-               <>
-                  <Toggle
-                     icon={RefreshCw}
-                     label="Check for updates automatically"
-                     checked={draft.updateCheck}
-                     onChange={(updateCheck) => change("updateCheck", updateCheck)}
-                  />
-                  <Field
-                     icon={Info}
-                     label={`AcroClip ${state.version}`}
-                     detail={
-                        state.update.state === "idle" && state.update.lastChecked ? (
-                           <LastChecked timestamp={state.update.lastChecked} />
-                        ) : (
-                           state.update.message || "Not checked yet"
-                        )
-                     }
-                  >
-                     {update ? (
-                        <Button className="primary" onClick={() => void run(() => api[update.method]())}>
-                           {update.label}
-                        </Button>
-                     ) : (
-                        <Button busy={state.update.state === "checking" || downloading} onClick={() => void run(() => api.checkUpdate())}>
-                           {downloading ? updateDownloadLabel(state.update) : "Check for updates"}
-                        </Button>
-                     )}
-                  </Field>
-               </>
-            );
          case "reportBug":
             return (
                <Field icon={Bug} label={settingCopy.reportBug.label} detail={settingCopy.reportBug.detail}>
@@ -567,7 +541,7 @@ export function Settings({
                   )}
                </MotionList>
             </div>
-            <footer>AcroClip {state.version}</footer>
+            <AppVersion version={state.version} update={state.update} run={run} />
          </aside>
          <PaneDivider label="Settings sidebar width" pane={sidebar} />
          <div className="page-main page-bleed" key={section} ref={content}>
@@ -577,9 +551,13 @@ export function Settings({
                   {searching && !results.length && (
                      <Empty
                         floating
-                        icon={<SearchX size={38} />}
-                        title={noMatchTitle(query.trim())}
-                        detail="Search looks at setting names, their choices and descriptions."
+                        icon={searchesUpdates(query) ? <RefreshCw size={38} /> : <SearchX size={38} />}
+                        title={searchesUpdates(query) ? "Updates live in the corner" : noMatchTitle(query.trim())}
+                        detail={
+                           searchesUpdates(query)
+                              ? "Check for them at the bottom of the sidebar, next to the version."
+                              : "Search looks at setting names, their choices and descriptions."
+                        }
                      />
                   )}
                   <MotionList items={shown} identity={section}>

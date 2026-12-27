@@ -13,14 +13,14 @@ function ago(seconds: number): string {
    return seconds < 90 ? `${Math.max(1, Math.round(seconds))} s` : `${Math.round(seconds / 60)} min`;
 }
 
-function length(seconds: number): string {
+export function clipLength(seconds: number): string {
    const whole = Math.max(0, Math.round(seconds));
    return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
 }
 
 export function savingNotice(extendTo?: number, shorter?: number): string {
-   if (extendTo !== undefined) return `Extending clip to ${length(extendTo)}`;
-   return shorter === undefined ? "Saving clip…" : `Saving ${length(shorter)}…`;
+   if (extendTo !== undefined) return `Extending clip to ${clipLength(extendTo)}`;
+   return shorter === undefined ? "Saving clip…" : `Saving ${clipLength(shorter)}…`;
 }
 
 export function saveOutcomeNotice(outcome: SaveOutcome): SaveNotice {
@@ -30,7 +30,7 @@ export function saveOutcomeNotice(outcome: SaveOutcome): SaveNotice {
             ? { message: `Saved up to ${ago(outcome.secondsSinceCapture)} ago`, detail: "Nothing was captured after that." }
             : { message: "Clip saved" };
       case "extended":
-         return { message: `Clip extended to ${length(outcome.seconds)}`, detail: `Added ${length(outcome.added)} to the previous clip` };
+         return { message: `Clip extended to ${clipLength(outcome.seconds)}`, detail: `Added ${clipLength(outcome.added)} to the previous clip` };
       case "kept-both":
          return { message: "Saved as a separate clip", detail: "The previous clip couldn't be extended, so both are in your library." };
       case "extended-previous-kept":

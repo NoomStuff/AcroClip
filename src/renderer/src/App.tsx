@@ -151,6 +151,7 @@ export function App() {
    const [dialog, setDialog] = useState<DialogRequest | null>(null);
    const [shortcutSheet, setShortcutSheet] = useState(false);
    const [clipPulse, setClipPulse] = useState(0);
+   const [updateRequest, setUpdateRequest] = useState(0);
    const [bannerOpen, setBannerOpen] = useState<BannerOpen | null>(null);
    const run: Run = useCallback(async (action, options) => {
       try {
@@ -303,6 +304,7 @@ export function App() {
       if (!bannerOpen || !state) return;
       setBannerOpen(null);
       if ("page" in bannerOpen) setPage(bannerOpen.page);
+      else if ("update" in bannerOpen) setUpdateRequest((value) => value + 1);
       else if ("saving" in bannerOpen) {
          const saving = state.savingClips.find((item) => item.id === bannerOpen.saving);
          if (saving) openSaving(saving);
@@ -424,7 +426,9 @@ export function App() {
                <span>AcroClip</span>
             </div>
             <span className="window-page">{pageTitle(page)}</span>
-            {state?.update.version && state.update.mode && !["idle", "checking"].includes(state.update.state) && <UpdateChip state={state.update} run={run} />}
+            {state?.update.version && state.update.mode && !["idle", "checking"].includes(state.update.state) && (
+               <UpdateChip state={state.update} run={run} request={updateRequest} />
+            )}
             {state?.platform === "win32" && (
                <div className="window-controls">
                   <IconButton label="Minimize" onClick={() => api.window("minimize")}>

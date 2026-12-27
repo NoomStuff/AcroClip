@@ -96,10 +96,6 @@ test("verified portable update lifecycle shares state with Settings", async () =
          },
          { downloads, bytes: [...bytes], digest }
       );
-      const startup = page.getByRole("checkbox", { name: "Check for updates automatically", exact: true });
-      await startup.uncheck();
-      await expect.poll(async () => (await page.evaluate(() => window.acroClip.state())).preferences.updateCheck).toBe(false);
-      await expect(page.locator(".job-chip.done").filter({ hasText: "Settings saved" })).toBeVisible();
       await page.getByRole("button", { name: "Check for updates", exact: true }).click();
       const chip = page.locator(".update-chip-wrap button");
       await expect(chip).toHaveAttribute("aria-label", "Download update");

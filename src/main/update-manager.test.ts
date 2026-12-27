@@ -295,3 +295,25 @@ it("rejects release links outside this project's releases", async () => {
          fetchAvailableUpdate("0.14.1", async () => Response.json({ tag_name: "v99.0.0", name: null, html_url, draft: false, prerelease: false }))
       ).rejects.toThrow("unexpected release URL");
 });
+it("checks in the background without touching the update button, and still answers someone who asks meanwhile", async () => {
+   const seen: string[] = [];
+   const updates: Updates = new Updates(() => seen.push(updates.state.state));
+   const replies: (() => void)[] = [];
+   vi.mocked(net.fetch).mockImplementation(
+      () =>
+         new Promise((resolve) => {
+            replies.push(() => resolve(Response.json({ tag_name: "v0.14.1", name: null, html_url: release.url, draft: false, prerelease: false })));
+         })
+   );
+   const background = updates.check(false);
+   await vi.waitFor(() => expect(replies).toHaveLength(1));
+   expect(seen).toEqual([]);
+   const asked = updates.check();
+   replies[0]!();
+   await background;
+   await vi.waitFor(() => expect(replies).toHaveLength(2));
+   expect(seen.at(-1)).toBe("checking");
+   replies[1]!();
+   await asked;
+   expect(updates.state.message).toBe("You're up to date");
+});

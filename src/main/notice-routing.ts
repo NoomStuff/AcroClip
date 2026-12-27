@@ -3,21 +3,23 @@ import type { BannerOpen, NoticeOptions } from "../shared/types";
 import type { RecordingNoticeKind } from "./recording-notices";
 
 export type NoticeSurface = "action" | "background" | "native" | "app";
-export type NoticeKind = "info" | "saving" | "saved" | "save-note" | RecordingNoticeKind;
+export type NoticeKind = "info" | "saving" | "saved" | "save-note" | "update" | RecordingNoticeKind;
 
 const notificationAction: Record<NoticeKind, NotificationAction> = {
    info: "error",
    saving: "saveClip",
    saved: "saveClip",
    "save-note": "saveClip",
-   "recording-starting": "startRecording",
-   "recording-progress": "startRecording",
-   "recording-started": "startRecording",
-   "game-found": "gameFound",
-   "game-lost": "gameLost",
-   "recording-paused": "capturePaused",
-   "recording-resumed": "captureResumed",
-   "recording-stopped": "stopRecording",
+   update: "updateReady",
+   "recording-starting": "capture",
+   "recording-progress": "capture",
+   "recording-started": "capture",
+   "game-found": "source",
+   "recording-paused": "source",
+   "recording-resumed": "source",
+   "recording-stopped": "capture",
+   "screen-lost": "error",
+   "screen-back": "error",
    "critical-error": "error",
 };
 const feedbackSounds: Partial<Record<NoticeKind, string>> = {
@@ -26,13 +28,20 @@ const feedbackSounds: Partial<Record<NoticeKind, string>> = {
    "recording-starting": "capture-load.wav",
    "recording-started": "capture-on.wav",
    "recording-stopped": "capture-off.wav",
-   "critical-error": "critical-error.wav",
 };
+const problemSound = "critical-error.wav";
 export function bannerOpen(kind: NoticeKind): BannerOpen | undefined {
-   return kind.startsWith("recording-") || kind.startsWith("game-") ? { page: "recording" } : undefined;
+   if (kind === "update") return { update: true };
+   return kind.startsWith("screen-") || kind.startsWith("recording-") || kind.startsWith("game-") ? { page: "recording" } : undefined;
 }
 
-// Warnings reuse the error banner, which can't be turned off, but play no sound.
+/** Splits "What happened. What to do." so the banner's title says what happened. */
+export function problemHeading(message: string): { title: string; detail: string } | undefined {
+   const [, title, detail] = /^(.{1,34}?)\.\s+(.+)$/s.exec(message) ?? [];
+   return title && detail ? { title, detail } : undefined;
+}
+
+// Warnings share the error settings, so their banner can't be turned off either.
 function noticeAction(error: boolean, kind: NoticeKind, options: NoticeOptions): NotificationAction {
    return error || options.tone === "warning" ? "error" : notificationAction[kind];
 }
@@ -80,7 +89,7 @@ export function feedbackRequest(
 ): FeedbackRequest {
    const action = noticeAction(error, kind, options);
    const delivery = notificationDelivery(preferences, action);
-   const file = options.tone === "warning" ? undefined : (feedbackSounds[kind] ?? (error ? feedbackSounds["critical-error"] : undefined));
+   const file = options.silent ? undefined : error || options.tone === "warning" ? problemSound : feedbackSounds[kind];
    return {
       action,
       visual: delivery.banner,

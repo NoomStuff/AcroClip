@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { defaultPreferences } from "./defaults";
-import { notificationDelivery } from "./notifications";
+import { migrateNotificationPreferences, notificationDelivery } from "./notifications";
 import { preferencesSchema } from "./validation";
 
 it("does not let a disabled save notification suppress error banners", () => {
@@ -10,4 +10,27 @@ it("does not let a disabled save notification suppress error banners", () => {
 });
 it("rejects attempts to disable error banners at the settings boundary", () => {
    expect(preferencesSchema.safeParse({ ...defaultPreferences, collection: "clips", notificationErrorBanner: false }).success).toBe(false);
+});
+it("merges the old separate notification choices", () => {
+   const stored = {
+      notificationStartBanner: false,
+      notificationStopBanner: false,
+      notificationStartSound: true,
+      notificationStopSound: false,
+      notificationGameBanner: false,
+      notificationGameLostBanner: true,
+      notificationPauseBanner: false,
+      notificationResumeBanner: false,
+   };
+   const migrated = migrateNotificationPreferences(stored);
+   expect(migrated).toEqual({
+      notificationCaptureBanner: false,
+      notificationCaptureSound: true,
+      notificationSourceBanner: false,
+      notificationSaveBanner: true,
+      notificationSaveSound: true,
+      notificationErrorBanner: true,
+      notificationErrorSound: true,
+   });
+   expect(migrateNotificationPreferences(migrated)).toEqual(migrated);
 });

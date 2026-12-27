@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { stoppedRecorder } from "../shared/defaults";
-import { PAUSE_AFTER_MS, RecordingNotices, type CaptureMode, type RecordingNotice } from "./recording-notices";
+import { PAUSE_AFTER_MS, RecordingNotices, SCREEN_RETURNS_MS, type CaptureMode, type RecordingNotice } from "./recording-notices";
 import type { RecorderState } from "../shared/types";
 
 function fixture() {
@@ -87,4 +87,37 @@ it("reports a source switch until the new source has footage", () => {
    state({ ...capturing, sourceKind: "screen", sourceName: "Desktop" });
    expect(feedback.restartKind).toBeUndefined();
    expect(notices.slice(before).some((notice) => notice.kind === "recording-paused")).toBe(false);
+});
+
+const screen = { state: "recording", availableSeconds: 1, sourceKind: "screen", sourceName: "Desktop" } as const;
+const lostScreen = { state: "waiting", sourceKind: "screen", sourceName: "Desktop", message: "Waiting for the screen" } as const;
+
+it("warns about a lost screen, but only pauses for a lost app", () => {
+   const app = fixture();
+   app.start("HASTE");
+   app.after(0, capturing);
+   app.after(0, lostApp);
+   app.after(PAUSE_AFTER_MS, lostApp);
+   expect(app.notices.at(-1)?.kind).toBe("recording-paused");
+   const { notices, after, start } = fixture();
+   start("Screen", "screen");
+   after(0, screen);
+   after(0, lostScreen);
+   after(PAUSE_AFTER_MS, lostScreen);
+   expect(notices.at(-1)?.kind).toBe("screen-lost");
+   after(1000, screen);
+   expect(notices.at(-1)).toMatchObject({ kind: "screen-back", detail: "The screen is back" });
+});
+
+it("gives the screen time to return after a permission prompt", () => {
+   const { notices, after, start } = fixture();
+   start("Screen", "screen");
+   after(0, screen);
+   const before = notices.length;
+   after(1000, { ...lostScreen, desktopCovered: true });
+   after(1000, lostScreen);
+   after(SCREEN_RETURNS_MS - 2000, lostScreen);
+   expect(notices).toHaveLength(before);
+   after(2000, lostScreen);
+   expect(notices.at(-1)?.kind).toBe("screen-lost");
 });

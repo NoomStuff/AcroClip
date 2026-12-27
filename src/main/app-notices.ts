@@ -1,17 +1,26 @@
 import { app } from "electron";
 import { notificationDelivery, type NotificationAction } from "../shared/notifications";
 import type { AppEvent, BannerOpen, CaptureSource, Clip, NoticeOptions, Preferences, RecorderState } from "../shared/types";
-import { bufferedCaptureSource } from "../shared/capture-policy";
+import { bufferedCaptureSource, captureSourceFor, placedBounds } from "../shared/capture-policy";
 import { feedbackSound } from "./app-paths";
 import type { LogLevel } from "./diagnostics";
 import { errorMessage } from "./error-message";
 import type { BannerTarget, Feedback, FeedbackDetails } from "./feedback";
 import type { MainWindow } from "./main-window";
-import { bannerOpen, captureErrorReport, feedbackRequest, routeNotice, type NoticeKind, type NoticeSurface, type CaptureNoticeKey } from "./notice-routing";
+import {
+   bannerOpen,
+   captureErrorReport,
+   feedbackRequest,
+   problemHeading,
+   routeNotice,
+   type NoticeKind,
+   type NoticeSurface,
+   type CaptureNoticeKey,
+} from "./notice-routing";
 import { CaptureTimeout } from "./recorder";
 import { RecordingNotices, type RecordingNoticeKind } from "./recording-notices";
 import { samePath } from "./safety";
-import { SaveFailure } from "./save-failure";
+import { SaveFailure, SaveRefused } from "./save-failure";
 import { UnseenNotices } from "./unseen-notices";
 
 interface AppNoticesOptions {
@@ -22,6 +31,8 @@ interface AppNoticesOptions {
    sounds: boolean;
    clips: () => readonly Clip[];
    recorderErrored: () => boolean;
+   /** Nobody is at the computer, so a sound would only bother someone nearby. */
+   away: () => boolean;
    /** Where capture happens, so banners stay off the captured screen or window. */
    captureTarget: () => BannerTarget | undefined;
    /** The icon of the app being recorded, for capture banners. */
@@ -36,13 +47,14 @@ const recordingStatus: Record<RecordingNoticeKind, NonNullable<FeedbackDetails["
    "recording-progress": "starting",
    "recording-started": "recording",
    "game-found": "recording",
-   "game-lost": "paused",
    "recording-paused": "paused",
    "recording-resumed": "recording",
    "recording-stopped": "stopped",
+   "screen-lost": "warning",
+   "screen-back": "recording",
    "critical-error": "error",
 };
-const clearsCaptureNotice = new Set<RecordingNoticeKind>(["recording-starting", "recording-started", "recording-resumed", "game-found"]);
+const clearsCaptureNotice = new Set<RecordingNoticeKind>(["recording-starting", "recording-started", "recording-resumed", "game-found", "screen-back"]);
 
 export function bannerArtwork(thumbnail: string | undefined, icon: string | undefined): FeedbackDetails {
    return thumbnail ? { artwork: thumbnail } : { artwork: icon ?? "", artworkIcon: true };
@@ -50,11 +62,32 @@ export function bannerArtwork(thumbnail: string | undefined, icon: string | unde
 
 export function captureBannerTarget(status: RecorderState, sources: readonly CaptureSource[], platform: NodeJS.Platform): BannerTarget | undefined {
    const id = bufferedCaptureSource(status).id ?? "";
+   return sourceBannerTarget(
+      id,
+      sources.find((item) => item.id === id),
+      platform
+   );
+}
+
+type ChosenSource = Pick<Preferences, "sourceKind" | "sourceId" | "sourceApplicationId" | "sourceScreen" | "desktopFallback">;
+
+/** Where capture will happen, for the banners shown before the recorder has a source. */
+export function chosenBannerTarget(preferences: ChosenSource, sources: readonly CaptureSource[], platform: NodeJS.Platform): BannerTarget | undefined {
+   if (preferences.sourceKind === "auto" && !preferences.desktopFallback) return undefined;
+   // Auto keeps its fallback screen in the same fields as a chosen one.
+   const choice = preferences.sourceKind === "auto" ? { ...preferences, sourceKind: "screen" as const } : preferences;
+   const source = captureSourceFor([...sources], choice);
+   if (source) return sourceBannerTarget(source.id, source, platform);
+   if (choice.sourceKind !== "screen") return undefined;
+   const bounds = placedBounds(choice.sourceScreen);
+   return sourceBannerTarget(choice.sourceId, bounds && { bounds }, platform);
+}
+
+function sourceBannerTarget(id: string, source: Pick<CaptureSource, "bounds" | "displayId"> | undefined, platform: NodeJS.Platform): BannerTarget | undefined {
    const [kind, handle = ""] = id.split(":");
    if (kind === "window" && /^\d+$/.test(handle)) return { window: handle };
    if (kind !== "screen" || !handle) return undefined;
    if (platform === "linux" && !/^\d+$/.test(handle)) return { output: handle };
-   const source = sources.find((item) => item.id === id);
    if (platform === "darwin") return source?.displayId ? { display: source.displayId } : undefined;
    return source?.bounds ? { bounds: source.bounds } : undefined;
 }
@@ -121,6 +154,10 @@ export class AppNotices {
    /** Reports a failed capture action once, whether the recorder already reported it or not. */
    captureError(error: unknown, surface: NoticeSurface = "background"): void {
       const message = errorMessage(error);
+      if (error instanceof SaveRefused) {
+         this.notice(message, false, "info", surface === "action" ? "action" : "native", { tone: "warning" });
+         return;
+      }
       const save = error instanceof SaveFailure;
       const report = captureErrorReport(
          message,
@@ -144,13 +181,19 @@ export class AppNotices {
          .catch(() => undefined);
    }
 
-   private showFeedback(message: string, error: boolean, kind: NoticeKind, options: NoticeOptions, details: FeedbackDetails) {
+   private showFeedback(text: string, error: boolean, kind: NoticeKind, given: NoticeOptions, details: FeedbackDetails) {
+      const warning = !error && given.tone === "warning";
+      const heading = (error || warning) && !given.detail && !details.errorTitle ? problemHeading(text) : undefined;
+      const message = heading?.title ?? text;
+      const options = heading ? { ...given, detail: heading.detail } : given;
       const request = feedbackRequest(error, kind, options, this.options.preferences(), this.visibleAction);
       if (request.visual) this.visibleAction = request.action;
       const sound = request.sound && this.options.sounds ? feedbackSound(request.sound) : undefined;
       const open = details.open ?? bannerOpen(kind);
       this.options.feedback.show(message, error, request.busy, {
+         ...(warning ? { recordingStatus: "warning" as const, lingers: true } : {}),
          ...details,
+         ...(heading && error ? { errorTitle: heading.title } : {}),
          ...(open ? { open } : {}),
          ...(options.detail ? { detail: options.detail } : {}),
          completed: request.completed,
@@ -171,7 +214,11 @@ export class AppNotices {
          error,
          kind,
          "background",
-         { key: "capture", ...(detail ? { detail } : {}) },
+         {
+            key: "capture",
+            ...(detail ? { detail } : {}),
+            ...(kind === "screen-lost" ? { tone: "warning" as const, silent: this.options.away() } : {}),
+         },
          { ...artwork, ...(error ? { errorTitle: message } : {}) }
       );
    }

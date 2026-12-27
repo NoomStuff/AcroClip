@@ -5,15 +5,68 @@
 }
 
 .settings-nav {
-   overflow-y: auto;
+   overflow: hidden auto;
    padding: 0.625rem calc(0.75rem - var(--scrollbar-size)) 0.625rem 0.75rem;
 }
 
-.settings-sidebar > footer {
+.app-version {
    margin-top: auto;
-   padding: 0 1.5rem;
+   padding: 0 0.75rem;
+   color: var(--muted);
+   font-size: 0.8125rem;
+}
+.app-version > div:first-child {
+   display: flex;
+   align-items: center;
+   justify-content: space-between;
+   min-height: 2rem;
+   padding-left: 0.75rem;
+}
+.app-version p {
+   padding: 0 0.75rem 0.25rem;
    color: var(--subtle);
    font-size: 0.75rem;
+   font-variant-numeric: tabular-nums;
+}
+.app-version .button {
+   width: 100%;
+   margin-top: 0.5rem;
+}
+.app-version .icon-button {
+   display: grid;
+   place-items: center;
+   transition-property: transform, background, color, opacity;
+   > span {
+      display: grid;
+      grid-area: 1 / 1;
+      transition:
+         opacity 220ms var(--ease),
+         scale 220ms var(--ease);
+   }
+   &:not(.up-to-date) > :last-child,
+   &.up-to-date > :first-child {
+      opacity: 0;
+      scale: 0.7;
+   }
+   &[inert] {
+      opacity: 0;
+   }
+}
+
+/* Rests between turns, so it doesn't look like it's loading. */
+.restart-icon {
+   animation: restart-turn 3.6s ease-in-out infinite;
+}
+@keyframes restart-turn {
+   40%,
+   100% {
+      transform: rotate(360deg);
+   }
+}
+@media (prefers-reduced-motion: reduce) {
+   .restart-icon {
+      animation: none;
+   }
 }
 
 /* ===== Page ===== */
