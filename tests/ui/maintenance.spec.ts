@@ -1,5 +1,5 @@
 import { test, expect, _electron as electron } from "@playwright/test";
-import { mkdtemp, mkdir, readFile, writeFile } from "node:fs/promises";
+import { readdir, mkdtemp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve, join } from "node:path";
@@ -114,8 +114,7 @@ test("maintenance clears what each action names and leaves the clips alone", asy
    } finally {
       await app.close().catch(() => undefined);
    }
-   expect(existsSync(preferencesFile)).toBe(false);
-   expect(existsSync(`${preferencesFile}.bak`)).toBe(false);
+   expect((await readdir(profile)).filter((name) => name.startsWith("preferences.json"))).toEqual([]);
    expect(existsSync(join(metadata, "stats"))).toBe(false);
    expect(existsSync(join(metadata, "thumbnails"))).toBe(false);
    expect(existsSync(join(profile, "logs", "sessions.jsonl"))).toBe(false);

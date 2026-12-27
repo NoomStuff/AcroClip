@@ -88,6 +88,10 @@ async function readSettled(file: string): Promise<string | undefined> {
       }
    }
 }
+/** Removes the settings with every copy kept of them. */
+export async function removePreferences(path: string): Promise<void> {
+   for (const suffix of ["", ".bak", ".pre-update", ".damaged", ".bak.damaged"]) await rm(`${path}${suffix}`, { force: true });
+}
 /** Keeps the settings as the previous version left them. The usual backup holds only the last change. */
 export async function keepPreviousVersion(path: string): Promise<void> {
    await copyFile(path, `${path}.pre-update`).catch((error: unknown) => {
