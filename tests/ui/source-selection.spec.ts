@@ -67,16 +67,18 @@ test("mismatched and stale sources stay unselected without preview or capture fa
             }
          });
       }, initial);
+      const previewIds = () => app.evaluate(() => (globalThis as typeof globalThis & { previewIds: string[] }).previewIds);
       await page.reload();
       const start = page.getByRole("button", { name: "Start capturing", exact: true });
       await expect(page.getByText("Choose what to capture", { exact: true })).toBeVisible();
       await expect(start).toBeDisabled();
       await expect(page.locator(".audio-listen").first()).toBeDisabled();
-      expect(await app.evaluate(() => (globalThis as typeof globalThis & { previewIds: string[] }).previewIds)).toEqual([]);
+      expect(await previewIds()).toEqual([]);
       await expect(page.getByText("Open an application to capture.", { exact: true })).toBeVisible();
       await page.getByRole("button", { name: "Screen", exact: true }).click();
       await expect(start).toBeEnabled();
-      await expect.poll(() => page.evaluate(async () => (await window.acroClip.state()).preferences.sourceId)).toBe("screen:selection-fixture");
+      // The preview only starts once the choice is saved. Picking App before that would rightly skip it.
+      await expect.poll(previewIds).toEqual(["screen:selection-fixture"]);
       await page.getByRole("button", { name: "App", exact: true }).click();
       await expect(start).toBeDisabled();
       await expect.poll(() => page.evaluate(async () => (await window.acroClip.state()).preferences.sourceId)).toBe("");
@@ -95,7 +97,7 @@ test("mismatched and stale sources stay unselected without preview or capture fa
       await expect(page.getByRole("button", { name: "Another application", exact: true })).toBeVisible();
       await expect(start).toBeDisabled();
       await expect(page.getByText("Choose what to capture", { exact: true })).toBeVisible();
-      expect(await app.evaluate(() => (globalThis as typeof globalThis & { previewIds: string[] }).previewIds)).toEqual(["screen:selection-fixture"]);
+      expect(await previewIds()).toEqual(["screen:selection-fixture"]);
       const log = await readFile(join(profile, "logs", "app.log"), "utf8").catch(() => "");
       expect(log).not.toContain("Capture audio source unavailable");
    } finally {

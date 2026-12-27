@@ -17,7 +17,9 @@ export interface FeedbackDetails {
    completed?: boolean;
    replay?: boolean;
    pulse?: boolean;
-   recordingStatus?: "starting" | "recording" | "paused" | "stopped" | "error";
+   recordingStatus?: "starting" | "recording" | "paused" | "stopped" | "warning" | "update" | "error";
+   /** Stays up as long as an error does, for text that takes longer to read. */
+   lingers?: boolean;
    errorTitle?: string;
    detail?: string;
    artwork?: string;
@@ -40,6 +42,7 @@ function systemNotice(message: string, error: boolean, busy: boolean, details: F
 }
 
 const HELPER_RESTARTS = 2;
+const HELPER_FORGIVES_MS = 5 * 60_000;
 const HELPER_UNAVAILABLE = 3;
 
 export class Feedback {
@@ -52,7 +55,8 @@ export class Feedback {
    private helperShown = false;
    private awaitingShown: string | null = null;
    private sequence = 0;
-   private helperFailures = 0;
+   private helperFailures: number[] = [];
+   private helperUnavailable = false;
    private readonly executable: string;
    private readonly onWarning: (message: string) => void;
    private readonly icon: string;
@@ -66,7 +70,13 @@ export class Feedback {
       this.artwork = nativeImage.createFromPath(icon).resize({ width: 128, height: 128 }).toDataURL();
    }
    private get helperAvailable(): boolean {
-      return this.helperFailures <= HELPER_RESTARTS && existsSync(this.executable);
+      if (this.helperUnavailable) return false;
+      const now = performance.now();
+      this.helperFailures = this.helperFailures.filter((at) => now - at < HELPER_FORGIVES_MS);
+      return this.helperFailures.length <= HELPER_RESTARTS && existsSync(this.executable);
+   }
+   get showing(): boolean {
+      return this.visible !== null;
    }
    start(): void {
       if (this.child || !this.helperAvailable) return;
@@ -174,7 +184,7 @@ export class Feedback {
       return child;
    }
    private startFailed(failure: unknown): void {
-      this.helperFailures++;
+      this.helperFailures.push(performance.now());
       this.onWarning(failure instanceof Error ? failure.message : "Native feedback could not start");
    }
    private clearDisplayTimeout(): void {
@@ -185,12 +195,12 @@ export class Feedback {
    /** The desktop can't show banners. Restarting would fail the same way, so the session stays on system notifications. */
    private unavailable(child: ChildProcessWithoutNullStreams): void {
       if (this.child !== child) return;
-      this.helperFailures = HELPER_RESTARTS + 1;
+      this.helperUnavailable = true;
       this.dropHelper(child, "Native feedback uses system notifications on this desktop");
    }
    private failHelper(child: ChildProcessWithoutNullStreams, reason: string): void {
       if (this.child !== child) return;
-      this.helperFailures++;
+      this.helperFailures.push(performance.now());
       this.dropHelper(child, `Native feedback failed: ${reason}`);
    }
    private dropHelper(child: ChildProcessWithoutNullStreams, message: string): void {

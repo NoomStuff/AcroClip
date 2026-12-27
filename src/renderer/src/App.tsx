@@ -1,4 +1,5 @@
 import { memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { readStored, writeStored } from "./stored-state";
 import type { JustWatched, LibraryTarget } from "./Library";
 import type { StartRequest } from "./Viewer";
@@ -151,6 +152,7 @@ export function App() {
    const [dialog, setDialog] = useState<DialogRequest | null>(null);
    const [shortcutSheet, setShortcutSheet] = useState(false);
    const [clipPulse, setClipPulse] = useState(0);
+   const [updateRequest, setUpdateRequest] = useState(0);
    const [bannerOpen, setBannerOpen] = useState<BannerOpen | null>(null);
    const run: Run = useCallback(async (action, options) => {
       try {
@@ -268,10 +270,13 @@ export function App() {
    const viewerOpen = page === "viewer";
    const queueLookup = useMemo(() => (viewerOpen && allClips ? resolveQueue(allClips, queue, readLibraryView().sort) : null), [viewerOpen, allClips, queue]);
    const position = useMemo(() => (clip && queueLookup ? queueLookup(clip) : null), [clip, queueLookup]);
+   // Finished before the next key press is handled, or a quick Delete after a step would still delete the clip before it.
    const stepClip = useCallback((value: Clip, play: boolean) => {
-      setAwaiting(null);
-      setSelected(value.id);
-      setAutoplay(play ? value.id : null);
+      flushSync(() => {
+         setAwaiting(null);
+         setSelected(value.id);
+         setAutoplay(play ? value.id : null);
+      });
    }, []);
    useEffect(() => {
       if (page === "viewer" && selected === null && clip) setSelected(clip.id);
@@ -303,6 +308,7 @@ export function App() {
       if (!bannerOpen || !state) return;
       setBannerOpen(null);
       if ("page" in bannerOpen) setPage(bannerOpen.page);
+      else if ("update" in bannerOpen) setUpdateRequest((value) => value + 1);
       else if ("saving" in bannerOpen) {
          const saving = state.savingClips.find((item) => item.id === bannerOpen.saving);
          if (saving) openSaving(saving);
@@ -424,7 +430,9 @@ export function App() {
                <span>AcroClip</span>
             </div>
             <span className="window-page">{pageTitle(page)}</span>
-            {state?.update.version && state.update.mode && !["idle", "checking"].includes(state.update.state) && <UpdateChip state={state.update} run={run} />}
+            {state?.update.version && state.update.mode && !["idle", "checking"].includes(state.update.state) && (
+               <UpdateChip state={state.update} run={run} request={updateRequest} />
+            )}
             {state?.platform === "win32" && (
                <div className="window-controls">
                   <IconButton label="Minimize" onClick={() => api.window("minimize")}>

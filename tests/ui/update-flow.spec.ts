@@ -96,10 +96,6 @@ test("verified portable update lifecycle shares state with Settings", async () =
          },
          { downloads, bytes: [...bytes], digest }
       );
-      const startup = page.getByRole("checkbox", { name: "Check for updates automatically", exact: true });
-      await startup.uncheck();
-      await expect.poll(async () => (await page.evaluate(() => window.acroClip.state())).preferences.updateCheck).toBe(false);
-      await expect(page.locator(".job-chip.done").filter({ hasText: "Settings saved" })).toBeVisible();
       await page.getByRole("button", { name: "Check for updates", exact: true }).click();
       const chip = page.locator(".update-chip-wrap button");
       await expect(chip).toHaveAttribute("aria-label", "Download update");
@@ -123,7 +119,9 @@ test("verified portable update lifecycle shares state with Settings", async () =
       expect(await readFile(downloaded)).toEqual(bytes);
       expect(await readFile(join(downloads, `AcroClip-99.0.0-windows-${process.arch}-portable.exe`), "utf8")).toBe("Keep previous download");
       await chip.click();
-      expect(await app.evaluate(() => (globalThis as typeof globalThis & { updateFixture: { revealed?: string } }).updateFixture.revealed)).toBe(downloaded);
+      await expect
+         .poll(() => app.evaluate(() => (globalThis as typeof globalThis & { updateFixture: { revealed?: string } }).updateFixture.revealed))
+         .toBe(downloaded);
       await app.evaluate(() => {
          process.env["PORTABLE_EXECUTABLE_FILE"] = "";
          (globalThis as typeof globalThis & { updateFixture: { version: string } }).updateFixture.version = "99.0.1";
@@ -131,9 +129,9 @@ test("verified portable update lifecycle shares state with Settings", async () =
       await page.evaluate(() => window.acroClip.checkUpdate());
       await expect(chip).toHaveAttribute("aria-label", "View release");
       await chip.click();
-      expect(await app.evaluate(() => (globalThis as typeof globalThis & { updateFixture: { opened?: string } }).updateFixture.opened)).toBe(
-         "https://github.com/NoomStuff/AcroClip/releases/tag/v99.0.1"
-      );
+      await expect
+         .poll(() => app.evaluate(() => (globalThis as typeof globalThis & { updateFixture: { opened?: string } }).updateFixture.opened))
+         .toBe("https://github.com/NoomStuff/AcroClip/releases/tag/v99.0.1");
       await app.evaluate(({ app }) => {
          const fs = process.getBuiltinModule("fs"),
             exists = fs.existsSync;

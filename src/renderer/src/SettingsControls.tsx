@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef } from "react";
 import { FieldDescription } from "./field-accessibility";
 import type { MouseEvent, ReactNode } from "react";
 import { FileText, Keyboard, Power } from "lucide-react";
@@ -6,7 +6,6 @@ import type { LucideIcon } from "lucide-react";
 import { Select, Toggle as Switch } from "./ui";
 import { filenameFields, filenameTemplateError, filenameTemplateWarning } from "../../shared/filename";
 import type { Preferences } from "../../shared/types";
-import { timeAgo } from "./format";
 import { WarningIcon } from "./WarningIcon";
 
 export function Lock({ locked, children }: { locked: boolean; children: ReactNode }) {
@@ -100,15 +99,6 @@ export function Toggle({
          <Switch label={label} {...(detail ? { detail } : {})} checked={checked} disabled={disabled} onChange={onChange} />
       </div>
    );
-}
-
-export function LastChecked({ timestamp }: { timestamp: number }) {
-   const [now, setNow] = useState(Date.now);
-   useEffect(() => {
-      const timer = window.setInterval(() => setNow(Date.now()), 30_000);
-      return () => window.clearInterval(timer);
-   }, []);
-   return <>Last checked {timeAgo(timestamp, now)}</>;
 }
 
 export function FilenameEditor({

@@ -5,10 +5,11 @@ export type RecordingNoticeKind =
    | "recording-started"
    | "recording-progress"
    | "game-found"
-   | "game-lost"
    | "recording-paused"
    | "recording-resumed"
    | "recording-stopped"
+   | "screen-lost"
+   | "screen-back"
    | "critical-error";
 export interface RecordingNotice {
    kind: RecordingNoticeKind;
@@ -20,6 +21,8 @@ export type CaptureMode = "auto" | "app" | "screen";
 
 // Fullscreen games minimize on alt-tab, so a quick switch away is not reported as lost.
 export const PAUSE_AFTER_MS = 3000;
+// Windows can hold the screen back this long after a permission prompt or the lock screen, and that isn't worth a warning.
+export const SCREEN_RETURNS_MS = 20_000;
 const ARMED_AFTER_MS = 1500;
 // Hooking game captures usually start within seconds, so the spinner holds longer before calling them armed.
 const SOURCE_READY_MS = 10_000;
@@ -44,6 +47,7 @@ export class RecordingNotices {
    private switchingSource = false;
    private idleSince: number | undefined;
    private lostSince: number | undefined;
+   private coveredAt: number | undefined;
    private readonly reportedErrors = new Set<string>();
    private readonly publish: (notice: RecordingNotice) => void;
    private readonly now: () => number;
@@ -63,7 +67,7 @@ export class RecordingNotices {
       this.quiet = options.quiet === true;
       this.mode = options.mode;
       this.appKnown = options.appKnown !== false;
-      this.idleSince = this.lostSince = undefined;
+      this.idleSince = this.lostSince = this.coveredAt = undefined;
       this.pendingText = source;
       this.source = source;
       this.held = "";
@@ -156,13 +160,14 @@ export class RecordingNotices {
          return;
       }
       if (current.desktopCovered && current.state === "waiting") {
+         this.coveredAt = this.now();
          this.idleSince = this.lostSince = undefined;
          return;
       }
       const target = idle(current) ? "" : this.mode === "auto" ? (footage && current.sourceKind === "app" ? name : "") : footage ? name : this.held;
       if (!this.confirmed) this.beforeConfirmed(current, footage, target);
       else if (this.adopting) this.adopt(current, target);
-      else this.follow(target);
+      else this.follow(target, current.message);
    }
 
    private beforeConfirmed(current: RecorderState, footage: boolean, target: string): void {
@@ -180,7 +185,7 @@ export class RecordingNotices {
                : "The window you chose has closed. Choose the app again on the Capture page.";
             this.publish({ kind: this.quiet ? "recording-paused" : "recording-started", message: reason, detail, error: false });
          } else if (current.sourceKind === "screen") {
-            this.emit("recording-paused", "Capture paused", reason);
+            this.screenLost(reason);
          } else this.emit("recording-started", "Capture started", reason);
          return;
       }
@@ -211,20 +216,28 @@ export class RecordingNotices {
       this.adopting = this.switchSettling = false;
    }
 
-   private follow(target: string): void {
+   private get screenReturning(): boolean {
+      return this.mode === "screen" && this.coveredAt !== undefined && this.now() - this.coveredAt < SCREEN_RETURNS_MS;
+   }
+
+   private follow(target: string, reason: string): void {
       if (target === this.held) {
          this.lostSince = undefined;
          return;
       }
       if (target === "") {
          this.lostSince ??= this.now();
-         if (this.now() - this.lostSince < PAUSE_AFTER_MS) return;
+         if (this.now() - this.lostSince < PAUSE_AFTER_MS || this.screenReturning) return;
          const lost = this.held;
          this.held = "";
          this.lostSince = undefined;
-         if (this.mode === "auto") this.emit("game-lost", "Stopped capturing game", lost);
-         else if (this.mode === "app" && this.sourceClosed()) this.emit("recording-paused", "Capture paused", `${lost} closed. Reopen it and choose it again.`);
-         else this.emit("recording-paused", "Capture paused", `Lost ${lost}. Capture resumes when it's back.`);
+         if (this.mode === "screen") this.screenLost(reason);
+         else if (this.mode === "app")
+            this.emit(
+               "recording-paused",
+               "Capture paused",
+               this.sourceClosed() ? `${lost} closed. Reopen it and choose it again.` : `Lost ${lost}. Capture resumes when it's back.`
+            );
          return;
       }
       this.lostSince = undefined;
@@ -232,8 +245,17 @@ export class RecordingNotices {
       const again = this.seen;
       this.seen = true;
       if (this.mode === "auto") this.emit("game-found", "Now capturing", target);
+      else if (again && this.mode === "screen") this.emit("screen-back", "Capture resumed", "The screen is back");
       else if (again) this.emit("recording-resumed", "Capture resumed", `${target} is back`);
       else this.emit("recording-resumed", "Now capturing", target);
+   }
+
+   /** A screen isn't expected to go away, unlike an app that closes, so this is a warning instead of a pause. */
+   private screenLost(reason: string): void {
+      const detail = reason.startsWith("A game in exclusive fullscreen")
+         ? "The game is in exclusive fullscreen. Switch it to borderless to capture it."
+         : "Nothing new is recorded until the screen is back.";
+      this.emit("screen-lost", "Can't capture the screen", detail);
    }
 
    private fail(message: string): void {

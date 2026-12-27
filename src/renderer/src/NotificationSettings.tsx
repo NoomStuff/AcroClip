@@ -1,17 +1,13 @@
-import { CircleDot, CirclePause, CirclePlay, CircleStop, Clapperboard, Gamepad2, PanelTop, TriangleAlert, Volume2 } from "lucide-react";
+import { CircleDot, Clapperboard, Gamepad2, PanelTop, TriangleAlert, Volume2 } from "lucide-react";
 import { notificationActions } from "../../shared/notifications";
 import type { NotificationEditableKey, NotificationPreferenceKey, NotificationPreferences } from "../../shared/notifications";
 import { Toggle } from "./ui";
 
 const rows = [
-   { action: "startRecording", label: "Capture started", detail: "When you start the recorder.", icon: CircleDot },
-   { action: "stopRecording", label: "Capture stopped", detail: "When you stop the recorder.", icon: CircleStop },
    { action: "saveClip", label: "Save clip", detail: "While a clip saves, and when it's done.", icon: Clapperboard },
-   { action: "gameFound", label: "Now capturing", detail: "When Auto finds a game after capture started.", icon: Gamepad2 },
-   { action: "gameLost", label: "Stopped capturing game", detail: "When the game Auto was capturing closes.", icon: Gamepad2 },
-   { action: "capturePaused", label: "Capture paused", detail: "When the chosen application or screen is lost.", icon: CirclePause },
-   { action: "captureResumed", label: "Capture resumed", detail: "When the lost application or screen is back.", icon: CirclePlay },
-   { action: "error", label: "Error", detail: "Capture and save failures.", icon: TriangleAlert },
+   { action: "capture", label: "Capture started and stopped", detail: "When you turn capture on or off.", icon: CircleDot },
+   { action: "source", label: "Game and app changes", detail: "When Auto finds a game, or the app you capture closes or comes back.", icon: Gamepad2 },
+   { action: "error", label: "Errors and warnings", detail: "When capture or a save fails, the screen is lost, or storage is low.", icon: TriangleAlert },
 ] as const;
 
 export function NotificationSettings({
@@ -47,7 +43,7 @@ export function NotificationSettings({
                         <span className="field-label">{label}</span>
                         <p className="field-detail">{detail}</p>
                      </div>
-                     <div className="notification-switch" {...(locked ? { "data-tooltip": "Error banners are always on" } : {})}>
+                     <div className="notification-switch" {...(locked ? { "data-tooltip": "These banners are always on" } : {})}>
                         <Toggle
                            labelHidden
                            label={`${label} banner`}
@@ -58,7 +54,7 @@ export function NotificationSettings({
                            }}
                         />
                      </div>
-                     {/* Source changes and pauses can happen mid-game, so they never make a sound. */}
+                     {/* Apps and games come and go mid-game, so those never make a sound. */}
                      <div className="notification-switch">
                         {sound && <Toggle labelHidden label={`${label} sound`} checked={value[sound]} onChange={(enabled) => onChange(sound, enabled)} />}
                      </div>

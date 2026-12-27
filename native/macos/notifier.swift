@@ -36,28 +36,28 @@ final class FeedbackView: NSView {
     var recordingStatus = ""
     var recordPulseAge: Double?
     var previousMessage = "", previousDetail = ""
-    var previousFailure = false
+    var tall = false, previousTall = false
     var textChangedAt = 0.0, textFromOpacity = 1.0
     var textTransition = false
-    func textFrame(_ now: Double) -> (message: String, detail: String, failure: Bool, opacity: Double, offset: Double) {
-        if !textTransition { return (message, detail, failure, 1, 0) }
+    func textFrame(_ now: Double) -> (message: String, detail: String, tall: Bool, opacity: Double, offset: Double) {
+        if !textTransition { return (message, detail, tall, 1, 0) }
         let age = now - textChangedAt
         if age < 0.065 {
             let progress = smooth(age / 0.065)
-            return (previousMessage, previousDetail, previousFailure, textFromOpacity * (1 - progress), -2 * progress)
+            return (previousMessage, previousDetail, previousTall, textFromOpacity * (1 - progress), -2 * progress)
         }
         let progress = smooth((age - 0.065) / 0.115)
-        return (message, detail, failure, progress, 3 * (1 - progress))
+        return (message, detail, tall, progress, 3 * (1 - progress))
     }
-    func changeText(_ title: String, _ subtitle: String, _ nextFailure: Bool, visible: Bool, now: Double) {
-        if visible && (title != message || subtitle != detail || nextFailure != failure) {
+    func changeText(_ title: String, _ subtitle: String, _ nextTall: Bool, visible: Bool, now: Double) {
+        if visible && (title != message || subtitle != detail || nextTall != tall) {
             if !textTransition || now - textChangedAt >= 0.065 {
                 let current = textFrame(now)
-                previousMessage = current.message; previousDetail = current.detail; previousFailure = current.failure
+                previousMessage = current.message; previousDetail = current.detail; previousTall = current.tall
                 textFromOpacity = current.opacity; textChangedAt = now; textTransition = true
             }
         } else if !visible { textTransition = false }
-        message = title; detail = subtitle
+        message = title; detail = subtitle; tall = nextTall
     }
     var backgroundOffset = 0.0
     var contentOffset = 0.0
@@ -150,9 +150,20 @@ final class FeedbackView: NSView {
             }
             let color = recordingStatus == "error" ? NSColor(srgbRed: 250.0 / 255, green: 137.0 / 255, blue: 137.0 / 255, alpha: 1)
                 : recordingStatus == "recording" ? NSColor(srgbRed: 244.0 / 255, green: 95.0 / 255, blue: 117.0 / 255, alpha: 1)
-                : recordingStatus == "starting" ? accent : NSColor(srgbRed: 162.0 / 255, green: 159.0 / 255, blue: 169.0 / 255, alpha: 1)
+                : recordingStatus == "starting" || recordingStatus == "update" ? accent
+                : recordingStatus == "warning" ? NSColor(srgbRed: 247.0 / 255, green: 178.0 / 255, blue: 77.0 / 255, alpha: 1) : NSColor(srgbRed: 162.0 / 255, green: 159.0 / 255, blue: 169.0 / 255, alpha: 1)
             color.withAlphaComponent(60.0 / 255).setStroke()
-            let track = NSBezierPath(ovalIn: NSRect(x: 30, y: 30, width: 44, height: 44)); track.lineWidth = 2.5; track.stroke()
+            let track: NSBezierPath
+            if recordingStatus == "warning" {
+                track = NSBezierPath()
+                track.appendArc(withCenter: NSPoint(x: 52, y: 67), radius: 6.5, startAngle: 150, endAngle: 30, clockwise: true)
+                track.appendArc(withCenter: NSPoint(x: 67.5, y: 40.15), radius: 6.5, startAngle: 30, endAngle: 270, clockwise: true)
+                track.appendArc(withCenter: NSPoint(x: 36.5, y: 40.15), radius: 6.5, startAngle: 270, endAngle: 150, clockwise: true)
+                track.close()
+            } else {
+                track = NSBezierPath(ovalIn: NSRect(x: 30, y: 30, width: 44, height: 44))
+            }
+            track.lineWidth = 2.5; track.stroke()
             color.setFill(); color.setStroke()
             if recordingStatus == "starting" {
                 let arc = NSBezierPath(); arc.lineWidth = 2.5; arc.lineCapStyle = .round
@@ -160,10 +171,15 @@ final class FeedbackView: NSView {
                 NSBezierPath(ovalIn: NSRect(x: 47, y: 47, width: 10, height: 10)).fill()
             } else if recordingStatus == "recording" {
                 NSBezierPath(ovalIn: NSRect(x: 41, y: 41, width: 22, height: 22)).fill()
-            } else if recordingStatus == "error" {
-                let mark = NSBezierPath(); mark.lineWidth = 3; mark.lineCapStyle = .round
-                mark.move(to: NSPoint(x: 52, y: 63)); mark.line(to: NSPoint(x: 52, y: 50)); mark.stroke()
-                NSBezierPath(ovalIn: NSRect(x: 50.5, y: 41, width: 3, height: 3)).fill()
+            } else if recordingStatus == "error" || recordingStatus == "warning" {
+                let mark = NSBezierPath(); mark.lineWidth = 4.5; mark.lineCapStyle = .round
+                mark.move(to: NSPoint(x: 52, y: 61)); mark.line(to: NSPoint(x: 52, y: 51)); mark.stroke()
+                NSBezierPath(ovalIn: NSRect(x: 49.5, y: 40.5, width: 5, height: 5)).fill()
+            } else if recordingStatus == "update" {
+                let arrow = NSBezierPath(); arrow.lineWidth = 4; arrow.lineCapStyle = .round; arrow.lineJoinStyle = .round
+                arrow.move(to: NSPoint(x: 52, y: 62)); arrow.line(to: NSPoint(x: 52, y: 50))
+                arrow.move(to: NSPoint(x: 46.5, y: 55.5)); arrow.line(to: NSPoint(x: 52, y: 50)); arrow.line(to: NSPoint(x: 57.5, y: 55.5))
+                arrow.move(to: NSPoint(x: 45, y: 43)); arrow.line(to: NSPoint(x: 59, y: 43)); arrow.stroke()
             } else if recordingStatus == "paused" {
                 NSBezierPath(roundedRect: NSRect(x: 43, y: 43, width: 7, height: 18), xRadius: 2.5, yRadius: 2.5).fill()
                 NSBezierPath(roundedRect: NSRect(x: 54, y: 43, width: 7, height: 18), xRadius: 2.5, yRadius: 2.5).fill()
@@ -178,10 +194,13 @@ final class FeedbackView: NSView {
             .foregroundColor: NSColor(srgbRed: 245.0 / 255, green: 244.0 / 255, blue: 247.0 / 255, alpha: sameTitle ? 1 : label.opacity),
             .paragraphStyle: paragraph,
         ])
-        label.detail.draw(in: NSRect(x: 100, y: 27 - label.offset, width: 279, height: 20), withAttributes: [
+        let body = NSMutableParagraphStyle()
+        body.lineBreakMode = label.tall ? .byWordWrapping : .byTruncatingTail
+        let place = NSRect(x: 100, y: (label.tall ? 19 : 27) - label.offset, width: 279, height: label.tall ? 34 : 20)
+        label.detail.draw(with: place, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: [
             .font: NSFont.systemFont(ofSize: 12),
             .foregroundColor: NSColor(srgbRed: 162.0 / 255, green: 159.0 / 255, blue: 169.0 / 255, alpha: label.opacity),
-            .paragraphStyle: paragraph,
+            .paragraphStyle: body,
         ])
         NSGraphicsContext.restoreGraphicsState()
     }
@@ -279,7 +298,7 @@ final class Feedback {
         guard let text = data["message"] as? String, !text.isEmpty else { return }
         let title = nextFailure ? String((data["errorTitle"] as? String ?? "AcroClip needs attention").prefix(4000)) : String(text.prefix(4000))
         let subtitle = nextFailure && data["errorTitle"] == nil ? String(text.prefix(4000)) : String((data["detail"] as? String ?? "AcroClip").prefix(4000))
-        view.changeText(title, subtitle, nextFailure, visible: wasVisible, now: now)
+        view.changeText(title, subtitle, nextFailure || data["recordingStatus"] as? String == "warning", visible: wasVisible, now: now)
         view.recordingStatus = data["recordingStatus"] as? String ?? ""
         view.artworkIcon = data["artworkIcon"] as? Bool ?? false
         let artworkData = view.recordingStatus.isEmpty ? data["artwork"] as? String ?? "" : ""
@@ -298,10 +317,11 @@ final class Feedback {
         shownReported = false
         reducedMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         if reducedMotion { view.textTransition = false }
-        lifetime = view.failure ? 6.5 : 3.2
-        if !wasVisible || bannerScreen.map({ !NSScreen.screens.contains($0) }) ?? true {
-            bannerScreen = capturedScreen(data["target"] as? [String: Any])
-                ?? NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main
+        lifetime = view.failure || data["lingers"] as? Bool == true ? 6.5 : 3.2
+        // A banner already up moves once the captured screen is known, but never just because the pointer moved.
+        if let captured = capturedScreen(data["target"] as? [String: Any]) { bannerScreen = captured }
+        else if !wasVisible || bannerScreen.map({ !NSScreen.screens.contains($0) }) ?? true {
+            bannerScreen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main
         }
         guard let screen = bannerScreen else { return }
         let area = screen.visibleFrame

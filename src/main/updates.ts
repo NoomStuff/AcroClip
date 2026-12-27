@@ -6,7 +6,7 @@ import type { AvailableUpdate, UpdateState, UpdateStatus } from "../shared/types
 import { openExternal } from "./launch-environment";
 import { fetchAvailableUpdate, isNewerVersion, UpdateManager } from "./update-manager";
 
-export const BACKGROUND_CHECK_INTERVAL = 4 * 60 * 60 * 1000;
+export const BACKGROUND_CHECK_INTERVAL = 60 * 60 * 1000;
 const installRecordSchema = z.object({ fromVersion: z.string(), targetVersion: z.string(), startedAt: z.number() });
 
 interface InstallHooks {
@@ -17,9 +17,9 @@ interface InstallHooks {
 export class Updates {
    state: UpdateState = { state: "idle", version: "", progress: 0, message: "" };
    private available: AvailableUpdate | null = null;
-   private lastChecked: number | undefined;
    private lastAttempt = 0;
    private installing = false;
+   private running: Promise<void> | null = null;
    private readonly manager: UpdateManager;
    private readonly changed: () => void;
    private readonly log: (message: string) => void;
@@ -32,7 +32,7 @@ export class Updates {
       return join(app.getPath("userData"), "update-install.json");
    }
    private set(state: UpdateState) {
-      this.state = { ...state, ...(this.lastChecked ? { lastChecked: this.lastChecked } : {}) };
+      this.state = state;
       this.changed();
    }
    private status(status: UpdateStatus) {
@@ -50,14 +50,24 @@ export class Updates {
       });
    }
    async check(manual = true): Promise<void> {
+      if (this.running && !manual) return;
+      // Someone who asks during a background check still sees their own check happen.
+      while (this.running) await this.running;
+      this.running = this.look(manual).finally(() => {
+         this.running = null;
+      });
+      await this.running;
+   }
+   private async look(manual: boolean): Promise<void> {
       if (!manual && Date.now() - this.lastAttempt < BACKGROUND_CHECK_INTERVAL - 60_000) return;
-      if (this.installing || ["checking", "downloading", "installing"].includes(this.state.state)) return;
+      if (this.installing || ["downloading", "installing"].includes(this.state.state)) return;
       this.lastAttempt = Date.now();
       const previous = this.state;
-      this.set({ ...this.state, state: "checking", message: "Checking for updates" });
+      // A background check keeps the update button as it is, since hiding it every hour would make it blink.
+      if (manual) this.set({ ...this.state, state: "checking", message: "Checking for updates" });
       try {
          const update = await fetchAvailableUpdate(app.getVersion(), (url, init) => net.fetch(url, init));
-         this.lastChecked = Date.now();
+         if (this.installing) return;
          if (!update) {
             this.available = null;
             this.set({ state: "idle", version: "", progress: 0, message: manual ? "You're up to date" : "" });
@@ -75,7 +85,6 @@ export class Updates {
          else this.set({ state: "available", version: offered.version, progress: 0, message: "An update is available", mode: offered.mode, url: offered.url });
       } catch {
          if (manual) this.set({ ...previous, state: "error", message: "Couldn't check for updates. Try again later." });
-         else this.set(previous);
       }
    }
    async download(): Promise<void> {
