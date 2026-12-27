@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { chmod, copyFile, cp, mkdir, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { detachImage } from "./detach-image";
 import { hashFile } from "./release-sources";
 
 if (process.platform !== "darwin") throw new Error("The macOS recorder must build on macOS.");
@@ -186,5 +187,5 @@ try {
    await writeFile(path.join(root, ".cache/macos-native/link-proof.txt"), run("otool", ["-L", executable]));
    console.log(`Built and staged the macOS ScreenCaptureKit/VideoToolbox recorder for ${process.arch}. Capture requires actual media verification.`);
 } finally {
-   run("hdiutil", ["detach", mount]);
+   detachImage(mount);
 }

@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, rmSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { detachImage } from "./detach-image";
 import { hashFile } from "./release-sources";
 
 // Investigation only. Do not stage this probe as a production recorder.
@@ -93,5 +94,5 @@ try {
    await writeFile(path.join(folder, "link-proof.txt"), run("otool", ["-L", path.join(build, "acroclip-macos-probe")]));
    console.log("Actual Mac module probe passed. Capture, microphone audio and permissions were not tested. Production recording remains unavailable.");
 } finally {
-   run("hdiutil", ["detach", mount]);
+   detachImage(mount);
 }
