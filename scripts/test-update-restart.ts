@@ -291,7 +291,6 @@ async function verify({ scope }: Variant): Promise<void> {
             ...defaultPreferences,
             collection,
             setupComplete: true,
-            updateCheck: true,
             clipSeconds: 10,
             quality: "low",
             shortcut: "Control+Alt+Shift+F11",

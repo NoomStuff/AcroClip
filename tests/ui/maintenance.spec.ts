@@ -22,7 +22,7 @@ test("maintenance clears what each action names and leaves the clips alone", asy
          collection,
          setupComplete: true,
          clipSeconds: 45,
-         notificationStopSound: false,
+         notificationCaptureSound: false,
          audioSources: [],
          audioSourcesVersion: undefined,
          shortcuts: { toggleRecording: "" },
@@ -92,7 +92,7 @@ test("maintenance clears what each action names and leaves the clips alone", asy
       await expect
          .poll(async () => JSON.parse(await readFile(preferencesFile, "utf8")) as Record<string, unknown>)
          .toMatchObject({
-            notificationStopSound: true,
+            notificationCaptureSound: true,
             clipSeconds: 45,
             collection,
             setupComplete: true,

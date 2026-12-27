@@ -141,6 +141,11 @@ export function screenPlacement(source: Pick<CaptureSource, "kind" | "bounds">):
    const bounds = source.kind === "screen" ? source.bounds : undefined;
    return bounds ? `${bounds.x},${bounds.y},${bounds.width},${bounds.height}` : "";
 }
+/** Where a saved screen sits, for use before the screens are listed. */
+export function placedBounds(placement: string): CaptureSource["bounds"] {
+   const [x, y, width, height] = placement.split(",").map(Number);
+   return [x, y, width, height].every(Number.isInteger) && width && height ? { x: x!, y: y!, width, height } : undefined;
+}
 export function selectedCaptureSource(sources: CaptureSource[], preferences: Pick<Preferences, "sourceKind" | "sourceId">): CaptureSource | undefined {
    if (preferences.sourceKind === "auto") return undefined;
    const exact = sources.find((source) => source.kind === preferences.sourceKind && source.id === preferences.sourceId);

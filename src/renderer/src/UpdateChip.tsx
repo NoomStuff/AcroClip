@@ -8,9 +8,11 @@ import { updateAction, updateDownloading, updateDownloadLabel } from "./update-a
 interface Props {
    state: UpdateState;
    run: Run;
+   /** Counts the clicks on an update banner, which each open the label again. */
+   request: number;
 }
 
-export function UpdateChip({ state, run }: Props) {
+export function UpdateChip({ state, run, request }: Props) {
    const [announce, setAnnounce] = useState(true);
    const phase = state.state;
    const downloading = updateDownloading(state);
@@ -21,9 +23,9 @@ export function UpdateChip({ state, run }: Props) {
 
    useEffect(() => {
       setAnnounce(true);
-      const timer = window.setTimeout(() => setAnnounce(false), 3400);
+      const timer = window.setTimeout(() => setAnnounce(false), request ? 8000 : 3400);
       return () => window.clearTimeout(timer);
-   }, [state.version, phase]);
+   }, [state.version, phase, request]);
 
    return (
       <div className={`update-chip-wrap${announce ? " announce" : ""}`}>

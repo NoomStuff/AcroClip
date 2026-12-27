@@ -136,21 +136,15 @@ export interface Preferences {
    /** Days before untrimmed recordings and unused shareables are removed. Null keeps them. */
    cleanupDays: number | null;
    autoShare: boolean;
-   updateCheck: boolean;
    startWithOS: boolean;
    startInTray: boolean;
    autoRecord: boolean;
    discordPresence: DiscordPresenceLevel;
-   notificationStartBanner: boolean;
-   notificationStartSound: boolean;
-   notificationStopBanner: boolean;
-   notificationStopSound: boolean;
+   notificationCaptureBanner: boolean;
+   notificationCaptureSound: boolean;
    notificationSaveBanner: boolean;
    notificationSaveSound: boolean;
-   notificationGameBanner: boolean;
-   notificationGameLostBanner: boolean;
-   notificationPauseBanner: boolean;
-   notificationResumeBanner: boolean;
+   notificationSourceBanner: boolean;
    notificationErrorBanner: true;
    notificationErrorSound: boolean;
    overlapClips: OverlapClips;
@@ -287,7 +281,6 @@ export interface UpdateStatus {
    path?: string;
 }
 export interface UpdateState {
-   lastChecked?: number;
    state: "idle" | "checking" | "available" | "downloading" | "ready" | "downloaded" | "installing" | "error";
    version: string;
    progress: number;
@@ -338,6 +331,8 @@ export interface NoticeOptions {
    chip?: boolean;
    toast?: boolean;
    key?: string;
+   /** Keeps a warning without its sound, for news that lost nothing. */
+   silent?: boolean;
    /** Offers to bring back the clips deleted last. */
    undo?: boolean;
 }
@@ -346,7 +341,7 @@ export interface ClipChanges {
    upsert: Clip[];
    order?: string[];
 }
-export type BannerOpen = { clip: string; path?: string } | { saving: string } | { page: "recording" };
+export type BannerOpen = { clip: string; path?: string } | { saving: string } | { page: "recording" } | { update: true };
 export type AppEvent =
    | { type: "capture-sources"; sources: CaptureSource[] }
    | { type: "state"; state: AppState }

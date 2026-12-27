@@ -106,7 +106,7 @@ export const settingCopy = {
    },
    notifications: {
       label: "Notifications",
-      names: ["Capture started", "Capture stopped", "Save clip", "Now capturing", "Stopped capturing game", "Capture paused", "Capture resumed", "Error"],
+      names: ["Save clip", "Capture started and stopped", "Game and app changes", "Errors and warnings"],
       options: ["Banner", "Sound"],
       keywords: "popup toast alert chime beep",
    },
@@ -119,12 +119,6 @@ export const settingCopy = {
       label: "Start in the tray",
       detail: "Starts with the window closed. Open it from the tray icon.",
       keywords: "hidden minimized background quiet startup login",
-   },
-   updates: {
-      label: "Updates",
-      names: ["Check for updates automatically"],
-      options: ["Check for updates"],
-      keywords: "upgrade version download release",
    },
    reportBug: { label: "Report a bug", detail: "Saves your logs to Downloads, then opens a GitHub issue.", keywords: "issue problem feedback crash" },
    exportLogs: { label: "Export logs", detail: "Save logs and system details as a zip.", keywords: "diagnostics support" },
@@ -188,7 +182,6 @@ export const settingGroups: readonly SettingGroup[] = [
    ...shortcutGroups,
    { id: "app-startup", section: "app", title: "Startup", items: ["startWithOS", "startInTray", "autoRecord"], home: true },
    { id: "app-discord", section: "app", title: "Discord", items: ["discord"], home: true },
-   { id: "app-updates", section: "app", title: "Updates", items: ["updates"], home: true },
    { id: "app-troubleshooting", section: "app", title: "Troubleshooting", items: ["reportBug", "exportLogs"], home: true },
    {
       id: "app-maintenance",
@@ -227,6 +220,11 @@ export function searchableText(id: SettingId): string[] {
    if (id.startsWith("shortcut:")) return [shortcutRegistry.find((entry) => `shortcut:${entry.id}` === id)!.label];
    const copy: SettingCopy = settingCopy[id as FixedSetting];
    return [copy.label, ...(copy.names ?? []), ...(copy.options ?? []), ...(copy.detail ? [copy.detail] : [])];
+}
+
+/** Updates sit in the sidebar instead of a section, so a search for them has no setting to show. */
+export function searchesUpdates(query: string): boolean {
+   return searchWords(query).some((word) => word.length > 2 && ["updates", "upgrade", "version"].some((name) => name.startsWith(word)));
 }
 
 function matchStrength(id: SettingId, wanted: readonly string[]): MatchStrength | 0 {

@@ -4,7 +4,7 @@ import { basename, dirname } from "node:path";
 import type { ApplicationArtwork, CaptureSource, Clip, Preferences, SavingClip, SourceKind } from "../shared/types";
 import { bufferedCaptureSource } from "../shared/capture-policy";
 import { shareableTargetAllowed } from "../shared/shareable-target";
-import { saveOutcomeNotice, savingNotice, type SaveOutcome } from "../shared/save-outcome";
+import { clipLength, saveOutcomeNotice, savingNotice, type SaveOutcome } from "../shared/save-outcome";
 import type { SaveTrigger } from "../shared/stats";
 import { normalizeApplicationLabel } from "../shared/application-label";
 import { bannerArtwork, type AppNotices } from "./app-notices";
@@ -20,7 +20,7 @@ import { footageWindow, mergeCandidate, type SavedFootage } from "./merge-policy
 import type { Recorder } from "./recorder";
 import { recordingDestination, recordingSourceLabel, samePath } from "./safety";
 import { SaveChain, type ChainSettled } from "./save-chain";
-import { SaveFailure } from "./save-failure";
+import { SaveFailure, SaveRefused } from "./save-failure";
 import type { StatsLog } from "./stats";
 import type { UsageTracking } from "./usage-tracking";
 
@@ -93,6 +93,10 @@ export class SaveFlow {
       return this.savingClips;
    }
 
+   get busy(): boolean {
+      return this.savingClips.length > 0 || this.merging;
+   }
+
    get merging(): boolean {
       return this.chain.busy;
    }
@@ -117,7 +121,7 @@ export class SaveFlow {
       const requestedAt = Date.now();
       const pressed = performance.now();
       const check = this.options.session.saveCheck();
-      if (check.kind === "refused") throw new Error(check.message);
+      if (check.kind === "refused") throw new SaveRefused(check.message);
       if (check.kind === "off") {
          log(`save: ignored from ${trigger} because capture is off`);
          return;
@@ -255,7 +259,7 @@ export class SaveFlow {
          previousUntouched: !!previous && collections.untouched(previous.clipId),
       });
       const banner: FeedbackDetails = {
-         detail: basename(path),
+         detail: `${capture.application?.name ?? normalizeApplicationLabel(source)} · ${clipLength(clip.duration)}`,
          open: { clip: clip.id, path },
          ...bannerArtwork(this.options.thumbnail(clip.thumbnail), capture.application?.icon),
       };
@@ -298,7 +302,7 @@ export class SaveFlow {
          false,
          correction ? "save-note" : "saved",
          keptBoth ? "background" : "native",
-         { ...(detail ? { detail } : {}), ...(keptBoth ? { tone: "warning" as const } : {}) },
+         { ...(detail ? { detail } : {}), ...(keptBoth ? { tone: "warning" as const, silent: true } : {}) },
          details
       );
    }

@@ -29,7 +29,7 @@ HWND window = nullptr;
 std::wstring text, detail, previousText, previousDetail;
 std::string artworkData, recordingStatus;
 std::string messageID;
-bool previousError = false, textTransition = false;
+bool previousTall = false, textTransition = false;
 ULONGLONG textChangedAt = 0, confirmedAt = 0, returningAt = 0, spinningAt = 0, refreshedAt = 0, recordPulseAt = 0;
 float textFromOpacity = 1, imageFromScale = 1, refreshFrom = 0;
 float currentBackground = 0, currentContent = 0, returnBackground = 0, returnContent = 0;
@@ -41,7 +41,7 @@ IStream *artworkStream = nullptr;
 ULONGLONG entered = 0;
 bool completing = false, renderOnly = false, shownReported = false;
 HWND foregroundAtNotice = nullptr;
-bool error = false, saving = false, animate = true;
+bool error = false, saving = false, tall = false, animate = true;
 ULONGLONG started = 0;
 int lifetime = 2400;
 float scale = 1;
@@ -78,28 +78,28 @@ float confirmationScale(ULONGLONG now) {
 }
 struct TextFrame {
   std::wstring title, subtitle;
-  bool failure;
+  bool tall;
   float opacity = 1, offset = 0;
 };
 TextFrame textFrame(ULONGLONG now) {
-  if (!textTransition || !animate) return {text, detail, error};
+  if (!textTransition || !animate) return {text, detail, tall};
   const double age = double(now - textChangedAt);
   if (age < 65.) {
     const float progress = float(smooth(age / 65.));
-    return {previousText, previousDetail, previousError, textFromOpacity * (1 - progress), -2 * progress};
+    return {previousText, previousDetail, previousTall, textFromOpacity * (1 - progress), -2 * progress};
   }
   const float progress = float(smooth((age - 65.) / 115.));
-  return {text, detail, error, progress, 3 * (1 - progress)};
+  return {text, detail, tall, progress, 3 * (1 - progress)};
 }
-void changeText(const std::wstring &title, const std::wstring &subtitle, bool failure, bool visible, ULONGLONG now) {
-  if (visible && (title != text || subtitle != detail || failure != error)) {
+void changeText(const std::wstring &title, const std::wstring &subtitle, bool nextTall, bool visible, ULONGLONG now) {
+  if (visible && (title != text || subtitle != detail || nextTall != tall)) {
     if (!textTransition || now - textChangedAt >= 65) {
       const auto current = textFrame(now);
-      previousText = current.title; previousDetail = current.subtitle; previousError = current.failure;
+      previousText = current.title; previousDetail = current.subtitle; previousTall = current.tall;
       textFromOpacity = current.opacity; textChangedAt = now; textTransition = true;
     }
   } else if (!visible) textTransition = false;
-  text = title; detail = subtitle;
+  text = title; detail = subtitle; tall = nextTall;
 }
 
 void rounded(GraphicsPath &path, float x, float y, float w, float h, float r) {
@@ -139,21 +139,33 @@ void drawRecordingStatus(Graphics &g) {
     g.FillEllipse(&wash, 52 - radius, 52 - radius, radius * 2, radius * 2);
     g.DrawEllipse(&ripple, 52 - radius, 52 - radius, radius * 2, radius * 2);
   }
-  const bool failed = recordingStatus == "error", active = recordingStatus == "recording", pending = recordingStatus == "starting";
-  const Color color = failed ? Color(255, 250, 137, 137) : active ? Color(255, 244, 95, 117) : pending ? Color(255, 177, 151, 252) : Color(255, 162, 159, 169);
+  const bool failed = recordingStatus == "error", active = recordingStatus == "recording", pending = recordingStatus == "starting", warned = recordingStatus == "warning", update = recordingStatus == "update";
+  const Color color = failed ? Color(255, 250, 137, 137) : active ? Color(255, 244, 95, 117) : pending || update ? Color(255, 177, 151, 252) : warned ? Color(255, 247, 178, 77) : Color(255, 162, 159, 169);
   Pen track(Color(60, color.GetR(), color.GetG(), color.GetB()), 2.5f);
-  g.DrawEllipse(&track, 30.f, 30.f, 44.f, 44.f);
+  if (warned) {
+    GraphicsPath triangle;
+    triangle.AddArc(45.5f, 30.5f, 13.f, 13.f, 210.f, 120.f);
+    triangle.AddArc(61.f, 57.35f, 13.f, 13.f, 330.f, 120.f);
+    triangle.AddArc(30.f, 57.35f, 13.f, 13.f, 90.f, 120.f);
+    triangle.CloseFigure();
+    g.DrawPath(&track, &triangle);
+  } else g.DrawEllipse(&track, 30.f, 30.f, 44.f, 44.f);
   if (pending) {
     Pen arc(color, 2.5f); arc.SetStartCap(LineCapRound); arc.SetEndCap(LineCapRound);
     const float angle = animate ? float(animationTime() - spinningAt) * .28f - 90 : -90;
     g.DrawArc(&arc, 30.f, 30.f, 44.f, 44.f, angle, 250.f);
     SolidBrush dot(color); g.FillEllipse(&dot, 47.f, 47.f, 10.f, 10.f);
-  } else if (failed) {
-    Pen mark(color, 3); mark.SetStartCap(LineCapRound); mark.SetEndCap(LineCapRound);
-    g.DrawLine(&mark, 52.f, 41.f, 52.f, 54.f);
-    SolidBrush dot(color); g.FillEllipse(&dot, 50.5f, 60.f, 3.f, 3.f);
+  } else if (failed || warned) {
+    Pen mark(color, 4.5f); mark.SetStartCap(LineCapRound); mark.SetEndCap(LineCapRound);
+    g.DrawLine(&mark, 52.f, 43.f, 52.f, 53.f);
+    SolidBrush dot(color); g.FillEllipse(&dot, 49.5f, 58.5f, 5.f, 5.f);
   } else if (active) {
     SolidBrush dot(color); g.FillEllipse(&dot, 41.f, 41.f, 22.f, 22.f);
+  } else if (update) {
+    Pen line(color, 4); line.SetStartCap(LineCapRound); line.SetEndCap(LineCapRound); line.SetLineJoin(LineJoinRound);
+    const PointF head[]{{46.5f, 48.5f}, {52, 54}, {57.5f, 48.5f}};
+    g.DrawLine(&line, 52.f, 42.f, 52.f, 54.f); g.DrawLines(&line, head, 3);
+    g.DrawLine(&line, 45.f, 61.f, 59.f, 61.f);
   } else if (recordingStatus == "paused") {
     GraphicsPath bars; rounded(bars, 43, 43, 7, 18, 2.5f); rounded(bars, 54, 43, 7, 18, 2.5f);
     SolidBrush ink(color); g.FillPath(&ink, &bars);
@@ -321,8 +333,8 @@ void paint() {
     format.SetTrimming(StringTrimmingEllipsisCharacter);
     format.SetFormatFlags(StringFormatFlagsNoWrap);
     g.DrawString(label.title.c_str(), int(label.title.size()), &title, RectF(100, 29 + (sameTitle ? 0 : label.offset), 279, 26), &format, &ink);
-    if (label.failure) format.SetFormatFlags(StringFormatFlagsLineLimit);
-    g.DrawString(label.subtitle.c_str(), int(label.subtitle.size()), &subtitle, RectF(100, (label.failure ? 51.f : 57.f) + label.offset, 279, label.failure ? 34.f : 20.f), &format, &muted);
+    if (label.tall) format.SetFormatFlags(StringFormatFlagsLineLimit);
+    g.DrawString(label.subtitle.c_str(), int(label.subtitle.size()), &subtitle, RectF(100, (label.tall ? 51.f : 57.f) + label.offset, 279, label.tall ? 34.f : 20.f), &format, &muted);
     if (!proofPath.empty() && (renderOnly || !animate || entryAge >= 480.)) {
       const CLSID png{0x557cf406, 0x1a04, 0x11d3, {0x9a, 0x73, 0x00, 0x00, 0xf8, 0x1e, 0xf3, 0x2e}};
       bitmap.Save(proofPath.c_str(), &png);
@@ -349,7 +361,7 @@ void paint() {
   SelectObject(dc, previous); DeleteObject(dib); DeleteDC(dc);
 }
 
-HMONITOR bannerMonitor(const json &input, HWND foreground) {
+HMONITOR targetMonitor(const json &input) {
   auto target = input.find("target");
   if (target != input.end() && target->is_object()) {
     if (target->contains("window") && (*target)["window"].is_string()) {
@@ -363,7 +375,7 @@ HMONITOR bannerMonitor(const json &input, HWND foreground) {
       return MonitorFromRect(&rect, MONITOR_DEFAULTTONEAREST);
     }
   }
-  return MonitorFromWindow(foreground, MONITOR_DEFAULTTOPRIMARY);
+  return nullptr;
 }
 
 HMONITOR visibleMonitor(HMONITOR wanted) {
@@ -436,17 +448,20 @@ LRESULT CALLBACK events(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
       nextDetail = input->contains("errorTitle") ? wide(input->value("detail", input->value("message", ""))) : nextText;
       nextText = wide(input->value("errorTitle", "AcroClip needs attention"));
     }
-    changeText(nextText, nextDetail, nextError, wasVisible, now);
-    recordingStatus = input->value("recordingStatus", "");
+    const auto nextStatus = input->value("recordingStatus", "");
+    changeText(nextText, nextDetail, nextError || nextStatus == "warning", wasVisible, now);
+    recordingStatus = nextStatus;
     artworkIcon = input->value("artworkIcon", false);
     loadArtwork(recordingStatus.empty() ? input->value("artwork", "") : "");
     error = input->value("error", false);
     saving = input->value("saving", false);
     if (input->contains("proofPath") && (*input)["proofPath"].is_string())
       proofPath = wide(input->value("proofPath", ""));
-    lifetime = error ? 6500 : 3200;
+    lifetime = error || input->value("lingers", false) ? 6500 : 3200;
     HWND foreground = GetForegroundWindow();
-    const HMONITOR place = visibleMonitor(wasVisible ? screen : bannerMonitor(*input, foreground));
+    // A banner already up moves once the captured screen is known, but never just because another window got focus.
+    const HMONITOR wanted = targetMonitor(*input);
+    const HMONITOR place = visibleMonitor(wanted ? wanted : wasVisible ? screen : MonitorFromWindow(foreground, MONITOR_DEFAULTTOPRIMARY));
     if (!wasVisible || place != screen) {
       screen = place;
       MONITORINFO monitor{sizeof(MONITORINFO)};
@@ -754,6 +769,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR arguments, int) {
         previousText = wide(value.value("previousMessage", "")); previousDetail = wide(value.value("previousDetail", ""));
         textChangedAt = animationTime() - value.value("textAgeMs", 1000);
         recordingStatus = value.value("recordingStatus", "");
+        tall = error || recordingStatus == "warning"; previousTall = false;
         artworkIcon = value.value("artworkIcon", false);
         loadArtwork(recordingStatus.empty() ? value.value("artwork", "") : "");
         proofPath = wide(value.at("proofPath").get<std::string>());

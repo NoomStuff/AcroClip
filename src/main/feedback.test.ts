@@ -96,3 +96,21 @@ it("falls back when spawning the helper throws synchronously", () => {
    feedback.show("Saved");
    expect(mocks.show).toHaveBeenCalledOnce();
 });
+it("tries the helper again some time after repeated failures", () => {
+   fakeTimers();
+   const clock = vi.spyOn(performance, "now").mockReturnValue(0);
+   const { feedback } = helper();
+   for (let index = 0; index < 3; index++) {
+      const child = helperProcess();
+      mocks.spawn.mockReturnValue(child);
+      feedback.show("Clip saved");
+      child.emit("exit", 1);
+   }
+   feedback.show("Clip saved");
+   expect(mocks.spawn).toHaveBeenCalledTimes(3);
+   clock.mockReturnValue(5 * 60_000);
+   mocks.spawn.mockReturnValue(helperProcess());
+   feedback.show("Clip saved");
+   expect(mocks.spawn).toHaveBeenCalledTimes(4);
+   clock.mockRestore();
+});

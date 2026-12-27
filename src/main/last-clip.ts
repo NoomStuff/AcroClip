@@ -35,8 +35,8 @@ export class LastClip {
          return this.say("Copied, ready to paste", `${clip.name} · ${megabytes(file.size)}`, clip, true);
       }
       const job = jobs().find((item) => item.clipId === clip.id && item.kind === "shareable" && ["queued", "running"].includes(item.state));
-      if (job) return this.say(`Shareable is at ${Math.round(job.progress * 100)}%`, "You'll hear when it's ready.", clip);
-      this.say(`Making a ${limit} MB shareable`, "You'll hear when it's ready.", clip);
+      if (job) return this.say(`Shareable is at ${Math.round(job.progress * 100)}%`, this.promise(), clip);
+      this.say(`Making a ${limit} MB shareable`, this.promise(), clip);
       await create(clip.id, limit);
       const made = this.ready(clip.id, limit);
       if (made) this.say("Shareable ready", `${this.again()} to copy it · ${megabytes(made.size)}`, clip, true);
@@ -48,6 +48,9 @@ export class LastClip {
    private ready(id: string, limit: number): Sendable | undefined {
       const clip = this.options.clips().find((item) => item.id === id);
       return clip && sendableFile(clip, limit);
+   }
+   private promise(): string {
+      return this.options.preferences().notificationSaveSound ? "You'll hear when it's ready." : "You'll see it here when it's ready.";
    }
    private again(): string {
       const key = bindingFor(this.options.preferences(), "copyLastClip");

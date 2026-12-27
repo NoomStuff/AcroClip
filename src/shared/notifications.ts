@@ -1,15 +1,12 @@
 import type { Preferences } from "./types";
 
-// Game and source find or lose events never play a sound, since they can happen mid-game.
+// Games and apps come and go mid-game, so those never play a sound. A lost screen is a warning, which does.
 export const notificationActions = {
-   startRecording: { banner: "notificationStartBanner", sound: "notificationStartSound", defaultBanner: true },
-   stopRecording: { banner: "notificationStopBanner", sound: "notificationStopSound", defaultBanner: true },
-   saveClip: { banner: "notificationSaveBanner", sound: "notificationSaveSound", defaultBanner: true },
-   gameFound: { banner: "notificationGameBanner", defaultBanner: true },
-   gameLost: { banner: "notificationGameLostBanner", defaultBanner: false },
-   capturePaused: { banner: "notificationPauseBanner", defaultBanner: true },
-   captureResumed: { banner: "notificationResumeBanner", defaultBanner: true },
-   error: { banner: "notificationErrorBanner", sound: "notificationErrorSound", defaultBanner: true },
+   saveClip: { banner: "notificationSaveBanner", sound: "notificationSaveSound" },
+   capture: { banner: "notificationCaptureBanner", sound: "notificationCaptureSound" },
+   source: { banner: "notificationSourceBanner" },
+   error: { banner: "notificationErrorBanner", sound: "notificationErrorSound" },
+   updateReady: {},
 } as const;
 
 export type NotificationAction = keyof typeof notificationActions;
@@ -19,17 +16,29 @@ export type NotificationEditableKey = Exclude<NotificationPreferenceKey, "notifi
 export type NotificationPreferences = Pick<Preferences, NotificationPreferenceKey>;
 
 export function notificationDelivery(preferences: NotificationPreferences, action: NotificationAction): { banner: boolean; sound: boolean } {
-   const keys: { banner: NotificationPreferenceKey; sound?: NotificationPreferenceKey } = notificationActions[action];
-   return { banner: action === "error" || preferences[keys.banner], sound: keys.sound ? preferences[keys.sound] : false };
+   const keys: { banner?: NotificationPreferenceKey; sound?: NotificationPreferenceKey } = notificationActions[action];
+   return { banner: keys.banner ? preferences[keys.banner] : true, sound: keys.sound ? preferences[keys.sound] : false };
 }
+
+const mergedPreferences = {
+   notificationCaptureBanner: ["notificationStartBanner", "notificationStopBanner"],
+   notificationCaptureSound: ["notificationStartSound", "notificationStopSound"],
+   notificationSourceBanner: ["notificationGameBanner", "notificationPauseBanner", "notificationResumeBanner"],
+} as const;
 
 export function migrateNotificationPreferences(value: unknown): Record<string, unknown> {
    const stored: Record<string, unknown> = typeof value === "object" && value !== null && !Array.isArray(value) ? { ...value } : {};
    const legacyBanner = stored["notifications"] !== "off";
    const legacySound = typeof stored["sound"] === "boolean" ? stored["sound"] : true;
-   for (const [action, keys] of Object.entries(notificationActions) as Array<[NotificationAction, (typeof notificationActions)[NotificationAction]]>) {
-      // A banner that starts off stays off, whatever the old global switch said.
-      if (!(keys.banner in stored)) stored[keys.banner] = action === "error" || (keys.defaultBanner && legacyBanner);
+   for (const [key, parts] of Object.entries(mergedPreferences)) {
+      const known = parts.filter((part) => typeof stored[part] === "boolean");
+      // Someone who kept one of the merged notifications still wants to hear about it.
+      if (!(key in stored) && known.length) stored[key] = known.some((part) => stored[part] === true);
+      for (const part of parts) delete stored[part];
+   }
+   delete stored["notificationGameLostBanner"];
+   for (const keys of Object.values(notificationActions)) {
+      if ("banner" in keys && !(keys.banner in stored)) stored[keys.banner] = legacyBanner;
       if ("sound" in keys && !(keys.sound in stored)) stored[keys.sound] = legacySound;
    }
    delete stored["notifications"];

@@ -11,7 +11,7 @@ const customized: Preferences = {
    sourceKind: "app",
    sourceId: "game",
    shareSizeMB: 8,
-   notificationStopSound: false,
+   notificationCaptureSound: false,
    filenameTemplate: "{date} {source}",
 };
 

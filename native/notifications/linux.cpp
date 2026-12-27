@@ -62,7 +62,7 @@ constexpr const char *layerNamespace = "acroclip-feedback";
 struct Rgb {
   double r, g, b;
 };
-constexpr Rgb purple{177, 151, 252}, failure{250, 137, 137}, active{244, 95, 117}, muted{162, 159, 169}, ink{245, 244, 247};
+constexpr Rgb purple{177, 151, 252}, failure{250, 137, 137}, active{244, 95, 117}, muted{162, 159, 169}, caution{247, 178, 77}, ink{245, 244, 247};
 
 void source(cairo_t *cr, Rgb color, double alpha = 255) {
   cairo_set_source_rgba(cr, color.r / 255, color.g / 255, color.b / 255, alpha / 255);
@@ -236,9 +236,9 @@ struct Banner {
   bool animate = true, visible = false, renderOnly = false;
   std::string messageID;
   std::string title, detail, previousTitle, previousDetail;
-  bool previousError = false, textTransition = false;
+  bool previousTall = false, textTransition = false;
   double textChangedAt = 0, textFromOpacity = 1;
-  bool error = false, saving = false, icon = false;
+  bool error = false, saving = false, tall = false, icon = false;
   std::string status;
   Image image;
   std::string artworkData;
@@ -314,25 +314,25 @@ struct Banner {
       nextDetail = data.contains("errorTitle") ? text(data, "detail", nextTitle) : nextTitle;
       nextTitle = text(data, "errorTitle", "AcroClip needs attention");
     }
-    changeText(validText(nextTitle), validText(nextDetail), nextError, wasVisible, at);
+    changeText(validText(nextTitle), validText(nextDetail), nextError || nextStatus == "warning", wasVisible, at);
     status = nextStatus;
     icon = flag(data, "artworkIcon");
     setArtwork(status.empty() ? text(data, "artwork") : "");
     error = nextError;
     saving = nextSaving;
-    lifetime = nextError ? 6500 : 3200;
+    lifetime = nextError || flag(data, "lingers") ? 6500 : 3200;
     started = at;
     if (!wasVisible) entered = at;
     visible = true;
   }
 
-  void changeText(const std::string &nextTitle, const std::string &nextDetail, bool nextFailure, bool wasVisible, double at) {
-    if (wasVisible && (nextTitle != title || nextDetail != detail || nextFailure != error)) {
+  void changeText(const std::string &nextTitle, const std::string &nextDetail, bool nextTall, bool wasVisible, double at) {
+    if (wasVisible && (nextTitle != title || nextDetail != detail || nextTall != tall)) {
       if (!textTransition || at - textChangedAt >= 65) {
         const auto current = textFrame(at);
         previousTitle = current.title;
         previousDetail = current.subtitle;
-        previousError = current.failure;
+        previousTall = current.tall;
         textFromOpacity = current.opacity;
         textChangedAt = at;
         textTransition = true;
@@ -340,22 +340,23 @@ struct Banner {
     } else if (!wasVisible) textTransition = false;
     title = nextTitle;
     detail = nextDetail;
+    tall = nextTall;
   }
 
   struct TextFrame {
     std::string title, subtitle;
-    bool failure;
+    bool tall;
     double opacity, offset;
   };
   TextFrame textFrame(double at) const {
-    if (!textTransition || !animate) return {title, detail, error, 1, 0};
+    if (!textTransition || !animate) return {title, detail, tall, 1, 0};
     const double age = at - textChangedAt;
     if (age < 65) {
       const double progress = smooth(age / 65);
-      return {previousTitle, previousDetail, previousError, textFromOpacity * (1 - progress), -2 * progress};
+      return {previousTitle, previousDetail, previousTall, textFromOpacity * (1 - progress), -2 * progress};
     }
     const double progress = smooth((age - 65) / 115);
-    return {title, detail, error, progress, 3 * (1 - progress)};
+    return {title, detail, tall, progress, 3 * (1 - progress)};
   }
 
   double confirmationScale(double at) const {
@@ -433,10 +434,15 @@ struct Banner {
       cairo_set_line_width(cr, 2.5);
       cairo_stroke(cr);
     }
-    const bool failed = status == "error", recording = status == "recording", pending = status == "starting";
-    const Rgb color = failed ? failure : recording ? active : pending ? purple : muted;
+    const bool failed = status == "error", recording = status == "recording", pending = status == "starting", warned = status == "warning", update = status == "update";
+    const Rgb color = failed ? failure : recording ? active : pending || update ? purple : warned ? caution : muted;
     cairo_set_line_width(cr, 2.5);
-    cairo_arc(cr, 52, 52, 22, 0, tau);
+    if (warned) {
+      cairo_arc(cr, 52, 37, 6.5, tau * 7 / 12, tau * 11 / 12);
+      cairo_arc(cr, 67.5, 63.85, 6.5, -tau / 12, tau / 4);
+      cairo_arc(cr, 36.5, 63.85, 6.5, tau / 4, tau * 7 / 12);
+      cairo_close_path(cr);
+    } else cairo_arc(cr, 52, 52, 22, 0, tau);
     source(cr, color, 60);
     cairo_stroke(cr);
     source(cr, color);
@@ -447,17 +453,29 @@ struct Banner {
       cairo_stroke(cr);
       cairo_arc(cr, 52, 52, 5, 0, tau);
       cairo_fill(cr);
-    } else if (failed) {
-      cairo_set_line_width(cr, 3);
+    } else if (failed || warned) {
+      cairo_set_line_width(cr, 4.5);
       cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
-      cairo_move_to(cr, 52, 41);
-      cairo_line_to(cr, 52, 54);
+      cairo_move_to(cr, 52, 43);
+      cairo_line_to(cr, 52, 53);
       cairo_stroke(cr);
-      cairo_arc(cr, 52, 61.5, 1.5, 0, tau);
+      cairo_arc(cr, 52, 61, 2.5, 0, tau);
       cairo_fill(cr);
     } else if (recording) {
       cairo_arc(cr, 52, 52, 11, 0, tau);
       cairo_fill(cr);
+    } else if (update) {
+      cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
+      cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+      cairo_set_line_width(cr, 4);
+      cairo_move_to(cr, 52, 42);
+      cairo_line_to(cr, 52, 54);
+      cairo_move_to(cr, 46.5, 48.5);
+      cairo_line_to(cr, 52, 54);
+      cairo_line_to(cr, 57.5, 48.5);
+      cairo_move_to(cr, 45, 61);
+      cairo_line_to(cr, 59, 61);
+      cairo_stroke(cr);
     } else if (status == "paused") {
       rounded(cr, 43, 43, 7, 18, 2.5);
       rounded(cr, 54, 43, 7, 18, 2.5);
@@ -573,7 +591,7 @@ struct Banner {
       const auto label = textFrame(at);
       const bool sameTitle = previousTitle == title;
       drawText(cr, label.title, 100, 29 + (sameTitle ? 0 : label.offset), 17, true, ink, 255 * (sameTitle ? 1 : label.opacity), 1);
-      drawText(cr, label.subtitle, 100, (label.failure ? 51 : 57) + label.offset, 12, false, muted, 255 * label.opacity, label.failure ? 2 : 1);
+      drawText(cr, label.subtitle, 100, (label.tall ? 51 : 57) + label.offset, 12, false, muted, 255 * label.opacity, label.tall ? 2 : 1);
     }
     cairo_restore(cr);
   }
@@ -741,9 +759,12 @@ public:
         }).detach();
       }
     }
+    wl_output *wanted = targetOutput(banner.target);
+    // A banner already up moves once the captured screen is known.
+    if (surface && wanted && wanted != surfaceOutput && !entered.count(wanted)) hide();
     awaitingPresent = true;
     if (surface) return;
-    surfaceOutput = targetOutput(banner.target);
+    surfaceOutput = wanted;
     surface = wl_compositor_create_surface(compositor);
     frameReportsShown = false;
     wl_surface_add_listener(surface, &surfaceListener, this);
@@ -1174,7 +1195,9 @@ public:
 
   void show(Banner &banner) override {
     current = &banner;
-    if (!shown) place();
+    int x = 0, y = 0;
+    // A banner already up moves once the captured screen is known, but never just because another window got focus.
+    if (!shown || targetCenter(x, y)) place();
     if (!shown) {
       XMapRaised(display, window);
       shown = true;
@@ -1266,15 +1289,7 @@ private:
     for (int index = 0; index < count; index++)
       if (monitors[index].primary) chosen = index;
     int x = 0, y = 0;
-    const Banner::Target *target = current ? &current->target : nullptr;
-    bool located = false;
-    if (target && !target->window.empty()) located = windowCenter(Window(std::strtoul(target->window.c_str(), nullptr, 10)), x, y);
-    if (!located && target && target->bounded) {
-      x = target->x + target->width / 2;
-      y = target->y + target->height / 2;
-      located = true;
-    }
-    if (located || activeCenter(x, y))
+    if (targetCenter(x, y) || activeCenter(x, y))
       for (int index = 0; index < count; index++) {
         const auto &item = monitors[index];
         if (x >= item.x && x < item.x + item.width && y >= item.y && y < item.y + item.height) chosen = index;
@@ -1282,6 +1297,16 @@ private:
     const Area result{monitors[chosen].x, monitors[chosen].y, monitors[chosen].width, monitors[chosen].height};
     XRRFreeMonitors(monitors);
     return result;
+  }
+
+  bool targetCenter(int &x, int &y) const {
+    if (!current) return false;
+    const Banner::Target &target = current->target;
+    if (!target.window.empty() && windowCenter(Window(std::strtoul(target.window.c_str(), nullptr, 10)), x, y)) return true;
+    if (!target.bounded) return false;
+    x = target.x + target.width / 2;
+    y = target.y + target.height / 2;
+    return true;
   }
 
   bool activeCenter(int &x, int &y) const {
@@ -1528,6 +1553,7 @@ int renderProofs() {
       banner.previousDetail = validText(value.value("previousDetail", std::string()));
       banner.textChangedAt = base - number(value, "textAgeMs", 1000);
       banner.status = text(value, "recordingStatus");
+      banner.tall = banner.error || banner.status == "warning";
       banner.icon = flag(value, "artworkIcon");
       banner.setArtwork(banner.status.empty() ? text(value, "artwork") : "");
       const double scale = number(value, "scale", 1);

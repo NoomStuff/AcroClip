@@ -33,8 +33,9 @@ function migrateOverlapPreference(stored: Record<string, unknown>): Partial<Pref
    return { ...rest, overlapClips: avoidOverlap === true ? "trim" : "keep" } as Partial<Preferences>;
 }
 function dropRetiredPreferences(stored: Partial<Preferences>): Partial<Preferences> {
-   const rest: Partial<Preferences> & { stats?: unknown } = { ...stored };
+   const rest: Partial<Preferences> & { stats?: unknown; updateCheck?: unknown } = { ...stored };
    delete rest.stats;
+   delete rest.updateCheck;
    return rest;
 }
 function keepFolderLayout(stored: Partial<Preferences>): Partial<Preferences> {
