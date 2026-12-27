@@ -13,7 +13,8 @@ import { CollectionFiles } from "./collection-files";
 import { JobRunner, Shareables, clearJobLeftovers } from "./collection-jobs";
 import { mergeRecordings } from "./collection-merge";
 import type { MergeOutcome } from "./collection-merge";
-import { MetadataStore } from "./collection-metadata";
+import { carryClips } from "./collection-carry";
+import { MetadataStore, markEmptied, metadataPath, readCollection } from "./collection-metadata";
 import { ClipPreviews } from "./collection-previews";
 import type { KeyframeStrip } from "./collection-previews";
 import { annotate, cachedClip, scanCollection } from "./collection-scan";
@@ -47,6 +48,8 @@ interface CollectionOptions {
    onJob?: (job: Job) => void;
    onWarning?: (message: string, level: "log" | "warning" | "error") => void;
    onLog?: (message: string) => void;
+   /** Tags, notes or thumbnails of this many clips were copied from the collection at `root`. */
+   onCarried?: (clips: number, root: string) => void;
    mediaUrl?: (path: string) => string;
    scanConcurrency?: () => number;
    thumbnailConcurrency?: () => number;
@@ -250,6 +253,7 @@ export class CollectionService {
          throw new Error(libraryMessages.missing, { cause: error });
       });
       const nextRoot = await realpath(resolve(root));
+      const previous = this.scanned && normal(this.root) !== normal(nextRoot) ? this.root : undefined;
       this.playbackLifetime.abort();
       this.playbackLifetime = new AbortController();
       this.store.reset();
@@ -271,16 +275,40 @@ export class CollectionService {
       this.scanError = "";
       this.notify();
       await this.loadMetadata(nextRoot);
+      if (previous && this.store.writable) {
+         this.store.data.carryFrom = previous;
+         // Reading a large folder can take a while, and closing AcroClip halfway shouldn't forget where the clips came from.
+         await this.storeFound();
+      }
       this.clips = (await this.previews.index(false))
          ? this.store.data.clips.flatMap((stored) => cachedClip(stored, this.files, this.store.data, this.previews, this.trims, (path) => this.url(path)) ?? [])
          : [];
       await this.applications.load(nextRoot, this.store.data, new Set(this.clips.map((clip) => clip.id)));
       this.notify();
       await this.scan();
+      await this.carry();
       void this.playbackCache.prune(join(nextRoot, ".acroclip", "playback"));
    }
+   /** Copies what the previous collection knows about the clips that are here too. One that can't be read now is tried again on the next open. */
+   private async carry(): Promise<void> {
+      const { data, writable } = this.store;
+      const from = data.carryFrom;
+      if (!from || !writable) return;
+      try {
+         const known = await readCollection(from);
+         if (!known) return;
+         const shown = new Set(this.clips.filter((clip) => !clip.originalMissing).map((clip) => clip.id));
+         const { changed, noticeable } = await carryClips({ root: from, metadata: known }, { root: this.root, metadata: data, shown });
+         data.carryFrom = undefined;
+         if (changed) await this.scan();
+         else await this.storeFound();
+         if (noticeable) this.options.onCarried?.(noticeable, from);
+      } catch (error) {
+         this.options.onLog?.(`collection: couldn't copy clip info from the previous folder: ${errorText(error)}`);
+      }
+   }
    private async loadMetadata(root: string): Promise<void> {
-      const loaded = await this.store.load(join(root, ".acroclip", "collection.json"));
+      const loaded = await this.store.load(metadataPath(root));
       if (loaded === "restored") this.warn("Collection info was restored from its backup. Recent tag or shareable changes may be missing.");
       if (loaded === "damaged")
          this.warn("Collection info is damaged. Your videos still play, but tags and shareables are locked so the backup stays intact.", "error");
@@ -633,6 +661,7 @@ export class CollectionService {
       if (clip.originalMissing) throw new Error(libraryMessages.originalMissing);
       const stored = this.store.stored(id);
       const recording = stored.untrimmed ?? { identity: stored.identity, start: 0, end: clip.duration };
+      if (at === null && stored.cover) markEmptied(stored, "cover");
       stored.cover = at === null ? undefined : { identity: recording.identity, at: Math.min(recording.start + at, recording.end) };
       stored.editedAt ??= Date.now();
       const cover = coverAt(stored);
