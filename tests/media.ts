@@ -777,14 +777,14 @@ try {
    const mergeTrash = join(workspace, "merge-trash");
    await mkdir(mergeRoot);
    await mkdir(mergeTrash);
-   const encodeSession = async (output: string, frequency: number) =>
+   const encodeSession = async (output: string, frequency: number, size = "320x180") =>
       runMedia("ffmpeg", [
          ...ffmpegBase,
          "-y",
          "-f",
          "lavfi",
          "-i",
-         "testsrc2=size=320x180:rate=30",
+         `testsrc2=size=${size}:rate=30`,
          "-f",
          "lavfi",
          "-i",
@@ -822,7 +822,7 @@ try {
          output,
       ]);
    // The recorder starts each clip at a keyframe of the same encoder output: a stream copy from it.
-   const saveFromSession = (source: string, from: number, length: number, output: string) =>
+   const saveFromSession = (source: string, from: number, length: number, output: string, extra: string[] = []) =>
       runMedia("ffmpeg", [
          ...ffmpegBase,
          "-y",
@@ -841,12 +841,15 @@ try {
          "title=Master",
          "-metadata:s:a:1",
          "title=Microphone",
+         ...extra,
          output,
       ]);
    const sessionVideo = join(workspace, "merge-session.mp4");
    const otherSession = join(workspace, "merge-other-session.mp4");
    await encodeSession(sessionVideo, 440);
    await encodeSession(otherSession, 550);
+   const smallSession = join(workspace, "merge-small-session.mp4");
+   await encodeSession(smallSession, 440, "160x120");
    const pairs = {
       merged: [join(mergeRoot, "Game older.mp4"), join(mergeRoot, "Game newer.mp4")],
       viewed: [join(mergeRoot, "Viewed older.mp4"), join(mergeRoot, "Viewed newer.mp4")],
@@ -856,6 +859,13 @@ try {
    for (const [name, [older, newer]] of Object.entries(pairs)) {
       await saveFromSession(sessionVideo, 0, 6, older);
       await saveFromSession(name === "unrelated" ? otherSession : sessionVideo, 3, 7, newer);
+   }
+   const resizedPairs = Object.fromEntries(
+      ["joined", "stopped"].map((name) => [name, [join(mergeRoot, `${name} (160x120).mp4`), join(mergeRoot, `${name}.mp4`)]])
+   ) as Record<"joined" | "stopped", [string, string]>;
+   for (const [older, newer] of Object.values(resizedPairs)) {
+      await saveFromSession(smallSession, 0, 4, older);
+      await saveFromSession(sessionVideo, 5, 6, newer, ["-metadata", "acroclip=kept", "-movflags", "use_metadata_tags"]);
    }
    const leftover = join(mergeRoot, ".acroclip-merge-00000000-0000-4000-8000-000000000000.mp4");
    await writeFile(leftover, "interrupted merge");
@@ -915,6 +925,34 @@ try {
    assert.ok((await stat(stuckOlder)).size > 0);
    assert.ok(merging.clips.some((entry) => entry.path === stuckOlder));
    assert.equal((await readdir(mergeRoot)).filter((name) => name.startsWith(".acroclip-merge-")).length, 0, "no merge copies remain");
+
+   const [partOlder, partNewer] = resizedPairs.joined;
+   const partId = idFor(partNewer);
+   const lastFrame = (path: string) =>
+      runMedia("ffmpeg", ["-v", "error", "-sseof", "-0.5", "-i", path, "-map", "0:v:0", "-c:v", "png", "-pix_fmt", "rgb48be", "-f", "framemd5", "-"]).then(
+         (text) => text.trim().split("\n").at(-1)!.split(",").at(-1)
+      );
+   const newestFrame = await lastFrame(partNewer);
+   const joinedOutcome = await merging.mergeRecordings(idFor(partOlder), partId, trashInto);
+   assert.ok(joinedOutcome.merged, `parts with two picture sizes join: ${joinedOutcome.merged ? "" : joinedOutcome.reason}`);
+   const joinedInfo = await probe(partNewer);
+   assert.deepEqual([joinedInfo.width, joinedInfo.height], [320, 180], "the joined clip has the newer part's size");
+   assert.ok(Math.abs(joinedInfo.duration - 10) < 0.1, `the joined clip covers both parts, got ${joinedInfo.duration}`);
+   assert.deepEqual(
+      joinedInfo.tracks.map((track) => track.title),
+      ["Master", "Microphone"]
+   );
+   const ownTag = await runMedia("ffprobe", ["-v", "error", "-show_entries", "format_tags=acroclip", "-of", "default=nk=1:nw=1", partNewer]);
+   assert.equal(ownTag.trim(), "kept", "the joined clip keeps its own tag");
+   assert.equal(await lastFrame(partNewer), newestFrame, "the newer part's picture isn't encoded again");
+   await assert.rejects(stat(partOlder), { code: "ENOENT" }, "the older part went to the trash");
+   assert.equal(merging.clips.find((entry) => entry.id === partId)?.mergedFrom, undefined, "one save that was split doesn't count as extended");
+   const [stoppedOlder, stoppedNewer] = resizedPairs.stopped;
+   const stoppedBefore = [await fileIdentity(stoppedOlder), await fileIdentity(stoppedNewer)];
+   const stoppedOutcome = await merging.mergeRecordings(idFor(stoppedOlder), idFor(stoppedNewer), trashInto, AbortSignal.abort());
+   assert.equal(stoppedOutcome.merged, false, "a stopped join keeps both parts");
+   assert.deepEqual([await fileIdentity(stoppedOlder), await fileIdentity(stoppedNewer)], stoppedBefore);
+   assert.equal((await readdir(join(mergeRoot, ".acroclip"))).filter((name) => name.startsWith("merge-")).length, 0, "no join leftovers remain");
 
    const mergeReopened = new CollectionService();
    await mergeReopened.open(mergeRoot);

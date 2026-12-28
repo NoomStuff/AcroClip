@@ -28,6 +28,8 @@ async function fixture(
       | "stray-output"
       | "hang-exit"
       | "hang"
+      | "earlier-part"
+      | "earlier-part-failed"
       | "status-error",
    invalidExecutable = false,
    rejectRegistration = false,
@@ -64,6 +66,10 @@ readline.createInterface({input:process.stdin}).on('line',line=>{
  if(v.action==='save' && mode==='save-failure') setTimeout(()=>emit({event:'error',requestId:v.requestId,message:'Clip write failed'}),10);
  if(v.action==='save' && mode==='saved-source-mismatch') emit({event:'saved',requestId:v.requestId,path:v.path,source:'Previous game',sourceId:'window:previous:0'});
  if(v.action==='save' && mode==='stray-output') {process.stdout.write('Using muxer settings:\\n\\tmovie_timescale=48000\\n');emit({event:'saved',requestId:v.requestId,path:v.path,source:'Isolated fixture'});}
+ if(v.action==='save' && mode.startsWith('earlier-part')) {
+  emit(mode==='earlier-part' ? {event:'saved',requestId:v.requestId,path:v.path.replace('.mp4',' (640x360).mp4'),earlier:true} : {event:'error',requestId:v.requestId,earlier:true,message:'The drive is full'});
+  setTimeout(()=>emit({event:'saved',requestId:v.requestId,path:v.path}),100);
+ }
  if(v.action==='exit' && mode==='hang-exit') return;
  if(v.action==='exit') process.exit(0);
  if(v.id) emit({event:'response',id:v.id});
@@ -72,7 +78,7 @@ readline.createInterface({input:process.stdin}).on('line',line=>{
    const states: RecorderState[] = [];
    const errors: string[] = [];
    const failures: Array<{ message: string; context: RecorderErrorContext }> = [];
-   const saved: Array<{ source: string; application?: ApplicationArtwork }> = [];
+   const saved: Array<{ source: string; earlierPartOf?: string; application?: ApplicationArtwork }> = [];
    const child = new Recorder({
       nativePath: executable,
       gameCatalogPath: join(root, "catalog.json"),
@@ -82,7 +88,11 @@ readline.createInterface({input:process.stdin}).on('line',line=>{
          failures.push({ message, context });
       },
       onSaved: (_path, source, _requestId, capture) => {
-         saved.push({ source, ...(capture.application ? { application: capture.application } : {}) });
+         saved.push({
+            source,
+            ...(capture.earlierPartOf ? { earlierPartOf: capture.earlierPartOf } : {}),
+            ...(capture.application ? { application: capture.application } : {}),
+         });
          if (rejectRegistration) throw new Error("Saved clip could not be indexed");
          return listed;
       },
@@ -98,6 +108,35 @@ readline.createInterface({input:process.stdin}).on('line',line=>{
 
 // Real process startup can exceed five seconds on Windows, especially with two fixtures.
 const helperTestTimeout = process.platform === "win32" ? 15000 : 5000;
+describe("a save split by a size change", () => {
+   it(
+      "keeps the save pending until the clip that was asked for lands",
+      async () => {
+         const { child, root, saved, errors } = await fixture("earlier-part");
+         const file = join(root, "clip.mp4");
+         await child.save(file);
+         await expect.poll(() => saved.length).toBe(1);
+         expect(saved[0]).toMatchObject({ earlierPartOf: file });
+         expect(child.pendingSavePaths).toEqual([file]);
+         await expect.poll(() => child.status.pendingSaves).toBe(0);
+         expect(saved).toHaveLength(2);
+         expect(saved[1]).not.toHaveProperty("earlierPartOf");
+         expect(errors).toEqual([]);
+      },
+      helperTestTimeout
+   );
+   it(
+      "reports a lost earlier part and still lands the clip",
+      async () => {
+         const { child, root, saved, failures } = await fixture("earlier-part-failed");
+         await child.save(join(root, "clip.mp4"));
+         await expect.poll(() => child.status.pendingSaves).toBe(0);
+         expect(saved).toHaveLength(1);
+         expect(failures).toEqual([{ message: "The part from before the window changed size wasn't saved. The drive is full", context: "saved-clip" }]);
+      },
+      helperTestTimeout
+   );
+});
 describe("recorder helper termination", () => {
    it(
       "ends a helper that does not exit after every save has finished",

@@ -2,6 +2,7 @@ export type SaveOutcome =
    | { kind: "saved"; previousFootage: boolean; secondsSinceCapture: number }
    | { kind: "extended"; seconds: number; added: number }
    | { kind: "kept-both" }
+   | { kind: "kept-parts" }
    | { kind: "extended-previous-kept" };
 
 interface SaveNotice {
@@ -33,6 +34,8 @@ export function saveOutcomeNotice(outcome: SaveOutcome): SaveNotice {
          return { message: `Clip extended to ${clipLength(outcome.seconds)}`, detail: `Added ${clipLength(outcome.added)} to the previous clip` };
       case "kept-both":
          return { message: "Saved as a separate clip", detail: "The previous clip couldn't be extended, so both are in your library." };
+      case "kept-parts":
+         return { message: "Saved as separate clips", detail: "The window changed size partway through, and the parts couldn't be joined." };
       case "extended-previous-kept":
          return { message: "Clip extended", detail: "The shorter version couldn't go to the trash, so it's still in your library." };
    }

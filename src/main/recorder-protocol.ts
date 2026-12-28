@@ -49,7 +49,14 @@ const issues = z.record(z.string(), z.string());
 
 const recorderEventSchema = z.discriminatedUnion("event", [
    z.object({ event: z.literal("response"), id: z.string() }),
-   z.object({ event: z.literal("error"), id: z.string().optional(), action: z.string().optional(), requestId: z.string().optional(), message: text }),
+   z.object({
+      event: z.literal("error"),
+      id: z.string().optional(),
+      action: z.string().optional(),
+      requestId: z.string().optional(),
+      earlier: z.boolean().optional(),
+      message: text,
+   }),
    z.object({
       event: z.literal("ready"),
       audioMonitor: z.boolean(),
@@ -101,6 +108,8 @@ const recorderEventSchema = z.discriminatedUnion("event", [
       secondsSinceCapture: finite,
       source: z.string(),
       sourceId: z.string(),
+      /** The part from before the window changed size. The clip that was asked for follows as its own file. */
+      earlier: z.boolean(),
       overlapSeconds: finite,
       gapSeconds: finite,
    }),

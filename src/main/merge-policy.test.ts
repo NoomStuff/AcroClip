@@ -33,6 +33,11 @@ describe("merging overlapping saves", () => {
       expect(mergeCandidate(undefined, clip("b", 120_000), options)).toMatchObject({ merge: false });
       expect(mergeCandidate(clip("a", 100_000, 60, ""), clip("b", 120_000, 60, ""), options)).toMatchObject({ merge: false });
    });
+   it("never extends a clip with footage of another size", () => {
+      const sized = (id: string, at: number, size: string) => ({ ...clip(id, at), size });
+      expect(mergeCandidate(sized("a", 100_000, "640x360"), sized("b", 120_000, "1920x1080"), options)).toMatchObject({ merge: false });
+      expect(mergeCandidate(sized("a", 100_000, "640x360"), sized("b", 120_000, "640x360"), options)).toMatchObject({ merge: true });
+   });
    it("accounts for footage that ended before the save request", () => {
       expect(footageWindow(10_000, 0.5, 4)).toEqual({ start: 5_500, end: 9_500 });
    });

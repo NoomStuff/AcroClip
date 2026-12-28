@@ -61,7 +61,7 @@ interface RecorderOptions {
       file: string,
       source: string,
       requestId: string,
-      capture: { previousFootage: boolean; secondsSinceCapture: number; gapSeconds: number; application?: ApplicationArtwork }
+      capture: { previousFootage: boolean; secondsSinceCapture: number; gapSeconds: number; earlierPartOf?: string; application?: ApplicationArtwork }
    ) => void | Promise<void>;
    onError: (message: string, context: RecorderErrorContext) => void;
    onWarning?: (message: string) => void;
@@ -836,6 +836,10 @@ export class Recorder {
                this.pollWarning = warning;
                return;
             }
+            if (value.earlier) {
+               this.error(`The part from before the window changed size wasn't saved. ${value.message}`, "saved-clip");
+               return;
+            }
             if (value.requestId) {
                this.requests.delete(value.requestId);
                this.requestArtwork.delete(value.requestId);
@@ -1001,12 +1005,14 @@ export class Recorder {
    }
    private landSaved(value: RecorderEventOf<"saved">): void {
       const artwork = this.requestArtwork.get(value.requestId);
-      this.written.add(value.requestId);
+      const requested = this.requests.get(value.requestId);
+      if (!value.earlier) this.written.add(value.requestId);
       const landed = this.landing.then(async () => {
          await this.options.onSaved(value.path, value.source || this.source, value.requestId, {
             previousFootage: value.previousFootage,
             secondsSinceCapture: value.secondsSinceCapture,
             gapSeconds: value.gapSeconds,
+            ...(value.earlier && requested ? { earlierPartOf: requested } : {}),
             ...(artwork && (!value.sourceId || value.sourceId === artwork.sourceId) ? { application: artwork.application } : {}),
          });
       });
@@ -1014,6 +1020,7 @@ export class Recorder {
       void landed
          .catch((error: unknown) => this.error(error instanceof Error ? error.message : "Couldn't add the saved clip to the library", "saved-clip"))
          .finally(() => {
+            if (value.earlier) return;
             this.requests.delete(value.requestId);
             this.written.delete(value.requestId);
             this.requestArtwork.delete(value.requestId);

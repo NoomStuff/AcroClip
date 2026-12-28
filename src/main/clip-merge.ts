@@ -23,7 +23,8 @@ interface PacketListing {
 interface ExpectedPacket {
    time: number;
    size: number;
-   hash: string;
+   /** Missing when joining rewrites the packet's headers. */
+   hash?: string;
 }
 type MergePlan =
    | { kind: "contained" }
@@ -171,9 +172,42 @@ export function planMerge(older: PacketListing, newer: PacketListing): MergePlan
       return { kind: "refuse", reason: contained.length > 1 ? "The clips' shared footage is ambiguous." : mismatch };
    }
    const { offset, cuts } = candidates[0]!;
+   return joinAt(older, newer, offset, cuts);
+}
+
+/** Puts the newer clip right after the older one's last frame, for clips the encoder restarted between. */
+export function planContinuation(older: PacketListing, newer: PacketListing): MergePlan {
+   const refuse = (reason: string): MergePlan => ({ kind: "refuse", reason });
+   const matching =
+      older.streams.length === newer.streams.length &&
+      older.streams.every((stream, index) => {
+         const other = newer.streams[index]!;
+         return stream.kind === other.kind && (stream.kind === "video" || stream.description === other.description);
+      });
+   if (!matching) return refuse("The clips were recorded with different settings.");
+   if ([...older.streams, ...newer.streams].some((stream) => !stream.packets.length)) return refuse("A clip has an empty track.");
+   const video = older.streams.findIndex((stream) => stream.kind === "video");
+   if (video < 0) return refuse("The clips have no video track.");
+   const end = (stream: ListedStream, packet: ListedPacket) => seconds(stream, packet) + packet.duration * stream.timeBase;
+   const offset = end(older.streams[video]!, older.streams[video]!.packets.at(-1)!) - seconds(newer.streams[video]!, newer.streams[video]!.packets[0]!);
+   const cuts = older.streams.map((stream, index) => {
+      const next = seconds(newer.streams[index]!, newer.streams[index]!.packets[0]!) + offset;
+      return stream.packets.filter((packet) => end(stream, packet) <= next + tolerance(stream)).length;
+   });
+   return joinAt(older, newer, offset, cuts, false);
+}
+
+function joinAt(older: PacketListing, newer: PacketListing, offset: number, cuts: number[], copied = true): MergePlan {
+   const video = older.streams.findIndex((stream) => stream.kind === "video");
+   const newerVideo = newer.streams[video]!;
+   const expect = (stream: ListedStream, packet: ListedPacket, shift: number): ExpectedPacket => ({
+      time: seconds(stream, packet) + shift,
+      size: packet.size,
+      ...(copied || stream.kind !== "video" ? { hash: packet.hash } : {}),
+   });
    const expected = older.streams.map((stream, index) => [
-      ...stream.packets.slice(0, cuts[index]).map((packet) => ({ time: seconds(stream, packet), size: packet.size, hash: packet.hash })),
-      ...newer.streams[index]!.packets.map((packet) => ({ time: seconds(newer.streams[index]!, packet) + offset, size: packet.size, hash: packet.hash })),
+      ...stream.packets.slice(0, cuts[index]).map((packet) => expect(stream, packet, 0)),
+      ...newer.streams[index]!.packets.map((packet) => expect(newer.streams[index]!, packet, offset)),
    ]);
    const videoExpected = expected[video]!;
    const lastVideo = newerVideo.packets.at(-1)!;
@@ -199,7 +233,7 @@ export function verifyMerged(listing: PacketListing, plan: Extract<MergePlan, { 
       const limit = tolerance(stream);
       for (const [position, packet] of stream.packets.entries()) {
          const want = expected[position]!;
-         if (packet.hash !== want.hash || packet.size !== want.size) return "The merged clip's footage differs from the originals.";
+         if (want.hash && (packet.hash !== want.hash || packet.size !== want.size)) return "The merged clip's footage differs from the originals.";
          const difference = seconds(stream, packet) - originActual - (want.time - originExpected);
          if (Math.abs(difference) > limit) return `The merged clip's tracks are out of sync: ${trackLabel(stream)} is ${milliseconds(difference)} off.`;
       }
@@ -238,16 +272,76 @@ const concatPath = (path: string) => `'${path.replaceAll("\\", "/").replaceAll("
 export interface MergeResult {
    kind: "merged" | "contained";
    duration: number;
+   /** The older clip had another picture size, so it was encoded again to continue into the newer one. */
+   resized?: boolean;
    info?: MediaInfo;
 }
 
+/** Fits the picture into another clip's size, with black bars when its shape differs. The sound is copied. */
+async function resizeClip(source: string, output: string, target: string, { width, height }: MediaInfo, options: MediaOptions): Promise<void> {
+   const fit = `scale=${width}:${height}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=${width}:${height}:-1:-1,setsar=1`;
+   // Concat reads every file's timestamps in the first one's time base, so both need the same.
+   const video = (await listPackets(target, options)).streams.find((stream) => stream.kind === "video");
+   if (!video) throw new Error("The clips have no video track.");
+   const container =
+      extname(output).toLowerCase() === ".mkv"
+         ? ["-f", "matroska"]
+         : [...flags("-f mp4 -movflags +use_metadata_tags -movie_timescale 48000 -video_track_timescale"), String(Math.round(1 / video.timeBase))];
+   await runMedia(
+      "ffmpeg",
+      [
+         ...ffmpegBase,
+         ...flags("-nostats -progress pipe:1 -y -i"),
+         source,
+         ...flags("-map 0 -c copy -vf"),
+         fit,
+         // Two threads leave a game and the recorder their CPU share. Without B-frames the last frame ends where the newer clip starts.
+         // A keyframe distance and reference count like the recorder's matter: with less, GPU decoders skip frames when seeking near the join.
+         ...flags("-c:v libx264 -preset veryfast -crf 16 -bf 0 -refs 4 -g 60 -threads 2 -pix_fmt yuv420p -fps_mode passthrough -enc_time_base 1:90000"),
+         ...container,
+         output,
+      ],
+      { ...options, belowNormal: true }
+   );
+}
+
+/** Joins a clip with the one that extends it, or with the part of the same save from before the picture changed size. */
 export async function mergeClips(older: string, newer: string, output: string, workFile: string, options: MediaOptions = {}): Promise<MergeResult> {
+   const [olderInfo, newerInfo] = [await probe(older, options), await probe(newer, options)];
+   if (olderInfo.width === newerInfo.width && olderInfo.height === newerInfo.height) return joinClips(older, newer, output, workFile, options, planMerge);
+   const resized = `${workFile}${extname(output)}`;
+   try {
+      await resizeClip(older, resized, newer, newerInfo, options);
+      const result = await joinClips(resized, newer, output, workFile, options, planContinuation);
+      // The newer clip's only copy gets replaced, so every frame has to decode first.
+      await runMedia("ffmpeg", [...ffmpegBase, ...flags("-nostats -progress pipe:1 -xerror -threads 2 -i"), output, ...flags("-map 0 -f null -")], {
+         ...options,
+         belowNormal: true,
+      });
+      return { ...result, resized: true };
+   } catch (error) {
+      await rm(output, { force: true });
+      throw error;
+   } finally {
+      await rm(resized, { force: true });
+   }
+}
+
+async function joinClips(
+   older: string,
+   newer: string,
+   output: string,
+   workFile: string,
+   options: MediaOptions,
+   planner: typeof planMerge
+): Promise<MergeResult> {
    const [olderListing, newerListing] = [await listPackets(older, options), await listPackets(newer, options)];
-   const plan = planMerge(olderListing, newerListing);
+   const plan = planner(olderListing, newerListing);
    if (plan.kind === "refuse") throw new Error(plan.reason);
    if (plan.kind === "contained") return { kind: "contained", duration: 0 };
    const [olderStart, newerStart] = [await formatStart(older, options), await formatStart(newer, options)];
-   // Concat's H.264 auto-conversion is off: it would add parameter sets to the seam keyframe.
+   // Concat's H.264 auto-conversion adds parameter sets to keyframes. Clips from two encoder runs need those, and copies of one run must stay the same.
+   const convert = planner === planContinuation ? "1" : "0";
    const duration = plan.offset - olderStart + newerStart;
    await writeFile(workFile, `ffconcat version 1.0\nfile ${concatPath(older)}\nduration ${duration.toFixed(6)}\nfile ${concatPath(newer)}\n`);
    try {
@@ -264,12 +358,17 @@ export async function mergeClips(older: string, newer: string, output: string, w
          "ffmpeg",
          [
             ...ffmpegBase,
-            ...flags("-nostats -progress pipe:1 -y -f concat -safe 0 -auto_convert 0 -i"),
+            ...flags("-nostats -progress pipe:1 -y -f concat -safe 0 -auto_convert"),
+            convert,
+            "-i",
             workFile,
+            "-i",
+            newer,
             ...flags("-map 0 -c copy"),
             ...filters,
+            // Concat drops a file's own tags, like the one that names the game and when it was saved.
             "-map_metadata",
-            "0",
+            "1",
             ...names,
             ...container,
             output,

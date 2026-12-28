@@ -22,7 +22,7 @@ const defaults = {
       availableSeconds: 0,
       pendingSaves: 0,
    },
-   saved: { previousFootage: false, secondsSinceCapture: 0, source: "", sourceId: "", overlapSeconds: 0, gapSeconds: 0 },
+   saved: { previousFootage: false, secondsSinceCapture: 0, source: "", sourceId: "", earlier: false, overlapSeconds: 0, gapSeconds: 0 },
    error: { message: "" },
 };
 export const fakeRecorderEmit = `const eventDefaults = ${JSON.stringify(defaults)};

@@ -37,10 +37,16 @@ function touchedReason(store: MetadataStore, ids: string[]): string {
 }
 
 /**
- * Joins two consecutive recordings into the newer clip and moves the older one to the trash.
+ * Joins two consecutive recordings, or the parts of one save, into the newer clip and moves the older one to the trash.
  * Writes and verifies the merge before changing anything; if either clip changes meanwhile, keeps both.
  */
-export async function mergeRecordings(host: MergeHost, olderId: string, newerId: string, trash: (path: string) => Promise<void>): Promise<MergeOutcome> {
+export async function mergeRecordings(
+   host: MergeHost,
+   olderId: string,
+   newerId: string,
+   trash: (path: string) => Promise<void>,
+   signal?: AbortSignal
+): Promise<MergeOutcome> {
    const { files, store } = host;
    const refuse = (reason: string): MergeOutcome => ({ merged: false, reason });
    if (!store.writable) return refuse("Collection info is damaged.");
@@ -64,7 +70,7 @@ export async function mergeRecordings(host: MergeHost, olderId: string, newerId:
       let result: MergeResult;
       try {
          await files.safeDirectory(join(files.root, ".acroclip"));
-         result = await mergeClips(olderPath, newerPath, temporary, join(files.root, ".acroclip", `merge-${id}.ffconcat`));
+         result = await mergeClips(olderPath, newerPath, temporary, join(files.root, ".acroclip", `merge-${id}.ffconcat`), signal ? { signal } : {});
          if (result.kind === "merged") await flushFile(temporary);
       } catch (error) {
          return refuse(errorText(error));
@@ -92,7 +98,9 @@ export async function mergeRecordings(host: MergeHost, olderId: string, newerId:
                   stored.previewUnavailable = undefined;
                }
                const previous = store.stored(olderId);
-               stored.mergedFrom = (previous.mergedFrom ?? 1) + (stored.mergedFrom ?? 1);
+               // Parts of one save are still one save.
+               const saves = (previous.mergedFrom ?? 1) + (stored.mergedFrom ?? 1) - (result.resized ? 1 : 0);
+               if (saves > 1) stored.mergedFrom = saves;
                // Never fall back to deleting: a clip that can't go to the trash stays where it is.
                const trashable = [olderPath];
                for (const share of previous.shareables) {
