@@ -55,6 +55,7 @@ export const invokeChannels = {
    exportLogs: "logs-export",
    reportBug: "bug-report",
    trimClip: "trim",
+   trimSources: "trim-sources",
    openFile: "open-file",
    openWithApps: "open-with-list",
    openWith: "open-with",

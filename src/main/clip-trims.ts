@@ -2,8 +2,11 @@ import { mkdir, readdir, rename, rm, stat, statfs } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { basename, dirname, extname, join, relative, resolve } from "node:path";
 import { z } from "zod";
+import { masterTracks } from "../shared/source-tracks";
+import type { SourceTrack } from "../shared/source-tracks";
 import type { Clip, Job, TrimResult } from "../shared/types";
-import type { Metadata, StoredClip, StoredFile } from "./collection-metadata";
+import type { SharePart } from "./collection-jobs";
+import type { Metadata, StoredClip, StoredFile, StoredShare } from "./collection-metadata";
 import {
    asideName,
    fileIdentity,
@@ -16,7 +19,9 @@ import {
    replaceFile,
    safeRelative,
 } from "./file-ops";
-import { packetsAround, planTrim, probeTrimSource, writeTrim } from "./trim";
+import { probe } from "./media";
+import { separableSources } from "./source-tracks";
+import { packetsAround, planTrim, probeTrimSource, untrimmable, writeSound, writeTrim } from "./trim";
 import { libraryMessages } from "./library-messages";
 import { errorMessage, errorText } from "./error-message";
 
@@ -28,6 +33,13 @@ export const untrimmedSchema = z.object({
    start: z.number().nonnegative(),
    end: z.number().positive(),
    trimmedAt: z.number(),
+   // The recording's tracks and the sources left out of the clip, when it doesn't have them all.
+   sound: z
+      .object({
+         tracks: z.array(z.object({ index: z.number().int().nonnegative(), title: z.string(), codec: z.string() })),
+         off: z.array(z.number().int().nonnegative()).min(1),
+      })
+      .optional(),
 });
 type Untrimmed = z.infer<typeof untrimmedSchema>;
 // Written before a trim swaps files, so a crash midway can be finished or undone on the next open.
@@ -53,16 +65,29 @@ export function coverAt({ cover, identity, untrimmed }: StoredClip): number | un
    return at >= 0 && cover.at <= untrimmed.end ? at : undefined;
 }
 
-/** Lets go of the untrimmed recording. Shared parts were picked on its timeline, so they move to the clip's own. */
+/** Lets go of the untrimmed recording. Shared parts were picked on its timeline and tracks, so they move to the clip's own. */
 export function releaseUntrimmed(stored: StoredClip): void {
-   const from = stored.untrimmed?.start ?? 0;
-   for (const { part } of stored.shareables) if (part) Object.assign(part, { start: part.start - from, end: part.end - from });
+   const { start: from = 0, sound } = stored.untrimmed ?? {};
+   // A clip with sources left out has its video first, then Master, then the sources that stayed.
+   const moved = sound?.tracks.slice(1).filter((track) => !sound.off.includes(track.index));
+   for (const { part } of stored.shareables) {
+      if (!part) continue;
+      Object.assign(part, { start: part.start - from, end: part.end - from });
+      if (moved)
+         part.without = part.without?.flatMap((source) => {
+            const position = moved.findIndex((track) => track.index === source.index);
+            return position < 0 ? [] : [{ ...source, index: position + 2 }];
+         });
+   }
    const cover = coverAt(stored);
    stored.cover = cover === undefined ? undefined : { identity: stored.identity, at: cover };
    stored.untrimmed = undefined;
 }
 
 type TrimRange = { start: number; end: number };
+/** What a clip shows and which sources it leaves out, all on its untrimmed recording. */
+type TrimState = TrimRange & { off: readonly number[] };
+const newlyOff = (before: readonly number[], after: readonly number[]) => after.filter((index) => !before.includes(index));
 
 export interface JobControl {
    id: string;
@@ -104,7 +129,8 @@ interface TrimHost {
       targetMB: number,
       name: string,
       signal: AbortSignal,
-      onProgress: (progress: number, adjusting: boolean) => void
+      onProgress: (progress: number, adjusting: boolean) => void,
+      part?: SharePart
    ): Promise<void>;
    /** Keeps the scan from treating a file being written as a clip, until the returned release runs. */
    claimOutput(path: string): () => void;
@@ -134,11 +160,63 @@ export function cutRecord(stored: StoredClip) {
  */
 export class ClipTrims {
    private readonly host: TrimHost;
+   /** Measured sources by the identity of their file. */
+   private readonly measured = new Map<string, Promise<SourceTrack[]>>();
    constructor(host: TrimHost) {
       this.host = host;
    }
 
-   async trim(id: string, start: number, end: number, mode: "copy" | "replace"): Promise<TrimResult | null> {
+   /** The file a trim works from: the untrimmed recording, or the clip itself before its first trim. */
+   private async recording(stored: StoredClip): Promise<{ path: string; identity: string } | undefined> {
+      const kept = stored.untrimmed;
+      const untrimmed = kept && (await this.verified(kept));
+      if (untrimmed) return { path: untrimmed, identity: kept.identity };
+      const path = await this.host.resolveFile(stored);
+      return path ? { path, identity: stored.identity } : undefined;
+   }
+   private measure({ path, identity }: { path: string; identity: string }): Promise<SourceTrack[]> {
+      const known = this.measured.get(identity);
+      if (known) return known;
+      const metadataFolder = join(this.host.root(), ".acroclip");
+      const sources = this.host
+         .safeDirectory(metadataFolder)
+         .then(() => probe(path))
+         .then(({ tracks }) => separableSources(path, tracks, join(metadataFolder, `trim-${randomUUID()}`)));
+      this.measured.set(identity, sources);
+      sources.catch(() => this.measured.delete(identity));
+      if (this.measured.size > 64) this.measured.delete(this.measured.keys().next().value!);
+      return sources;
+   }
+   /** The sources a trim of this clip can leave out, on its untrimmed recording. Empty when they can't be told apart safely. */
+   async sources(id: string): Promise<SourceTrack[]> {
+      const recording = await this.recording(this.host.stored(id));
+      return recording ? this.measure(recording) : [];
+   }
+   private async separate(recording: { path: string; identity: string }, off: readonly number[]): Promise<{ sources: SourceTrack[]; kept: SourceTrack[] }> {
+      const sources = await this.measure(recording);
+      if (off.some((index) => !sources.some((source) => source.index === index)))
+         throw new Error("This clip's audio tracks changed since it opened. Open it again, then trim.");
+      return { sources, kept: sources.filter((source) => !off.includes(source.index)) };
+   }
+   /** Where a shared part comes from and what it sounds like. It leaves out what the clip does, unless `off` says otherwise. */
+   async sharePart(id: string, { start, end, off }: TrimRange & { off?: readonly number[] | undefined }): Promise<SharePart> {
+      const stored = this.host.stored(id);
+      const recording = await this.recording(stored);
+      // Without its untrimmed recording, a clip has another timeline than the one the part was picked on.
+      if (!recording || (stored.untrimmed && recording.identity !== stored.untrimmed.identity)) throw new Error(libraryMessages.clipChanged);
+      const without = off ?? stored.untrimmed?.sound?.off ?? [];
+      const part = { start, end, source: recording.path };
+      if (!without.length) return part;
+      const { sources } = await this.separate(recording, without);
+      return {
+         ...part,
+         sound: masterTracks(sources, without),
+         without: sources.flatMap(({ index, title }) => (without.includes(index) ? [{ index, title }] : [])),
+      };
+   }
+
+   /** `off` lists the sources to leave out, by their track in the untrimmed recording. */
+   async trim(id: string, start: number, end: number, mode: "copy" | "replace", off: readonly number[] = []): Promise<TrimResult | null> {
       const host = this.host;
       if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start) throw new Error("Choose a part of the clip to keep.");
       if (!host.metadataWritable()) throw new Error(libraryMessages.locked);
@@ -146,7 +224,7 @@ export class ClipTrims {
       host.stored(id).editedAt ??= Date.now();
       await host.writeMetadata();
       let result: TrimResult | null = null;
-      let ranges: { before: TrimRange; after: TrimRange } | undefined;
+      let states: { before: TrimState; after: TrimState } | undefined;
       const outcome = mode === "copy" ? "Trimmed copy saved" : "Clip trimmed";
       await host.runJob({ clipId: id, kind: "trim", lane: "trim", message: "Waiting to trim", label: "Trimming clip", outcome }, async (job) => {
          const work = join(host.root(), ".acroclip", `trim-${job.id}`);
@@ -164,32 +242,50 @@ export class ClipTrims {
             const before = stored.untrimmed;
             const untrimmed = before && (await this.verified(before));
             const sourcePath = untrimmed ?? original;
+            if (before && !untrimmed && (off.length || before.sound)) {
+               // The sources were picked on a recording that's gone, and its tracks may not be the clip's.
+               await host.changeFiles(async () => releaseUntrimmed(host.stored(id)));
+               throw new Error("The untrimmed recording is gone, so trimming starts from the clip as it is now. Check the trim and save again.");
+            }
             const source = await probeTrimSource(sourcePath, signal);
+            const chosen = off.length ? await this.separate({ path: sourcePath, identity: untrimmed ? before!.identity : identity }, off) : undefined;
+            if (chosen && !chosen.kept.length) throw new Error("Keep at least one audio source.");
+            const sound = chosen && { master: masterTracks(chosen.sources, off), kept: chosen.kept.map((track) => track.index) };
             staged = join(dirname(original), `.acroclip-trim-${job.id}${extname(original)}`);
             release = host.claimOutput(staged);
             const frameRate = source.streams.find((stream) => stream.type === "video" && !stream.attachedPicture)?.frameRate || 30;
             const whole = start <= 0.5 / frameRate && end >= source.duration - 0.5 / frameRate;
             let range: TrimRange = { start: 0, end: source.duration };
             let extended = 0;
-            if (whole) {
+            const onProgress = (progress: number) => job.update({ progress, message: progress >= 0.92 ? "Checking trim" : "Trimming clip" });
+            const requireSpace = async (seconds: number) => {
+               const size = (await stat(sourcePath)).size;
+               const needed = BigInt(Math.ceil((size * seconds) / Math.max(source.duration, 0.001))) + 128n * 1024n * 1024n;
+               const space = await statfs(dirname(original), { bigint: true })
+                  .then((value) => value.bavail * value.bsize)
+                  .catch(() => undefined);
+               if (space !== undefined && space < needed) throw new Error("There isn't enough free space to trim this clip. Free some up and try again.");
+            };
+            if (whole && sound) {
+               const problem = untrimmable(source);
+               if (problem) throw new Error(problem);
+               await requireSpace(source.duration);
+               await writeSound(source, sound, staged, { signal, onProgress });
+            } else if (whole) {
                if (!untrimmed) throw new Error("Move a handle to choose what to keep.");
                await linkWithoutOverwrite(untrimmed, staged);
             } else {
                const [startPackets, endPackets] = await Promise.all([packetsAround(source, start, signal), packetsAround(source, end, signal)]);
                const plan = planTrim(source, start, end, startPackets, endPackets);
                if (plan.kind === "unsupported") throw new Error(plan.reason);
-               const size = (await stat(sourcePath)).size;
-               const needed = BigInt(Math.ceil((size * (plan.end - plan.start)) / Math.max(source.duration, 0.001))) + 128n * 1024n * 1024n;
-               const space = await statfs(dirname(original), { bigint: true })
-                  .then((value) => value.bavail * value.bsize)
-                  .catch(() => undefined);
-               if (space !== undefined && space < needed) throw new Error("There isn't enough free space to trim this clip. Free some up and try again.");
+               await requireSpace(plan.end - plan.start);
                await host.safeDirectory(join(host.root(), ".acroclip"));
                await mkdir(work, { recursive: true });
                await writeTrim(source, plan, staged, work, {
                   signal,
                   threads: host.threads(),
-                  onProgress: (progress) => job.update({ progress, message: progress >= 0.92 ? "Checking trim" : "Trimming clip" }),
+                  onProgress,
+                  sound,
                });
                range = { start: plan.start, end: plan.end };
                extended = plan.extended;
@@ -197,7 +293,8 @@ export class ClipTrims {
             signal.throwIfAborted();
             const cut = performance.now();
             const output = staged;
-            const kept: Untrimmed | undefined = whole
+            const restored = whole && !sound;
+            const kept: Untrimmed | undefined = restored
                ? undefined
                : {
                     file: before?.file ?? "",
@@ -205,7 +302,9 @@ export class ClipTrims {
                     duration: source.duration,
                     ...range,
                     trimmedAt: Date.now(),
+                    ...(sound ? { sound: { tracks: (await probe(sourcePath)).tracks, off: [...off] } } : {}),
                  };
+            const removed = newlyOff((untrimmed ? before?.sound?.off : undefined) ?? [], off);
             const clipId = await host.changeFiles(async () => {
                const current = await host.resolveFile(host.stored(id));
                if (
@@ -218,16 +317,25 @@ export class ClipTrims {
                // Its recording is gone, so this trim starts over from the clip as it is.
                if (before && !untrimmed) releaseUntrimmed(host.stored(id));
                if (mode === "copy") return this.publishCopy(id, original, output, range, untrimmed ? kept : undefined);
-               await this.swap(host.stored(id), original, output, { after: kept, create: !untrimmed, release: whole ? before?.file : undefined });
+               await this.swap(host.stored(id), original, output, {
+                  after: kept,
+                  create: !untrimmed,
+                  release: restored ? before?.file : undefined,
+                  removed,
+               });
                return id;
             });
-            result = { clipId, restored: whole && mode === "replace", extended, start: range.start };
+            result = { clipId, restored: restored && mode === "replace", extended, start: range.start };
             const seconds = (from: number, to: number) => `${((to - from) / 1000).toFixed(1)} s`;
             host.log(
                `trim: ${mode} of ${source.duration.toFixed(1)} s took ${seconds(began, performance.now())} (cut ${seconds(began, cut)}, files and library ${seconds(cut, performance.now())})`
             );
             if (mode === "replace")
-               ranges = { before: untrimmed && before ? { start: before.start, end: before.end } : { start: 0, end: source.duration }, after: range };
+               states = {
+                  before:
+                     untrimmed && before ? { start: before.start, end: before.end, off: before.sound?.off ?? [] } : { start: 0, end: source.duration, off: [] },
+                  after: { ...range, off },
+               };
             job.update({ state: "complete", progress: 1, message: outcome });
          } catch (error) {
             job.update({
@@ -240,7 +348,7 @@ export class ClipTrims {
             await rm(work, { recursive: true, force: true }).catch(() => undefined);
          }
       });
-      if (ranges) void this.syncShareables(id, ranges.before, ranges.after);
+      if (states) void this.syncShareables(id, states.before, states.after);
       return result;
    }
 
@@ -252,7 +360,9 @@ export class ClipTrims {
    }
    record(stored: StoredClip): Pick<Clip, "untrimmed"> {
       const kept = stored.untrimmed;
-      return kept ? { untrimmed: { path: this.path(kept.file), duration: kept.duration, start: kept.start, end: kept.end } } : {};
+      if (!kept) return {};
+      const { file, duration, start, end, sound } = kept;
+      return { untrimmed: { path: this.path(file), duration, start, end, ...(sound ? { sound } : {}) } };
    }
    /** The untrimmed recording to delete along with `stored`, unless another clip still uses it. */
    async releasedBy(stored: StoredClip): Promise<string | undefined> {
@@ -328,7 +438,7 @@ export class ClipTrims {
       stored: StoredClip,
       clipPath: string,
       staged: string,
-      change: { after: Untrimmed | undefined; create: boolean; release: string | undefined }
+      change: { after: Untrimmed | undefined; create: boolean; release: string | undefined; removed: readonly number[] }
    ): Promise<void> {
       const host = this.host;
       const after = change.after && { ...change.after };
@@ -338,8 +448,9 @@ export class ClipTrims {
          created = await this.newName(clipPath);
          after.file = created;
       }
-      // A shareable of one part shows what was picked, whatever the clip is trimmed to later.
-      const stale = stored.shareables.filter((share) => !share.stale && !share.part).map((share) => share.id);
+      // A shareable of one part shows what was picked, whatever the clip is trimmed to later. It still loses a source the clip loses.
+      const outdated = ({ part }: StoredShare) => !part || newlyOff(part.without?.map((source) => source.index) ?? [], change.removed).length > 0;
+      const stale = stored.shareables.filter((share) => !share.stale && outdated(share)).map((share) => share.id);
       const aside = asideName(clipPath);
       const swap: Swap = {
          clipId: stored.id,
@@ -446,8 +557,8 @@ export class ClipTrims {
       }
       await host.writeMetadata();
    }
-   /** Brings a clip's shareables up to its new trim: a cut when the new range fits inside the old one, otherwise a new encode. */
-   private syncShareables(id: string, before: TrimRange, after: TrimRange): Promise<void> {
+   /** Brings a clip's shareables up to its new trim: a cut when only the range got narrower, otherwise a new encode. */
+   private syncShareables(id: string, before: TrimState, after: TrimState): Promise<void> {
       const host = this.host;
       const count =
          host
@@ -473,9 +584,15 @@ export class ClipTrims {
          const releases: Array<() => void> = [];
          try {
             job.update({ state: "running", message: "Updating shareables" });
-            const stale = host.stored(id).shareables.filter((share) => share.stale);
-            const same = Math.abs(after.start - before.start) < 0.001 && Math.abs(after.end - before.end) < 0.001;
-            const inside = after.start >= before.start - 0.001 && after.end <= before.end + 0.001;
+            // Parts go last. One can show footage the clip no longer has, and then it's dropped along with whatever still waits.
+            const stale = host
+               .stored(id)
+               .shareables.filter((share) => share.stale)
+               .sort((a, b) => Number(!!a.part) - Number(!!b.part));
+            const removed = newlyOff(before.off, after.off);
+            const sameSound = !removed.length && before.off.length === after.off.length;
+            const same = sameSound && Math.abs(after.start - before.start) < 0.001 && Math.abs(after.end - before.end) < 0.001;
+            const inside = sameSound && after.start >= before.start - 0.001 && after.end <= before.end + 0.001;
             for (const [index, share] of stale.entries()) {
                signal.throwIfAborted();
                const progress = (fraction: number, text = "Updating shareables") =>
@@ -485,6 +602,7 @@ export class ClipTrims {
                const temporary = join(dirname(path), `.acroclip-${job.id}-${index}.mp4`);
                temporaryFiles.push(temporary);
                releases.push(host.claimOutput(temporary));
+               let part: SharePart | undefined;
                let ready = same;
                if (!ready && inside)
                   ready = await this.cutShareable(
@@ -503,10 +621,24 @@ export class ClipTrims {
                   });
                if (!ready) {
                   await rm(temporary, { force: true });
-                  const original = await host.resolveFile(host.stored(id));
+                  if (share.part) {
+                     part = await this.sharePart(id, {
+                        ...share.part,
+                        off: [...new Set([...(share.part.without?.map((source) => source.index) ?? []), ...removed])],
+                     });
+                     if (part.start < -0.05 || part.end > (await probe(part.source!)).duration + 0.05)
+                        throw new Error("It shows footage the clip no longer has.");
+                  }
+                  const original = part?.source ?? (await host.resolveFile(host.stored(id)));
                   if (!original) throw new Error(libraryMessages.clipChanged);
-                  await host.encodeShareable(original, temporary, share.targetMB, `${job.id}-${index}`, signal, (fraction, adjusting) =>
-                     progress(fraction, adjusting ? "Adjusting to fit size limit" : "Updating shareables")
+                  await host.encodeShareable(
+                     original,
+                     temporary,
+                     share.targetMB,
+                     `${job.id}-${index}`,
+                     signal,
+                     (fraction, adjusting) => progress(fraction, adjusting ? "Adjusting to fit size limit" : "Updating shareables"),
+                     part
                   );
                }
                await host.changeFiles(async () => {
@@ -519,6 +651,7 @@ export class ClipTrims {
                   current.absolutePath = path;
                   current.stamp = undefined;
                   current.stale = undefined;
+                  if (part && current.part) current.part.without = part.without;
                });
             }
             job.update({ state: "complete", progress: 1, message: "Shareables updated" });

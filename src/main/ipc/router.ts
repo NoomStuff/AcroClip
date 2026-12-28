@@ -72,6 +72,7 @@ const policies: Record<InvokeMethod, ChannelPolicy> = {
    exportLogs: free,
    reportBug: free,
    trimClip: library,
+   trimSources: libraryLocal,
    openFile: library,
    openWithApps: library,
    openWith: library,

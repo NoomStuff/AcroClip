@@ -5,7 +5,27 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { defaultPreferences } from "../../src/shared/defaults";
+import { assertSound, recordSources } from "../media-sources";
 import { mediaTool } from "./media-tool";
+
+async function launch(profile: string, collection: string) {
+   await writeFile(
+      join(profile, "preferences.json"),
+      JSON.stringify({
+         ...defaultPreferences,
+         shortcuts: { ...defaultPreferences.shortcuts, toggleRecording: "" },
+         audioSourcesVersion: undefined,
+         audioSources: [],
+         collection,
+         setupComplete: true,
+         shortcut: "Control+Alt+Shift+F11",
+      })
+   );
+   return electron.launch({
+      args: [resolve("."), "--disable-gpu-sandbox"],
+      env: { ...process.env, ACROCLIP_TEST: "1", ACROCLIP_PROFILE: profile },
+   });
+}
 
 test("a clip trims as a copy, in place, again from its untrimmed recording, and back to whole", async () => {
    const testInfo = test.info();
@@ -61,22 +81,7 @@ test("a clip trims as a copy, in place, again from its untrimmed recording, and 
       ],
       { windowsHide: true }
    );
-   await writeFile(
-      join(profile, "preferences.json"),
-      JSON.stringify({
-         ...defaultPreferences,
-         shortcuts: { ...defaultPreferences.shortcuts, toggleRecording: "" },
-         audioSourcesVersion: undefined,
-         audioSources: [],
-         collection,
-         setupComplete: true,
-         shortcut: "Control+Alt+Shift+F11",
-      })
-   );
-   const desktop = await electron.launch({
-      args: [resolve("."), "--disable-gpu-sandbox"],
-      env: { ...process.env, ACROCLIP_TEST: "1", ACROCLIP_PROFILE: profile },
-   });
+   const desktop = await launch(profile, collection);
    const clips = async () => (await desktop.firstWindow().then((page) => page.evaluate(() => window.acroClip.state()))).clips;
    try {
       const page = await desktop.firstWindow();
@@ -193,6 +198,71 @@ test("a clip trims as a copy, in place, again from its untrimmed recording, and 
       await expect.poll(async () => (await clips()).find((clip) => clip.id === copy?.id)?.duration, { timeout: 30000 }).toBeGreaterThan(4.9);
       expect((await clips()).find((clip) => clip.id === copy?.id)?.untrimmed).toBeUndefined();
       expect(await readdir(untrimmedFolder)).toEqual([]);
+   } finally {
+      await desktop.close();
+   }
+});
+
+test("a trim leaves out a source, plays what it will sound like, and brings it back", async () => {
+   test.setTimeout(120000);
+   const profile = await mkdtemp(join(tmpdir(), "acroclip-trim-sources-"));
+   const collection = join(profile, "clips");
+   await mkdir(collection, { recursive: true });
+   const path = await recordSources(join(collection, "Team fight.mp4"));
+   const all = ["Application", "Microphone", "Music", "Discord"];
+   const quiet = ["Application", "Music", "Discord"];
+   const saved = (kept: string[]) => [kept, ...kept.map((name) => [name])];
+   const desktop = await launch(profile, collection);
+   try {
+      const page = await desktop.firstWindow();
+      const clip = async () => (await page.evaluate(() => window.acroClip.state())).clips[0];
+      const source = (name: string) => page.getByRole("group", { name: "Sources to keep" }).getByRole("button", { name, exact: true });
+      const save = page.getByRole("button", { name: "Save", exact: true });
+      const heard = () => page.locator(".viewer-main video").evaluate((node: HTMLVideoElement) => node.src);
+      await expect.poll(async () => (await clip())?.name).toBe("Team fight");
+      await page.getByRole("button", { name: "Library", exact: true }).click();
+      await page.getByRole("button", { name: "Actions for Team fight", exact: true }).click();
+      await page.getByRole("menuitem", { name: "Trim clip", exact: true }).click();
+      for (const name of all) await expect(source(name)).toHaveAttribute("aria-pressed", "true");
+      await expect(page.getByRole("combobox", { name: /^Audio tracks/ })).toHaveCount(0);
+      await expect(save).toBeDisabled();
+      await expect.poll(heard).not.toBe("");
+      const recording = await heard();
+
+      await source("Microphone").click();
+      await expect(source("Microphone")).toHaveAttribute("aria-pressed", "false");
+      await expect.poll(heard).not.toBe(recording);
+      const [mix] = await readdir(join(collection, ".acroclip", "playback"));
+      await assertSound(join(collection, ".acroclip", "playback", mix!), [quiet], "the player");
+      await source("Application").click();
+      await source("Music").click();
+      await expect(source("Discord")).toHaveAttribute("aria-disabled", "true");
+      await source("Discord").press("Enter");
+      await expect(source("Discord")).toHaveAttribute("aria-pressed", "true");
+      await source("Application").click();
+      await source("Music").click();
+      await save.click();
+      await expect.poll(async () => (await clip())?.tracks.map((track) => track.title)).toEqual(["Master", ...quiet]);
+      await expect(page.getByRole("group", { name: "Sources to keep" })).toHaveCount(0);
+      await assertSound(path, saved(quiet), "the saved clip");
+
+      await page.getByRole("button", { name: "Trim clip", exact: true }).click();
+      await expect(source("Microphone")).toHaveAttribute("aria-pressed", "false");
+      await expect(save).toBeDisabled();
+      await page.getByRole("combobox", { name: /^Save options/ }).click();
+      await page.getByRole("option", { name: "Save as shareable", exact: true }).click();
+      await source("Music").click();
+      await page.getByRole("button", { name: /^Save as shareable/ }).click();
+      await expect.poll(async () => (await clip())?.shareables.length, { timeout: 30000 }).toBe(1);
+      await assertSound((await clip())!.shareables[0]!.path, [["Application", "Discord"]], "the shareable");
+
+      await page.getByRole("button", { name: "Trim clip", exact: true }).click();
+      await expect(source("Music")).toHaveAttribute("aria-pressed", "true");
+      await source("Microphone").click();
+      await save.click();
+      await expect.poll(async () => (await clip())?.tracks.map((track) => track.title)).toEqual(["Master", ...all]);
+      expect((await clip())!.untrimmed).toBeUndefined();
+      await assertSound(path, saved(all), "the restored clip");
    } finally {
       await desktop.close();
    }

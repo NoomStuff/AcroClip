@@ -457,6 +457,7 @@ export type TrimMode = "copy" | "replace" | "share";
 
 export function TrimActions({
    trimmed,
+   sources,
    shareSize,
    mode,
    onMode,
@@ -467,6 +468,7 @@ export function TrimActions({
    onCancelJob,
 }: {
    trimmed: boolean;
+   sources: ReactNode;
    /** The size limit in MB when the chosen part can become a shareable. */
    shareSize: number | undefined;
    mode: TrimMode;
@@ -481,6 +483,7 @@ export function TrimActions({
    const percent = job ? Math.round(job.progress * 100) : 0;
    return (
       <>
+         {sources}
          <div className="reveal-row">
             <Button className="wide" onClick={onCancel} disabled={!!job}>
                <X size={16} />

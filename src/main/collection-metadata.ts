@@ -17,7 +17,14 @@ const shareSchema = fileSchema.extend({
    createdAt: z.number(),
    stamp: z.string().optional(),
    automatic: z.boolean().optional(),
-   part: z.object({ start: z.number(), end: z.number() }).optional(),
+   part: z
+      .object({
+         start: z.number(),
+         end: z.number(),
+         // The sources it leaves out, by their track in the recording it was made from.
+         without: z.array(z.object({ index: z.number().int().nonnegative(), title: z.string() })).optional(),
+      })
+      .optional(),
    usedAt: z.number().optional(),
    // Still the previous trim's footage while a trim brings it up to date. Hidden until then.
    stale: z.boolean().optional(),
@@ -113,6 +120,7 @@ const metadataSchema = z
    });
 export type Metadata = z.infer<typeof metadataSchema>;
 export type StoredClip = Metadata["clips"][number];
+export type StoredShare = StoredClip["shareables"][number];
 export type StoredFile = z.infer<typeof fileSchema>;
 export type StoredPreview = z.infer<typeof previewSchema>;
 

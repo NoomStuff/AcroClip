@@ -59,7 +59,8 @@ export function ViewerTransport({
    playing: boolean;
    volume: number;
    muted: boolean;
-   tracks: Pick<AudioTrack, "index" | "title">[];
+   /** Left out while a trim picks what to hear. */
+   tracks: readonly Pick<AudioTrack, "index" | "title">[] | undefined;
    track: number[];
    tracksPending: boolean;
    speed: number;
@@ -169,7 +170,7 @@ export function ViewerTransport({
       scrub.position !== null &&
       duration > 0 &&
       Math.abs(previewLeft - (Math.min(trim.range.end, Math.max(trim.range.start, time)) / duration) * bar) < 30;
-   const audioLabel = !tracks.length
+   const audioLabel = !tracks?.length
       ? "None"
       : track.length === tracks.length
         ? "All"
@@ -349,24 +350,26 @@ export function ViewerTransport({
                   disabled={disabled}
                   onChange={(value) => onSpeed(Number(value))}
                />
-               <DropdownSelect
-                  label="Audio tracks"
-                  iconOnly
-                  placement="up"
-                  options={tracks.map((item, index) => ({ value: String(item.index), label: item.title || `Track ${index + 1}` }))}
-                  value={track.map(String)}
-                  multiple
-                  soloClick
-                  required
-                  disabled={tracks.length <= 1}
-                  onChange={(values) => onTrack(values.map(Number))}
-                  triggerContent={
-                     <>
-                        <Headphones size={14} aria-busy={tracksPending || undefined} />
-                        {audioLabel}
-                     </>
-                  }
-               />
+               {tracks && (
+                  <DropdownSelect
+                     label="Audio tracks"
+                     iconOnly
+                     placement="up"
+                     options={tracks.map((item, index) => ({ value: String(item.index), label: item.title || `Track ${index + 1}` }))}
+                     value={track.map(String)}
+                     multiple
+                     soloClick
+                     required
+                     disabled={tracks.length <= 1}
+                     onChange={(values) => onTrack(values.map(Number))}
+                     triggerContent={
+                        <>
+                           <Headphones size={14} aria-busy={tracksPending || undefined} />
+                           {audioLabel}
+                        </>
+                     }
+                  />
+               )}
                <ViewerVolume volume={volume} muted={muted} onVolume={onVolume} onMute={onMute} disabled={disabled} />
                <hr />
                <IconButton label={fullscreen ? "Exit fullscreen" : "Fullscreen"} disabled={disabled} onClick={onFullscreen}>

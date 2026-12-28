@@ -1,4 +1,5 @@
 import type { AudioFilter } from "./audio-filters";
+import type { SourceTrack } from "./source-tracks";
 import type { ShortcutBindings } from "./shortcuts";
 import type { ViewEvent } from "./stats-log";
 import type { SaveTrigger } from "./stats";
@@ -166,7 +167,7 @@ export interface Shareable {
    targetMB: number;
    createdAt: number;
    /** The part of the recording it shows, when it isn't the whole clip. */
-   part?: { start: number; end: number };
+   part?: { start: number; end: number; without?: { index: number; title: string }[] | undefined };
 }
 export interface Clip {
    applicationId?: string;
@@ -205,6 +206,8 @@ interface UntrimmedClip {
    duration: number;
    start: number;
    end: number;
+   /** The recording's tracks and the sources left out of the clip, when it doesn't have them all. */
+   sound?: { tracks: AudioTrack[]; off: number[] };
 }
 export interface TrimResult {
    clipId: string;
@@ -383,8 +386,8 @@ export interface DesktopAPI {
    forgetPortal(kind: "screen" | "app"): Promise<void>;
    stopRecording(): Promise<void>;
    saveClip(seconds?: number): Promise<void>;
-   /** With `part`, only those seconds go in, on the untrimmed recording's timeline when there is one. */
-   createShareable(clipId: string, targetMB?: number, part?: { start: number; end: number }): Promise<void>;
+   /** With `part`, only those seconds go in, without the sources in `off`. Both are on the untrimmed recording when there is one. */
+   createShareable(clipId: string, targetMB?: number, part?: { start: number; end: number; off?: number[] }): Promise<void>;
    cancelJob(id: string): Promise<void>;
    renameClip(id: string, name: string): Promise<void>;
    createFolder(parent: string, name: string): Promise<string>;
@@ -418,7 +421,10 @@ export interface DesktopAPI {
    reportError(error: RendererError): Promise<void>;
    exportLogs(): Promise<string | null>;
    reportBug(): Promise<string>;
-   trimClip(clipId: string, start: number, end: number, mode: "copy" | "replace"): Promise<TrimResult | null>;
+   /** The sources a trim of this clip can leave out. Empty when there's nothing to separate, or no safe way to. */
+   trimSources(clipId: string): Promise<SourceTrack[]>;
+   /** `off` lists the sources to leave out, by their track in the untrimmed recording. */
+   trimClip(clipId: string, start: number, end: number, mode: "copy" | "replace", off?: number[]): Promise<TrimResult | null>;
    openFile(path: string): Promise<void>;
    openWithApps(path: string): Promise<OpenWithList>;
    openWith(path: string, appId: string): Promise<void>;

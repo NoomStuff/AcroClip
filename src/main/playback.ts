@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { readdir, rename, rm, stat, utimes } from "node:fs/promises";
 import { extname, join } from "node:path";
-import { ffmpegBase, probe, runMedia } from "./media";
+import { ffmpegBase, mixTracks, probe, runMedia } from "./media";
 import type { MediaInfo } from "./media";
 
 interface PlaybackOperation {
@@ -65,7 +65,7 @@ export class PlaybackCache {
       if (master && !options.compatible && playsDirectly(source, info)) return source;
       // A converted copy keeps every audio track, so the renderer switches between them itself.
       // An explicit selection mixes several tracks into one, which Chromium can't do.
-      const variant = `${track?.join(",") ?? "all"}${options.compatible ? ":compatible" : ""}`;
+      const variant = `${track ? `${track.length > 1 ? "mix:" : ""}${track.join(",")}` : "all"}${options.compatible ? ":compatible" : ""}`;
       const key = createHash("sha256").update(`${source}:${stamp}:${variant}`).digest("hex");
       const folder = typeof directory === "string" ? directory : await directory();
       signal?.throwIfAborted();
@@ -198,32 +198,31 @@ export class PlaybackCache {
             ? ["-map", "0:a?"]
             : track.length === 1
               ? ["-map", `0:${track[0]}`]
-              : [
-                   "-filter_complex",
-                   `${track.map((index) => `[0:${index}]`).join("")}amix=inputs=${track.length}:duration=longest:normalize=1[audio]`,
-                   "-map",
-                   "[audio]",
-                ];
+              : // Master already holds every source, so adding one on top would clip.
+                ["-filter_complex", mixTracks(track, { average: track.includes(info.tracks[0]!.index) }), "-map", "[mix]"];
       const threads = String(this.threads());
       const input = [...ffmpegBase, "-y", "-threads", threads, "-i", source, "-map", "0:v:0", ...audio];
       const selectedAudio = track ? info.tracks.filter((entry) => track.includes(entry.index)) : info.tracks;
       const mixed = !!track && track.length > 1;
       const copyAudio = !mixed && selectedAudio.every((entry) => copyableAudio.has(entry.codec));
       const titles = track === undefined ? info.tracks.flatMap((entry, ordinal) => [`-metadata:s:a:${ordinal}`, `title=${entry.title}`]) : [];
-      const output = [...titles, "-movflags", "+faststart", temporary];
+      // Encoding a mix takes ten times as long as making it, and someone is waiting to hear this.
+      const encoded = mixed ? "pcm_s16le" : "aac";
+      // Moving the index to the front writes the whole file twice, which a local player has no need for.
+      const output = [...titles, ...(mixed ? [] : ["-movflags", "+faststart"]), temporary];
       const transcode = () =>
-         runMedia("ffmpeg", [...input, "-c:v", "libx264", "-preset", "veryfast", "-threads", threads, "-pix_fmt", "yuv420p", "-c:a", "aac", ...output], {
+         runMedia("ffmpeg", [...input, "-c:v", "libx264", "-preset", "veryfast", "-threads", threads, "-pix_fmt", "yuv420p", "-c:a", encoded, ...output], {
             belowNormal: true,
             signal,
          });
-      const remux = (audioCodec: "copy" | "aac") =>
+      const remux = (audioCodec: string) =>
          runMedia("ffmpeg", [...input, "-c:v", "copy", ...(info.videoCodec === "hevc" ? ["-tag:v", "hvc1"] : []), "-c:a", audioCodec, ...output], {
             belowNormal: true,
             signal,
          });
       const attempts =
          decodableVideo.has(info.videoCodec) || (!compatible && info.videoCodec === "hevc")
-            ? [...(copyAudio ? [() => remux("copy")] : []), () => remux("aac"), transcode]
+            ? [...(copyAudio ? [() => remux("copy")] : []), () => remux(encoded), transcode]
             : [transcode];
       try {
          for (const [index, attempt] of attempts.entries()) {

@@ -109,10 +109,13 @@ interface ShareableHost {
 }
 
 /** The seconds to share, from `source` when the clip is trimmed and the part was picked on its untrimmed recording. */
-interface SharePart {
+export interface SharePart {
    start: number;
    end: number;
    source?: string | undefined;
+   /** The tracks of `source` to mix, when some sources are left out. */
+   sound?: number[];
+   without?: { index: number; title: string }[];
 }
 
 /** Size-limited copies of clips, made in the `shareables` folder AcroClip owns. */
@@ -193,7 +196,7 @@ export class Shareables {
                   size,
                   targetMB,
                   createdAt: Date.now(),
-                  ...(part ? { part: { start: part.start, end: part.end } } : {}),
+                  ...(part ? { part: { start: part.start, end: part.end, ...(part.without ? { without: part.without } : {}) } } : {}),
                   ...(automatic ? { automatic: true } : {}),
                });
                await this.host.scan(final);
@@ -232,11 +235,17 @@ export class Shareables {
          if (info.duration < 0.1) throw new Error("Choose a longer part of the clip to share.");
          // A trim can leave a clip smaller than its shareable's limit, and more bits than the clip has add nothing.
          const limitMB = Math.min(targetMB, ((await stat(original)).size / 1_000_000) * (info.duration / whole.duration));
-         await encodeShareable(original, temporary, join(work, "pass"), info, limitMB, { signal, threads: this.host.threads(), onProgress, from });
+         await encodeShareable(original, temporary, join(work, "pass"), info, limitMB, {
+            signal,
+            threads: this.host.threads(),
+            onProgress,
+            from,
+            sound: part?.sound,
+         });
          const outputInfo = await probe(temporary);
          if (Math.abs(outputInfo.duration - info.duration) > Math.max(0.25, 2 / info.frameRate))
             throw new Error("The shareable came out incomplete, so it was thrown away. Try again.");
-         if (outputInfo.tracks.length !== Math.min(1, info.tracks.length))
+         if (outputInfo.tracks.length !== Math.min(1, part?.sound?.length ?? info.tracks.length))
             throw new Error("The shareable came out without its audio, so it was thrown away. Try again.");
       } finally {
          await rm(work, { recursive: true, force: true }).catch(() => undefined);
