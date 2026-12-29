@@ -10,6 +10,7 @@ import type { CollectionService } from "../collection";
 import { withinRoot } from "../file-ops";
 import { errorMessage } from "../error-message";
 import { openPath } from "../launch-environment";
+import { keyframeBefore } from "../keyframes";
 import { LoudnessCache } from "../loudness-cache";
 import { trayIcon } from "../main-window";
 import { loudnessEnvelope, probe } from "../media";
@@ -106,8 +107,9 @@ export function registerFilesIpc(router: IpcRouter, { collections, stats, notice
    const loudness = new Map<string, Promise<number[]>>();
    app.once("will-quit", () => void collections.previews.flushLoudness());
    let loudnessJob: { key: string; envelope: Promise<number[]>; controller: AbortController } | undefined;
-   router.handle("loudness", async (path) => {
+   router.handle("loudness", async (path, known) => {
       const source = trustedPath(path);
+      if (known === true) return (await collections.storedLoudness(source))?.levels ?? [];
       const file = await stat(source);
       const key = LoudnessCache.key(process.platform === "win32" ? source.toLowerCase() : source, file.size, file.mtimeMs);
       const cached = loudness.get(key);
@@ -124,10 +126,10 @@ export function registerFilesIpc(router: IpcRouter, { collections, stats, notice
       const controller = new AbortController();
       const { signal } = controller;
       const owner = collections.owner(source);
-      const known = owner?.file === "clip" ? collections.clip(owner.clipId) : undefined;
+      const clip = owner?.file === "clip" ? collections.clip(owner.clipId) : undefined;
       const measured =
-         known && known.duration > 0 && known.tracks.length
-            ? Promise.resolve({ duration: known.duration, tracks: known.tracks.length })
+         clip && clip.duration > 0 && clip.tracks.length
+            ? Promise.resolve({ duration: clip.duration, tracks: clip.tracks.length })
             : probe(source, { signal, belowNormal: true }).then((info) => ({ duration: info.duration, tracks: info.tracks.length }));
       const envelope = measured.then(({ duration, tracks }) => (tracks ? loudnessEnvelope(source, duration, 240, { signal }) : []));
       const job = { key, envelope, controller };
@@ -145,6 +147,8 @@ export function registerFilesIpc(router: IpcRouter, { collections, stats, notice
          if (loudnessJob === job) loudnessJob = undefined;
       }
    });
+
+   router.handle("keyframe", (path, time) => keyframeBefore(trustedPath(path), z.number().finite().nonnegative().parse(time)));
 
    let playbackRequest: { id: string; controller: AbortController } | undefined;
    router.handle("playback", async (path, track, requestId, options) => {

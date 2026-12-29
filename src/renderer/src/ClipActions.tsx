@@ -19,7 +19,7 @@ import type { Category, Clip } from "../../shared/types";
 import type { Ask } from "./Dialog";
 import type { Run } from "./desktop";
 import { api, reportFeedback } from "./desktop";
-import { CategoryMark } from "./CategoryEditor";
+import { CategoryMark } from "./CategoryMark";
 import { categoryStyle } from "./category-color";
 import { MenuCheckboxItem, MenuSubmenu } from "./MenuSubmenu";
 import { MenuItem } from "./Menu";

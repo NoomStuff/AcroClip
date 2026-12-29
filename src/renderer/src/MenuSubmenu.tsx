@@ -258,7 +258,20 @@ export function MenuSubmenu({
       </div>
    );
 }
-export function MenuCheckboxItem({ checked, onClick, style, children }: { checked: boolean; onClick: () => void; style?: CSSProperties; children: ReactNode }) {
+export function MenuCheckboxItem({
+   checked,
+   onClick,
+   style,
+   bind,
+   children,
+}: {
+   checked: boolean;
+   onClick: () => void;
+   style?: CSSProperties;
+   /** The key that toggles it, which lights up in place of the check. */
+   bind?: string | undefined;
+   children: ReactNode;
+}) {
    return (
       <button
          role="menuitemcheckbox"
@@ -271,7 +284,7 @@ export function MenuCheckboxItem({ checked, onClick, style, children }: { checke
          }}
       >
          {children}
-         {checked && <Check size={14} className="menu-item-check" aria-hidden="true" />}
+         {bind ? <kbd>{bind}</kbd> : checked && <Check size={14} className="menu-item-check" aria-hidden="true" />}
       </button>
    );
 }

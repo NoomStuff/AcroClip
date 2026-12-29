@@ -27,7 +27,8 @@ function flow(overlapClips: OverlapClips) {
       Promise.resolve({ merged: true, duration: 70, size: 1, previousKept: false })
    );
    let landing: Pick<Clip, "width" | "height" | "duration">;
-   const saves = new SaveFlow({
+   const seen: Array<{ clips: string[]; extended: Array<string | undefined>; merges: Record<string, string> }> = [];
+   const saves: SaveFlow = new SaveFlow({
       session: { saveCheck: () => ({ kind: "save" }), closing: false } as never,
       recorder: {
          status: { ...stoppedRecorder, state: "recording", startedAt: 1, availableSeconds: 60, bufferedSourceId: "window:1", bufferedSourceName: "Game" },
@@ -59,7 +60,7 @@ function flow(overlapClips: OverlapClips) {
       attended: () => false,
       thumbnail: () => "",
       trash: () => Promise.resolve(),
-      changed: () => undefined,
+      changed: () => seen.push({ clips: [...clips.keys()], extended: saves.saving.map((saving) => saving.extends), merges: Object.fromEntries(saves.merges) }),
       log: () => undefined,
    });
    const land = (path: string, size: typeof small, duration: number, endedBefore = 0, earlierPartOf?: string) => {
@@ -76,8 +77,39 @@ function flow(overlapClips: OverlapClips) {
       return pending.at(-1)!;
    };
    const messages = () => notice.mock.calls.filter(([, , kind]) => kind !== "saving").map(([message]: unknown[]) => message);
-   return { saves, press, land, messages, record, countClip, mergeRecordings };
+   return { saves, press, land, messages, record, countClip, mergeRecordings, seen };
 }
+
+describe("a save that extends the clip before it", () => {
+   it("says so from the press until the merge is done", async () => {
+      const { saves, press, land, seen } = flow("merge");
+      const first = await press();
+      expect(seen[0]!.extended).toEqual([undefined]);
+      await land(first, large, 60);
+      seen.length = 0;
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      const second = await press();
+      expect(seen.every(({ extended }) => extended[0] === first)).toBe(true);
+      seen.length = 0;
+      await land(second, large, 60);
+      expect(seen[0]).toEqual({ clips: [first, second], extended: [], merges: { [first]: second } });
+      await saves.mergesSettled();
+      expect(seen.at(-1)!.merges).toEqual({});
+   });
+   it("follows a save that isn't done yet", async () => {
+      const { saves, press } = flow("merge");
+      await press();
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      await press();
+      expect(saves.saving.map((saving) => saving.extends)).toEqual([undefined, saves.saving[0]!.id]);
+   });
+   it("expects a clip of its own when extending is off", async () => {
+      const { saves, press, land } = flow("keep");
+      await land(await press(), large, 60);
+      await press();
+      expect(saves.saving[0]!.extends).toBeUndefined();
+   });
+});
 
 describe("a save split by a size change", () => {
    it("becomes one clip, reported and counted once", async () => {

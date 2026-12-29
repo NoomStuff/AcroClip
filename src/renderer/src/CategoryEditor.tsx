@@ -1,135 +1,15 @@
 import { useState } from "react";
 import { defaultTagColor, tagTones, toneLabel, tones } from "../../shared/palette";
-import {
-   Bomb,
-   Bookmark,
-   Bug,
-   Camera,
-   Car,
-   Cat,
-   ChevronDown,
-   Clapperboard,
-   Coffee,
-   Crosshair,
-   Crown,
-   Dog,
-   Eye,
-   Film,
-   Flag,
-   Flame,
-   Flower,
-   Folder,
-   Frown,
-   Gamepad2,
-   Ghost,
-   Gift,
-   Globe,
-   Headphones,
-   Heart,
-   Home,
-   Joystick,
-   Laugh,
-   Lightbulb,
-   Medal,
-   Mic,
-   Mountain,
-   Music,
-   PartyPopper,
-   Pin,
-   Pipette,
-   Puzzle,
-   Rocket,
-   Send,
-   Shield,
-   Skull,
-   Smile,
-   Sparkles,
-   Star,
-   Sun,
-   Swords,
-   Tag,
-   Target,
-   Timer,
-   Trophy,
-   Users,
-   Video,
-   WandSparkles,
-   Zap,
-   Check,
-   Plus,
-} from "lucide-react";
-import type { LucideIcon } from "lucide-react";
+import { ChevronDown, Pipette, Check, Plus } from "lucide-react";
 import type { Category } from "../../shared/types";
 import { Button } from "./ui";
 import { Menu } from "./Menu";
 import { DialogPanel } from "./Dialog";
 import { api } from "./desktop";
 import type { Run } from "./desktop";
-import { categoryColors } from "./category-color";
-const icons = {
-   tag: Tag,
-   game: Gamepad2,
-   star: Star,
-   heart: Heart,
-   trophy: Trophy,
-   bookmark: Bookmark,
-   crosshair: Crosshair,
-   laugh: Laugh,
-   skull: Skull,
-   crown: Crown,
-   swords: Swords,
-   flame: Flame,
-   ghost: Ghost,
-   zap: Zap,
-   sparkles: Sparkles,
-   smile: Smile,
-   frown: Frown,
-   party: PartyPopper,
-   users: Users,
-   mic: Mic,
-   headphones: Headphones,
-   send: Send,
-   clapperboard: Clapperboard,
-   film: Film,
-   camera: Camera,
-   music: Music,
-   video: Video,
-   flag: Flag,
-   pin: Pin,
-   timer: Timer,
-   target: Target,
-   medal: Medal,
-   bomb: Bomb,
-   shield: Shield,
-   bug: Bug,
-   eye: Eye,
-   rocket: Rocket,
-   car: Car,
-   wand: WandSparkles,
-   puzzle: Puzzle,
-   joystick: Joystick,
-   mountain: Mountain,
-};
-// Stored icon ids the picker no longer offers still render.
-const retiredIcons = {
-   coffee: Coffee,
-   cat: Cat,
-   dog: Dog,
-   flower: Flower,
-   folder: Folder,
-   gift: Gift,
-   globe: Globe,
-   home: Home,
-   idea: Lightbulb,
-   sun: Sun,
-};
-const markIcons = new Map<string, LucideIcon>(Object.entries({ ...retiredIcons, ...icons }));
+import { CategoryMark, icons } from "./CategoryMark";
 const colorNames: Record<string, string> = Object.fromEntries(tagTones.map((tone) => [tones[tone], toneLabel(tone)]));
 const colors: string[] = tagTones.map((tone) => tones[tone]);
-export function CategoryMark({ category, size = 16 }: { category: Pick<Category, "color" | "icon">; size?: number }) {
-   const Icon = markIcons.get(category.icon ?? "") ?? Tag;
-   return <Icon size={size} style={{ color: `var(--category-ink, ${categoryColors(category.color).ink})` }} aria-hidden="true" />;
-}
 export function CategoryEditor({
    category,
    clipId,

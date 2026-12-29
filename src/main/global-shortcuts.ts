@@ -4,10 +4,11 @@ import { bindingFor, clipLengthLabel, globalShortcutProblem, shortcutRegistry, t
 import { helperPath } from "./app-paths";
 import type { AppNotices } from "./app-notices";
 import type { LogLevel } from "./diagnostics";
+import { HeldKeys, windowsKey } from "./held-keys";
 import { HyprlandShortcuts } from "./hyprland-shortcuts";
 import type { NoticeSurface } from "./notice-routing";
 import { PortalShortcuts } from "./portal-shortcuts";
-import { functionKeyNames, x11Reachable } from "./x11-shortcuts";
+import { functionKeyNames, x11KeyReleased, x11Reachable } from "./x11-shortcuts";
 
 // Extra clip lengths share one desktop label, so changing a length doesn't ask the desktop about the key again.
 type GlobalBinding = ShortcutAction | `clipLength:${number}`;
@@ -27,6 +28,8 @@ interface GlobalShortcutsOptions {
    preferences: () => Preferences;
    action: (id: ShortcutAction) => void;
    saveLength: (seconds: number) => void;
+   /** Settles once a Windows key is let go. */
+   keyReleased: (key: number) => Promise<void> | undefined;
    notices: Pick<AppNotices, "notice" | "send">;
    log: (message: string, level?: LogLevel) => void;
 }
@@ -54,10 +57,12 @@ export class GlobalShortcuts {
    private readonly hyprland: HyprlandShortcuts | null;
    private readonly portal: PortalShortcuts | null;
    private readonly keys: GlobalKeys;
+   private readonly held: HeldKeys;
    private readonly options: GlobalShortcutsOptions;
 
    constructor(options: GlobalShortcutsOptions) {
       this.options = options;
+      this.held = new HeldKeys((accelerator) => this.released(accelerator));
       const { notices, log } = options;
       this.hyprland = HyprlandShortcuts.detect(options.environment, (message) => log(message, "warn"));
       this.portal = options.portal
@@ -166,7 +171,17 @@ export class GlobalShortcuts {
    }
 
    private register(id: GlobalBinding, key: string): boolean {
-      return this.keys.register(key, () => this.trigger(id), shortcutLabel(id));
+      return this.keys.register(key, () => this.held.pressed(key) && this.trigger(id), shortcutLabel(id));
+   }
+
+   private released(accelerator: string): Promise<void> | undefined {
+      if (process.platform === "win32") {
+         const key = windowsKey(accelerator);
+         return key === undefined ? undefined : this.options.keyReleased(key);
+      }
+      // Only X11 repeats a shortcut whose key is held. Hyprland, the desktop portal and macOS run it once.
+      const x11 = process.platform === "linux" && !this.hyprland && !this.portal;
+      return x11 ? x11KeyReleased(helperPath("acroclip-notifier"), accelerator) : undefined;
    }
 
    private trigger(id: GlobalBinding): void {

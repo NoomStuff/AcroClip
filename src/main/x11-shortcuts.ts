@@ -1,5 +1,6 @@
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { dirname } from "node:path";
+import { hyprlandBinding } from "./hyprland-shortcuts";
 import { linuxRecorderEnvironment } from "./linux-runtime";
 
 const chromiumNames: Record<string, string> = {
@@ -27,4 +28,15 @@ export function functionKeyNames(helper: string): Record<string, string> | null 
    } catch {
       return null;
    }
+}
+
+/** Settles once the key of an accelerator is let go, or when the helper can't tell. */
+export function x11KeyReleased(helper: string, accelerator: string): Promise<void> | undefined {
+   // Hyprland and X11 share their names for keys.
+   const key = hyprlandBinding(accelerator)?.key;
+   if (!key) return undefined;
+   const directory = dirname(helper);
+   const options = { cwd: directory, env: linuxRecorderEnvironment(directory), timeout: 10_000 };
+   // Starting the helper waits until the shortcut has run.
+   return new Promise((resolve) => setImmediate(() => execFile(helper, ["--key-released", key], options, () => resolve())));
 }

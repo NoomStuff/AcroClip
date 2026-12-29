@@ -5,7 +5,7 @@ import type { Category, Clip } from "../../shared/types";
 import type { StatsSummary } from "../../shared/stats-summary";
 import { applicationKeys } from "../../shared/application-label";
 import { ApplicationIcon } from "./ApplicationIcon";
-import { CategoryMark } from "./CategoryEditor";
+import { CategoryMark } from "./CategoryMark";
 import { categoryColors } from "./category-color";
 import { formatDuration, formatSize } from "./format";
 import { AreaChart, ClipThumb, CountUp, GameLink, SectionHeading } from "./StatsParts";

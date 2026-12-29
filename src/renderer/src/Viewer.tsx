@@ -7,6 +7,7 @@ import { Film, MoreHorizontal, FileWarning } from "lucide-react";
 import { mediaAudioTracks, nativeAudioTracks, selectAudioTracks } from "./audio-tracks";
 import { CategoryEditor } from "./CategoryEditor";
 import { ClipActions } from "./ClipActions";
+import { ClipName } from "./ClipName";
 import { clipFiles, copiedMessage, readyToSend } from "./clip-files";
 import { api, describeError, fileDragProps, reportFeedback } from "./desktop";
 import type { Run } from "./desktop";
@@ -37,7 +38,7 @@ import { watchSeek } from "./view-stats";
 import { ClipStrip } from "./ClipStrip";
 import { formatSize } from "./format";
 import type { TrimMode } from "./ViewerPanels";
-import { TrimActions, ViewerFileActions, ViewerName, ViewerNotes, ViewerPreview, ViewerSaving, ViewerTags } from "./ViewerPanels";
+import { TrimActions, ViewerFileActions, ViewerNotes, ViewerPreview, ViewerSaving, ViewerTags } from "./ViewerPanels";
 import { TrimSources } from "./TrimSources";
 import { ViewerTransport } from "./ViewerTransport";
 
@@ -937,7 +938,7 @@ export function Viewer({
          <aside className="viewer-sidebar" style={{ width: sidebar.size }}>
             <div className="viewer-sidebar-scroll" ref={details}>
                <header className="viewer-title">
-                  <ViewerName
+                  <ClipName
                      key={clip.id}
                      name={clip.name}
                      disabled={!!clip.originalMissing || shareableJobs.length > 0 || !!trimJob}

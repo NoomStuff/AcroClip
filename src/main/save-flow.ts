@@ -80,6 +80,8 @@ interface LandedCapture {
 export class SaveFlow {
    private savingClips: SavingClip[] = [];
    private readonly requests = new Map<string, SaveRequest>();
+   /** What each save in progress should hold, by its id. */
+   private readonly expected = new Map<string, SavedFootage>();
    private readonly chain: SaveChain<MergeOutcome & { sharesCancelled: boolean }>;
    private readonly options: SaveFlowOptions;
    private joins = new AbortController();
@@ -96,6 +98,10 @@ export class SaveFlow {
 
    get saving(): SavingClip[] {
       return this.savingClips;
+   }
+
+   get merges(): ReadonlyMap<string, string> {
+      return this.chain.merges;
    }
 
    get busy(): boolean {
@@ -139,7 +145,11 @@ export class SaveFlow {
       const footage = bufferedCaptureSource(recorder.status);
       const sources = this.options.sources();
       const picture = sources.find((source) => source.id === footage.id)?.thumbnail;
-      this.savingClips = [...this.savingClips, { id: saving, requestedAt, name: "", ...(picture && picture.length > 64 ? { thumbnail: picture } : {}) }];
+      const extended = this.expect(saving, requestedAt, seconds, preferences);
+      this.savingClips = [
+         ...this.savingClips,
+         { id: saving, requestedAt, name: "", ...(picture && picture.length > 64 ? { thumbnail: picture } : {}), ...(extended ? { extends: extended } : {}) },
+      ];
       try {
          this.options.notices.send({ type: "clip-action" });
          this.options.changed();
@@ -172,7 +182,7 @@ export class SaveFlow {
             throw new Error("The capture folder points outside this collection. Choose another folder.");
          this.options.checkStorage(collections.root);
          const status = recorder.status;
-         const session = status.startedAt ? `${status.startedAt}:${status.bufferedSourceId || status.sourceId || ""}` : "";
+         const session = this.footageSession();
          for (const path of this.requests.keys()) if (!recorder.pendingSavePaths.some((pending) => samePath(pending, path))) this.requests.delete(path);
          const sessionClip = this.options.usage.nextSessionClip();
          const screen = this.options.usage.footageScreen(footage);
@@ -223,7 +233,7 @@ export class SaveFlow {
 
    /** A save the recorder finished: register the clip, then keep it or extend the clip before with it. */
    async landed(path: string, source: string, capture: LandedCapture): Promise<void> {
-      const { collections, preferences: current, log } = this.options;
+      const { collections, preferences: current } = this.options;
       const preferences = current();
       let clip: Clip;
       try {
@@ -231,7 +241,16 @@ export class SaveFlow {
       } finally {
          if (!capture.earlierPartOf) this.savingClips = this.savingClips.filter((item) => !item.path || !samePath(item.path, path));
       }
-      this.options.changed();
+      // The menu over a game learns about the clip and its merge at once, or it would show one more clip for a moment.
+      try {
+         this.keepOrExtend(clip, path, source, capture, preferences);
+      } finally {
+         this.options.changed();
+      }
+   }
+
+   private keepOrExtend(clip: Clip, path: string, source: string, capture: LandedCapture, preferences: Preferences): void {
+      const { collections, log } = this.options;
       const match = [...this.requests].find(([requested]) => samePath(requested, capture.earlierPartOf ?? path));
       if (match && !capture.earlierPartOf) this.requests.delete(match[0]);
       const request = match?.[1];
@@ -289,6 +308,7 @@ export class SaveFlow {
          log(`merge: joining ${names}, because the window changed size between them`);
          // Later saves can't extend a clip with two sizes in it.
          this.chain.extend({ ...footage, size: `${previous.size}, ${footage.size}` }, (result) => {
+            this.options.changed();
             this.reportJoin(result, names);
             for (const id of result.share) this.autoShare(id);
          });
@@ -305,12 +325,35 @@ export class SaveFlow {
       const olderName = basename(collections.clip(previous.clipId)?.path ?? previous.clipId);
       log(`merge: extending "${olderName}" with "${basename(path)}"${this.chain.busy ? " after the merges before it" : ""}`);
       this.chain.extend(footage, (result) => {
+         this.options.changed();
          const merged = !(result.outcome instanceof Error) && result.outcome.merged;
          record(merged ? "extended" : "saved", merged ? { into: previous.clipId, added: candidate.added } : undefined);
          this.reportMerge(result, olderName, basename(path));
          if (!merged && !capture.earlierPartOf) this.options.presence.countClip();
          for (const id of result.share) this.autoShare(id);
       });
+   }
+
+   /** One capture session and source, which the footage of a save comes from. */
+   private footageSession(): string {
+      const { status } = this.options.recorder;
+      return status.startedAt ? `${status.startedAt}:${status.bufferedSourceId || status.sourceId || ""}` : "";
+   }
+
+   /** Notes what a new save should hold, and returns the clip or save it should extend. Only the finished file decides. */
+   private expect(saving: string, requestedAt: number, seconds: number, { overlapClips }: Preferences): string | undefined {
+      const { collections, recorder } = this.options;
+      const before = this.savingClips.at(-1);
+      const previous = before ? this.expected.get(before.id) : this.chain.previous;
+      const next = { clipId: saving, session: this.footageSession(), ...footageWindow(requestedAt, 0, Math.min(seconds, recorder.status.availableSeconds)) };
+      const { merge } = mergeCandidate(previous, next, {
+         mode: overlapClips,
+         clipSeconds: seconds,
+         previousUntouched: !!previous && (!!before || collections.untouched(previous.clipId)),
+      });
+      for (const id of this.expected.keys()) if (!this.savingClips.some((item) => item.id === id)) this.expected.delete(id);
+      this.expected.set(saving, merge && previous ? { ...next, start: previous.start } : next);
+      return merge ? previous?.clipId : undefined;
    }
 
    private update(id: string, patch: Partial<SavingClip> | null): void {

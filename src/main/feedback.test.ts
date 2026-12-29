@@ -114,3 +114,20 @@ it("tries the helper again some time after repeated failures", () => {
    expect(mocks.spawn).toHaveBeenCalledTimes(4);
    clock.mockRestore();
 });
+it("asks the Windows helper about exclusive fullscreen, and takes silence from an older one as no", async () => {
+   const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+   Object.defineProperty(process, "platform", { ...platform, value: "win32" });
+   try {
+      const { feedback, child } = helper();
+      feedback.start();
+      const asked = feedback.exclusiveFullscreen();
+      child.stdout.write('{"event":"exclusive","owned":true}\n');
+      expect(await asked).toBe(true);
+      expect(await feedback.exclusiveFullscreen()).toBe(false);
+      const released = feedback.keyReleased(0x56);
+      child.stdout.write('{"event":"released","key":86}\n');
+      await released;
+   } finally {
+      Object.defineProperty(process, "platform", platform);
+   }
+});

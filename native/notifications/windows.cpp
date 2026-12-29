@@ -14,6 +14,7 @@ using std::max;
 #include <gdiplus.h>
 #include <cmath>
 #include <iostream>
+#include <optional>
 #include <string>
 #include <thread>
 #include <json.hpp>
@@ -25,7 +26,20 @@ namespace {
 constexpr UINT noticeMessage = WM_APP + 1;
 constexpr UINT closeMessage = WM_APP + 2;
 constexpr UINT metricsMessage = WM_APP + 3;
+constexpr UINT exclusiveMessage = WM_APP + 4;
+constexpr UINT releasedMessage = WM_APP + 5;
+constexpr UINT focusBackMessage = WM_APP + 6;
+// Timer 1 animates the banner.
+constexpr UINT_PTR lockTimer = 2;
+// Added to a virtual key for the timer that watches it.
+constexpr UINT_PTR keyTimers = 0x100;
 HWND window = nullptr;
+// In front when AcroClip last asked about it, before its own menu took the focus.
+HWND inFront = nullptr;
+// Where that window had locked the mouse. Windows lifts the lock with the focus, and many games only lock it again after a click.
+std::optional<RECT> mouseLock;
+// Until then the focus is still changing hands, which can lift the lock again.
+ULONGLONG lockSettlesAt = 0;
 std::wstring text, detail, previousText, previousDetail;
 std::string artworkData, recordingStatus;
 std::string messageID;
@@ -394,6 +408,32 @@ HMONITOR visibleMonitor(HMONITOR wanted) {
   return search.found ? search.found : wanted;
 }
 
+bool mouseShows() {
+  CURSORINFO cursor{sizeof(cursor)};
+  return GetCursorInfo(&cursor) && (cursor.flags & CURSOR_SHOWING);
+}
+std::optional<RECT> mouseClip() {
+  RECT clip{};
+  const int left = GetSystemMetrics(SM_XVIRTUALSCREEN), top = GetSystemMetrics(SM_YVIRTUALSCREEN);
+  const RECT everywhere{left, top, left + GetSystemMetrics(SM_CXVIRTUALSCREEN), top + GetSystemMetrics(SM_CYVIRTUALSCREEN)};
+  if (!GetClipCursor(&clip) || EqualRect(&clip, &everywhere)) return std::nullopt;
+  return clip;
+}
+// Keeps the mouse locked where the game had it, until the game takes over, loses the focus or shows the mouse, as in its menus.
+void holdMouseLock(HWND hwnd) {
+  const bool settling = GetTickCount64() < lockSettlesAt;
+  const bool front = GetForegroundWindow() == inFront;
+  const auto clip = mouseClip();
+  const bool ours = clip && mouseLock && EqualRect(&*clip, &*mouseLock);
+  if (settling) {
+    if (front && !clip) ClipCursor(&*mouseLock);
+    return;
+  }
+  if (front && ours && !mouseShows()) { SetTimer(hwnd, lockTimer, 50, nullptr); return; }
+  if (front && ours) ClipCursor(nullptr);
+  KillTimer(hwnd, lockTimer);
+}
+
 LRESULT CALLBACK events(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
   if (message == metricsMessage) {
     PROCESS_MEMORY_COUNTERS memory{sizeof(PROCESS_MEMORY_COUNTERS)};
@@ -406,6 +446,30 @@ LRESULT CALLBACK events(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
                        {"cpuSeconds", double(ticks(kernel) + ticks(user)) / 10000000.},
                        {"imageScale", confirmationScale(animationTime())}, {"textOpacity", label.opacity},
                        {"visible", bool(IsWindowVisible(hwnd))}, {"backgroundOffset", currentBackground}, {"contentOffset", currentContent}}).dump() << std::endl;
+    return 0;
+  }
+  if (message == exclusiveMessage) {
+    KillTimer(hwnd, lockTimer);
+    inFront = GetForegroundWindow();
+    mouseLock = mouseShows() ? std::nullopt : mouseClip();
+    const HMONITOR front = MonitorFromWindow(inFront, MONITOR_DEFAULTTOPRIMARY);
+    std::cout << json({{"event", "exclusive"}, {"owned", acroclip::windows::exclusivelyOwned(front)}}).dump() << std::endl;
+    return 0;
+  }
+  if (message == focusBackMessage) {
+    if (!IsWindow(inFront) || IsIconic(inFront)) return 0;
+    SetForegroundWindow(inFront);
+    if (!mouseLock) return 0;
+    lockSettlesAt = GetTickCount64() + 500;
+    SetTimer(hwnd, lockTimer, 15, nullptr);
+    return 0;
+  }
+  if (message == WM_TIMER && w == lockTimer) { holdMouseLock(hwnd); return 0; }
+  if (message == releasedMessage || (message == WM_TIMER && w >= keyTimers)) {
+    const auto key = message == WM_TIMER ? w - keyTimers : w;
+    if (GetAsyncKeyState(int(key)) & 0x8000) { SetTimer(hwnd, keyTimers + key, 15, nullptr); return 0; }
+    KillTimer(hwnd, keyTimers + key);
+    std::cout << json({{"event", "released"}, {"key", key}}).dump() << std::endl;
     return 0;
   }
   if (message == WM_PAINT) {
@@ -796,6 +860,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR arguments, int) {
         auto value = json::parse(line);
         if (value.value("action", "") == "exit") break;
         if (value.value("action", "") == "metrics") { PostMessage(window, metricsMessage, 0, 0); continue; }
+        if (value.value("action", "") == "exclusive") { PostMessage(window, exclusiveMessage, 0, 0); continue; }
+        if (value.value("action", "") == "focus-back") { PostMessage(window, focusBackMessage, 0, 0); continue; }
+        if (value.value("action", "") == "released") {
+          const auto key = value.value("key", 0);
+          if (key > 0 && key < 0x100) PostMessage(window, releasedMessage, WPARAM(key), 0);
+          continue;
+        }
         if (!value.contains("message") || !value["message"].is_string()) continue;
         if (value["message"].get_ref<const std::string &>().size() > 4000) continue;
         auto *notice = new json(std::move(value));

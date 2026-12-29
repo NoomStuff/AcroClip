@@ -22,7 +22,7 @@ export class SaveChain<M extends ChainMerge> {
    private last: Link | undefined;
    private work: Promise<void> = Promise.resolve();
    private waiting = 0;
-   private readonly extending = new Set<string>();
+   private readonly extending = new Map<string, string>();
    private readonly sharesWaiting = new Set<string>();
    private readonly merge: (olderId: string, newerId: string) => Promise<M>;
    constructor(merge: (olderId: string, newerId: string) => Promise<M>) {
@@ -34,6 +34,10 @@ export class SaveChain<M extends ChainMerge> {
    }
    get busy(): boolean {
       return this.waiting > 0;
+   }
+   /** The clips being merged away, each with the newer clip that takes its place. */
+   get merges(): ReadonlyMap<string, string> {
+      return this.extending;
    }
    async idle(): Promise<void> {
       while (this.waiting) await this.work;
@@ -48,7 +52,7 @@ export class SaveChain<M extends ChainMerge> {
       this.last = link;
       const older = base.footage.clipId,
          newer = footage.clipId;
-      this.extending.add(older);
+      this.extending.set(older, newer);
       this.waiting++;
       this.work = this.work.then(async () => {
          const began = Date.now();

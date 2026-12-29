@@ -4,6 +4,7 @@ import type { AppState, Preferences } from "../../shared/types";
 import { resetPreferenceGroups } from "../../shared/maintenance";
 import { preferenceKeysSchema, preferenceResetSchema } from "../../shared/validation";
 import type { LogLevel } from "../diagnostics";
+import type { ClipOverlay } from "../clip-overlay";
 import type { ExitFlow } from "../exit-flow";
 import type { MainWindow } from "../main-window";
 import type { PreferenceFlow } from "../preference-flow";
@@ -19,13 +20,15 @@ interface AppIpcOptions {
    updates: Updates;
    exit: ExitFlow;
    window: MainWindow;
+   overlay: ClipOverlay;
+   openClip: (clipId: string) => void;
    log: (message: string, level?: LogLevel) => void;
 }
 
 const windowAction = z.enum(["minimize", "maximize", "close"]);
 
 /** The window itself, preferences, updates and exit. */
-export function registerAppIpc(router: IpcRouter, { state, preferences, captureBusy, updates, exit, window, log }: AppIpcOptions): void {
+export function registerAppIpc(router: IpcRouter, { state, preferences, captureBusy, updates, exit, window, overlay, openClip, log }: AppIpcOptions): void {
    router.handle("state", () => state());
    router.handle("chooseFolder", async () => {
       const picked = await dialog.showOpenDialog({ properties: ["openDirectory", "createDirectory"], defaultPath: preferences.value.collection });
@@ -52,6 +55,9 @@ export function registerAppIpc(router: IpcRouter, { state, preferences, captureB
    router.handle("openUpdateRelease", () => updates.release());
    router.handle("installUpdate", () => updates.install({ prepare: exit.prepareUpdate, recover: exit.recoverUpdate }));
    router.handle("exit", () => exit.request());
+   router.handle("overlay", () => overlay.view());
+   router.on("closeOverlay", () => overlay.close());
+   router.handle("openClip", (id) => openClip(z.string().parse(id)));
    router.on("window", (_event, value) => {
       const current = window.current;
       const action = windowAction.safeParse(value);

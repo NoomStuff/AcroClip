@@ -300,6 +300,20 @@ export interface SavingClip {
    icon?: string;
    thumbnail?: string;
    path?: string;
+   /** The clip, or the save before it, that this one is expected to extend. */
+   extends?: string;
+}
+/** What the menu over a game shows: the clips of the latest session, newest first. */
+export interface OverlayView {
+   /** Off while the menu is loaded ahead of its key. */
+   open: boolean;
+   clips: Clip[];
+   saving: SavingClip[];
+   /** Clips that are being merged away, each with the clip that takes its place. */
+   merging: Record<string, string>;
+   categories: Category[];
+   shareSizeMB: number;
+   platform: string;
 }
 export interface AppState {
    storageWarning?: string;
@@ -344,7 +358,7 @@ export interface ClipChanges {
    upsert: Clip[];
    order?: string[];
 }
-export type BannerOpen = { clip: string; path?: string } | { saving: string } | { page: "recording" } | { update: true };
+export type BannerOpen = { clip: string; path?: string; play?: boolean } | { saving: string } | { page: "recording" } | { update: true };
 export type AppEvent =
    | { type: "capture-sources"; sources: CaptureSource[] }
    | { type: "state"; state: AppState }
@@ -358,7 +372,10 @@ export type AppEvent =
    // window is when the measured audio started, in milliseconds on the recorder's clock.
    | { type: "filter-levels"; filter: string; peak: number; rms: number; window: number }
    | { type: "audio-monitor"; monitorError: string; listeningError?: string }
-   | { type: "visibility"; visible: boolean };
+   | { type: "visibility"; visible: boolean }
+   | { type: "overlay"; view: OverlayView }
+   // The menu fades out before its window goes.
+   | { type: "overlay-close" };
 export interface FolderContents {
    clips: number;
    otherFiles: number;
@@ -439,7 +456,10 @@ export interface DesktopAPI {
    reorderCategory(id: string, beforeId: string | null): Promise<void>;
    playback(path: string, track?: number | number[], requestId?: undefined, options?: { compatible?: boolean }): Promise<string>;
    playback(path: string, track: number | number[] | undefined, requestId: string, options?: { compatible?: boolean }): Promise<string | null>;
-   loudness(path: string): Promise<number[]>;
+   /** With `known`, only what was measured before, so nothing is decoded for it. */
+   loudness(path: string, known?: boolean): Promise<number[]>;
+   /** The last keyframe up to a time in seconds, where a video starts the quickest. Null when that isn't known. */
+   keyframe(path: string, time: number): Promise<number | null>;
    cancelPlayback(requestId: string): Promise<void>;
    refresh(): Promise<void>;
    checkUpdate(): Promise<void>;
@@ -448,6 +468,12 @@ export interface DesktopAPI {
    openUpdateRelease(): Promise<void>;
    installUpdate(): Promise<void>;
    window(action: "minimize" | "maximize" | "close"): void;
+   /** What the menu over a game shows when it opens. Later changes come as events. */
+   overlay(): Promise<OverlayView>;
+   /** Gives the controls back to the game, and takes the menu away once it had time to fade out. */
+   closeOverlay(): void;
+   /** Plays a clip in the main window. */
+   openClip(clipId: string): Promise<void>;
    exit(): Promise<void>;
    onEvent(listener: (event: AppEvent) => void): () => void;
    onPreviewFrame(listener: (frame: PreviewFrame) => void): () => void;

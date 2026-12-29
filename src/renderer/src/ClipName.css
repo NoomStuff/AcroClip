@@ -1,0 +1,29 @@
+.clip-name {
+   display: block;
+   width: calc(100% + 0.75rem);
+   margin: -0.25rem -0.375rem;
+   padding: 0.25rem 0.375rem;
+   border: 0;
+   border-radius: 0.5rem;
+   background: none;
+   color: inherit;
+   font: inherit;
+   font-size: 1.25rem;
+   font-weight: 700;
+   line-height: 1.35;
+   letter-spacing: -0.02em;
+   text-align: left;
+   overflow-wrap: anywhere;
+}
+button.clip-name {
+   cursor: default;
+   &:hover:not(:disabled) {
+      background: var(--tint);
+   }
+}
+textarea.clip-name {
+   field-sizing: content;
+   resize: none;
+   background: var(--slot);
+   box-shadow: 0 0 0 2px var(--accent);
+}

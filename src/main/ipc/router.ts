@@ -81,17 +81,37 @@ const policies: Record<InvokeMethod, ChannelPolicy> = {
    playback: local,
    cancelPlayback: local,
    loudness: libraryLocal,
+   keyframe: libraryLocal,
    refresh: library,
    checkUpdate: free,
    downloadUpdate: free,
    revealUpdate: free,
    openUpdateRelease: free,
    installUpdate: library,
+   overlay: libraryLocal,
+   openClip: libraryLocal,
    exit: free,
 };
 
+/** All the menu over a game may ask for. It reports failures itself, since the main window is out of sight then. */
+const overlayMethods: ReadonlySet<InvokeMethod | SendMethod> = new Set([
+   "overlay",
+   "closeOverlay",
+   "openClip",
+   "playback",
+   "loudness",
+   "keyframe",
+   "renameClip",
+   "tagClips",
+   "copyFile",
+   "deleteClip",
+   "undoDelete",
+   "reportError",
+]);
+
 interface IpcRouterOptions {
    contents: () => WebContents | undefined;
+   overlay: () => WebContents | undefined;
    collectionReady: () => Promise<void>;
    closing: () => boolean;
    notice: (message: string, surface: NoticeSurface) => void;
@@ -113,13 +133,15 @@ export class IpcRouter {
       const channel = invokeChannels[method];
       const policy = policies[method];
       ipcMain.handle(channel, async (event, ...args: unknown[]) => {
-         if (event.sender !== this.options.contents()) throw new Error("Unknown window");
+         const overlay = this.fromOverlay(method, event.sender);
+         if (!overlay && event.sender !== this.options.contents()) throw new Error("Unknown window");
          try {
             if (policy.collection) await this.options.collectionReady();
             if (policy.changes && this.options.closing()) throw new Error("AcroClip is preparing to exit. Keep the app open to make changes.");
             return await handler(...args);
          } catch (error) {
-            if (policy.failure === "capture") this.options.captureError(error);
+            if (overlay) this.options.log(`overlay: ${channel}: ${errorMessage(error)}`, "warn");
+            else if (policy.failure === "capture") this.options.captureError(error);
             else if (policy.failure === "log") {
                if (!(error instanceof CaptureClosed)) this.options.log(`${channel}: ${errorMessage(error)}`, "warn");
             } else this.options.notice(errorMessage(error), "action");
@@ -130,8 +152,12 @@ export class IpcRouter {
 
    on(method: SendMethod, listener: (event: IpcMainEvent, ...args: unknown[]) => void): void {
       ipcMain.on(sendChannels[method], (event, ...args: unknown[]) => {
-         if (event.sender === this.options.contents()) listener(event, ...args);
+         if (event.sender === this.options.contents() || this.fromOverlay(method, event.sender)) listener(event, ...args);
       });
+   }
+
+   private fromOverlay(method: InvokeMethod | SendMethod, sender: WebContents): boolean {
+      return overlayMethods.has(method) && sender === this.options.overlay();
    }
 
    onPreviewFrameDone(listener: () => void): void {

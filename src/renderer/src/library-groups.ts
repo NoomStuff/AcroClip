@@ -1,3 +1,4 @@
+import { sessionGap } from "../../shared/clip-session";
 import { memoize } from "../../shared/memoize";
 import type { Clip } from "../../shared/types";
 import { dateFormat, startOfDay } from "./format";
@@ -37,8 +38,6 @@ export function dateBucket(createdAt: number, now: Date, locale?: string): Perio
    };
 }
 
-const sessionGap = 3 * 3_600_000;
-
 /** The names a session can have, shortest first. After midnight still counts as the night of the day before. */
 function sessionNames(start: number, now: Date, locale?: string): { day: string; names: string[] } {
    const time = dateFormat(locale, { hour: "2-digit", minute: "2-digit" }).format(start);
@@ -67,7 +66,7 @@ function sessionLabels(starts: readonly number[], now: Date, locale?: string): M
    return new Map(sessions.map(({ start, names }) => [start, names.find((name) => counts.get(name) === 1) ?? names.at(-1)!]));
 }
 
-/** Clips saved within three hours of each other belong to one session, also past midnight. Sessions from before last month are grouped by month. */
+/** Clips within the session gap of each other belong to one session, also past midnight. Sessions from before last month are grouped by month. */
 export function clipSessions(clips: readonly Clip[], now: Date, locale?: string): Map<string, Period> {
    const sessions: Clip[][] = [];
    for (const clip of [...clips].sort((a, b) => a.createdAt - b.createdAt)) {

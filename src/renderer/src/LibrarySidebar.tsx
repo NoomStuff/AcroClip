@@ -3,7 +3,7 @@ import type { CSSProperties, Dispatch, SetStateAction } from "react";
 import { ArrowDown, ArrowUp, ChevronsDownUp, ChevronsUpDown, Folder, FolderOpen, Grid2X2, HardDrive, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
 import type { Category } from "../../shared/types";
 import { ApplicationIcon } from "./ApplicationIcon";
-import { CategoryMark } from "./CategoryEditor";
+import { CategoryMark } from "./CategoryMark";
 import { categoryStyle } from "./category-color";
 import type { Ask } from "./Dialog";
 import { api } from "./desktop";
