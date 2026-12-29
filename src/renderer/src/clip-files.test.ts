@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import type { Clip, Shareable } from "../../shared/types";
 import { clipFiles, copyLabel, defaultClipFile, partLabel, readyToSend } from "./clip-files";
 
+/** Master and four sources. */
+const tracks = Array.from({ length: 5 }, (_, index) => ({ index: index + 1, title: `Track ${index}`, codec: "aac" }));
+
 const shareable = (path: string, targetMB: number, part?: Shareable["part"]): Shareable => ({
    id: path,
    path,
@@ -44,15 +47,17 @@ describe("clip files", () => {
 
    it("places a part in the trimmed clip, and gives its length once a trim cut into it", () => {
       const untrimmed = { path: "", duration: 60, start: 10, end: 40 };
-      expect(partLabel({ duration: 30, untrimmed }, { start: 15, end: 22 })).toBe("0:05 to 0:12");
-      expect(partLabel({ duration: 30, untrimmed }, { start: 5, end: 12 })).toBe("0:07 long");
+      expect(partLabel({ duration: 30, tracks, untrimmed }, { start: 15, end: 22 })).toBe("0:05 to 0:12");
+      expect(partLabel({ duration: 30, tracks, untrimmed }, { start: 5, end: 12 })).toBe("0:07 long");
    });
 
    it("names the sources a shareable leaves out", () => {
       const source = (index: number, title: string) => ({ index, title });
-      const label = (start: number, end: number, ...without: { index: number; title: string }[]) => partLabel({ duration: 30 }, { start, end, without });
+      const label = (start: number, end: number, ...without: { index: number; title: string }[]) =>
+         partLabel({ duration: 30, tracks }, { start, end, without });
       expect(label(0, 30, source(3, "Microphone"))).toBe("without Microphone");
       expect(label(5, 12, source(3, "Microphone"), source(4, "Discord"))).toBe("0:05 to 0:12 without Microphone and Discord");
       expect(label(0, 30, source(2, "Game"), source(3, "Microphone"), source(4, "Discord"))).toBe("without 3 sources");
+      expect(label(5, 12, ...[2, 3, 4, 5].map((index) => source(index, `${index}`)))).toBe("0:05 to 0:12 without audio");
    });
 });

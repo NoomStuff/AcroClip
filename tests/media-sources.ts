@@ -115,19 +115,19 @@ async function checkContainer(directory: string, extension: string): Promise<voi
       names.map((title) => ({ title, inMaster: true }))
    );
    const source = await probeTrimSource(path);
-   for (const kept of [["Application", "Music", "Discord"], ["Application", "Discord"], ["Music"]]) {
+   for (const kept of [["Application", "Music", "Discord"], ["Application", "Discord"], ["Music"], []]) {
       const off = sources.filter((entry) => !kept.includes(entry.title)).map((entry) => entry.index);
       const sound = { master: masterTracks(sources, off), kept: sources.filter((entry) => !off.includes(entry.index)).map((entry) => entry.index) };
-      const expected = [kept, ...kept.map((name) => [name])];
-      const label = `${kept.join(" and ")} in ${extension}`;
+      const expected = kept.length ? [kept, ...kept.map((name) => [name])] : [];
+      const label = `${kept.join(" and ") || "no audio"} in ${extension}`;
       const whole = join(directory, `whole-${kept.length}${extension}`);
       await writeSound(source, sound, whole);
       await assertSound(whole, expected, label);
-      await assertInSync(path, whole, kept, 0, label);
+      if (kept.length) await assertInSync(path, whole, kept, 0, label);
       assert.equal(await videoHash(whole), await videoHash(path), `${label} keeps every video packet and its time`);
       assert.deepEqual(
          (await probe(whole)).tracks.map((track) => track.title),
-         ["Master", ...kept]
+         kept.length ? ["Master", ...kept] : []
       );
 
       const [start, end] = [2.4, 6.1];
@@ -139,7 +139,7 @@ async function checkContainer(directory: string, extension: string): Promise<voi
       const cut = join(directory, `cut-${kept.length}${extension}`);
       await writeTrim(source, plan, cut, work, { sound });
       await assertSound(cut, expected, `trimmed ${label}`);
-      await assertInSync(path, cut, kept, plan.start, `trimmed ${label}`);
+      if (kept.length) await assertInSync(path, cut, kept, plan.start, `trimmed ${label}`);
    }
 }
 
@@ -219,7 +219,6 @@ async function checkLibrary(directory: string): Promise<void> {
    await assertSound(share(whole).path, [without("Discord")], "its shareable");
    await assertSound(share(part).path, [without("Microphone", "Discord")], "a shared part, which doesn't get a source back by itself");
    await assert.rejects(collection.createShareable(id, 0.3, false, { start: 2, end: 5, off: [40] }), /tracks changed/);
-   assert.equal(await collection.trimClip(id, 0, seconds, "replace", off(...names)), null, "one source has to stay");
 
    assert.equal((await collection.trimClip(id, 0, seconds, "replace"))?.restored, true, why());
    assert.deepEqual(await readFile(path), recorded, "turning everything back on restores the recording");
@@ -240,6 +239,16 @@ async function checkLibrary(directory: string): Promise<void> {
    await collection.runner.settled();
    await assertSound(clip().path, saved(without("Microphone", "Application")), "a clip that starts over");
    await assertSound(share(part).path, [["Music"]], "its shared part");
+
+   const all = left.map((source) => source.index);
+   assert.equal((await collection.trimClip(id, 0.5, 5, "replace", all))?.restored, false, why());
+   await collection.runner.settled();
+   await assertSound(clip().path, [], "a clip without audio");
+   await assertSound(share(whole).path, [], "its shareable");
+   assert.deepEqual(await collection.trimSources(id), left, "a clip without audio can get its sources back");
+   await collection.trimClip(id, 0, seconds, "replace");
+   await collection.runner.settled();
+   await assertSound(clip().path, saved(without("Microphone")), "a clip that got its audio back");
 }
 
 /** Only a first track that proves to be the mix of the others can be made again without one of them. */
@@ -249,7 +258,7 @@ async function checkLayouts(directory: string): Promise<void> {
       const { tracks } = await probe(path);
       return (await separableSources(path, tracks, join(directory, "measure"))).map(({ title, inMaster }) => `${title}${inMaster ? "" : " apart"}`);
    };
-   assert.deepEqual(await measure("one-source", { sources: ["Application"] }), [], "one source has nothing to leave out");
+   assert.deepEqual(await measure("one-source", { sources: ["Application"] }), ["Application"], "one source can be left out too");
    assert.deepEqual(await measure("hidden", { hidden: 700 }), [], "a Master with a sound that no track has can't be made again");
    assert.deepEqual(
       await measure("apart", { master: ["Application", "Music", "Discord"] }),

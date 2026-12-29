@@ -10,6 +10,7 @@
    }
    > [data-leaving] {
       position: absolute;
+      width: max-content;
    }
 }
 .motion-list-item {

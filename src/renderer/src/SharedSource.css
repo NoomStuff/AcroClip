@@ -44,7 +44,7 @@
    padding: 0.75rem;
    background: var(--raised);
    transition:
-      transform 260ms var(--spring),
+      --press 260ms var(--spring),
       background-color 380ms var(--ease);
 }
 .shared-source-choose .shared-source-frame {
@@ -54,7 +54,7 @@
    background: var(--hover);
 }
 .shared-source-choose:active:not(:disabled) {
-   transform: scale(0.97);
+   --press: 0.97;
 }
 .shared-source-choose:disabled {
    opacity: 0.8;

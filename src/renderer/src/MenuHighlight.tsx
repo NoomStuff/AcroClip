@@ -62,7 +62,7 @@ export function useMenuHighlight() {
          style={
             box
                ? ({
-                    transform: `translate(${box.x}px, ${box.y}px)`,
+                    translate: `${box.x}px ${box.y}px`,
                     width: box.width,
                     height: box.height,
                     ...(box.color ? { "--highlight": `color-mix(in srgb, ${box.color} 12%, transparent)` } : {}),

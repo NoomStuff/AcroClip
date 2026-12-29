@@ -14,13 +14,13 @@
    background: var(--base);
    transition:
       background 180ms var(--ease),
-      transform 260ms var(--spring);
+      --press 260ms var(--spring);
 }
 .quality-option:hover {
    background: var(--slot-hover);
 }
 .quality-option:active {
-   transform: scale(0.95);
+   --press: 0.95;
 }
 .quality-option[aria-pressed="true"] {
    background: var(--accent-soft);

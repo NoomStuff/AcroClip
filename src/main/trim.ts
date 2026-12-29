@@ -399,7 +399,7 @@ function writtenAudio(source: TrimSource, sound: TrimSound | undefined, start = 
    };
    const master = { default: audio[0]!.default, title: "Master" };
    const [only, ...more] = sound.master;
-   if (only === undefined) throw new Error("Keep at least one audio track.");
+   if (only === undefined) return [];
    return [
       more.length
          ? { stream: { ...audio[0]!, ...master, startTime: source.startOffset + start }, mix: sound.master, rebuilt: true }

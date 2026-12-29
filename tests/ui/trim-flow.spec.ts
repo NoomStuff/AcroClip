@@ -241,8 +241,13 @@ test("a trim leaves out a source, plays what it will sound like, and brings it b
       await source("Application").click();
       await source("Music").click();
       await expect(sources).toHaveText("Only Discord");
+      const muted = () => page.locator(".viewer-main video").evaluate((node: HTMLVideoElement) => node.muted);
+      expect(await muted()).toBe(false);
       await source("Discord").click();
-      await expect(source("Discord")).toHaveAttribute("aria-selected", "true");
+      await expect(sources).toHaveText("No audio");
+      await expect.poll(muted).toBe(true);
+      await source("Discord").click();
+      await expect.poll(muted).toBe(false);
       await source("Application").click();
       await source("Music").click();
       await page.keyboard.press("Escape");

@@ -51,7 +51,9 @@ test("folder browsing keeps the real hierarchy and empty directories accessible"
    const app = await electron.launch({ args: [resolve("."), "--disable-gpu-sandbox"], env: { ...process.env, ACROCLIP_TEST: "1", ACROCLIP_PROFILE: profile } });
    try {
       const page = await app.firstWindow();
-      await page.getByRole("button", { name: "Library", exact: true }).click();
+      // Held at its very edge, a button shrinks away from the pointer, and the click still counts.
+      const library = page.getByRole("button", { name: "Library", exact: true });
+      await library.click({ position: { x: 1, y: (await library.boundingBox())!.height / 2 }, delay: 300 });
       await expect(page.locator(".clip-card")).toHaveCount(3);
       const gridScale = page.getByRole("slider", { name: "Grid thumbnail size", exact: true });
       await expect(gridScale).toHaveAttribute("aria-valuetext", /^\d+ columns?, \d+px thumbnails$/);

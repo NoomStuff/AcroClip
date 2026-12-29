@@ -8,7 +8,6 @@
    align-items: center;
    height: 1.5rem;
    padding: 0;
-   overflow: hidden;
    border-radius: 9999px;
    corner-shape: round;
    color: var(--accent);
@@ -19,7 +18,7 @@
    transition:
       grid-template-columns 340ms cubic-bezier(0.25, 1.22, 0.42, 1),
       background-color 160ms var(--ease),
-      transform 260ms var(--spring);
+      --press 260ms var(--spring);
 }
 .update-chip-wrap:is(.announce, :hover, :focus-within) > button {
    grid-template-columns: 1.5rem 1fr;
@@ -28,7 +27,7 @@
    background: color-mix(in srgb, currentColor 24%, transparent);
 }
 .update-chip-wrap > button:active:not([aria-disabled="true"]) {
-   transform: scale(0.92);
+   --press: 0.92;
 }
 .update-chip-wrap > button[aria-disabled="true"] {
    cursor: default;

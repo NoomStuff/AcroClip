@@ -47,7 +47,7 @@
    border-radius: 0;
 }
 .window-controls .icon-button:active {
-   transform: none;
+   --press: 1;
 }
 .window-controls .window-close:hover {
    background: #a43d4a;
@@ -85,7 +85,7 @@
    --control-color: var(--accent);
 }
 .rail-button:active {
-   transform: scale(0.92);
+   --press: 0.92;
 }
 .rail-button::before {
    content: "";

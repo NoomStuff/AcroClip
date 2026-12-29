@@ -226,7 +226,8 @@ export function Viewer({
    const compatible = !!path && compatiblePaths.has(path);
    const nativeTrackSelection = nativeAudioTracks && !!path && !trackCopyPaths.has(path);
    // Chromium switches one audio track in place, so a mix plays from a copy prepared once the selection settles.
-   const listening = trimSources.sources.length ? trimSources.heard : track;
+   const silent = trimSources.heard?.length === 0;
+   const listening = silent ? undefined : trimSources.sources.length ? trimSources.heard : track;
    const mixTracks = version === "original" && listening && (listening.length > 1 || !nativeTrackSelection) ? listening : undefined;
    const [settledMix, setSettledMix] = useState<number[] | undefined>(undefined);
    useEffect(() => {
@@ -856,9 +857,9 @@ export function Viewer({
    useEffect(() => {
       if (video.current) {
          video.current.volume = volume;
-         video.current.muted = muted;
+         video.current.muted = muted || silent;
       }
-   }, [volume, muted, url]);
+   }, [volume, muted, silent, url]);
    useEffect(() => {
       if (video.current) {
          video.current.defaultPlaybackRate = speed;
@@ -1144,7 +1145,7 @@ export function Viewer({
                            media.defaultPlaybackRate = speed;
                            media.preservesPitch = true;
                            media.volume = volume;
-                           media.muted = muted;
+                           media.muted = muted || silent;
                            if (resume.current) void media.play().catch(() => undefined);
                         }}
                         onTimeUpdate={(event) => {
