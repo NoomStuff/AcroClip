@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Ref } from "react";
 import { Check, Copy, LoaderCircle, Play, Tag, Trash2 } from "lucide-react";
 import type { Category, Clip, OverlayView } from "../../../shared/types";
+import { formatBinding } from "../../../shared/shortcuts";
 import { undoSeconds } from "../../../shared/undo";
 import { categoryStyle } from "../category-color";
 import { CategoryMark } from "../CategoryMark";
@@ -288,7 +289,20 @@ export function Overlay({ view }: { view: OverlayView }) {
                )}
             </div>
          ) : (
-            <p className="overlay-empty">No clips yet</p>
+            <div className="overlay-empty">
+               <strong>{view.capturing ? "No clips this session" : "No clips yet"}</strong>
+               {view.capturing && view.saveShortcut && (
+                  <p>
+                     Press
+                     {formatBinding(view.saveShortcut, view.platform === "darwin")
+                        .split(" + ")
+                        .map((key) => (
+                           <kbd key={key}>{key}</kbd>
+                        ))}
+                     to save one
+                  </p>
+               )}
+            </div>
          )}
          <Dots keys={cards.map((card) => card.key)} index={index} onPick={pick} />
          {undoable.value && (

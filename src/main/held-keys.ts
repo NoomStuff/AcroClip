@@ -57,6 +57,33 @@ export function windowsKey(accelerator: string): number | undefined {
    return windowsKeys[key];
 }
 
+export interface WindowsHotkey {
+   key: number;
+   modifiers: number;
+}
+
+const windowsModifiers: Record<string, number> = {
+   alt: 1,
+   option: 1,
+   control: 2,
+   ctrl: 2,
+   commandorcontrol: 2,
+   cmdorctrl: 2,
+   shift: 4,
+   command: 8,
+   cmd: 8,
+   super: 8,
+   meta: 8,
+};
+
+/** An accelerator the way Windows names it. */
+export function windowsHotkey(accelerator: string): WindowsHotkey | undefined {
+   const key = windowsKey(accelerator);
+   if (key === undefined) return undefined;
+   const held = accelerator.toLowerCase().split("+").slice(0, -1);
+   return { key, modifiers: held.reduce((bits, name) => bits | (windowsModifiers[name] ?? 0), 0) };
+}
+
 /** Longer than the slowest repeat delay Windows offers. A key that's never reported as let go works again after this. */
 const heldMs = 1100;
 /** Longer than the time between two repeats, and shorter than anyone presses twice. */

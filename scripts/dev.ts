@@ -10,6 +10,7 @@ import { windowsDevExecutable } from "./windows-dev-identity";
 // history. Name a scenario to pick one; --fresh rebuilds it. --real-copy[=GB|all] runs on a refreshed
 // copy of your real profile and collection instead, as scripts/real-copy.ts describes.
 // --low-space pretends the collection's drive is almost full.
+// --tray starts like at sign-in, so with "Start in tray" on, no window takes the focus from a running game.
 const demo = process.argv.includes("--demo");
 const named = process.argv.find((arg) => !arg.startsWith("-") && isDemoScenario(arg));
 const unknown = process.argv.slice(2).find((arg) => !arg.startsWith("-"));
@@ -44,18 +45,22 @@ if (!demo && !realCopy && process.platform === "win32") {
 }
 
 const executable = await windowsDevExecutable(process.cwd());
-const child = spawn(process.execPath, [resolve("node_modules/electron-vite/bin/electron-vite.js"), "dev"], {
-   stdio: "inherit",
-   windowsHide: true,
-   env: {
-      ...process.env,
-      ...(executable ? { ELECTRON_EXEC_PATH: executable } : {}),
-      // Test mode keeps the demo from recording on its own, updating, or showing up on Discord.
-      ...(demo ? { ACROCLIP_PROFILE: demoPaths.profile, ACROCLIP_TEST: "1" } : {}),
-      ...realCopy?.env,
-      ...(process.argv.includes("--low-space") ? { ACROCLIP_LOW_SPACE: "1" } : {}),
-   },
-});
+const child = spawn(
+   process.execPath,
+   [resolve("node_modules/electron-vite/bin/electron-vite.js"), "dev", ...(process.argv.includes("--tray") ? ["--", "--startup"] : [])],
+   {
+      stdio: "inherit",
+      windowsHide: true,
+      env: {
+         ...process.env,
+         ...(executable ? { ELECTRON_EXEC_PATH: executable } : {}),
+         // Test mode keeps the demo from recording on its own, updating, or showing up on Discord.
+         ...(demo ? { ACROCLIP_PROFILE: demoPaths.profile, ACROCLIP_TEST: "1" } : {}),
+         ...realCopy?.env,
+         ...(process.argv.includes("--low-space") ? { ACROCLIP_LOW_SPACE: "1" } : {}),
+      },
+   }
+);
 child.on("error", (error) => {
    console.error(error);
    process.exitCode = 1;

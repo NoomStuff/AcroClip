@@ -166,7 +166,14 @@ export function settingAvailable(id: SettingId, session: { directCapture: boolea
    return id !== "systemPicker" || session.directCapture;
 }
 export const settingGroups: readonly SettingGroup[] = [
-   { id: "essentials-clip", section: "essentials", title: "Clipping", items: ["shortcut:toggleRecording", "clip", "overlap"], home: false, more: "clips" },
+   {
+      id: "essentials-clip",
+      section: "essentials",
+      title: "Clipping",
+      items: ["shortcut:toggleRecording", "clip", "overlap", "shortcut:lastClips"],
+      home: false,
+      more: "clips",
+   },
    { id: "essentials-quality", section: "essentials", title: "Quality", items: ["qualityPreset"], home: false, more: "recording" },
    { id: "essentials-saving", section: "essentials", title: "Saving", items: ["folder", "shareSize"], home: false, more: "clips" },
    { id: "essentials-startup", section: "essentials", title: "Startup", items: ["startWithOS", "startInTray", "autoRecord"], home: false, more: "app" },

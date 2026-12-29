@@ -1,5 +1,5 @@
 import { BrowserWindow, screen, type Display, type WebContents } from "electron";
-import { latestSession } from "../shared/clip-session";
+import { sessionClips } from "../shared/clip-session";
 import type { AppEvent, Category, Clip, OverlayView, SavingClip } from "../shared/types";
 import { overlayPage, preloadScript } from "./app-paths";
 import type { LogLevel } from "./diagnostics";
@@ -8,14 +8,19 @@ import type { BannerTarget } from "./feedback";
 interface ClipOverlayOptions {
    rendererUrl: string | undefined;
    clips: () => readonly Clip[];
+   /** The running recording session, while capture is on. */
+   recordingSession: () => number | undefined;
    saving: () => SavingClip[];
    merging: () => ReadonlyMap<string, string>;
    categories: () => Category[];
    shareSizeMB: () => number;
+   saveShortcut: () => string;
    /** Where capture happens, which is where the game is. */
    target: () => BannerTarget | undefined;
    /** A game in exclusive fullscreen hides every window and minimizes when one takes the focus. */
    exclusiveFullscreen: () => Promise<boolean>;
+   /** Makes sure the menu gets the focus, also where Windows holds it back. */
+   takeFocus: (window: Buffer) => void;
    /** Gives the focus back to the window that had it when the menu opened. */
    handBack: () => void;
    /** The menu can't show over the game in front. */
@@ -94,6 +99,7 @@ export class ClipOverlay {
    /** Lets the page fade out. The game already has its controls back by then. */
    close(): void {
       if (this.leaving) return;
+      this.options.log("overlay: closed");
       if (!this.contents || !this.sent) return this.destroy();
       const event: AppEvent = { type: "overlay-close" };
       this.contents.send("app-event", event);
@@ -132,14 +138,17 @@ export class ClipOverlay {
    }
 
    private current(): OverlayView {
-      const { clips, saving, merging, categories, shareSizeMB } = this.options;
+      const { clips, recordingSession, saving, merging, categories, shareSizeMB, saveShortcut } = this.options;
+      const recording = recordingSession();
       return {
          open: this.shown,
-         clips: latestSession(clips()),
+         capturing: recording !== undefined,
+         clips: sessionClips(clips(), recording, Date.now()),
          saving: saving(),
          merging: Object.fromEntries(merging()),
          categories: categories(),
          shareSizeMB: shareSizeMB(),
+         saveShortcut: saveShortcut(),
          platform: process.platform,
       };
    }
@@ -148,6 +157,7 @@ export class ClipOverlay {
       this.broken = false;
       const window = this.window ?? this.create();
       this.shown = true;
+      this.options.log("overlay: opened");
       window.setBounds(displayOf(this.options.target()).bounds);
       window.setAlwaysOnTop(true, "screen-saver");
       // The page starts while the window is still taking the focus.
@@ -161,6 +171,7 @@ export class ClipOverlay {
          }
          window.show();
          window.focus();
+         if (windows) this.options.takeFocus(window.getNativeWindowHandle());
          // Some desktops keep new windows behind a fullscreen one, where the menu would play unseen.
          setTimeout(() => {
             if (this.window !== window || !this.shown || this.leaving || window.isFocused()) return;
@@ -229,9 +240,11 @@ export class ClipOverlay {
 /** Windows zooms a window in each time it shows, edges and all. One that's already showing off screen only has to move. */
 function park(window: BrowserWindow): void {
    window.setIgnoreMouseEvents(true);
-   window.setFocusable(false);
    const parked = { ...window.getBounds(), x: parkedX };
    window.setBounds(parked);
+   // Making a visible window unfocusable moves the focus on to the next one, away from the game that just got it back.
+   window.hide();
+   window.setFocusable(false);
    window.showInactive();
    // A minimized window comes back where it was.
    window.setBounds(parked);

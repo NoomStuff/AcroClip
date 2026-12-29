@@ -22,7 +22,7 @@ import { recordingDestination, recordingSourceLabel, samePath } from "./safety";
 import { SaveChain, type ChainSettled } from "./save-chain";
 import { SaveFailure, SaveRefused } from "./save-failure";
 import type { StatsLog } from "./stats";
-import type { UsageTracking } from "./usage-tracking";
+import type { CaptureFootage, UsageTracking } from "./usage-tracking";
 
 type Collections = Pick<
    CollectionService,
@@ -45,6 +45,8 @@ interface SaveFlowOptions {
    preferences: () => Preferences;
    presence: Pick<CapturePresence, "gameInFront" | "savedApplication" | "countClip">;
    usage: Pick<UsageTracking, "nextSessionClip" | "footageScreen">;
+   /** The recording session this footage is from. */
+   recordingSession: (footage: CaptureFootage) => number;
    checkStorage: (root: string) => void;
    stats: Pick<StatsLog, "record">;
    notices: Pick<AppNotices, "notice" | "send">;
@@ -198,7 +200,7 @@ export class SaveFlow {
                requestedAt,
                application,
                seconds,
-               { mode: capture.mode, ...(screen ? { screen } : {}), trigger },
+               { mode: capture.mode, ...(screen ? { screen } : {}), trigger, session: this.options.recordingSession(footage) },
                performance.now() - pressed
             );
          } catch (error) {

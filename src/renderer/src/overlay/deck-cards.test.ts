@@ -16,7 +16,17 @@ const landed = (clipId: string, saveId: string): [string, Arrival] => [clipId, {
 function deck() {
    const places = new Map<string, string>();
    return (clips: Clip[], saving: SavingClip[] = [], merging: Record<string, string> = {}, arrivals: Array<[string, Arrival]> = []) => {
-      const view: OverlayView = { open: true, clips, saving, merging, categories: [], shareSizeMB: 10, platform: "win32" };
+      const view: OverlayView = {
+         open: true,
+         capturing: true,
+         clips,
+         saving,
+         merging,
+         categories: [],
+         shareSizeMB: 10,
+         saveShortcut: "Alt+C",
+         platform: "win32",
+      };
       return deckCards(view, new Map(arrivals), places).map(({ key, id, busy, thumbnail }) => `${key} ${id}${busy ? ` ${busy}` : ""} ${thumbnail}`);
    };
 }

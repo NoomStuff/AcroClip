@@ -1,4 +1,4 @@
-import { sessionGap } from "../../shared/clip-session";
+import { clipSessions } from "../../shared/clip-session";
 import { memoize } from "../../shared/memoize";
 import type { Clip } from "../../shared/types";
 import { dateFormat, startOfDay } from "./format";
@@ -66,14 +66,9 @@ function sessionLabels(starts: readonly number[], now: Date, locale?: string): M
    return new Map(sessions.map(({ start, names }) => [start, names.find((name) => counts.get(name) === 1) ?? names.at(-1)!]));
 }
 
-/** Clips within the session gap of each other belong to one session, also past midnight. Sessions from before last month are grouped by month. */
-export function clipSessions(clips: readonly Clip[], now: Date, locale?: string): Map<string, Period> {
-   const sessions: Clip[][] = [];
-   for (const clip of [...clips].sort((a, b) => a.createdAt - b.createdAt)) {
-      const current = sessions.at(-1);
-      if (current && clip.createdAt - current.at(-1)!.createdAt <= sessionGap) current.push(clip);
-      else sessions.push([clip]);
-   }
+/** The named session of each clip, also past midnight. Sessions from before last month are grouped by month. */
+export function sessionPeriods(clips: readonly Clip[], now: Date, locale?: string): Map<string, Period> {
+   const sessions = clipSessions(clips);
    const lastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1).getTime();
    const starts = sessions.map((session) => session[0]!.createdAt);
    const labels = sessionLabels(
@@ -118,7 +113,7 @@ export function groupClips(
             return (clip) => onDay(startOfDay(clip.createdAt));
          }
          case "session": {
-            const sessions = clipSessions(clips, options.now, options.locale);
+            const sessions = sessionPeriods(clips, options.now, options.locale);
             const inSession = memoize(openPeriod);
             return (clip) => inSession(sessions.get(clip.id)!);
          }

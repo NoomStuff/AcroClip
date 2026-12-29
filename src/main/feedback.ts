@@ -2,6 +2,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { existsSync } from "node:fs";
 import { dirname } from "node:path";
 import { createInterface } from "node:readline";
+import type { WindowsHotkey } from "./held-keys";
 import { linuxRecorderEnvironment } from "./linux-runtime";
 import { nativeImage, Notification } from "electron";
 import type { BannerOpen } from "../shared/types";
@@ -57,6 +58,9 @@ export class Feedback {
    private awaitingShown: string | null = null;
    private readonly exclusiveQueries = new Set<(owned: boolean) => void>();
    private readonly releases = new Map<number, () => void>();
+   private watched: readonly WindowsHotkey[] = [];
+   /** A watched key was pressed. The shortcut itself may report the same press. */
+   keyPressed: (hotkey: WindowsHotkey) => void = () => undefined;
    private sequence = 0;
    private helperFailures: number[] = [];
    private helperUnavailable = false;
@@ -159,6 +163,11 @@ export class Feedback {
          stdin.write(`${JSON.stringify({ action: "exclusive" })}\n`);
       });
    }
+   /** Puts a window in front when Windows doesn't let AcroClip do it, as after a key that a game kept from being a shortcut. */
+   takeFocus(window: Buffer): void {
+      if (process.platform !== "win32") return;
+      this.child?.stdin.write(`${JSON.stringify({ action: "take-focus", window: Number(window.readBigUInt64LE()) })}\n`);
+   }
    /** Windows lets the helper choose the window in front, since the app that has the focus started it. */
    handBackFocus(): void {
       this.child?.stdin.write(`${JSON.stringify({ action: "focus-back" })}\n`);
@@ -171,6 +180,15 @@ export class Feedback {
          this.releases.set(key, resolve);
          stdin.write(`${JSON.stringify({ action: "released", key })}\n`);
       });
+   }
+   /** Reports these keys through `keyPressed`, also in games that turn global shortcuts off. */
+   watchKeys(keys: readonly WindowsHotkey[]): void {
+      if (process.platform !== "win32") return;
+      this.watched = keys;
+      if (this.child) this.sendWatched(this.child);
+   }
+   private sendWatched(child: ChildProcessWithoutNullStreams): void {
+      child.stdin.write(`${JSON.stringify({ action: "watch", keys: this.watched })}\n`);
    }
    private helper(): ChildProcessWithoutNullStreams {
       if (this.child) return this.child;
@@ -198,6 +216,10 @@ export class Feedback {
             this.releases.delete(key);
             return;
          }
+         if (event && typeof event === "object" && "event" in event && event.event === "pressed" && "key" in event && "modifiers" in event) {
+            this.keyPressed({ key: Number(event.key), modifiers: Number(event.modifiers) });
+            return;
+         }
          if (!event || typeof event !== "object" || !("id" in event) || event.id !== this.visible?.id || !("event" in event)) return;
          if (event.event === "shown" && "visible" in event && event.visible === true) {
             this.helperShown = true;
@@ -222,6 +244,7 @@ export class Feedback {
          else this.failHelper(child, "Notification helper exited unexpectedly");
       });
       child.stdin.on("error", (failure) => this.failHelper(child, failure.message));
+      if (this.watched.length) this.sendWatched(child);
       return child;
    }
    private startFailed(failure: unknown): void {

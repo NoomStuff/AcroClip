@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { HeldKeys, windowsKey } from "./held-keys";
+import { HeldKeys, windowsHotkey, windowsKey } from "./held-keys";
 
 beforeEach(() => vi.useFakeTimers({ toFake: ["performance"] }));
 afterEach(() => vi.useRealTimers());
@@ -43,4 +43,10 @@ it("finds the Windows key behind an accelerator", () => {
       0xbb,
       undefined,
    ]);
+});
+it("finds the modifiers behind an accelerator the way Windows counts them", () => {
+   expect(windowsHotkey("Alt+C")).toEqual({ key: 0x43, modifiers: 1 });
+   expect(windowsHotkey("CommandOrControl+Alt+Shift+C")).toEqual({ key: 0x43, modifiers: 7 });
+   expect(windowsHotkey("Command+F13")).toEqual({ key: 0x7c, modifiers: 8 });
+   expect(windowsHotkey("Alt+Nope")).toBeUndefined();
 });

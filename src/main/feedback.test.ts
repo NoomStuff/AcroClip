@@ -124,9 +124,33 @@ it("asks the Windows helper about exclusive fullscreen, and takes silence from a
       child.stdout.write('{"event":"exclusive","owned":true}\n');
       expect(await asked).toBe(true);
       expect(await feedback.exclusiveFullscreen()).toBe(false);
+      feedback.takeFocus(Buffer.from([0x34, 0x12, 0, 0, 0, 0, 0, 0]));
+      expect(child.stdin.write).toHaveBeenLastCalledWith('{"action":"take-focus","window":4660}\n');
       const released = feedback.keyReleased(0x56);
       child.stdout.write('{"event":"released","key":86}\n');
       await released;
+   } finally {
+      Object.defineProperty(process, "platform", platform);
+   }
+});
+it("tells the Windows helper which keys to watch, also after it restarts", () => {
+   const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+   Object.defineProperty(process, "platform", { ...platform, value: "win32" });
+   try {
+      const { feedback, child } = helper();
+      const pressed = vi.fn();
+      feedback.keyPressed = pressed;
+      const watch = '{"action":"watch","keys":[{"key":67,"modifiers":1}]}\n';
+      feedback.watchKeys([{ key: 67, modifiers: 1 }]);
+      feedback.start();
+      expect(child.stdin.write).toHaveBeenCalledWith(watch);
+      child.stdout.write('{"event":"pressed","key":67,"modifiers":1}\n');
+      expect(pressed).toHaveBeenCalledExactlyOnceWith({ key: 67, modifiers: 1 });
+      child.emit("exit", 1);
+      const next = helperProcess();
+      mocks.spawn.mockReturnValue(next);
+      feedback.start();
+      expect(next.stdin.write).toHaveBeenCalledWith(watch);
    } finally {
       Object.defineProperty(process, "platform", platform);
    }

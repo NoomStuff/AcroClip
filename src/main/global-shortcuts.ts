@@ -4,7 +4,7 @@ import { bindingFor, clipLengthLabel, globalShortcutProblem, shortcutRegistry, t
 import { helperPath } from "./app-paths";
 import type { AppNotices } from "./app-notices";
 import type { LogLevel } from "./diagnostics";
-import { HeldKeys, windowsKey } from "./held-keys";
+import { HeldKeys, windowsHotkey, windowsKey, type WindowsHotkey } from "./held-keys";
 import { HyprlandShortcuts } from "./hyprland-shortcuts";
 import type { NoticeSurface } from "./notice-routing";
 import { PortalShortcuts } from "./portal-shortcuts";
@@ -30,6 +30,8 @@ interface GlobalShortcutsOptions {
    saveLength: (seconds: number) => void;
    /** Settles once a Windows key is let go. */
    keyReleased: (key: number) => Promise<void> | undefined;
+   /** Watches Windows keys that reach AcroClip through `pressed` even when a game turns global shortcuts off. */
+   watchKeys: (keys: WindowsHotkey[]) => void;
    notices: Pick<AppNotices, "notice" | "send">;
    log: (message: string, level?: LogLevel) => void;
 }
@@ -103,9 +105,23 @@ export class GlobalShortcuts {
    suspend(enabled: boolean): void {
       if (this.suspended === enabled) return;
       this.suspended = enabled;
+      const lost = new Set<GlobalBinding>();
       for (const [id, key] of this.installed) {
          if (enabled) this.keys.unregister(key);
-         else if (!this.register(id, key)) this.report(id, shortcutTaken(id), "action");
+         else if (!this.register(id, key)) {
+            lost.add(id);
+            this.report(id, shortcutTaken(id), "action");
+         }
+      }
+      this.watch(lost);
+   }
+
+   /** Runs the shortcut of a watched key. The system may report the same press, which then counts as a repeat. */
+   pressed({ key, modifiers }: WindowsHotkey): void {
+      if (this.suspended) return;
+      for (const [id, accelerator] of this.installed) {
+         const hotkey = windowsHotkey(accelerator);
+         if (hotkey?.key === key && hotkey.modifiers === modifiers) this.run(id, accelerator);
       }
    }
 
@@ -123,6 +139,7 @@ export class GlobalShortcuts {
       const restore = () => {
          clear();
          for (const [id, key] of previous) if (this.register(id, key)) this.installed.set(id, key);
+         this.watch();
       };
       clear();
       for (const [id, key] of desired) {
@@ -133,6 +150,7 @@ export class GlobalShortcuts {
             throw new Error(shortcutTaken(id));
          }
       }
+      this.watch();
       for (const id of this.reported)
          if (this.installed.has(id) || !desired.has(id)) {
             this.reported.delete(id);
@@ -171,7 +189,18 @@ export class GlobalShortcuts {
    }
 
    private register(id: GlobalBinding, key: string): boolean {
-      return this.keys.register(key, () => this.held.pressed(key) && this.trigger(id), shortcutLabel(id));
+      return this.keys.register(key, () => this.run(id, key), shortcutLabel(id));
+   }
+
+   private run(id: GlobalBinding, key: string): void {
+      if (this.held.pressed(key)) this.trigger(id);
+   }
+
+   /** Only keys AcroClip really holds. One that another app took isn't AcroClip's to act on. */
+   private watch(lost: ReadonlySet<GlobalBinding> = new Set()): void {
+      if (!this.options.enabled) return;
+      const held = this.suspended ? [] : [...this.installed].filter(([id]) => !lost.has(id));
+      this.options.watchKeys(held.flatMap(([, key]) => windowsHotkey(key) ?? []));
    }
 
    private released(accelerator: string): Promise<void> | undefined {

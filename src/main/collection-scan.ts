@@ -83,12 +83,14 @@ function captureDetails({
    mode,
    screen,
    trigger,
+   session,
 }: {
    mode: CaptureDetails["mode"];
    screen?: string | undefined;
    trigger?: CaptureDetails["trigger"] | undefined;
+   session?: number | undefined;
 }): CaptureDetails {
-   return { mode, ...(screen ? { screen } : {}), ...(trigger ? { trigger } : {}) };
+   return { mode, ...(screen ? { screen } : {}), ...(trigger ? { trigger } : {}), ...(session === undefined ? {} : { session }) };
 }
 
 /** A file that changed this recently may still be on its way in, so failing to read it says nothing yet. */

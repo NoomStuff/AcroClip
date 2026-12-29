@@ -112,7 +112,7 @@ describe("collection folder operations", () => {
    it("copies capture details from a clip's tag, and guesses them only for AcroClip's own clips", async () => {
       const root = await temporaryDirectory("acroclip-capture-details-");
       try {
-         io.tags.set("Tagged.mp4", { version: 1, source: "Valorant", mode: "app", screen: "Screen 2", trigger: "tray" });
+         io.tags.set("Tagged.mp4", { version: 1, source: "Valorant", mode: "app", screen: "Screen 2", trigger: "tray", session: 1000 });
          await writeFile(join(root, "Tagged.mp4"), "tagged");
          await writeFile(join(root, "Foreign.mp4"), "foreign");
          const service = new CollectionService({ assumeCapture: () => ({ mode: "screen", screen: "Screen 1" }) });
@@ -120,7 +120,7 @@ describe("collection folder operations", () => {
          await writeFile(join(root, "Ours.mp4"), "ours");
          await service.registerRecording(join(root, "Ours.mp4"), "Desktop");
          const capture = (name: string) => service.clips.find((clip) => clip.name === name)?.capture;
-         expect(capture("Tagged")).toEqual({ mode: "app", screen: "Screen 2", trigger: "tray" });
+         expect(capture("Tagged")).toEqual({ mode: "app", screen: "Screen 2", trigger: "tray", session: 1000 });
          expect(capture("Ours")).toEqual({ mode: "screen", screen: "Screen 1" });
          expect(capture("Foreign")).toBeUndefined();
          // The guess is stored once, so a different setup later doesn't relabel the clip.

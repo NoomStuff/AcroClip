@@ -61,6 +61,7 @@ import { testUpdateServer } from "./update-manager";
 import { UpdateNotice } from "./update-notice";
 import { BACKGROUND_CHECK_INTERVAL, Updates } from "./updates";
 import { keepPreviousVersion } from "./preferences";
+import { capturedSource, footageSource, RecordingSessions } from "./recording-sessions";
 import { UsageCheckpoint } from "./usage-checkpoint";
 import { UsageTracking } from "./usage-tracking";
 
@@ -309,6 +310,7 @@ const recorder: Recorder = new Recorder({
       saves.recorderChanged();
       preferenceFlow.applyHeld();
       presence.update();
+      followSession();
       const event = mainWindow.shown ? stateChanges.recorder(session.view()) : undefined;
       if (event) mainWindow.send(event);
       updateTray();
@@ -385,6 +387,7 @@ const usage: UsageTracking = new UsageTracking({
    shownApplication: () => presence.shownApplication,
    ended: () => void checkpoint.settle(),
 });
+const recordings: RecordingSessions = new RecordingSessions(userData("recording-session.json"), log);
 const checkpoint: UsageCheckpoint = new UsageCheckpoint({ path: userData("usage-checkpoint.json"), root: () => collections.root, stats, usage, log });
 const saves: SaveFlow = new SaveFlow({
    session,
@@ -394,6 +397,7 @@ const saves: SaveFlow = new SaveFlow({
    preferences,
    presence,
    usage,
+   recordingSession: (footage) => recordings.saved(footageSource(preferences().sourceKind, footage)),
    checkStorage: (root) => void storage.check(root),
    stats,
    notices,
@@ -419,12 +423,15 @@ const lastClip: LastClip = new LastClip({
 const overlay: ClipOverlay = new ClipOverlay({
    rendererUrl: process.env["ELECTRON_RENDERER_URL"],
    clips: () => held.visible(collections.clips),
+   recordingSession: () => recordings.current,
    saving: () => saves.saving,
    merging: () => saves.merges,
    categories: () => collections.categories,
    shareSizeMB: () => preferences().shareSizeMB,
+   saveShortcut: () => preferences().shortcut,
    target: () => feedback.locate(),
    exclusiveFullscreen: () => feedback.exclusiveFullscreen(),
+   takeFocus: (window) => feedback.takeFocus(window),
    handBack: () => feedback.handBackFocus(),
    refused: (reason) =>
       notice(
@@ -470,9 +477,11 @@ const shortcuts: GlobalShortcuts = new GlobalShortcuts({
    },
    saveLength: (seconds) => void saves.save("shortcut", seconds).catch(captureError),
    keyReleased: (key) => feedback.keyReleased(key),
+   watchKeys: (keys) => feedback.watchKeys(keys),
    notices,
    log,
 });
+feedback.keyPressed = (hotkey) => shortcuts.pressed(hotkey);
 const preferenceFlow: PreferenceFlow = new PreferenceFlow({
    path: userData("preferences.json"),
    session,
@@ -679,10 +688,16 @@ function state(): AppState {
    };
 }
 
+function followSession(): void {
+   const previous = recordings.current;
+   if (recordings.follow(session.active ? capturedSource(preferences().sourceKind, recorder.status) : undefined) !== previous) overlay.update();
+}
+
 function emitState(): void {
    if (!preferenceFlow.loaded) return;
    updateStorageActivity();
    preferenceFlow.applyHeld();
+   followSession();
    overlay.prepare(session.capturing && !!bindingFor(preferences(), "lastClips"));
    overlay.update();
    libraryRefresh.update(collections.root, libraryInView());
@@ -692,6 +707,7 @@ function emitState(): void {
 }
 
 function releaseServices(): void {
+   recordings.follow(undefined);
    overlay.prepare(false);
    diagnostics.end();
    libraryRefresh.close();
@@ -867,6 +883,7 @@ async function ready(desktopIdentityError: string): Promise<void> {
    setInterval(cleanUpCollection, 60 * 60_000).unref();
    if (process.platform === "win32") setTimeout(cleanUpPortable, 10_000).unref();
    void checkpoint.start();
+   setInterval(followSession, 60_000).unref();
    stats.record({
       type: "launch",
       version: app.getVersion(),

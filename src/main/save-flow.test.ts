@@ -54,6 +54,7 @@ function flow(overlapClips: OverlapClips) {
       preferences: () => ({ ...defaultPreferences, collection: root, clipSeconds: 60, overlapClips, autoShare: false }),
       presence: { gameInFront: () => undefined, savedApplication: () => Promise.resolve(undefined), countClip } as never,
       usage: { nextSessionClip: () => undefined, footageScreen: () => undefined },
+      recordingSession: () => 1,
       checkStorage: () => undefined,
       stats: { record },
       notices: { notice, send: vi.fn() },

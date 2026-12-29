@@ -163,6 +163,9 @@ $form.Dispose()
       const clip = (await page.evaluate(() => window.acroClip.state())).clips[0]!;
       expect(clip.source).toBe(applicationName);
       expect(clip.duration).toBeGreaterThan(3);
+      expect(JSON.parse(await readFile(join(profile, "recording-session.json"), "utf8"))).toEqual([
+         expect.objectContaining({ source: `game:${applicationName}`, session: clip.capture?.session, clipAt: expect.any(Number) }),
+      ]);
       const decoded = spawnSync(resolve("resources/media/ffmpeg.exe"), ["-v", "error", "-i", clip.path, "-f", "null", "-"], {
          encoding: "utf8",
          windowsHide: true,

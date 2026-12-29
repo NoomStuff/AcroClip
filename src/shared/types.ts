@@ -224,6 +224,8 @@ export interface CaptureDetails {
    /** The monitor the footage showed, such as "Screen 2". */
    screen?: string;
    trigger?: SaveTrigger;
+   /** The recording session it was saved in, named by when that started. */
+   session?: number;
 }
 export interface Category {
    icon?: string | undefined;
@@ -307,12 +309,14 @@ export interface SavingClip {
 export interface OverlayView {
    /** Off while the menu is loaded ahead of its key. */
    open: boolean;
+   capturing: boolean;
    clips: Clip[];
    saving: SavingClip[];
    /** Clips that are being merged away, each with the clip that takes its place. */
    merging: Record<string, string>;
    categories: Category[];
    shareSizeMB: number;
+   saveShortcut: string;
    platform: string;
 }
 export interface AppState {
