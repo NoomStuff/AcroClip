@@ -70,7 +70,7 @@ export function registerLibraryIpc(
 
    const announce = () => {
       const last = held.last;
-      if (!last) return;
+      if (!last) return window.send({ type: "notice-clear", key: "undo-delete" });
       const name = last.length === 1 ? collections.clip(last[0]!)?.name : plural(last.length, "clip", "clips");
       const all = held.count === 1 ? "clip" : `${held.count} clips`;
       const detail = held.count === last.length ? (last.length === 1 ? name : undefined) : `Last one: ${name}`;

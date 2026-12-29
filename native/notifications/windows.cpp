@@ -5,6 +5,7 @@
 #include <memory>
 #include <vector>
 #include <psapi.h>
+#include <shellapi.h>
 #include <shlobj.h>
 #include <shlwapi.h>
 #include <shellscalingapi.h>
@@ -14,6 +15,7 @@ using std::max;
 #include <gdiplus.h>
 #include <cmath>
 #include <iostream>
+#include <optional>
 #include <string>
 #include <thread>
 #include <json.hpp>
@@ -25,7 +27,31 @@ namespace {
 constexpr UINT noticeMessage = WM_APP + 1;
 constexpr UINT closeMessage = WM_APP + 2;
 constexpr UINT metricsMessage = WM_APP + 3;
+constexpr UINT exclusiveMessage = WM_APP + 4;
+constexpr UINT releasedMessage = WM_APP + 5;
+constexpr UINT focusBackMessage = WM_APP + 6;
+constexpr UINT watchMessage = WM_APP + 7;
+constexpr UINT takeFocusMessage = WM_APP + 8;
+// Timer 1 animates the banner.
+constexpr UINT_PTR lockTimer = 2;
+constexpr UINT_PTR focusTimer = 3;
+// Added to a virtual key for the timer that watches it.
+constexpr UINT_PTR keyTimers = 0x100;
 HWND window = nullptr;
+// In front when AcroClip last asked about it, before its own menu took the focus.
+HWND inFront = nullptr;
+// Where that window had locked the mouse. Windows lifts the lock with the focus, and many games only lock it again after a click.
+std::optional<RECT> mouseLock;
+// Until then the focus is still changing hands, which can lift the lock again.
+ULONGLONG lockSettlesAt = 0;
+// AcroClip's menu, for as long as it still has to get the focus.
+HWND focusing = nullptr;
+int focusAttempts = 0;
+struct WatchedKey {
+  int key;
+  UINT modifiers;
+};
+std::vector<WatchedKey> watchedKeys;
 std::wstring text, detail, previousText, previousDetail;
 std::string artworkData, recordingStatus;
 std::string messageID;
@@ -378,8 +404,15 @@ HMONITOR targetMonitor(const json &input) {
   return nullptr;
 }
 
+// A game in fullscreen covers every other window and minimizes when one takes the focus. Windows can call the screen shared even then, and says a window over the game is visible.
+bool fullscreenGame(HMONITOR monitor) {
+  if (acroclip::windows::exclusivelyOwned(monitor)) return true;
+  QUERY_USER_NOTIFICATION_STATE state{};
+  return SUCCEEDED(SHQueryUserNotificationState(&state)) && state == QUNS_RUNNING_D3D_FULL_SCREEN &&
+         MonitorFromWindow(GetForegroundWindow(), MONITOR_DEFAULTTONEAREST) == monitor;
+}
 HMONITOR visibleMonitor(HMONITOR wanted) {
-  if (!acroclip::windows::exclusivelyOwned(wanted)) return wanted;
+  if (!fullscreenGame(wanted)) return wanted;
   struct Search {
     HMONITOR wanted, found;
   } search{wanted, nullptr};
@@ -387,14 +420,88 @@ HMONITOR visibleMonitor(HMONITOR wanted) {
       nullptr, nullptr,
       [](HMONITOR monitor, HDC, LPRECT, LPARAM data) -> BOOL {
         auto *search = reinterpret_cast<Search *>(data);
-        if (monitor != search->wanted && !acroclip::windows::exclusivelyOwned(monitor)) search->found = monitor;
+        if (monitor != search->wanted && !fullscreenGame(monitor)) search->found = monitor;
         return !search->found;
       },
       reinterpret_cast<LPARAM>(&search));
   return search.found ? search.found : wanted;
 }
 
+bool mouseShows() {
+  CURSORINFO cursor{sizeof(cursor)};
+  return GetCursorInfo(&cursor) && (cursor.flags & CURSOR_SHOWING);
+}
+std::optional<RECT> mouseClip() {
+  RECT clip{};
+  const int left = GetSystemMetrics(SM_XVIRTUALSCREEN), top = GetSystemMetrics(SM_YVIRTUALSCREEN);
+  const RECT everywhere{left, top, left + GetSystemMetrics(SM_CXVIRTUALSCREEN), top + GetSystemMetrics(SM_CYVIRTUALSCREEN)};
+  if (!GetClipCursor(&clip) || EqualRect(&clip, &everywhere)) return std::nullopt;
+  return clip;
+}
+// Keeps the mouse locked where the game had it, until the game takes over, loses the focus or shows the mouse, as in its menus.
+void holdMouseLock(HWND hwnd) {
+  const bool settling = GetTickCount64() < lockSettlesAt;
+  const bool front = GetForegroundWindow() == inFront;
+  const auto clip = mouseClip();
+  const bool ours = clip && mouseLock && EqualRect(&*clip, &*mouseLock);
+  if (settling) {
+    if (front && !clip) ClipCursor(&*mouseLock);
+    return;
+  }
+  if (front && ours && !mouseShows()) { SetTimer(hwnd, lockTimer, 50, nullptr); return; }
+  if (front && ours) ClipCursor(nullptr);
+  KillTimer(hwnd, lockTimer);
+}
+
+// Windows gives the focus to the app that got the last input, which a watched key doesn't count as. An empty mouse event does, and moves and clicks nothing.
+void takeFocus(HWND hwnd) {
+  if (!IsWindow(focusing) || GetForegroundWindow() == focusing || focusAttempts++ == 5) { KillTimer(hwnd, focusTimer); return; }
+  INPUT nothing{};
+  nothing.type = INPUT_MOUSE;
+  SendInput(1, &nothing, sizeof(nothing));
+  SetForegroundWindow(focusing);
+  SetTimer(hwnd, focusTimer, 30, nullptr);
+}
+// A game can turn off every global shortcut while it's in front. Raw input still reports the keys then, and unlike a hook it can't delay or change them.
+void watchKeys(HWND hwnd, std::vector<WatchedKey> keys) {
+  watchedKeys = std::move(keys);
+  const bool any = !watchedKeys.empty();
+  const RAWINPUTDEVICE keyboard{1, 6, DWORD(any ? RIDEV_INPUTSINK : RIDEV_REMOVE), any ? hwnd : nullptr};
+  if (!RegisterRawInputDevices(&keyboard, 1, sizeof(keyboard)) && any) std::cerr << "Shortcuts can't be watched in games: error " << GetLastError() << std::endl;
+}
+// When each modifier went down, by its bit. A quick press can be over before its message is read, so the current state alone isn't enough.
+ULONGLONG modifierDownAt[9]{};
+bool modifierHeld(UINT bit) {
+  const auto down = [](int key) { return (GetAsyncKeyState(key) & 0x8000) != 0; };
+  const bool now = bit == MOD_WIN ? down(VK_LWIN) || down(VK_RWIN) : down(bit == MOD_ALT ? VK_MENU : bit == MOD_CONTROL ? VK_CONTROL : VK_SHIFT);
+  return now || (modifierDownAt[bit] && GetTickCount64() - modifierDownAt[bit] < 500);
+}
+void keyInput(HRAWINPUT handle) {
+  RAWINPUT input{};
+  UINT size = sizeof(input);
+  if (GetRawInputData(handle, RID_INPUT, &input, &size, sizeof(RAWINPUTHEADER)) == UINT(-1) || input.header.dwType != RIM_TYPEKEYBOARD) return;
+  const int key = input.data.keyboard.VKey;
+  const bool up = input.data.keyboard.Flags & RI_KEY_BREAK;
+  const UINT bit = key == VK_MENU ? MOD_ALT : key == VK_CONTROL ? MOD_CONTROL : key == VK_SHIFT ? MOD_SHIFT : key == VK_LWIN || key == VK_RWIN ? MOD_WIN : 0;
+  if (bit) { modifierDownAt[bit] = up ? 0 : GetTickCount64(); return; }
+  if (up || std::none_of(watchedKeys.begin(), watchedKeys.end(), [&](const WatchedKey &watched) { return watched.key == key; })) return;
+  UINT modifiers = 0;
+  for (const UINT held : {MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN}) if (modifierHeld(held)) modifiers |= held;
+  for (const auto &watched : watchedKeys)
+    if (watched.key == key && watched.modifiers == modifiers)
+      std::cout << json({{"event", "pressed"}, {"key", key}, {"modifiers", modifiers}}).dump() << std::endl;
+}
+
 LRESULT CALLBACK events(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
+  if (message == WM_INPUT) {
+    keyInput(reinterpret_cast<HRAWINPUT>(l));
+    return DefWindowProc(hwnd, message, w, l);
+  }
+  if (message == watchMessage) {
+    const std::unique_ptr<std::vector<WatchedKey>> keys(reinterpret_cast<std::vector<WatchedKey> *>(l));
+    watchKeys(hwnd, std::move(*keys));
+    return 0;
+  }
   if (message == metricsMessage) {
     PROCESS_MEMORY_COUNTERS memory{sizeof(PROCESS_MEMORY_COUNTERS)};
     GetProcessMemoryInfo(GetCurrentProcess(), &memory, sizeof(memory));
@@ -406,6 +513,38 @@ LRESULT CALLBACK events(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
                        {"cpuSeconds", double(ticks(kernel) + ticks(user)) / 10000000.},
                        {"imageScale", confirmationScale(animationTime())}, {"textOpacity", label.opacity},
                        {"visible", bool(IsWindowVisible(hwnd))}, {"backgroundOffset", currentBackground}, {"contentOffset", currentContent}}).dump() << std::endl;
+    return 0;
+  }
+  if (message == exclusiveMessage) {
+    KillTimer(hwnd, lockTimer);
+    inFront = GetForegroundWindow();
+    mouseLock = mouseShows() ? std::nullopt : mouseClip();
+    const HMONITOR front = MonitorFromWindow(inFront, MONITOR_DEFAULTTOPRIMARY);
+    std::cout << json({{"event", "exclusive"}, {"owned", fullscreenGame(front)}}).dump() << std::endl;
+    return 0;
+  }
+  if (message == takeFocusMessage) {
+    focusing = reinterpret_cast<HWND>(w);
+    focusAttempts = 0;
+    takeFocus(hwnd);
+    return 0;
+  }
+  if (message == WM_TIMER && w == focusTimer) { takeFocus(hwnd); return 0; }
+  if (message == focusBackMessage) {
+    KillTimer(hwnd, focusTimer);
+    if (!IsWindow(inFront) || IsIconic(inFront)) return 0;
+    SetForegroundWindow(inFront);
+    if (!mouseLock) return 0;
+    lockSettlesAt = GetTickCount64() + 500;
+    SetTimer(hwnd, lockTimer, 15, nullptr);
+    return 0;
+  }
+  if (message == WM_TIMER && w == lockTimer) { holdMouseLock(hwnd); return 0; }
+  if (message == releasedMessage || (message == WM_TIMER && w >= keyTimers)) {
+    const auto key = message == WM_TIMER ? w - keyTimers : w;
+    if (GetAsyncKeyState(int(key)) & 0x8000) { SetTimer(hwnd, keyTimers + key, 15, nullptr); return 0; }
+    KillTimer(hwnd, keyTimers + key);
+    std::cout << json({{"event", "released"}, {"key", key}}).dump() << std::endl;
     return 0;
   }
   if (message == WM_PAINT) {
@@ -796,6 +935,23 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR arguments, int) {
         auto value = json::parse(line);
         if (value.value("action", "") == "exit") break;
         if (value.value("action", "") == "metrics") { PostMessage(window, metricsMessage, 0, 0); continue; }
+        if (value.value("action", "") == "exclusive") { PostMessage(window, exclusiveMessage, 0, 0); continue; }
+        if (value.value("action", "") == "focus-back") { PostMessage(window, focusBackMessage, 0, 0); continue; }
+        if (value.value("action", "") == "take-focus") {
+          PostMessage(window, takeFocusMessage, WPARAM(value.value("window", uint64_t(0))), 0);
+          continue;
+        }
+        if (value.value("action", "") == "watch") {
+          auto keys = std::make_unique<std::vector<WatchedKey>>();
+          for (const auto &item : value.at("keys")) keys->push_back({item.at("key").get<int>(), item.at("modifiers").get<UINT>()});
+          if (PostMessage(window, watchMessage, 0, reinterpret_cast<LPARAM>(keys.get()))) (void)keys.release();
+          continue;
+        }
+        if (value.value("action", "") == "released") {
+          const auto key = value.value("key", 0);
+          if (key > 0 && key < 0x100) PostMessage(window, releasedMessage, WPARAM(key), 0);
+          continue;
+        }
         if (!value.contains("message") || !value["message"].is_string()) continue;
         if (value["message"].get_ref<const std::string &>().size() > 4000) continue;
         auto *notice = new json(std::move(value));

@@ -1,7 +1,7 @@
 import { CircleCheck, Copy, FolderInput, Tag, Trash2, X } from "lucide-react";
 import type { Ref } from "react";
 import type { Category } from "../../shared/types";
-import { CategoryMark } from "./CategoryEditor";
+import { CategoryMark } from "./CategoryMark";
 import { categoryStyle } from "./category-color";
 import { defaultClipFile } from "./clip-files";
 import { api, reportFeedback } from "./desktop";

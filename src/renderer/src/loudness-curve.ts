@@ -11,6 +11,12 @@ const smoothingRadius = 4;
 const quietShare = 0.45;
 const peakLift = 1.8;
 
+/** How far into a clip its loudest moment is, from 0 to 1, or null when nothing stands out. It's the top of the player's curve. */
+export function loudestMoment(levels: readonly number[]): number | null {
+   const curve = loudnessCurve(levels);
+   return curve && curve.points.indexOf(Math.max(...curve.points)) / (curve.points.length - 1);
+}
+
 export function loudnessCurve(levels: readonly number[], points = 120): LoudnessCurve | null {
    if (levels.length < 4) return null;
    const resampled = Array.from({ length: points }, (_, index) => {

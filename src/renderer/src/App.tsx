@@ -314,7 +314,7 @@ export function App() {
          if (saving) openSaving(saving);
       } else {
          const clip = state.clips.find((item) => item.id === bannerOpen.clip);
-         if (clip) openClip(clip);
+         if (clip) openClip(clip, undefined, bannerOpen.play ? { play: 0 } : undefined);
       }
    }, [bannerOpen, state, setPage, openSaving, openClip]);
    useEffect(() => {

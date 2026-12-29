@@ -12,6 +12,8 @@ const clipTagSchema = z.object({
    screen: z.string().max(256).optional(),
    /** What asked for the save, such as the shortcut or the tray. */
    trigger: z.enum(saveTriggers).optional(),
+   /** The recording session it was saved in, named by when that started. */
+   session: z.number().int().nonnegative().optional(),
 });
 export type ClipTag = z.infer<typeof clipTagSchema>;
 

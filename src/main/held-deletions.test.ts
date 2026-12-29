@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Clip } from "../shared/types";
-import { HeldDeletions, undoSeconds } from "./held-deletions";
+import { undoSeconds } from "../shared/undo";
+import { HeldDeletions } from "./held-deletions";
 
 const clips = ["a", "b", "c"].map((id) => ({ id }) as Clip);
 const shown = (held: HeldDeletions) => held.visible(clips).map((clip) => clip.id);

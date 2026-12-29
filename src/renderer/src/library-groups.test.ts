@@ -1,20 +1,21 @@
 import { expect, it } from "vitest";
 import type { Clip } from "../../shared/types";
-import { clipSessions, dateBucket } from "./library-groups";
+import { dateBucket, sessionPeriods } from "./library-groups";
 
 const at = (day: number, hour: number, minute = 0, month = 11, year = 2026) => new Date(year, month, day, hour, minute).getTime();
 const now = new Date(2026, 11, 21, 23);
-const labels = (...times: number[]) => {
-   const sessions = clipSessions(
-      times.map((createdAt) => ({ id: String(createdAt), createdAt }) as Clip),
-      now,
-      "en-GB"
-   );
-   return times.map((time) => sessions.get(String(time))!.label);
+const named = (clips: readonly Clip[]) => {
+   const sessions = sessionPeriods(clips, now, "en-GB");
+   return clips.map(({ id }) => sessions.get(id)!.label);
 };
+/** Clips that don't know their session. */
+const older = (...times: number[]) => named(times.map((createdAt) => ({ id: String(createdAt), createdAt }) as Clip));
+/** Clips that are each from a recording session of their own. */
+const labels = (...times: number[]) =>
+   named(times.map((createdAt) => ({ id: String(createdAt), createdAt, capture: { mode: "auto", session: createdAt } }) as Clip));
 
 it("keeps a night past midnight in one session, named after the day it started", () => {
-   expect(labels(at(19, 22, 30), at(20, 1, 10))).toEqual(["Saturday", "Saturday"]);
+   expect(older(at(19, 22, 30), at(20, 1, 10))).toEqual(["Saturday", "Saturday"]);
 });
 
 it("names sessions by day, and adds the part of the day or the time only when a day has more", () => {
@@ -31,7 +32,7 @@ it("names sessions by day, and adds the part of the day or the time only when a 
 });
 
 it("groups sessions from before last month by month", () => {
-   expect(labels(at(1, 20, 0, 10), at(31, 23, 0, 9), at(1, 1, 0, 10), at(3, 20, 0, 9), at(4, 20, 0, 10, 2025))).toEqual([
+   expect(older(at(1, 20, 0, 10), at(31, 23, 0, 9), at(1, 1, 0, 10), at(3, 20, 0, 9), at(4, 20, 0, 10, 2025))).toEqual([
       "1 Nov",
       "October",
       "October",
@@ -44,7 +45,7 @@ it("counts a session started after midnight as the night before", () => {
    expect(labels(at(21, 1), at(20, 2), at(19, 20))).toEqual(["Last night", "Saturday night", "Saturday evening"]);
    expect(labels(at(3, 1))).toEqual(["3 Dec"]);
    const late = at(22, 0, 30);
-   const sessions = clipSessions([{ id: "late", createdAt: late } as Clip], new Date(2026, 11, 22, 1), "en-GB");
+   const sessions = sessionPeriods([{ id: "late", createdAt: late } as Clip], new Date(2026, 11, 22, 1), "en-GB");
    expect(sessions.get("late")!.label).toBe("Tonight");
 });
 

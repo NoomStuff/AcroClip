@@ -1,6 +1,6 @@
 import type { DesktopAPI } from "./types";
 
-export type SendMethod = "dragFile" | "showMeters" | "watchFilterLevels" | "previewAudio" | "pageVisibility" | "window";
+export type SendMethod = "dragFile" | "showMeters" | "watchFilterLevels" | "previewAudio" | "pageVisibility" | "window" | "closeOverlay";
 export type InvokeMethod = Exclude<keyof DesktopAPI, SendMethod | "onEvent" | "onPreviewFrame">;
 export type InvokeResult<M extends InvokeMethod> = Awaited<ReturnType<DesktopAPI[M]>>;
 
@@ -64,12 +64,15 @@ export const invokeChannels = {
    playback: "playback",
    cancelPlayback: "cancel-playback",
    loudness: "loudness",
+   keyframe: "keyframe",
    refresh: "refresh",
    checkUpdate: "update-check",
    downloadUpdate: "update-download",
    revealUpdate: "update-reveal",
    openUpdateRelease: "update-release",
    installUpdate: "update-install",
+   overlay: "overlay",
+   openClip: "open-clip",
    exit: "exit",
 } as const satisfies Record<InvokeMethod, string>;
 
@@ -80,6 +83,7 @@ export const sendChannels = {
    previewAudio: "audio-preview",
    pageVisibility: "page-visibility",
    window: "window",
+   closeOverlay: "overlay-close",
 } as const satisfies Record<SendMethod, string>;
 
 /** Main sends these to the window. */

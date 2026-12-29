@@ -1328,7 +1328,7 @@ export class Recorder {
       requestedAt = Date.now(),
       application?: ApplicationArtwork,
       seconds?: number,
-      details: Pick<ClipTag, "mode" | "screen" | "trigger"> = {},
+      details: Pick<ClipTag, "mode" | "screen" | "trigger" | "session"> = {},
       requestAgeMs = 0
    ): Promise<void> {
       if (!this.capturing) throw new Error("Start capturing before saving a clip");

@@ -1613,6 +1613,7 @@ int main(int argc, char **argv) {
   g_log_set_writer_func(quietGLib, nullptr, nullptr);
   if (argc == 2 && std::string(argv[1]) == "--global-shortcuts") return runShortcuts();
   if (argc == 2 && std::string(argv[1]) == "--function-keys") return printFunctionKeys();
+  if (argc == 3 && std::string(argv[1]) == "--key-released") return waitForRelease(argv[2]);
   loadFonts();
   for (int index = 1; index < argc; index++)
     if (std::string(argv[index]) == "--render-proof") return renderProofs();

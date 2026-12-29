@@ -73,7 +73,12 @@ const clipSchema = fileSchema.extend({
    untrimmed: untrimmedSchema.optional().catch(undefined),
    // A copy of the capture details in the file's tag, which wins whenever the file has them.
    capture: z
-      .object({ mode: z.enum(["screen", "app", "auto"]), screen: z.string().max(256).optional(), trigger: z.enum(saveTriggers).optional() })
+      .object({
+         mode: z.enum(["screen", "app", "auto"]),
+         screen: z.string().max(256).optional(),
+         trigger: z.enum(saveTriggers).optional(),
+         session: z.number().int().nonnegative().optional(),
+      })
       .optional()
       .catch(undefined),
    // The other app that recorded the clip, whose capture details AcroClip can't guess.

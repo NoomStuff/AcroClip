@@ -112,7 +112,7 @@ export class AppNotices {
          Date.now,
          () => options.chosenApplicationClosed()
       );
-      options.feedback.clicked = (open) => this.bannerClicked(open);
+      options.feedback.clicked = (open) => this.open(open);
       options.feedback.locate = () => {
          const target = this.noteBannerTarget();
          if (!target && this.lastTarget && Date.now() - this.lastTarget.at < 10_000) return this.lastTarget.target;
@@ -223,14 +223,15 @@ export class AppNotices {
       );
    }
 
-   private bannerClicked(open: BannerOpen | undefined): void {
+   /** Brings up the main window on what a banner or the menu over a game points at. */
+   open(open: BannerOpen | undefined): void {
       const window = this.options.window.open();
       if (!window) return;
-      // The banner belongs to the helper process, so AcroClip is still in the background when it is clicked.
+      // AcroClip is still in the background when a banner is clicked, since that belongs to the helper process.
       if (process.platform === "darwin") app.focus({ steal: true });
       window.focus();
       const clip = open && "clip" in open ? this.bannerClip(open) : undefined;
-      const target: BannerOpen | undefined = open && "clip" in open ? (clip ? { clip: clip.id } : undefined) : open;
+      const target: BannerOpen | undefined = open && "clip" in open ? (clip ? { ...open, clip: clip.id } : undefined) : open;
       if (!target) return;
       const event: AppEvent = { type: "open", open: target };
       if (window.webContents.isLoading()) window.webContents.once("did-finish-load", () => window.webContents.send("app-event", event));

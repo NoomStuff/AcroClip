@@ -9,7 +9,9 @@
 #include <array>
 #include <cstdio>
 #include <cstring>
+#include <chrono>
 #include <optional>
+#include <thread>
 
 namespace {
 constexpr int firstKey = 13, keyCount = 12;
@@ -142,4 +144,16 @@ int printFunctionKeys() {
   for (int index = 0; index < keyCount; index++) value["F" + std::to_string(firstKey + index)] = (*names)[index];
   puts(value.dump().c_str());
   return 0;
+}
+
+int waitForRelease(const std::string &name) {
+  Display *display = XOpenDisplay(nullptr);
+  if (!display) return 3;
+  unsigned code = XKeysymToKeycode(display, XStringToKeysym(name.c_str()));
+  int number = 0;
+  if (!code && sscanf(name.c_str(), "F%d", &number) == 1 && number >= firstKey && number < firstKey + keyCount) code = firstCode + number - firstKey;
+  char keys[32] = {};
+  while (code && XQueryKeymap(display, keys) && (keys[code / 8] >> (code % 8) & 1)) std::this_thread::sleep_for(std::chrono::milliseconds(15));
+  XCloseDisplay(display);
+  return code ? 0 : 3;
 }

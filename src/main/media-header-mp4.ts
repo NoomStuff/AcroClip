@@ -4,14 +4,14 @@ import { codedSize } from "./media-header-video";
 
 // ISO BMFF and QuickTime, following libavformat/mov.c.
 
-interface Box {
+export interface Box {
    type: string;
    start: number;
    payload: number;
    end: number;
 }
 
-async function* boxes(source: Source, start: number, end: number): AsyncGenerator<Box> {
+export async function* boxes(source: Source, start: number, end: number): AsyncGenerator<Box> {
    let offset = start;
    while (end - offset >= 8) {
       const header = await source.bytes(offset, 8);
@@ -31,7 +31,7 @@ async function* boxes(source: Source, start: number, end: number): AsyncGenerato
    }
 }
 
-const payloadOf = (source: Source, box: Box) => source.bytes(box.payload, box.end - box.payload);
+export const payloadOf = (source: Source, box: Box) => source.bytes(box.payload, box.end - box.payload);
 
 const mp4Video: Record<string, { name: string; config: string }> = {
    avc1: { name: "h264", config: "avcC" },

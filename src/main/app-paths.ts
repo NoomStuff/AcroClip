@@ -25,3 +25,4 @@ export function feedbackSound(file: string): string {
 
 export const preloadScript = (): string => join(here, "../preload/index.cjs");
 export const rendererPage = (): string => join(here, "../renderer/index.html");
+export const overlayPage = (): string => join(here, "../renderer/overlay.html");

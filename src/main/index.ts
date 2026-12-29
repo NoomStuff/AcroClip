@@ -21,6 +21,8 @@ import { CapturePresence } from "./capture-presence";
 import { CaptureSession } from "./capture-session";
 import { CaptureSources } from "./capture-sources";
 import { copyFilesToClipboard } from "./clipboard-file";
+import { bindingFor } from "../shared/shortcuts";
+import { ClipOverlay } from "./clip-overlay";
 import { CollectionService } from "./collection";
 import { CollectionRefresh } from "./collection-refresh";
 import { Diagnostics, type LogLevel, type SessionRecord } from "./diagnostics";
@@ -59,6 +61,7 @@ import { testUpdateServer } from "./update-manager";
 import { UpdateNotice } from "./update-notice";
 import { BACKGROUND_CHECK_INTERVAL, Updates } from "./updates";
 import { keepPreviousVersion } from "./preferences";
+import { capturedSource, footageSource, RecordingSessions } from "./recording-sessions";
 import { UsageCheckpoint } from "./usage-checkpoint";
 import { UsageTracking } from "./usage-tracking";
 
@@ -307,6 +310,7 @@ const recorder: Recorder = new Recorder({
       saves.recorderChanged();
       preferenceFlow.applyHeld();
       presence.update();
+      followSession();
       const event = mainWindow.shown ? stateChanges.recorder(session.view()) : undefined;
       if (event) mainWindow.send(event);
       updateTray();
@@ -383,6 +387,7 @@ const usage: UsageTracking = new UsageTracking({
    shownApplication: () => presence.shownApplication,
    ended: () => void checkpoint.settle(),
 });
+const recordings: RecordingSessions = new RecordingSessions(userData("recording-session.json"), log);
 const checkpoint: UsageCheckpoint = new UsageCheckpoint({ path: userData("usage-checkpoint.json"), root: () => collections.root, stats, usage, log });
 const saves: SaveFlow = new SaveFlow({
    session,
@@ -392,6 +397,7 @@ const saves: SaveFlow = new SaveFlow({
    preferences,
    presence,
    usage,
+   recordingSession: (footage) => recordings.saved(footageSource(preferences().sourceKind, footage)),
    checkStorage: (root) => void storage.check(root),
    stats,
    notices,
@@ -414,6 +420,31 @@ const lastClip: LastClip = new LastClip({
    thumbnail: (url) => media.thumbnail(url),
    notices,
 });
+const overlay: ClipOverlay = new ClipOverlay({
+   rendererUrl: process.env["ELECTRON_RENDERER_URL"],
+   clips: () => held.visible(collections.clips),
+   recordingSession: () => recordings.current,
+   saving: () => saves.saving,
+   merging: () => saves.merges,
+   categories: () => collections.categories,
+   shareSizeMB: () => preferences().shareSizeMB,
+   saveShortcut: () => preferences().shortcut,
+   target: () => feedback.locate(),
+   exclusiveFullscreen: () => feedback.exclusiveFullscreen(),
+   takeFocus: (window) => feedback.takeFocus(window),
+   handBack: () => feedback.handBackFocus(),
+   refused: (reason) =>
+      notice(
+         reason === "exclusive"
+            ? "Can't open over this game. Switch it from exclusive fullscreen to borderless."
+            : "Can't open over this game. Your desktop keeps other windows behind it. Try borderless or windowed.",
+         false,
+         "info",
+         "native",
+         { tone: "warning" }
+      ),
+   log,
+});
 const preview: LivePreview = new LivePreview({
    recorder,
    sources: captureSources,
@@ -435,17 +466,22 @@ const shortcuts: GlobalShortcuts = new GlobalShortcuts({
             ? saves.save("shortcut")
             : id === "copyLastClip"
               ? lastClip.copy()
-              : id === "stopRecording" || (id === "toggleRecording" && on)
-                ? session.stop()
-                : on || session.starting
-                  ? Promise.resolve()
-                  : session.start();
+              : id === "lastClips"
+                ? overlay.toggle()
+                : id === "stopRecording" || (id === "toggleRecording" && on)
+                  ? session.stop()
+                  : on || session.starting
+                    ? Promise.resolve()
+                    : session.start();
       void operation.catch(captureError);
    },
    saveLength: (seconds) => void saves.save("shortcut", seconds).catch(captureError),
+   keyReleased: (key) => feedback.keyReleased(key),
+   watchKeys: (keys) => feedback.watchKeys(keys),
    notices,
    log,
 });
+feedback.keyPressed = (hotkey) => shortcuts.pressed(hotkey);
 const preferenceFlow: PreferenceFlow = new PreferenceFlow({
    path: userData("preferences.json"),
    session,
@@ -652,10 +688,18 @@ function state(): AppState {
    };
 }
 
+function followSession(): void {
+   const previous = recordings.current;
+   if (recordings.follow(session.active ? capturedSource(preferences().sourceKind, recorder.status) : undefined) !== previous) overlay.update();
+}
+
 function emitState(): void {
    if (!preferenceFlow.loaded) return;
    updateStorageActivity();
    preferenceFlow.applyHeld();
+   followSession();
+   overlay.prepare(session.capturing && !!bindingFor(preferences(), "lastClips"));
+   overlay.update();
    libraryRefresh.update(collections.root, libraryInView());
    if (!mainWindow.shown) return;
    const event = stateChanges.event(state());
@@ -663,6 +707,8 @@ function emitState(): void {
 }
 
 function releaseServices(): void {
+   recordings.follow(undefined);
+   overlay.prepare(false);
    diagnostics.end();
    libraryRefresh.close();
    storage.close();
@@ -674,6 +720,7 @@ function releaseServices(): void {
 function registerIpc(): void {
    const router = new IpcRouter({
       contents: () => mainWindow.contents,
+      overlay: () => overlay.contents,
       collectionReady: () => collectionReady,
       closing: () => session.closing,
       notice: (message, surface) => notice(message, true, "info", surface),
@@ -690,6 +737,8 @@ function registerIpc(): void {
       updates,
       exit,
       window: mainWindow,
+      overlay,
+      openClip: (clip) => notices.open({ clip, play: true }),
       log,
    });
    registerCaptureIpc(router, {
@@ -834,6 +883,7 @@ async function ready(desktopIdentityError: string): Promise<void> {
    setInterval(cleanUpCollection, 60 * 60_000).unref();
    if (process.platform === "win32") setTimeout(cleanUpPortable, 10_000).unref();
    void checkpoint.start();
+   setInterval(followSession, 60_000).unref();
    stats.record({
       type: "launch",
       version: app.getVersion(),

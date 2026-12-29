@@ -1,6 +1,5 @@
 import type { Clip } from "../shared/types";
-
-export const undoSeconds = 8;
+import { undoSeconds } from "../shared/undo";
 
 /**
  * Clips the person deleted a moment ago. They're out of the library, but their files only go to the trash once nothing

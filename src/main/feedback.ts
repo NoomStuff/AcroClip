@@ -2,6 +2,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { existsSync } from "node:fs";
 import { dirname } from "node:path";
 import { createInterface } from "node:readline";
+import type { WindowsHotkey } from "./held-keys";
 import { linuxRecorderEnvironment } from "./linux-runtime";
 import { nativeImage, Notification } from "electron";
 import type { BannerOpen } from "../shared/types";
@@ -44,6 +45,7 @@ function systemNotice(message: string, error: boolean, busy: boolean, details: F
 const HELPER_RESTARTS = 2;
 const HELPER_FORGIVES_MS = 5 * 60_000;
 const HELPER_UNAVAILABLE = 3;
+const EXCLUSIVE_ANSWER_MS = 250;
 
 export class Feedback {
    private child: ChildProcessWithoutNullStreams | null = null;
@@ -54,6 +56,11 @@ export class Feedback {
    // Before the first banner, the deadline also covers the helper's start, which a fresh install slows while it is scanned.
    private helperShown = false;
    private awaitingShown: string | null = null;
+   private readonly exclusiveQueries = new Set<(owned: boolean) => void>();
+   private readonly releases = new Map<number, () => void>();
+   private watched: readonly WindowsHotkey[] = [];
+   /** A watched key was pressed. The shortcut itself may report the same press. */
+   keyPressed: (hotkey: WindowsHotkey) => void = () => undefined;
    private sequence = 0;
    private helperFailures: number[] = [];
    private helperUnavailable = false;
@@ -141,6 +148,48 @@ export class Feedback {
       }
       if (details.visual !== false) this.system(systemNotice(message, error, saving, details, open));
    }
+   /** Whether a game in exclusive fullscreen has the screen in front, where no window can show. Only Windows has that. The helper remembers the window in front for `handBackFocus`. */
+   async exclusiveFullscreen(): Promise<boolean> {
+      if (process.platform !== "win32" || !this.child) return false;
+      const { stdin } = this.child;
+      return new Promise((resolve) => {
+         const answer = (owned: boolean) => {
+            clearTimeout(timeout);
+            this.exclusiveQueries.delete(answer);
+            resolve(owned);
+         };
+         const timeout = setTimeout(answer, EXCLUSIVE_ANSWER_MS, false);
+         this.exclusiveQueries.add(answer);
+         stdin.write(`${JSON.stringify({ action: "exclusive" })}\n`);
+      });
+   }
+   /** Puts a window in front when Windows doesn't let AcroClip do it, as after a key that a game kept from being a shortcut. */
+   takeFocus(window: Buffer): void {
+      if (process.platform !== "win32") return;
+      this.child?.stdin.write(`${JSON.stringify({ action: "take-focus", window: Number(window.readBigUInt64LE()) })}\n`);
+   }
+   /** Windows lets the helper choose the window in front, since the app that has the focus started it. */
+   handBackFocus(): void {
+      this.child?.stdin.write(`${JSON.stringify({ action: "focus-back" })}\n`);
+   }
+   /** Settles once a Windows virtual key is let go. Only the Windows helper can tell. */
+   keyReleased(key: number): Promise<void> | undefined {
+      if (process.platform !== "win32" || !this.child) return undefined;
+      const { stdin } = this.child;
+      return new Promise((resolve) => {
+         this.releases.set(key, resolve);
+         stdin.write(`${JSON.stringify({ action: "released", key })}\n`);
+      });
+   }
+   /** Reports these keys through `keyPressed`, also in games that turn global shortcuts off. */
+   watchKeys(keys: readonly WindowsHotkey[]): void {
+      if (process.platform !== "win32") return;
+      this.watched = keys;
+      if (this.child) this.sendWatched(this.child);
+   }
+   private sendWatched(child: ChildProcessWithoutNullStreams): void {
+      child.stdin.write(`${JSON.stringify({ action: "watch", keys: this.watched })}\n`);
+   }
    private helper(): ChildProcessWithoutNullStreams {
       if (this.child) return this.child;
       // The helper outlives app start, so it must not hold the folder the app was started from, such as the updater's pending installer.
@@ -155,6 +204,20 @@ export class Feedback {
          try {
             event = JSON.parse(line);
          } catch {
+            return;
+         }
+         if (event && typeof event === "object" && "event" in event && event.event === "exclusive") {
+            for (const answer of [...this.exclusiveQueries]) answer("owned" in event && event.owned === true);
+            return;
+         }
+         if (event && typeof event === "object" && "event" in event && event.event === "released" && "key" in event) {
+            const key = Number(event.key);
+            this.releases.get(key)?.();
+            this.releases.delete(key);
+            return;
+         }
+         if (event && typeof event === "object" && "event" in event && event.event === "pressed" && "key" in event && "modifiers" in event) {
+            this.keyPressed({ key: Number(event.key), modifiers: Number(event.modifiers) });
             return;
          }
          if (!event || typeof event !== "object" || !("id" in event) || event.id !== this.visible?.id || !("event" in event)) return;
@@ -181,6 +244,7 @@ export class Feedback {
          else this.failHelper(child, "Notification helper exited unexpectedly");
       });
       child.stdin.on("error", (failure) => this.failHelper(child, failure.message));
+      if (this.watched.length) this.sendWatched(child);
       return child;
    }
    private startFailed(failure: unknown): void {

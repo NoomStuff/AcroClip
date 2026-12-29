@@ -3,7 +3,7 @@ import type { RefObject } from "react";
 import { CalendarDays, Eye, Folder, Gamepad2, HardDrive, Search, Tag, Timer, X } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { Category } from "../../shared/types";
-import { CategoryMark } from "./CategoryEditor";
+import { CategoryMark } from "./CategoryMark";
 import { applySuggestion, quoteValue, suggest } from "./clip-search";
 import type { ClipSearch, SearchIndex, SearchKey, Suggestion } from "./clip-search";
 import { useMenuHighlight } from "./MenuHighlight";

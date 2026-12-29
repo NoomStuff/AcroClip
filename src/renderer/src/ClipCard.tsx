@@ -5,7 +5,7 @@ import { capturedApplicationName } from "../../shared/application-label";
 import { shareableTargetAllowed } from "../../shared/shareable-target";
 import type { Category, Clip, Job, SavingClip } from "../../shared/types";
 import { ApplicationIcon } from "./ApplicationIcon";
-import { CategoryMark } from "./CategoryEditor";
+import { CategoryMark } from "./CategoryMark";
 import { defaultClipFile, readyToSend } from "./clip-files";
 import { ClipActions } from "./ClipActions";
 import type { Run } from "./desktop";
