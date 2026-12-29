@@ -47,4 +47,12 @@ describe("clip files", () => {
       expect(partLabel({ duration: 30, untrimmed }, { start: 15, end: 22 })).toBe("0:05 to 0:12");
       expect(partLabel({ duration: 30, untrimmed }, { start: 5, end: 12 })).toBe("0:07 long");
    });
+
+   it("names the sources a shareable leaves out", () => {
+      const source = (index: number, title: string) => ({ index, title });
+      const label = (start: number, end: number, ...without: { index: number; title: string }[]) => partLabel({ duration: 30 }, { start, end, without });
+      expect(label(0, 30, source(3, "Microphone"))).toBe("without Microphone");
+      expect(label(5, 12, source(3, "Microphone"), source(4, "Discord"))).toBe("0:05 to 0:12 without Microphone and Discord");
+      expect(label(0, 30, source(2, "Game"), source(3, "Microphone"), source(4, "Discord"))).toBe("without 3 sources");
+   });
 });

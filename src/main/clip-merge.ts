@@ -241,8 +241,30 @@ export function verifyMerged(listing: PacketListing, plan: Extract<MergePlan, { 
    return null;
 }
 
-async function listPackets(path: string, options: MediaOptions = {}): Promise<PacketListing> {
-   const text = await runMedia("ffmpeg", [...ffmpegBase, "-copyts", "-i", path, "-map", "0", "-c", "copy", "-f", "framehash", "-hash", "md5", "-"], {
+/** Whether any packet changed or moved between two listings of the same tracks. */
+export function packetsDiffer(before: PacketListing, after: PacketListing): boolean {
+   const origin = ({ streams: [first] }: PacketListing) => (first?.packets[0] ? seconds(first, first.packets[0]) : 0);
+   const shift = origin(after) - origin(before);
+   return (
+      before.streams.length !== after.streams.length ||
+      before.streams.some((stream, index) => {
+         const other = after.streams[index]!;
+         const limit = Math.max(tolerance(stream), tolerance(other));
+         return (
+            stream.packets.length !== other.packets.length ||
+            stream.packets.some((packet, position) => {
+               const copy = other.packets[position]!;
+               return packet.hash !== copy.hash || packet.size !== copy.size || Math.abs(seconds(other, copy) - seconds(stream, packet) - shift) > limit;
+            })
+         );
+      })
+   );
+}
+
+/** Lists every packet of a file, or only those of the given tracks. */
+export async function listPackets(path: string, options: MediaOptions = {}, tracks?: readonly number[]): Promise<PacketListing> {
+   const maps = (tracks?.map((track) => `0:${track}`) ?? ["0"]).flatMap((track) => ["-map", track]);
+   const text = await runMedia("ffmpeg", [...ffmpegBase, "-copyts", "-i", path, ...maps, "-c", "copy", "-f", "framehash", "-hash", "md5", "-"], {
       belowNormal: true,
       maxOutput: 256 * 1024 * 1024,
       ...options,

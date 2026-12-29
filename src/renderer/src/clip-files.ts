@@ -9,12 +9,17 @@ export interface ClipFile {
    available: boolean;
 }
 
-/** Where a shared part sits in the clip as it is now, or only its length when a later trim cut into it. */
+/** Where a shared part sits in the clip as it is now, or only its length when a later trim cut into it, and which sources it leaves out. */
 export function partLabel(clip: Pick<Clip, "duration" | "untrimmed">, part: NonNullable<Shareable["part"]>): string {
    const from = clip.untrimmed?.start ?? 0;
    const [start, end] = [part.start - from, part.end - from];
    const inside = start > -0.1 && end < clip.duration + 0.1;
-   return inside ? `${formatTime(Math.max(0, start))} to ${formatTime(end)}` : `${formatTime(part.end - part.start)} long`;
+   const range = inside ? `${formatTime(Math.max(0, start))} to ${formatTime(end)}` : `${formatTime(part.end - part.start)} long`;
+   const without = part.without ?? [];
+   if (!without.length) return range;
+   const sources = `without ${without.length > 2 ? `${without.length} sources` : without.map((source) => source.title).join(" and ")}`;
+   const whole = start < 0.1 && end > clip.duration - 0.1;
+   return inside && whole ? sources : `${range} ${sources}`;
 }
 
 export function clipFiles(clip: Clip): { original: ClipFile; shareables: ClipFile[] } {

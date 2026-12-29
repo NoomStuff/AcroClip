@@ -1,7 +1,8 @@
 import { appendFile, stat, writeFile } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { z } from "zod";
-import { ffmpegBase, flags, runMedia } from "./media";
+import { listPackets, packetsDiffer } from "./clip-merge";
+import { ffmpegBase, flags, mixTracks, runMedia } from "./media";
 import type { MediaOptions } from "./media";
 
 const epsilon = 0.0001;
@@ -50,6 +51,13 @@ export interface PacketPoint {
    order: number;
    key: boolean;
    duration?: number;
+}
+/** Which of a clip's sources to keep, by stream index. */
+export interface TrimSound {
+   /** The tracks to mix into a new Master, which stays the first track. */
+   master: readonly number[];
+   /** The source tracks to copy after it. */
+   kept: readonly number[];
 }
 interface TrimSpan {
    start: number;
@@ -226,6 +234,19 @@ function cleanEnds(packets: readonly PacketPoint[]): number[] {
    return ends;
 }
 
+/** Why a trim would lose or break something in this file, whatever part is kept. */
+export function untrimmable(source: TrimSource): string | undefined {
+   if (!outputContainers.has(source.extension))
+      return `AcroClip can't trim ${source.extension.slice(1).toUpperCase()} files yet. Open it in a video editor to trim it.`;
+   const video = trimVideo(source);
+   if (!video) return "This clip has no video to trim.";
+   if (source.streams.some((stream) => stream.type !== "audio" && stream !== video && !stream.timecode))
+      return "This clip has subtitles, cover art or data tracks that a trim would lose. Trim it in a video editor to keep them.";
+   if (audioStreams(source).some((stream) => losslessAudio(stream.codec)))
+      return "This clip's lossless audio can't be trimmed in AcroClip. Trim it in a video editor instead.";
+   return undefined;
+}
+
 export function planTrim(
    source: TrimSource,
    requestedStart: number,
@@ -240,14 +261,9 @@ export function planTrim(
    if (start < 0 || end > source.duration + epsilon) return unsupported("The clip's length changed since it opened. Open it again, then trim.");
    if (end - start < 0.05) return unsupported("Keep at least a tenth of a second of the clip.");
    if (start < epsilon && Math.abs(end - source.duration) < epsilon) return unsupported("Move a handle to choose what to keep.");
-   if (!outputContainers.has(source.extension))
-      return unsupported(`AcroClip can't trim ${source.extension.slice(1).toUpperCase()} files yet. Open it in a video editor to trim it.`);
-   const video = trimVideo(source);
-   if (!video) return unsupported("This clip has no video to trim.");
-   if (source.streams.some((stream) => stream.type !== "audio" && stream !== video && !stream.timecode))
-      return unsupported("This clip has subtitles, cover art or data tracks that a trim would lose. Trim it in a video editor to keep them.");
-   if (audioStreams(source).some((stream) => losslessAudio(stream.codec)))
-      return unsupported("This clip's lossless audio can't be trimmed in AcroClip. Trim it in a video editor instead.");
+   const problem = untrimmable(source);
+   if (problem) return unsupported(problem);
+   const video = trimVideo(source)!;
    if (!startPackets.length || !endPackets.length) return unsupported("This clip has no readable frames near the cuts.");
    const snappedStart = nearestFrame(startPackets, start, source.duration);
    const snappedEnd = Math.min(source.duration, nearestFrame(endPackets, end, source.duration));
@@ -358,11 +374,114 @@ const concatList = (paths: string[], durations: number[]) =>
 
 interface TrimOptions extends Pick<MediaOptions, "signal"> {
    onProgress?: (fraction: number) => void;
+   /** Leaves sources out. Without it every audio track is copied. */
+   sound?: TrimSound | undefined;
    /** Caps the bitrate of re-encoded frames, in bits per second, so a size-limited file stays near its limit. */
    maxBitrate?: number;
    /** Encoder threads, or 0 for every processor. The default leaves a game and the recorder their CPU share. */
    threads?: number;
 }
+interface WrittenTrack {
+   stream: TrimStream;
+   /** The tracks to mix, when it isn't a copy of `stream`. */
+   mix?: readonly number[];
+   /** A Master made from other tracks, so nothing about it can be copied from the clip's own. */
+   rebuilt?: boolean;
+}
+/** The audio tracks a trim writes, described as they should come out. */
+function writtenAudio(source: TrimSource, sound: TrimSound | undefined, start = 0): WrittenTrack[] {
+   const audio = audioStreams(source);
+   if (!sound) return audio.map((stream) => ({ stream }));
+   const byIndex = (index: number) => {
+      const stream = audio.find((entry) => entry.index === index);
+      if (!stream) throw new Error("The clip's audio tracks changed since it opened. Open it again, then trim.");
+      return stream;
+   };
+   const master = { default: audio[0]!.default, title: "Master" };
+   const [only, ...more] = sound.master;
+   if (only === undefined) throw new Error("Keep at least one audio track.");
+   return [
+      more.length
+         ? { stream: { ...audio[0]!, ...master, startTime: source.startOffset + start }, mix: sound.master, rebuilt: true }
+         : { stream: { ...byIndex(only), ...master }, rebuilt: true },
+      ...sound.kept.map((index) => ({ stream: byIndex(index) })),
+   ];
+}
+/** Maps and names the audio tracks of `input`. The recorder gives each of them 160 kbps. */
+function audioArguments(written: readonly WrittenTrack[], input: number, copyFilter?: string): string[] {
+   const mix = written.find((track) => track.mix);
+   const { sampleRate = 48000, channels = 2, channelLayout = "" } = mix?.stream ?? {};
+   const format = `aformat=sample_rates=${sampleRate}:channel_layouts=${channelLayout || (channels === 1 ? "mono" : "stereo")}`;
+   return [
+      ...(mix?.mix ? ["-filter_complex", `${mixTracks(mix.mix, { input })};[mix]${format}[master]`] : []),
+      ...written.flatMap((track) => ["-map", track.mix ? "[master]" : `${input}:${track.stream.index}`]),
+      "-c",
+      "copy",
+      ...written.flatMap(({ stream, mix, rebuilt }, ordinal) => [
+         ...(mix ? [`-c:a:${ordinal}`, "aac", `-b:a:${ordinal}`, "160k"] : copyFilter ? [`-bsf:a:${ordinal}`, copyFilter] : []),
+         // MP4 reads a track's name as "name" but writes it from "title", so names need restating.
+         ...(stream.title ? [`-metadata:s:a:${ordinal}`, `title=${stream.title}`] : []),
+         ...(rebuilt ? [`-disposition:a:${ordinal}`, stream.default ? "default" : "0"] : []),
+      ]),
+   ];
+}
+/** Custom keys, like the clip's own "acroclip" tag, only survive as QuickTime metadata. */
+const mp4Arguments = (video: TrimStream) => [
+   ...flags("-movflags +faststart+use_metadata_tags -write_tmcd 0"),
+   ...(video.codec === "hevc" ? ["-tag:v", "hvc1"] : []),
+];
+
+/** Writes the whole clip with only the sources in `sound`. Every frame and kept source is copied as it is. */
+export async function writeSound(
+   source: TrimSource,
+   sound: TrimSound,
+   output: string,
+   options: Pick<TrimOptions, "signal" | "onProgress"> = {}
+): Promise<void> {
+   const video = trimVideo(source)!;
+   const written = writtenAudio(source, sound);
+   await runMedia(
+      "ffmpeg",
+      [
+         ...ffmpegBase,
+         "-i",
+         source.path,
+         "-map",
+         `0:${video.index}`,
+         ...audioArguments(written, 0),
+         "-map_metadata",
+         "0",
+         "-map_metadata:s:v:0",
+         `0:s:${video.index}`,
+         "-disposition:v:0",
+         video.default ? "default" : "0",
+         // At the usual 1 ms, MP4 rounds where each track starts and moves them apart.
+         ...(isMp4Container(source.extension) ? [...mp4Arguments(video), ...flags("-movie_timescale 48000")] : ["-avoid_negative_ts", "disabled"]),
+         ...flags("-progress pipe:1"),
+         output,
+      ],
+      { ...options, belowNormal: true, duration: source.duration, onProgress: (fraction) => options.onProgress?.(Math.min(0.9, fraction)) }
+   );
+   options.signal?.throwIfAborted();
+   options.onProgress?.(0.92);
+   const result = await verifyStructure(source, output, { start: 0, end: source.duration, frameDuration: 0 }, written, options.signal);
+   const copies = [
+      { from: video.index, to: trimVideo(result)!.index },
+      ...written.flatMap(({ stream, mix }, ordinal) => (mix ? [] : [{ from: stream.index, to: audioStreams(result)[ordinal]!.index }])),
+   ];
+   const listing = (path: string, streams: number[]) => listPackets(path, options.signal ? { signal: options.signal } : {}, streams);
+   const before = await listing(
+      source.path,
+      copies.map((copy) => copy.from)
+   );
+   const after = await listing(
+      output,
+      copies.map((copy) => copy.to)
+   );
+   if (packetsDiffer(before, after)) throw new Error("The clip came out different from the original, so it was left as it is.");
+   options.onProgress?.(0.98);
+}
+
 export async function writeTrim(
    source: TrimSource,
    plan: Extract<TrimPlan, { kind: "cut" }>,
@@ -371,7 +490,7 @@ export async function writeTrim(
    options: TrimOptions = {}
 ): Promise<void> {
    const video = trimVideo(source)!;
-   const audio = audioStreams(source);
+   const written = writtenAudio(source, options.sound, plan.start);
    const duration = plan.end - plan.start;
    const segmentType = video.codec === "h264" || video.codec === "hevc" ? ".ts" : ".mkv";
    // FFmpeg only adds H.264 parameter sets in front of IDR frames, and a copy can start at another kind of keyframe.
@@ -459,20 +578,15 @@ export async function writeTrim(
       source.path,
       "-map",
       "0:v:0",
-      ...audio.flatMap((stream) => ["-map", `1:${stream.index}`]),
+      // Players that ignore edit lists would play any audio stored from before the cut, and it would travel along when the clip is shared.
+      ...audioArguments(written, 1, mp4 ? dropBeforeStart : dropOutside(0, duration)),
       ...flags("-map_metadata 1 -map_metadata:s:v:0"),
       `1:s:${video.index}`,
-      // MP4 reads a track's name as "name" but writes it from "title", so names need restating.
-      ...audio.flatMap((stream, ordinal) => (stream.title ? [`-metadata:s:a:${ordinal}`, `title=${stream.title}`] : [])),
       "-disposition:v:0",
       video.default ? "default" : "0",
-      ...flags("-c copy -t"),
+      "-t",
       String(duration),
-      ...(mp4
-         ? // Custom keys, like the clip's own "acroclip" tag, only survive as QuickTime metadata.
-           // Players that ignore edit lists would play any audio stored from before the cut, and it would travel along when the clip is shared.
-           [...flags("-movflags +faststart+use_metadata_tags -write_tmcd 0 -bsf:a"), dropBeforeStart, ...(video.codec === "hevc" ? ["-tag:v", "hvc1"] : [])]
-         : ["-bsf:a", dropOutside(0, duration), "-avoid_negative_ts", "disabled"]),
+      ...(mp4 ? mp4Arguments(video) : ["-avoid_negative_ts", "disabled"]),
       ...colorArguments(video),
       ...aspectArguments(video),
       "-progress",
@@ -488,7 +602,7 @@ export async function writeTrim(
    });
    options.signal?.throwIfAborted();
    options.onProgress?.(0.92);
-   const result = await verifyStructure(source, output, plan, options.signal);
+   const result = await verifyStructure(source, output, plan, written, options.signal);
    await verifyFrames(source, result, plan, options.signal);
    options.onProgress?.(0.98);
 }
@@ -525,12 +639,18 @@ const audioPacketDuration = (stream: TrimStream) =>
    (stream.codec === "aac" ? 1024 : stream.codec === "mp3" ? 1152 : ["ac3", "eac3"].includes(stream.codec) ? 1536 : stream.codec === "opus" ? 960 : 2048) /
    (stream.sampleRate || 48000);
 
-async function verifyStructure(source: TrimSource, output: string, plan: Extract<TrimPlan, { kind: "cut" }>, signal?: AbortSignal): Promise<TrimSource> {
+async function verifyStructure(
+   source: TrimSource,
+   output: string,
+   plan: Pick<Extract<TrimPlan, { kind: "cut" }>, "start" | "end" | "frameDuration">,
+   written: readonly WrittenTrack[],
+   signal?: AbortSignal
+): Promise<TrimSource> {
    const fail = (what: string): never => {
       throw new Error(`The trimmed clip ${what}. The original is safe.`);
    };
    const result = await probeTrimSource(output, signal);
-   const before = [trimVideo(source)!, ...audioStreams(source)];
+   const before = [trimVideo(source)!, ...written.map((track) => track.stream)];
    const after = [trimVideo(result), ...audioStreams(result)];
    if (after.some((stream) => !stream) || result.streams.length !== before.length) fail("didn't keep every track");
    for (const [index, original] of before.entries()) {

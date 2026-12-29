@@ -183,6 +183,14 @@ textarea.viewer-name {
    display: flex;
    gap: 0.5rem;
 }
+.trim-sources .select-trigger > span {
+   display: flex;
+   align-items: center;
+   gap: 0.5rem;
+   > svg {
+      flex: none;
+   }
+}
 /* One button in two halves: the action, and the menu that changes it. */
 .viewer-create-row {
    display: flex;

@@ -3,6 +3,7 @@ import { mkdir, realpath, rm, stat } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { defaultTagColor } from "../shared/palette";
+import type { SourceTrack } from "../shared/source-tracks";
 import type { ApplicationArtwork, CaptureDetails, Category, Clip, Job, TrimResult } from "../shared/types";
 import { storeApplicationArtwork } from "./application-icons";
 import { ClipTrims, coverAt } from "./clip-trims";
@@ -618,7 +619,7 @@ export class CollectionService {
       return this.changeAnnotations(() => this.store.setNotes(id, notes));
    }
 
-   async createShareable(id: string, targetMB: number, automatic = false, part?: { start: number; end: number }): Promise<void> {
+   async createShareable(id: string, targetMB: number, automatic = false, part?: { start: number; end: number; off?: number[] | undefined }): Promise<void> {
       if (!Number.isFinite(targetMB) || targetMB < 0.1 || targetMB > 10000) throw new Error("Choose a size limit between 0.1 and 10,000 MB.");
       this.requireWritable();
       const clip = this.visible(id);
@@ -627,7 +628,7 @@ export class CollectionService {
          this.store.stored(id).editedAt ??= Date.now();
          await this.store.write();
       }
-      await this.shareables.create(id, clip.relativePath, targetMB, automatic, part && { ...part, source: clip.untrimmed?.path });
+      await this.shareables.create(id, clip.relativePath, targetMB, automatic, part && (await this.trims.sharePart(id, part)));
    }
    automaticShareable(clipId: string, shareableId: string): boolean {
       return !!this.store.find(clipId)?.shareables.find((share) => share.id === shareableId)?.automatic;
@@ -639,15 +640,20 @@ export class CollectionService {
       while (pending().length) await this.runner.current();
       return cancelled;
    }
-   async trimClip(id: string, start: number, end: number, mode: "copy" | "replace"): Promise<TrimResult | null> {
+   async trimClip(id: string, start: number, end: number, mode: "copy" | "replace", off?: number[]): Promise<TrimResult | null> {
       // Each trim is planned on the files as they were when it was asked for, so a second one can't queue behind it.
       if (this.trimming.has(id)) throw new Error("This clip is already being trimmed.");
       this.trimming.add(id);
       try {
-         return await this.trims.trim(id, start, end, mode);
+         return await this.trims.trim(id, start, end, mode, off);
       } finally {
          this.trimming.delete(id);
       }
+   }
+   /** The sources a trim can leave out, by their track in the untrimmed recording. */
+   trimSources(id: string): Promise<SourceTrack[]> {
+      if (this.visible(id).originalMissing) return Promise.resolve([]);
+      return this.trims.sources(id);
    }
    cleanUp(days: number | null, now = Date.now()): Promise<void> {
       return this.trims.cleanUp(days, now);

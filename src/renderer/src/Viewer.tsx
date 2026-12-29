@@ -31,12 +31,14 @@ import { useExitValue } from "./useExitValue";
 import { useKeyframeScrub } from "./useKeyframeScrub";
 import { usePlaybackFade } from "./usePlaybackFade";
 import { usePlayerFullscreen } from "./usePlayerFullscreen";
+import { useTrimSources } from "./useTrimSources";
 import { reportWatched, trackWatched, useViewTracking } from "./useViewTracking";
 import { watchSeek } from "./view-stats";
 import { ClipStrip } from "./ClipStrip";
 import { formatSize } from "./format";
 import type { TrimMode } from "./ViewerPanels";
 import { TrimActions, ViewerFileActions, ViewerName, ViewerNotes, ViewerPreview, ViewerSaving, ViewerTags } from "./ViewerPanels";
+import { TrimSources } from "./TrimSources";
 import { ViewerTransport } from "./ViewerTransport";
 
 export interface StartRequest {
@@ -131,6 +133,7 @@ export function Viewer({
    useLayoutEffect(() => {
       trimRef.current = trim;
    }, [trim]);
+   const trimSources = useTrimSources(clip, !!trim);
    const [revision, setRevision] = useState(0);
    const [target, setTarget] = useState(state.preferences.shareSizeMB);
    const [override, setOverride] = useState(false);
@@ -223,7 +226,8 @@ export function Viewer({
    const compatible = !!path && compatiblePaths.has(path);
    const nativeTrackSelection = nativeAudioTracks && !!path && !trackCopyPaths.has(path);
    // Chromium switches one audio track in place, so a mix plays from a copy prepared once the selection settles.
-   const mixTracks = version === "original" && track && (track.length > 1 || !nativeTrackSelection) ? track : undefined;
+   const listening = trimSources.sources.length ? trimSources.heard : track;
+   const mixTracks = version === "original" && listening && (listening.length > 1 || !nativeTrackSelection) ? listening : undefined;
    const [settledMix, setSettledMix] = useState<number[] | undefined>(undefined);
    useEffect(() => {
       if (!mixTracks) {
@@ -236,7 +240,8 @@ export function Viewer({
    const requestedTrack = mixTracks ? settledMix : undefined;
    const mixSettling = !!mixTracks && settledMix !== mixTracks;
    const singleTrack = !mixTracks;
-   const selectedTracks = track ?? clip?.tracks.slice(0, 1).map((item) => item.index) ?? [];
+   const { tracks } = trimSources;
+   const selectedTracks = listening ?? tracks.slice(0, 1).map((item) => item.index);
    const nativeTracks = singleTrack ? selectedTracks : selectedTracks.slice(0, 1);
    const playbackIdentity = JSON.stringify([clip?.id, path, version, compatible, revision]);
    const clipVersion = JSON.stringify([clip?.id, version, revision]);
@@ -386,7 +391,7 @@ export function Viewer({
             if (disposed) return;
             if (swap) {
                reportFeedback({ kind: "notice", message: `Couldn't switch audio tracks. ${describeError(error)}`, error: true });
-               setTrack(audible.current);
+               if (!trimRef.current) setTrack(audible.current);
                return;
             }
             loaded.current = nothingLoaded;
@@ -420,11 +425,11 @@ export function Viewer({
          !ownsMedia(media)
       )
          return;
-      if (selectAudioTracks(mediaAudioTracks(media), clip.tracks, nativeTracks)) audible.current = nativeTracks;
+      if (selectAudioTracks(mediaAudioTracks(media), tracks, nativeTracks)) audible.current = nativeTracks;
       else if (path) setTrackCopyPaths((paths) => new Set(paths).add(path));
-      // nativeTracks follows track and clip.tracks, and ownsMedia follows the url state.
+      // nativeTracks follows listening and tracks, and ownsMedia follows the url state.
       // eslint-disable-next-line react-hooks/exhaustive-deps
-   }, [track, clip?.tracks, url, urlOwner, urlGeneration, version, nativeTrackSelection, singleTrack, loadedTracks, path]);
+   }, [listening, tracks, url, urlOwner, urlGeneration, version, nativeTrackSelection, singleTrack, loadedTracks, path]);
 
    const rememberPlayback = () => {
       if (!switching.current) {
@@ -495,6 +500,7 @@ export function Viewer({
    }, [trim, playing, url, seeker]);
    const clipDuration = duration || untrimmed?.duration || clip?.duration || 0;
    const trimBase = untrimmed ? { start: untrimmed.start, end: untrimmed.end } : { start: 0, end: clipDuration };
+   const trimEdited = !!trim && !!clip && (trimChanged(trim, trimBase, clip.frameRate) || trimSources.changed);
    const trimAvailable = !!clip && !clip.originalMissing && clipDuration > 0 && !trimJob;
    const trimLayer = !!trim || !!trimJob;
    const bottomLayer = useRef<HTMLDivElement>(null);
@@ -528,8 +534,9 @@ export function Viewer({
          setDuration(kept.duration);
       }
       setTrim(range);
+      trimSources.reset();
       return range;
-      // rememberPlayback reads refs only.
+      // rememberPlayback reads refs only, and reset follows the clip.
       // eslint-disable-next-line react-hooks/exhaustive-deps
    }, [clip, version, trimJob]);
    const stopTrim = useCallback(() => {
@@ -582,13 +589,13 @@ export function Viewer({
    const saveTrim = () => {
       if (trimMode === "share") {
          if (!clip || !trim || trimJob || job) return;
-         const part = trimChanged(trim, trimBase, clip.frameRate) ? trim : undefined;
+         const part = trimEdited ? { ...trim, off: [...trimSources.off] } : undefined;
          if (!part && !targetAllowed) return;
          stopTrim();
          void run(() => api.createShareable(clip.id, override ? target : undefined, part), { key: `shareable:${clip.id}` });
          return;
       }
-      if (!clip || !trim || trimJob || savingRef.current || !path || !trimChanged(trim, trimBase, clip.frameRate)) return;
+      if (!clip || !trim || trimJob || savingRef.current || !path || !trimEdited) return;
       const clipId = clip.id,
          mode = trimMode;
       savingRef.current = true;
@@ -596,7 +603,7 @@ export function Viewer({
       void run(
          async () => {
             const result = await api
-               .trimClip(clipId, trim.start, trim.end, mode)
+               .trimClip(clipId, trim.start, trim.end, mode, [...trimSources.off])
                .catch((error: unknown) => {
                   setSavingTrim(null);
                   throw error;
@@ -610,6 +617,8 @@ export function Viewer({
             const at = result.restored ? position : Math.max(0, position - result.start);
             const playing = !!media && !media.paused;
             setTrim(null);
+            // The clip's tracks can have changed, so a track picked before the trim may be another one now.
+            setTrack(undefined);
             const notice = trimNotice(result);
             if (notice) reportFeedback({ kind: "notice", message: notice, error: false });
             if (mode === "copy") showClip(result.clipId, { time: at, play: playing });
@@ -990,7 +999,12 @@ export function Viewer({
                <div className="viewer-bottom-layer" ref={bottomLayer}>
                   {trimLayer ? (
                      <TrimActions
-                        trimmed={!trim || (trimMode === "share" && targetAllowed) || trimChanged(trim, trimBase, clip.frameRate)}
+                        trimmed={!trim || (trimMode === "share" && targetAllowed) || trimEdited}
+                        sources={
+                           trimSources.sources.length > 0 && (
+                              <TrimSources choice={trimSources} disabled={!!trimJob || !!savingPath} pending={mixing || mixSettling} />
+                           )
+                        }
                         shareSize={job ? undefined : shareTarget}
                         mode={trimMode}
                         onMode={setTrimMode}
@@ -1117,9 +1131,9 @@ export function Viewer({
                               setCompatiblePaths((paths) => new Set(paths).add(path));
                               return;
                            }
-                           const tracks = version === "original" && nativeTrackSelection && !loadedTracks ? mediaAudioTracks(media) : undefined;
-                           if (tracks) {
-                              if (selectAudioTracks(tracks, clip.tracks, nativeTracks)) audible.current = nativeTracks;
+                           const toggles = version === "original" && nativeTrackSelection && !loadedTracks ? mediaAudioTracks(media) : undefined;
+                           if (toggles) {
+                              if (selectAudioTracks(toggles, tracks, nativeTracks)) audible.current = nativeTracks;
                               else if (path) setTrackCopyPaths((paths) => new Set(paths).add(path));
                            }
                            setDuration(media.duration);
@@ -1191,7 +1205,7 @@ export function Viewer({
                playing={playing}
                volume={volume}
                muted={muted}
-               tracks={version === "original" ? clip.tracks : clip.tracks.length ? [{ index: -1, title: "Master" }] : []}
+               tracks={trimSources.sources.length ? undefined : version === "original" ? tracks : clip.tracks.length ? [{ index: -1, title: "Master" }] : []}
                track={version === "original" ? selectedTracks : clip.tracks.length ? [-1] : []}
                tracksPending={version === "original" && (mixing || mixSettling)}
                speed={speed}

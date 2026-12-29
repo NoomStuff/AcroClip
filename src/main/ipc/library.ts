@@ -30,6 +30,7 @@ interface LibraryIpcOptions {
 }
 
 const clipIdsSchema = z.array(idSchema).min(1).max(10_000);
+const tracksSchema = z.array(z.number().int().min(0).max(63)).max(64);
 const folderPathSchema = z.string().max(4096);
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 const folderName = (path: string) => path.split(/[\\/]/).at(-1);
@@ -88,7 +89,7 @@ export function registerLibraryIpc(
       const clip = collections.clip(clipId);
       if (!clip) throw new Error(libraryMessages.clipGone);
       const range = z
-         .object({ start: z.number().finite().min(0), end: z.number().finite().positive() })
+         .object({ start: z.number().finite().min(0), end: z.number().finite().positive(), off: tracksSchema.optional() })
          .optional()
          .parse(part);
       if (!range && !shareableTargetAllowed(clip.size, targetMB)) throw new Error("The clip is already smaller than that. Choose a smaller size.");
@@ -201,13 +202,14 @@ export function registerLibraryIpc(
       stats.record(event);
       if (views.counts(event, Date.now())) await collections.markWatched(event.clipId);
    });
-   router.handle("trimClip", async (id, start, end, mode) => {
+   router.handle("trimClip", async (id, start, end, mode, off) => {
       const clipId = idSchema.parse(id);
       const range = z.object({ start: z.number().finite().min(0), end: z.number().finite().positive() }).parse({ start, end });
-      const result = await collections.trimClip(clipId, range.start, range.end, z.enum(["copy", "replace"]).parse(mode));
+      const result = await collections.trimClip(clipId, range.start, range.end, z.enum(["copy", "replace"]).parse(mode), tracksSchema.optional().parse(off));
       if (result) action("trim", clipId);
       return result;
    });
+   router.handle("trimSources", (id) => collections.trimSources(idSchema.parse(id)));
    router.handle("cleanUpNow", async () => {
       if (collections.pendingJobs.length) throw new Error(libraryMessages.shareablesPending);
       await collections.cleanUp(0, Date.now() + 1000);

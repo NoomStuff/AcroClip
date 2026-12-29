@@ -35,6 +35,16 @@ export class UnreadableMedia extends Error {}
 export const flags = (line: string): string[] => line.split(" ");
 export const ffmpegBase = ["-hide_banner", "-loglevel", "error", "-nostdin"];
 
+/**
+ * A filter that adds tracks up as loud as the recorder does, into `[mix]`. It lines their starts up and clips where the recorder would.
+ * `average` keeps a mix that counts some sound twice from clipping.
+ */
+export function mixTracks(tracks: readonly number[], { input = 0, average = false } = {}): string {
+   const lined = tracks.map((track, index) => `[${input}:${track}]aresample=async=1:first_pts=0[t${index}]`);
+   const labels = tracks.map((_, index) => `[t${index}]`).join("");
+   return `${lined.join(";")};${labels}amix=inputs=${tracks.length}:duration=longest:normalize=${average ? 1 : 0},aformat=sample_fmts=s32[mix]`;
+}
+
 /** Wait for process close before releasing output files, including on cancellation. */
 export function runMedia(name: "ffmpeg" | "ffprobe", args: string[], options: MediaOptions = {}): Promise<string> {
    return new Promise((resolve, reject) => {
@@ -390,6 +400,8 @@ interface EncodeOptions extends Pick<MediaOptions, "signal"> {
    threads: number;
    /** Encodes only what runs from here for `info.duration` seconds. */
    from?: number | undefined;
+   /** The tracks to mix into its sound, instead of the first track. */
+   sound?: readonly number[] | undefined;
    onProgress?: (fraction: number, adjusting: boolean) => void;
 }
 
@@ -408,7 +420,7 @@ export async function encodeShareable(
    const tooSmall = () => new Error("This clip can't get that small. Choose a larger size.");
    const maximum = Math.floor(targetMB * 1_000_000);
    const totalRate = (maximum * 8) / info.duration;
-   const audioRate = info.tracks.length ? Math.min(128000, Math.max(32000, Math.floor(totalRate * 0.12))) : 0;
+   const audioRate = info.tracks.length && options.sound?.length !== 0 ? Math.min(128000, Math.max(32000, Math.floor(totalRate * 0.12))) : 0;
    const threads = String(options.threads);
    const filterThreads = String(options.threads === 0 ? 4 : Math.max(1, Math.min(4, Math.floor(options.threads / 2))));
    const run = (rung: ShareRung, videoRate: number, pass: 1 | 2, destination: string[], [from, to]: [number, number], adjusting = false) =>
@@ -454,7 +466,9 @@ export async function encodeShareable(
    const again = rung.lines !== measured.lines || rung.frameRate !== measured.frameRate;
    if (again) await measure(rung, videoRate, [0.3, 0.5]);
    const start = again ? 0.5 : 0.3;
-   const audio = audioRate ? ["-map", "0:a:0?", "-c:a", "aac", "-b:a", String(audioRate)] : ["-an"];
+   const { sound } = options;
+   const track = !sound ? ["-map", "0:a:0?"] : sound.length === 1 ? ["-map", `0:${sound[0]}`] : ["-filter_complex", mixTracks(sound), "-map", "[mix]"];
+   const audio = audioRate ? [...track, "-c:a", "aac", "-b:a", String(audioRate)] : ["-an"];
    for (let attempt = 0; attempt < 3; attempt++) {
       await run(rung, videoRate, 2, [...audio, "-movflags", "+faststart", "-f", "mp4", output], [start, 0.99], attempt > 0);
       const { size } = await stat(output);
