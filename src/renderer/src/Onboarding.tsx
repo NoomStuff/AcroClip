@@ -32,7 +32,7 @@ import { overlapDetail } from "./overlap-copy";
 import { settingCopy, startWithOSDetail } from "./settings-catalog";
 import { mergeAudioFilterPreset, voiceCleanup } from "../../shared/audio-filters";
 import { withMicrophoneFilters } from "../../shared/audio-model";
-import { withToggleShortcut } from "../../shared/shortcuts";
+import { releaseTakenDefaults, withToggleShortcut } from "../../shared/shortcuts";
 
 const steps = [
    { label: "Record", icon: Monitor },
@@ -162,7 +162,9 @@ export function Onboarding({ state, run }: { state: AppState; run: Run }) {
          fill: "forwards",
          easing: "ease-in",
       }).finished;
-      const finished = { ...draft, shortcuts: withToggleShortcut(draft, state.platform === "darwin"), autoRecord, setupComplete: true };
+      const mac = state.platform === "darwin";
+      const chosen = releaseTakenDefaults(draft, mac);
+      const finished = { ...chosen, shortcuts: withToggleShortcut(chosen, mac), autoRecord, setupComplete: true };
       const filters = cleanVoice && microphoneOn ? mergeAudioFilterPreset([], voiceCleanup.kinds, () => crypto.randomUUID()) : [];
       const saved = await run(() => api.savePreferences(withMicrophoneFilters(state.preferences, finished, filters)));
       if (!saved) root.current?.getAnimations().forEach((animation) => animation.cancel());
