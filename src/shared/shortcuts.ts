@@ -2,7 +2,7 @@ import type { Preferences } from "./types";
 export const shortcutRegistry = [
    { id: "saveClip", label: "Save clip", scope: "global", page: "all", binding: "" },
    { id: "copyLastClip", label: "Copy last clip", scope: "global", page: "all", binding: "" },
-   { id: "lastClips", label: "Toggle clips overlay", scope: "global", page: "all", binding: "" },
+   { id: "lastClips", label: "Toggle clips overlay", scope: "global", page: "all", binding: "Alt+V" },
    { id: "toggleRecording", label: "Start / stop capture", scope: "global", page: "all", binding: "CommandOrControl+Alt+Shift+C" },
    { id: "startRecording", label: "Start capture", scope: "global", page: "all", binding: "" },
    { id: "stopRecording", label: "Stop capture", scope: "global", page: "all", binding: "" },

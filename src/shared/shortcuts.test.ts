@@ -39,6 +39,12 @@ describe("withToggleShortcut", () => {
       expect(kept).toMatchObject({ shortcut: "F2", shortcuts: { seekBack: "PageUp", renameClip: "", previousClip: "" } });
       expect(releaseTakenDefaults(defaultPreferences, false)).toBe(defaultPreferences);
    });
+   it("leaves the clips overlay without a key when its default is the chosen clip key", () => {
+      expect(bindingFor(defaultPreferences, "lastClips")).toBe("Alt+V");
+      const kept = releaseTakenDefaults({ ...defaultPreferences, shortcut: "Alt+V" }, false);
+      expect(bindingFor(kept, "lastClips")).toBe("");
+      expect(shortcutConflict({ ...kept, shortcuts: withToggleShortcut(kept, false) }, false)).toBeNull();
+   });
    it("keeps a binding the person set", () => {
       const shortcuts = { toggleRecording: "F10" };
       expect(withToggleShortcut({ shortcut: "Alt+F9", shortcuts }, false)).toBe(shortcuts);

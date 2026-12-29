@@ -49,7 +49,7 @@ test("onboarding UI persists choices without starting recording or OS startup", 
       await page.getByRole("spinbutton", { name: "Clip length in seconds" }).fill("45");
       await page.getByRole("button", { name: "Clip shortcut", exact: true }).click();
       await expect(page.getByRole("button", { name: "Clip shortcut", exact: true })).toHaveText(/Press a shortcut/);
-      await page.getByRole("button", { name: "Clip shortcut", exact: true }).press("Control+Alt+Shift+F9");
+      await page.getByRole("button", { name: "Clip shortcut", exact: true }).press("Alt+V");
       await page.waitForTimeout(300);
       await page.getByRole("button", { name: "Continue", exact: true }).click();
       await expect(page.getByRole("heading", { name: "How should it start?", exact: true })).toBeVisible();
@@ -75,7 +75,7 @@ test("onboarding UI persists choices without starting recording or OS startup", 
       expect(state.preferences).toMatchObject({
          collection,
          clipSeconds: 45,
-         shortcut: "Control+Alt+Shift+F9",
+         shortcut: "Alt+V",
          allowSoftwareEncoder: softwareOffered,
          shareSizeMB: 20,
          autoShare: false,

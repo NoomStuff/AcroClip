@@ -223,7 +223,12 @@ export class ClipOverlay {
          park(window);
       }
       window.on("blur", () => this.window === window && this.shown && this.close());
-      window.on("closed", () => this.window === window && this.destroy());
+      window.on("closed", () => {
+         if (this.window !== window) return;
+         // AcroClip may be exiting, and a new window would keep it open. The next capture update asks for one again.
+         this.wanted = false;
+         this.destroy();
+      });
       contents.on("render-process-gone", (_event, details) => {
          if (details.reason !== "clean-exit") fail(`gone (${details.reason}, exit code ${details.exitCode})`);
          else if (this.window === window) this.destroy();
