@@ -278,17 +278,6 @@ async function formatStart(path: string, options: MediaOptions): Promise<number>
    return Number.isFinite(value) ? value : 0;
 }
 
-async function trackNames(path: string, options: MediaOptions): Promise<Map<number, string>> {
-   const text = await runMedia("ffprobe", ["-v", "error", "-show_entries", "stream=index:stream_tags=title,name", "-of", "json", path], options);
-   const parsed = JSON.parse(text) as { streams?: { index?: number; tags?: { title?: string; name?: string } }[] };
-   const names = new Map<number, string>();
-   for (const stream of parsed.streams ?? []) {
-      const name = stream.tags?.title?.trim() || stream.tags?.name?.trim();
-      if (typeof stream.index === "number" && name) names.set(stream.index, name);
-   }
-   return names;
-}
-
 const concatPath = (path: string) => `'${path.replaceAll("\\", "/").replaceAll("'", "'\\''")}'`;
 
 export interface MergeResult {
@@ -371,7 +360,8 @@ async function joinClips(
          cut < plan.olderCounts[index]! ? [`-bsf:${index}`, `noise=drop=gte(n\\,${cut})*lt(n\\,${plan.olderCounts[index]})`] : []
       );
       // MP4 stores a track's name in user data that the concat demuxer drops.
-      const names = [...(await trackNames(newer, options))].flatMap(([index, name]) => [`-metadata:s:${index}`, `title=${name}`]);
+      const { tracks } = await probe(newer, options);
+      const names = tracks.flatMap(({ index, title }) => [`-metadata:s:${index}`, `title=${title}`]);
       // MP4 rounds each track's start to a movie tick, which at 1 ms moves tracks apart by more than the merge allows.
       // The index stays at the end: moving it to the front would write the whole file twice.
       const container =
@@ -399,8 +389,8 @@ async function joinClips(
       );
       const problem = verifyMerged(await listPackets(output, options), plan);
       if (problem) throw new Error(problem);
-      const [info, newerInfo] = [await probe(output), await probe(newer)];
-      if (info.tracks.map((track) => track.title).join("\n") !== newerInfo.tracks.map((track) => track.title).join("\n"))
+      const info = await probe(output);
+      if (info.tracks.map((track) => track.title).join("\n") !== tracks.map((track) => track.title).join("\n"))
          throw new Error("The combined clip lost its audio track names.");
       return { kind: "merged", duration: plan.duration, info };
    } catch (error) {

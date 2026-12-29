@@ -56,6 +56,13 @@
    inherits: false;
 }
 
+/* How far a button is pressed, see "Presses" in ui.css. */
+@property --press {
+   syntax: "<number>";
+   inherits: false;
+   initial-value: 1;
+}
+
 /* Shades are declared on every element that sets an accent, so they follow that accent. */
 :root,
 [data-tone] {
@@ -142,7 +149,7 @@ button {
       background 150ms var(--ease),
       color 150ms var(--ease),
       opacity 150ms var(--ease),
-      transform 280ms var(--spring);
+      --press 280ms var(--spring);
 }
 
 button,

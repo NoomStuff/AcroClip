@@ -249,7 +249,6 @@ export class ClipTrims {
             }
             const source = await probeTrimSource(sourcePath, signal);
             const chosen = off.length ? await this.separate({ path: sourcePath, identity: untrimmed ? before!.identity : identity }, off) : undefined;
-            if (chosen && !chosen.kept.length) throw new Error("Keep at least one audio source.");
             const sound = chosen && { master: masterTracks(chosen.sources, off), kept: chosen.kept.map((track) => track.index) };
             staged = join(dirname(original), `.acroclip-trim-${job.id}${extname(original)}`);
             release = host.claimOutput(staged);

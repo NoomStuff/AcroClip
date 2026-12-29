@@ -35,7 +35,7 @@
 .app-version .icon-button {
    display: grid;
    place-items: center;
-   transition-property: transform, background, color, opacity;
+   transition-property: --press, background, color, opacity;
    > span {
       display: grid;
       grid-area: 1 / 1;
@@ -271,7 +271,7 @@
    background: var(--hover);
 }
 .filename-tokens button:active {
-   transform: scale(0.88);
+   --press: 0.88;
 }
 .filename-preview {
    display: flex;

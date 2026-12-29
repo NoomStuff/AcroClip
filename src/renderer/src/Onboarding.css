@@ -164,7 +164,7 @@
    border: 1px solid var(--tint-strong);
    border-bottom-width: 4px;
    transition:
-      transform 220ms var(--spring),
+      translate 220ms var(--spring),
       background 180ms,
       border-color 180ms;
    > kbd {
@@ -172,11 +172,16 @@
    }
    &:hover {
       border-color: var(--accent-border);
-      transform: translateY(-2px);
+      translate: 0 -2px;
+   }
+   /* Reaches back over the gap the lift leaves, border included. */
+   &:hover::after {
+      inset: -4px -1px -6px;
    }
    &:active,
    &.editing {
-      transform: translateY(1px);
+      --press: 1;
+      translate: 0 1px;
       background: var(--accent-soft);
       border-color: var(--accent);
    }
@@ -192,13 +197,18 @@
    > .primary {
       padding-inline: 1.25rem;
       transition:
-         transform 250ms var(--spring),
+         --press 250ms var(--spring),
+         translate 250ms var(--spring),
          background 180ms;
       &:hover {
-         transform: translateY(-2px);
+         translate: 0 -2px;
+      }
+      &:hover::after {
+         inset-block: -3px -2px;
       }
       &:active {
-         transform: translateY(1px) scale(0.98);
+         --press: 0.98;
+         translate: 0 1px;
       }
    }
 }

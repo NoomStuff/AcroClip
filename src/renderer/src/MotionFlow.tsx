@@ -26,7 +26,8 @@ export function MotionFlow<T extends { id: string }>({
    }
    const root = useRef<HTMLDivElement>(null);
    const places = useRef(new Map<string, { left: number; top: number }>());
-   const motions = useRef(new Map<string, Animation>());
+   const glides = useRef(new Map<string, Animation>());
+   const exits = useRef(new Map<string, Animation>());
    useLayoutEffect(() => {
       const flow = root.current;
       if (!flow) return;
@@ -34,19 +35,27 @@ export function MotionFlow<T extends { id: string }>({
       const first = places.current.size === 0;
       const next = new Map<string, { left: number; top: number }>();
       const nodes = Array.from(flow.children).filter((node): node is HTMLElement => node instanceof HTMLElement);
-      const shifts = new Map(nodes.map((node) => [node, new DOMMatrixReadOnly(getComputedStyle(node).transform)]));
+      // Changes can come faster than the motion they start, so each one goes on from what's on screen.
+      const looks = new Map(
+         nodes.map((node) => {
+            const { opacity, scale, translate } = getComputedStyle(node);
+            const [left = 0, top = 0] = translate === "none" ? [] : translate.split(" ").map(parseFloat);
+            return [node, { opacity, scale: scale === "none" ? "1" : scale, left, top }];
+         })
+      );
       for (const node of nodes) {
          const key = node.dataset["flowKey"]!;
          const before = places.current.get(key);
-         motions.current.get(key)?.cancel();
-         motions.current.delete(key);
-         const animate = (frames: Keyframe[], options: KeyframeAnimationOptions) => {
-            const motion = node.animate(frames, options);
-            motions.current.set(key, motion);
-            return motion;
-         };
+         const { opacity, scale, ...shift } = looks.get(node)!;
+         const exit = exits.current.get(key);
          if (node.dataset["leaving"] !== undefined) {
-            const remove = () => setLeaving((current) => current.filter((item) => item.id !== key));
+            if (before) next.set(key, before);
+            if (exit) continue;
+            const remove = () => {
+               exits.current.delete(key);
+               places.current.delete(key);
+               setLeaving((current) => current.filter((item) => item.id !== key));
+            };
             if (still) {
                remove();
                continue;
@@ -55,22 +64,38 @@ export function MotionFlow<T extends { id: string }>({
                node.style.left = `${before.left}px`;
                node.style.top = `${before.top}px`;
             }
-            animate([{ opacity: 0, transform: "scale(.8)" }], { duration: 160, easing: "ease-out", fill: "forwards" }).onfinish = remove;
+            const motion = node.animate(
+               [
+                  { opacity, scale },
+                  { opacity: 0, scale: 0.8 },
+               ],
+               { duration: 160, easing: "ease-out", fill: "forwards" }
+            );
+            motion.onfinish = remove;
+            exits.current.set(key, motion);
             continue;
          }
          node.style.removeProperty("left");
          node.style.removeProperty("top");
          const after = { left: node.offsetLeft, top: node.offsetTop };
          next.set(key, after);
-         if (first || still) continue;
-         if (!before) {
-            animate([{ opacity: 0, transform: "scale(.6)" }, { opacity: 1, offset: 0.5 }, { transform: "none" }], { duration: 440, easing: spring });
-            continue;
-         }
-         const shift = shifts.get(node)!;
-         const [left, top] = [before.left - after.left + shift.m41, before.top - after.top + shift.m42];
-         if (Math.abs(left) > 0.5 || Math.abs(top) > 0.5)
-            animate([{ transform: `translate(${left}px, ${top}px)` }, { transform: "none" }], { duration: 300, easing: slide });
+         exit?.cancel();
+         exits.current.delete(key);
+         if (still || (first && !exit)) continue;
+         if (!before || exit)
+            node.animate([exit ? { opacity, scale } : { opacity: 0, scale: 0.6 }, { opacity: 1, offset: 0.5 }, { scale: 1 }], {
+               duration: 440,
+               easing: spring,
+            });
+         if (!before || (Math.abs(before.left - after.left) < 0.5 && Math.abs(before.top - after.top) < 0.5)) continue;
+         glides.current.get(key)?.cancel();
+         glides.current.set(
+            key,
+            node.animate([{ translate: `${before.left - after.left + shift.left}px ${before.top - after.top + shift.top}px` }, { translate: "0px 0px" }], {
+               duration: 300,
+               easing: slide,
+            })
+         );
       }
       places.current = next;
    }, [ids]);

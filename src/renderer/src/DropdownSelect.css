@@ -19,10 +19,10 @@
    transition:
       background 150ms var(--ease),
       color 150ms var(--ease),
-      transform 260ms var(--spring);
+      --press 260ms var(--spring);
 }
 .select-trigger:not(.icon-button):active:not(:disabled) {
-   transform: scale(0.95);
+   --press: 0.95;
 }
 .select-trigger:not(.icon-button):hover:not(:disabled) {
    background: var(--slot-hover);

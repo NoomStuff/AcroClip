@@ -9,14 +9,19 @@ const names = (sources: readonly SourceTrack[]) => sources.map(({ title }) => ti
 export function TrimSources({ choice: { sources, off, setOff }, disabled, pending }: { choice: TrimSourceChoice; disabled: boolean; pending: boolean }) {
    const kept = sources.filter(({ index }) => !off.includes(index));
    const without = sources.filter(({ index }) => off.includes(index));
-   const summary = !without.length ? "All audio" : kept.length < without.length ? `Only ${names(kept)}` : `Without ${names(without)}`;
+   const summary = !without.length
+      ? "All audio"
+      : !kept.length
+        ? "No audio"
+        : kept.length < without.length
+          ? `Only ${names(kept)}`
+          : `Without ${names(without)}`;
    return (
       <DropdownSelect
          label="Sources to keep"
          className="trim-sources"
          placement="up"
          multiple
-         required
          disabled={disabled}
          options={sources.map(({ index, title }) => ({ value: String(index), label: title }))}
          value={kept.map(({ index }) => String(index))}

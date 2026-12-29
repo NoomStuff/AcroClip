@@ -28,12 +28,13 @@ describe("which sources Master is a mix of", () => {
 
 describe("the sources of a clip", () => {
    const track = (index: number, title: string, codec = "aac") => ({ index, title, codec });
-   it("offers a choice only for a Master with two or more sources", () => {
+   it("offers a choice only for a Master with its own sources", () => {
       expect(sourceTracks([track(1, "Master"), track(2, "Application"), track(3, "Microphone")]).map((source) => source.title)).toEqual([
          "Application",
          "Microphone",
       ]);
-      expect(sourceTracks([track(1, "Master"), track(2, "Application")])).toEqual([]);
+      expect(sourceTracks([track(1, "Master"), track(2, "Application")])).toHaveLength(1);
+      expect(sourceTracks([track(1, "Master")])).toEqual([]);
       expect(sourceTracks([track(1, "Game"), track(2, "Microphone"), track(3, "Chat")])).toEqual([]);
       expect(sourceTracks([track(1, "Master", "opus"), track(2, "Game"), track(3, "Chat")])).toEqual([]);
       expect(sourceTracks([])).toEqual([]);
@@ -46,5 +47,6 @@ describe("the sources of a clip", () => {
       ];
       expect(masterTracks(sources, [3])).toEqual([2]);
       expect(masterTracks(sources, [2, 3])).toEqual([4]);
+      expect(masterTracks(sources, [2, 3, 4])).toEqual([]);
    });
 });

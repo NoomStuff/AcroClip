@@ -13,13 +13,13 @@
    transition:
       background 180ms var(--ease),
       color 180ms var(--ease),
-      transform 260ms var(--spring);
+      --press 260ms var(--spring);
 }
 .shortcut-input:hover:not(:disabled) {
    background: var(--slot-hover);
 }
 .shortcut-input:active:not(:disabled) {
-   transform: scale(0.95);
+   --press: 0.95;
 }
 .shortcut-input[data-animate] kbd {
    animation: shortcut-key-in 280ms var(--spring) both;
