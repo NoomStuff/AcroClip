@@ -691,6 +691,7 @@ function state(): AppState {
 function followSession(): void {
    const previous = recordings.current;
    if (recordings.follow(session.active ? capturedSource(preferences().sourceKind, recorder.status) : undefined) !== previous) overlay.update();
+   overlay.prepare(session.capturing && !!bindingFor(preferences(), "lastClips"));
 }
 
 function emitState(): void {
@@ -698,7 +699,6 @@ function emitState(): void {
    updateStorageActivity();
    preferenceFlow.applyHeld();
    followSession();
-   overlay.prepare(session.capturing && !!bindingFor(preferences(), "lastClips"));
    overlay.update();
    libraryRefresh.update(collections.root, libraryInView());
    if (!mainWindow.shown) return;
