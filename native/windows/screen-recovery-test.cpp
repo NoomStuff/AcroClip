@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "screen-recovery.hpp"
+#include "graphics-grab.hpp"
+#include "screen-pixels.hpp"
 #include <iostream>
 #include <stdexcept>
 #include <string>
@@ -198,6 +200,36 @@ int main() {
     require(!hook.missingFor(3s, false, true, start + 2h + 30s));
     require(!hook.missingFor(3s, false, false, start + 2h + 33s));
     require(hook.missingFor(3s, false, false, start + 2h + 34s));
+  }
+  {
+    // Regression: at 90 fps on a 240 Hz screen, room for only 80 pictures a second repeated 72 of 387 frames.
+    for (const uint32_t refresh : {24, 30, 50, 59, 60, 75, 100, 120, 144, 165, 180, 240, 280, 360, 500})
+      for (const uint64_t rate : {24, 30, 60, 120}) {
+        const uint64_t frame = 1000000000ULL / rate, refreshNs = 1000000000ULL / refresh;
+        const uint64_t interval = uint64_t(grabInterval(refresh, frame)) * 100;
+        const uint64_t between = std::max<uint64_t>(1, (interval + refreshNs - 1) / refreshNs) * refreshNs;
+        require(between <= std::max(frame / 2, refreshNs));
+        require(!interval || interval > refreshNs);
+      }
+    require(grabInterval(60, 16666667) == 0 && grabInterval(0, 16666667) == 0 && grabInterval(1, 16666667) == 0);
+    require(grabInterval(240, 16666667) > 41667 && grabInterval(240, 16666667) < 83333);
+  }
+  {
+    // Regression: only BGRA pictures were read, so the blank RGBA one before every picture of an exclusive game was recorded.
+    const auto pixel = [](DXGI_FORMAT format, auto... parts) {
+      const std::array data{parts...};
+      uint32_t bgra = 0;
+      toBgra(format, reinterpret_cast<const uint8_t *>(data.data()), &bgra, 1);
+      return bgra;
+    };
+    const auto half = [](int bits) { return uint16_t(bits); };
+    require(comparable(DXGI_FORMAT_R8G8B8A8_UNORM) != DXGI_FORMAT_UNKNOWN && comparable(DXGI_FORMAT_R16G16B16A16_FLOAT) != DXGI_FORMAT_UNKNOWN && comparable(DXGI_FORMAT_B8G8R8A8_TYPELESS) == DXGI_FORMAT_B8G8R8A8_UNORM);
+    require(!askedFor(DXGI_FORMAT_R8G8B8A8_UNORM) && askedFor(DXGI_FORMAT_R16G16B16A16_FLOAT) && askedFor(DXGI_FORMAT_B8G8R8A8_UNORM));
+    require(pixel(DXGI_FORMAT_R8G8B8A8_UNORM, uint8_t(1), uint8_t(2), uint8_t(3), uint8_t(255)) == 0xFF010203);
+    require(pixel(DXGI_FORMAT_B8G8R8A8_UNORM, uint8_t(3), uint8_t(2), uint8_t(1), uint8_t(255)) == 0xFF010203);
+    require(pixel(DXGI_FORMAT_R16G16B16A16_FLOAT, half(0), half(0), half(0), half(0x3C00)) == 0xFF000000);
+    // White, half as bright as white, and brighter than white.
+    require(pixel(DXGI_FORMAT_R16G16B16A16_FLOAT, half(0x3C00), half(0x3800), half(0x4400), half(0x3C00)) == 0xFFFFBCFF);
   }
   std::cout << "Screen loss, security screen, capture method and black picture policy passed\n";
 }
