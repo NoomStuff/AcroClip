@@ -172,9 +172,15 @@ test("the key and Escape close the last clips, and the window goes with them", a
          await Promise.all([closed, close(overlay)]);
          expect(desktop.windows()).toEqual([page]);
       }
+      // A key counts from the moment the clip shows, sooner than the test itself can press one.
+      await desktop.context().addInitScript(() => {
+         new MutationObserver((_changes, observer) => {
+            if (!document.querySelector(".overlay-clip")) return;
+            observer.disconnect();
+            window.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete" }));
+         }).observe(document, { childList: true, subtree: true });
+      });
       const overlay = await open(desktop);
-      await expect(overlay.getByRole("heading")).toHaveText("Only");
-      await overlay.keyboard.press("Delete");
       await expect(overlay.getByText("No clips yet")).toBeVisible();
       await overlay.keyboard.press("Control+Z");
       await expect(overlay.getByRole("heading")).toHaveText("Only");

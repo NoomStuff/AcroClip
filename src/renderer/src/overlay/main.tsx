@@ -1,4 +1,5 @@
 import React from "react";
+import { flushSync } from "react-dom";
 import type { OverlayView } from "../../../shared/types";
 import { api } from "../desktop";
 import { mountPage } from "../page";
@@ -26,10 +27,13 @@ const show = (view: OverlayView) => {
       turn++;
    }
    shown = view;
-   root.render(
-      <React.StrictMode>
-         <Overlay key={turn} view={view} />
-      </React.StrictMode>
+   // Without it, React starts listening to keys a moment after the clips show, and drops the ones pressed in between.
+   flushSync(() =>
+      root.render(
+         <React.StrictMode>
+            <Overlay key={turn} view={view} />
+         </React.StrictMode>
+      )
    );
    const thumbnails = view.clips.slice(0, 3).flatMap((clip) => clip.thumbnail || []);
    if (opens)
