@@ -74,7 +74,7 @@ export function registerLibraryIpc(
       const name = last.length === 1 ? collections.clip(last[0]!)?.name : plural(last.length, "clip", "clips");
       const all = held.count === 1 ? "clip" : `${held.count} clips`;
       const detail = held.count === last.length ? (last.length === 1 ? name : undefined) : `Last one: ${name}`;
-      notice(`Moving ${all} to the trash`, { undo: true, key: "undo-delete", ...(detail ? { detail } : {}) });
+      notice(`Deleted ${all}`, { undo: true, key: "undo-delete", ...(detail ? { detail } : {}) });
    };
    const hold = async (ids: string[]) => {
       if (collections.pendingJobs.some((job) => ids.includes(job.clipId))) throw new Error(libraryMessages.shareablePending);

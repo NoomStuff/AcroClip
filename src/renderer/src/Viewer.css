@@ -500,6 +500,7 @@
 /* ===== Progress bar ===== */
 
 .player-controls {
+   anchor-name: --player-controls;
    flex-shrink: 0;
    padding-top: 0.5rem;
 }

@@ -65,9 +65,9 @@ export function routeNotice(
    const banner = feedback && notificationDelivery(context.preferences, noticeAction(error, kind, options)).banner;
    const serious = error || options.tone === "warning";
    // Someone just did this and is watching, so it only waits as a pill when a later success can clear it.
-   if (surface === "action") return { app: { message, error, chip: error && !!options.key, ...options }, feedback };
+   if (surface === "action") return { app: { message, error, keep: error && !!options.key, ...options }, feedback };
    if (surface === "app" || (surface === "background" && serious))
-      return { app: { message, error, chip: serious, ...options, toast: surface === "app" ? context.focused : !banner }, feedback };
+      return { app: { message, error, keep: serious, ...options, toast: surface === "app" ? context.focused : !banner }, feedback };
    return { app: null, feedback };
 }
 

@@ -24,7 +24,7 @@ describe("problems reported while nobody can see the window", () => {
       expect(sent).toEqual([]);
       notices.setPageReady(true);
       notices.show();
-      expect(sent).toEqual([{ ...problem("The Save clip shortcut couldn't be set.", "shortcut:saveClip"), chip: true, toast: false }]);
+      expect(sent).toEqual([{ ...problem("The Save clip shortcut couldn't be set.", "shortcut:saveClip"), keep: true, toast: false }]);
    });
 
    it("opens what a banner points at once a new page listens, and only the last one", () => {

@@ -72,7 +72,9 @@ export class GlobalShortcuts {
       this.portal = options.portal
          ? new PortalShortcuts(() => PortalShortcuts.spawn(helperPath("acroclip-notifier")), {
               asking: () =>
-                 notices.notice("Your desktop is asking about AcroClip's shortcuts. Allow them to save clips from any window.", false, "info", "action"),
+                 notices.notice("Your desktop is asking about AcroClip's shortcuts. Allow them to save clips from any window.", false, "info", "action", {
+                    tone: "warning",
+                 }),
               refused: (labels) => {
                  log(`shortcuts: the desktop set no key for ${labels.join(", ")}`, "warn");
                  if (labels.includes(shortcutLabel("saveClip"))) notices.notice("Save clip has no key. Set one in your desktop's shortcut settings.", true);
