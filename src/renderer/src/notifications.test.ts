@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { JobChipItem } from "./job-chips";
-import { clearNotification, dismiss, getSnapshot, minimize, notify, resetNotifications } from "./notifications";
+import { clearNotification, dismiss, getSnapshot, minimize, notify, resetNotifications, restoreDismissed } from "./notifications";
 import { useTasks } from "./tasks";
 
 const titles = () => getSnapshot().entries.map((entry) => entry.title);
@@ -20,7 +20,6 @@ const results = () => {
    );
    return shown;
 };
-const undo = () => results().find((item) => item.result?.icon === "dismissed")!.result!.undo!();
 
 describe("notifications", () => {
    beforeEach(() => {
@@ -77,19 +76,26 @@ describe("notifications", () => {
       const [third, second, first] = getSnapshot().entries.map((entry) => entry.id);
       dismiss(first!);
       dismiss(second!, third!);
-      expect(results().map((item) => item.label)).toEqual(["Dismissed 3"]);
-      undo();
+      expect(results()).toEqual([]);
+      restoreDismissed();
       expect(titles()).toEqual(["Third", "Second"]);
       expect(phases()).toEqual(["chip", "chip"]);
-      undo();
+      restoreDismissed();
       expect(getSnapshot().entries[0]).toMatchObject({ title: "First", phase: "toast" });
-      expect(results()).toEqual([]);
+      expect(restoreDismissed()).toBe(false);
    });
 
-   it("doesn't offer to bring back a dismissed problem that got solved", () => {
+   it("can't bring a dismissed problem back after a few seconds", () => {
+      notify({ message: "The trim failed", tone: "error" });
+      dismiss(getSnapshot().entries[0]!.id);
+      vi.advanceTimersByTime(6_000);
+      expect(restoreDismissed()).toBe(false);
+   });
+
+   it("doesn't bring back a dismissed problem that got solved", () => {
       notify({ message: "The trim failed", tone: "error", key: "trim:1" });
       dismiss(getSnapshot().entries[0]!.id);
       clearNotification("trim:1");
-      expect(results()).toEqual([]);
+      expect(restoreDismissed()).toBe(false);
    });
 });

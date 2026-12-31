@@ -1,9 +1,9 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import { AlertCircle, ChevronDown, TriangleAlert, X } from "lucide-react";
-import { minimize, useNotifications, type NotificationEntry, type NotificationTone } from "./notifications";
-import { fadeOut, flyAllToChip, flyFromChip, flyToChip, glide } from "./notification-motion";
-import { focusNotifications, throwOut } from "./notification-actions";
+import { useNotifications, type NotificationEntry, type NotificationTone } from "./notifications";
+import { fadeOut, flyFromChip, glide } from "./notification-motion";
+import { focusNotifications, putAway, throwOut } from "./notification-actions";
 import { NotificationMenu, type MenuFor } from "./NotificationMenu";
 import { useThrow, type Aim, type Vector } from "./throw";
 import { age } from "./format";
@@ -21,19 +21,26 @@ export function NotificationIcon({ tone, size }: { tone: NotificationTone; size:
 export const NotificationToast = memo(function NotificationToast() {
    const { entries, open } = useNotifications();
    const stack = useRef<HTMLDivElement>(null);
-   const places = useRef(new Map<string, Vector>());
+   const scroll = useRef<HTMLDivElement>(null);
+   const scrolled = useRef(0);
+   const list = useRef<HTMLDivElement>(null);
+   const places = useRef({ stack: new Map<string, Vector>(), list: new Map<string, Vector>() });
    const [menu, setMenu] = useState<MenuFor>();
    const closeMenu = useCallback(() => setMenu(undefined), []);
    const opened = entries.filter((entry) => open.includes(entry.id));
    const arrived = entries.filter((entry) => entry.phase === "toast");
-   const shown = [...opened, ...arrived].reverse();
+   const shown = [...arrived, ...opened].reverse();
    // The oldest makes room for a new one by going to its chip early.
    const surplus = arrived[MAX_TOASTS];
    useLayoutEffect(() => {
-      if (surplus) queueMicrotask(() => flyToChip(surplus.id, surplus.tone, () => minimize(surplus.id)));
+      if (surplus) queueMicrotask(() => putAway([surplus]));
    }, [surplus]);
    useLayoutEffect(() => {
-      if (stack.current) glide(stack.current, places.current, (element) => element.dataset["toastId"] ?? "all");
+      if (stack.current) glide(stack.current, places.current.stack, (element) => element.dataset["glide"]);
+      if (!scroll.current || !list.current) return;
+      const { scrollTop } = scroll.current;
+      glide(list.current, places.current.list, (element) => element.dataset["toastId"], scrollTop - scrolled.current);
+      scrolled.current = scrollTop;
    });
    useEffect(() => {
       const key = (event: KeyboardEvent) => {
@@ -49,7 +56,7 @@ export const NotificationToast = memo(function NotificationToast() {
    useEffect(() => {
       if (!openedKey) return;
       const outside = (event: PointerEvent) => {
-         if (event.target instanceof Element && !event.target.closest(".toast-stack, .notification-area, .menu")) flyAllToChip(latest.current, minimize);
+         if (event.target instanceof Element && !event.target.closest(".toast-stack, .notification-area, .menu")) putAway(latest.current);
       };
       document.addEventListener("pointerdown", outside);
       return () => document.removeEventListener("pointerdown", outside);
@@ -58,20 +65,28 @@ export const NotificationToast = memo(function NotificationToast() {
       <>
          <div className="toast-stack" ref={stack}>
             {opened.length > 1 && (
-               <button key="all" className="toast-dismiss-all" onClick={() => throwOut(opened.map((entry) => entry.id))}>
+               <button className="toast-dismiss-all" data-glide="all" onClick={() => throwOut([...shown].reverse().map((entry) => entry.id))}>
                   Dismiss all
                </button>
             )}
-            {shown.map((entry) => (
-               <Toast
-                  key={entry.id}
-                  entry={entry}
-                  opened={opened.includes(entry)}
-                  first={entry === opened[0]}
-                  menuOpen={menu?.entries[0] === entry}
-                  showMenu={setMenu}
-               />
-            ))}
+            {shown.length > 0 && (
+               <div className="toast-scroll" ref={scroll} onScroll={(event) => (scrolled.current = event.currentTarget.scrollTop)}>
+                  <div className="toast-bleed">
+                     <div className="toast-list" ref={list}>
+                        {shown.map((entry) => (
+                           <Toast
+                              key={entry.id}
+                              entry={entry}
+                              opened={opened.includes(entry)}
+                              first={entry === opened[0]}
+                              menuOpen={menu?.entries[0] === entry}
+                              showMenu={setMenu}
+                           />
+                        ))}
+                     </div>
+                  </div>
+               </div>
+            )}
          </div>
          <NotificationMenu target={menu} close={closeMenu} />
       </>
@@ -109,7 +124,7 @@ function Toast({ entry, opened, first, menuOpen, showMenu }: ToastProps) {
    const [reading, setReading] = useState(false);
    const [held, setHeld] = useState(false);
    const [aim, setAim] = useState<Aim | null>(null);
-   const away = (speed?: Vector) => flyToChip(id, tone, () => minimize(id), speed);
+   const away = (speed?: Vector) => putAway([entry], speed);
    const start = useThrow(element, {
       onThrow: (side, speed) => (side === "left" ? throwOut([id], speed) : away(speed)),
       onTap: () => away(),

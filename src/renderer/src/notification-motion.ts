@@ -122,12 +122,12 @@ function fly(
    copies: { chip: HTMLElement; toast: HTMLElement },
    midway: Midway | null,
    release: () => void,
-   speed?: Vector
+   { speed, delay = 0 }: { speed?: Vector | undefined; delay?: number } = {}
 ): void {
    const element = ghost(copies.chip, copies.toast);
    const chipward = route.towards === "chip";
    const [leaving, arriving] = chipward ? [copies.toast, copies.chip] : [copies.chip, copies.toast];
-   const fade = { duration: FLIGHT_MS, easing: "linear", fill: "both" as const };
+   const fade = { duration: FLIGHT_MS, delay, easing: "linear", fill: "both" as const };
    if (midway) {
       const [out, into] = chipward ? [midway.toast, midway.chip] : [midway.chip, midway.toast];
       leaving.animate([{ opacity: out }, { opacity: 0, offset: 0.4 }, { opacity: 0 }], fade);
@@ -145,7 +145,9 @@ function fly(
       release();
    };
    if (speed) carry(element, speed);
-   element.animate([box(route.from), box(route.to)], { duration: FLIGHT_MS, easing: chipward ? SETTLE : SPRING, fill: "both" }).finished.then(done, done);
+   element
+      .animate([box(route.from), box(route.to)], { duration: FLIGHT_MS, delay, easing: chipward ? SETTLE : SPRING, fill: "both" })
+      .finished.then(done, done);
 }
 
 /** Lets a flight start at the speed of the hand and bend into its route. */
@@ -162,33 +164,43 @@ function carry(element: HTMLElement, speed: Vector): void {
 /** Cards that already left in a way of their own. */
 const departed = new WeakSet<HTMLElement>();
 
-// commit runs synchronously so the target chip is in place before the flight aims at it.
-export function flyToChip(id: number, tone: NotificationTone, commit: () => void, speed?: Vector): void {
-   const toast = document.querySelector<HTMLElement>(toastSelector(id));
-   const midway = interrupt(id);
-   if (!toast || still()) return flushSync(commit);
-   toast.style.rotate = "";
-   const from = midway?.look ?? look(toast);
-   const leaving = layer(toast);
-   const existed = !!document.querySelector(toneChipSelector(tone));
-   flushSync(commit);
-   const chip = document.querySelector<HTMLElement>(chipSelector(id));
-   if (!chip) return;
-   departed.add(toast);
-   const to = chipLook(chip, chipTargets.get(tone) ?? chip.getBoundingClientRect());
-   const arriving = layer(chip);
-   const waiting = existed ? "receiving" : "awaiting";
-   chip.classList.add(waiting);
-   if (!existed) for (const animation of chip.getAnimations()) animation.cancel();
-   fly(id, { from, to, towards: "chip" }, { chip: arriving, toast: leaving }, midway, () => chip.classList.remove(waiting), speed);
+export interface Card {
+   id: number;
+   tone: NotificationTone;
 }
 
-/** Puts several cards away, the one nearest the chip first. */
-export function flyAllToChip(cards: readonly { id: number; tone: NotificationTone }[], commit: (id: number) => void): void {
-   cards.forEach(({ id, tone }, index) => {
-      const fly = () => flyToChip(id, tone, () => commit(id));
-      if (index && !still()) setTimeout(fly, index * STAGGER_MS);
-      else fly();
+/** False for a card scrolled out of the stack, which leaves and arrives unseen. */
+function inView(card: HTMLElement): boolean {
+   const stack = card.closest(".toast-stack")!.getBoundingClientRect();
+   const { top, bottom } = card.getBoundingClientRect();
+   return bottom > stack.top && top < stack.bottom;
+}
+
+/** Puts cards away in their chips, the first one first. `commit` runs synchronously so the chips are in place before the flights aim at them. */
+export function flyToChip(cards: readonly Card[], commit: () => void, speed?: Vector): void {
+   const leaving = cards.flatMap(({ id, tone }) => {
+      const toast = document.querySelector<HTMLElement>(toastSelector(id));
+      const midway = interrupt(id);
+      if (!toast || still()) return [];
+      if (!inView(toast)) {
+         departed.add(toast);
+         return [];
+      }
+      toast.style.rotate = "";
+      return [{ id, tone, toast, midway, from: midway?.look ?? look(toast), copy: layer(toast), existed: !!document.querySelector(toneChipSelector(tone)) }];
+   });
+   flushSync(commit);
+   leaving.forEach(({ id, tone, toast, midway, from, copy, existed }, index) => {
+      const chip = document.querySelector<HTMLElement>(chipSelector(id));
+      if (!chip) return;
+      departed.add(toast);
+      const to = chipLook(chip, chipTargets.get(tone) ?? chip.getBoundingClientRect());
+      const arriving = layer(chip);
+      const waiting = existed ? "receiving" : "awaiting";
+      chip.classList.add(waiting);
+      if (!existed) for (const animation of chip.getAnimations()) animation.cancel();
+      const release = () => chip.classList.remove(waiting);
+      fly(id, { from, to, towards: "chip" }, { chip: arriving, toast: copy }, midway, release, { speed, delay: index * STAGGER_MS });
    });
 }
 
@@ -197,7 +209,7 @@ export function flyFromChip(toast: HTMLElement, id: number, source: string | nul
    const midway = interrupt(id);
    const own = document.querySelector<HTMLElement>(chipSelector(id));
    const chip = own ?? (source ? document.querySelector<HTMLElement>(`.job-chip[data-source="${CSS.escape(source)}"]`) : null);
-   if (!chip || still()) return;
+   if (!chip || still() || !inView(toast)) return;
    const from = midway?.look ?? chipLook(chip);
    const copy = layer(chip);
    // The job is over and its chip became this card, so it isn't also seen leaving.
@@ -227,9 +239,10 @@ export function throwAway(ids: readonly number[], commit: () => void, speed: Vec
       const toast = document.querySelector<HTMLElement>(toastSelector(id));
       if (!toast) return [];
       const midway = interrupt(id);
+      departed.add(toast);
+      if (!inView(toast)) return [];
       const from = takePose(toast);
       const element = stand(toast, midway);
-      departed.add(toast);
       return [{ element, from }];
    });
    flushSync(commit);
@@ -266,9 +279,9 @@ export function popIn(element: HTMLElement): void {
 
 /**
  * Slides children from where they last sat. Places count from the container's bottom right corner, which is the one that stays put.
- * Offsets ignore transforms, so an entrance in progress is not read as a move.
+ * Offsets ignore transforms, so an entrance in progress is not read as a move. `scrolled` is how far the change itself scrolled them.
  */
-export function glide(container: HTMLElement, last: Map<string, Vector>, key: (element: HTMLElement) => string | undefined): void {
+export function glide(container: HTMLElement, last: Map<string, Vector>, key: (element: HTMLElement) => string | undefined, scrolled = 0): void {
    const next = new Map<string, Vector>();
    for (const child of Array.from(container.children) as HTMLElement[]) {
       const id = key(child);
@@ -278,7 +291,7 @@ export function glide(container: HTMLElement, last: Map<string, Vector>, key: (e
       const before = last.get(id);
       if (!before || still()) continue;
       const dx = before.x - place.x;
-      const dy = before.y - place.y;
+      const dy = before.y - place.y + scrolled;
       if (Math.abs(dx) < 1 && Math.abs(dy) < 1) continue;
       child.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }], { duration: GLIDE_MS, easing: GLIDE, composite: "add" });
    }

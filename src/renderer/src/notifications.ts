@@ -45,7 +45,6 @@ interface NotificationState {
 }
 
 const MAX_ENTRIES = 20;
-const MAX_OPEN = 6;
 // A resolved problem still stays this long, so a notice that flickers in and out can be read.
 const RESOLVED_SHOWN_MS = 5_000;
 const CHIP_MS = 60_000;
@@ -54,7 +53,6 @@ const UNSEEN_RESULT_MS = 30_000;
 // A moment shorter than the main process waits, so the button never outlives the chance.
 const UNDO_MS = 7_500;
 const RESTORE_MS = 6_000;
-const dismissedChip = "result:dismissed";
 // Lost footage usually happens behind a game, so these stay until they're dismissed or resolved.
 const lastingKeys = new Set(["capture", "save", "save-timeout"]);
 
@@ -212,51 +210,47 @@ function remove(id: number) {
    update(state.entries.filter((item) => item.id !== id));
 }
 
-/** Leaves only the chip, whether the card came up by itself or was opened. */
-export function minimize(id: number): void {
+/** Leaves only the chips, whether the cards came up by themselves or were opened. */
+export function minimize(...ids: number[]): void {
    update(
-      state.entries.map((item) => (item.id === id && item.phase === "toast" ? { ...item, phase: "chip" as const } : item)),
-      state.open.filter((item) => item !== id)
+      state.entries.map((item) => (ids.includes(item.id) && item.phase === "toast" ? { ...item, phase: "chip" as const } : item)),
+      state.open.filter((id) => !ids.includes(id))
    );
 }
 
-/** Takes notifications away, with a few seconds to bring them back. */
+/** Takes notifications away. For a few seconds, Ctrl+Z brings them back. */
 export function dismiss(...ids: number[]): void {
    const gone = state.entries.filter((item) => ids.includes(item.id));
    if (!gone.length) return;
    for (const entry of gone) if (entry.condition && entry.key) dismissedConditions.set(entry.key, conditionMessages.get(entry.key) ?? "");
    dismissed.push(gone);
    update(state.entries.filter((item) => !gone.includes(item)));
-   offerRestore();
+   clearTimeout(forgetTimer);
+   forgetTimer = setTimeout(forgetDismissed, RESTORE_MS);
 }
 
-function offerRestore() {
-   clearTimeout(forgetTimer);
-   const count = dismissed.flat().length;
-   if (!count) return clearTask(dismissedChip);
-   showResult({ key: dismissedChip, label: count === 1 ? "Dismissed" : `Dismissed ${count}`, icon: "dismissed", undo: restore, holdMs: RESTORE_MS });
-   forgetTimer = setTimeout(() => (dismissed = []), RESTORE_MS);
+export function forgetDismissed(): void {
+   dismissed = [];
 }
 
 /** Drops dismissed notifications that are no longer true, so undo can't bring them back. */
 function forget(resolved: (entry: NotificationEntry) => boolean) {
-   if (!dismissed.flat().some(resolved)) return;
    dismissed = dismissed.map((group) => group.filter((item) => !resolved(item))).filter((group) => group.length);
-   offerRestore();
 }
 
-function restore(): void {
+/** Brings back what was dismissed last, and says whether there was anything. */
+export function restoreDismissed(): boolean {
    const group = dismissed.pop();
-   if (!group) return;
+   if (!group) return false;
    for (const entry of group) if (entry.condition && entry.key) dismissedConditions.delete(entry.key);
    const phase = group.length === 1 ? "toast" : "chip";
-   const back = group.map((entry) => ({ ...entry, phase, source: dismissedChip }) as const);
+   const back = group.map((entry) => ({ ...entry, phase }) as const);
    update([...back, ...state.entries.filter((item) => !back.some((entry) => same(item, entry)))]);
-   offerRestore();
+   return true;
 }
 
 export function open(ids: readonly number[]): void {
-   commit({ ...state, open: ids.slice(0, MAX_OPEN) });
+   commit({ ...state, open: ids });
 }
 
 export function chipGroups(entries: NotificationEntry[]): { tone: NotificationTone; entries: NotificationEntry[] }[] {
@@ -284,7 +278,6 @@ export function resetNotifications(): void {
    for (const timer of timers.values()) clearTimeout(timer);
    timers.clear();
    clearTimeout(forgetTimer);
-   dismissed = [];
-   clearTask(dismissedChip);
+   forgetDismissed();
    commit({ entries: [], open: [] });
 }

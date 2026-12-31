@@ -1,8 +1,7 @@
 import { Copy, PanelBottomClose, SquareArrowOutUpRight, X } from "lucide-react";
 import { Menu, MenuItem, type ContextMenuRequest } from "./Menu";
-import { dismiss, minimize, useNotifications, type NotificationEntry } from "./notifications";
-import { throwOut, toggleOpen } from "./notification-actions";
-import { flyToChip } from "./notification-motion";
+import { dismiss, useNotifications, type NotificationEntry } from "./notifications";
+import { putAway, throwOut, toggleOpen } from "./notification-actions";
 
 export interface MenuFor {
    /** The first is the one the menu is about. */
@@ -24,7 +23,7 @@ export function NotificationMenu({ target, close }: { target: MenuFor | undefine
                   Copy text
                </MenuItem>
                {card ? (
-                  <MenuItem onClick={() => flyToChip(entry.id, entry.tone, () => minimize(entry.id))}>
+                  <MenuItem onClick={() => putAway([entry])}>
                      <PanelBottomClose size={15} />
                      Minimize
                   </MenuItem>

@@ -315,25 +315,81 @@
    --tone: var(--warning);
 }
 
+@property --cards-above {
+   syntax: "<number>";
+   inherits: false;
+   initial-value: 0;
+}
+@property --cards-below {
+   syntax: "<number>";
+   inherits: false;
+   initial-value: 0;
+}
 .toast-stack {
    position: fixed;
-   right: 0.75rem;
+   top: calc(var(--titlebar-height) + 0.5rem);
+   right: 0;
+   left: 0;
    /* Above the player's controls while they're there, instead of on top of them. */
    bottom: max(2.75rem, calc(anchor(--player-controls top, 0px) + 0.5rem));
    z-index: 120;
    display: flex;
    flex-direction: column;
-   align-items: flex-end;
-   gap: 0.5rem;
+   justify-content: flex-end;
    pointer-events: none;
 }
-.toast-stack > * {
+/* Reaches past the window on every side, so a card is never cut off while it's dragged. Reversed, so it starts at the newest and stays there. */
+.toast-scroll {
+   display: flex;
+   flex-direction: column-reverse;
+   min-height: 0;
+   margin-block: -100vh;
+   overflow: hidden auto;
+   overflow-anchor: none;
+   overscroll-behavior: contain;
+   scroll-padding-block: calc(100vh + 1.5rem);
+   scrollbar-width: none;
+   mask-image: linear-gradient(
+      rgb(0 0 0 / calc(1 - var(--cards-above))) 100vh,
+      #000 calc(100vh + 1.5rem),
+      #000 calc(100% - 100vh - 1.5rem),
+      rgb(0 0 0 / calc(1 - var(--cards-below))) calc(100% - 100vh)
+   );
+   animation:
+      cards-above 1ms linear both,
+      cards-below 1ms linear both;
+   animation-timeline: scroll(self);
+   animation-range:
+      calc(100% - 1.5rem) 100%,
+      0% 1.5rem;
+}
+@keyframes cards-above {
+   from {
+      --cards-above: 1;
+   }
+}
+@keyframes cards-below {
+   to {
+      --cards-below: 1;
+   }
+}
+.toast-bleed {
+   flex: none;
+   padding: 100vh 0.75rem;
+}
+.toast-list {
+   position: relative;
+   display: flex;
+   flex-direction: column;
+   gap: 0.5rem;
+   width: fit-content;
+   margin-left: auto;
    pointer-events: auto;
 }
 .toast {
    cursor: grab;
    user-select: none;
-   touch-action: none;
+   touch-action: pan-y;
    animation: toast-in 420ms cubic-bezier(0.34, 1.36, 0.64, 1);
    transition: border-color 140ms var(--ease);
 }
@@ -351,7 +407,11 @@
    }
 }
 .toast-dismiss-all {
+   z-index: 1;
+   flex: none;
+   align-self: flex-end;
    height: 1.625rem;
+   margin: 0 0.75rem 0.5rem;
    padding: 0 0.75rem;
    border: 1px solid var(--line);
    border-radius: 9999px;
@@ -359,6 +419,7 @@
    background: var(--raised);
    color: var(--muted);
    font-size: 0.75rem;
+   pointer-events: auto;
    animation: status-rise 240ms var(--ease);
    transition:
       background 140ms var(--ease),

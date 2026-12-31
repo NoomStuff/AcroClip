@@ -1,10 +1,11 @@
-import { Check, LoaderCircle, Trash2, X } from "lucide-react";
+import { Check, LoaderCircle, Trash2 } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Job } from "../../shared/types";
+import { forgetDismissed, restoreDismissed } from "./notifications";
 import { taskHoldMs } from "./tasks";
 
 export interface ChipResult {
-   icon: "check" | "trash" | "dismissed";
+   icon: "check" | "trash";
    undo?: () => void;
    holdMs: number;
    /** Changes each time the result is shown again. */
@@ -23,7 +24,7 @@ export interface JobChipItem {
    result?: ChipResult;
 }
 
-const resultIcons = { check: Check, trash: Trash2, dismissed: X };
+const resultIcons = { check: Check, trash: Trash2 };
 const ease = "cubic-bezier(0.22, 0.8, 0.3, 1)";
 const active = (job: Job) => job.state === "queued" || job.state === "running";
 const slideMs = 300;
@@ -198,18 +199,21 @@ function JobChip({ chip, exiting }: { chip: JobChipItem; exiting: boolean }) {
    );
 }
 
-/** Ctrl+Z takes back the newest result that can be, unless someone typed since. Then undo is for their text again. */
+/** Ctrl+Z takes back the newest result that can be, else the last dismissed problem, unless someone typed since. Then undo is for their text again. */
 export function useUndoKey(chips: readonly JobChipItem[]): void {
    const newest = chips.reduce<ChipResult | undefined>((found, { result }) => (result?.undo && result.stamp > (found?.stamp ?? 0) ? result : found), undefined);
    useEffect(() => {
-      if (!newest?.undo) return;
-      const { undo } = newest;
       let typed = false;
-      const input = () => (typed = true);
+      const input = () => {
+         typed = true;
+         forgetDismissed();
+      };
       const key = (event: KeyboardEvent) => {
-         if (typed || event.defaultPrevented || !(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || event.key.toLowerCase() !== "z") return;
+         if (event.defaultPrevented || !(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || event.key.toLowerCase() !== "z") return;
+         const undo = typed ? undefined : newest?.undo;
+         if (!undo && !restoreDismissed()) return;
          event.preventDefault();
-         undo();
+         undo?.();
       };
       window.addEventListener("input", input);
       window.addEventListener("keydown", key);

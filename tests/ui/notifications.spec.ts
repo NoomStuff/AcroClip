@@ -42,7 +42,6 @@ test("problems are thrown away, brought back, put in their chip and fanned out a
    const { desktop, page } = await launch();
    const cards = page.locator(".toast");
    const chip = page.locator(".notification-area > .notification-chip");
-   const undo = page.getByRole("button", { name: "Undo", exact: true });
    try {
       await fail(page, "First problem");
       await expect(cards).toHaveCount(1);
@@ -51,7 +50,8 @@ test("problems are thrown away, brought back, put in their chip and fanned out a
       await pull(page, "First problem", -170);
       await expect(cards).toHaveCount(0);
       await expect(chip).toHaveCount(0);
-      await undo.click();
+      await expect(page.locator(".job-chip")).toHaveCount(0);
+      await page.keyboard.press("ControlOrMeta+z");
       await expect(cards).toHaveText(/First problem/);
       await pull(page, "First problem", 80);
       await expect(cards).toHaveCount(0);
@@ -68,6 +68,29 @@ test("problems are thrown away, brought back, put in their chip and fanned out a
       await expect(chip).toHaveCount(0);
       await page.keyboard.press("ControlOrMeta+z");
       await expect(chip).toContainText("Second problem");
+   } finally {
+      await desktop.close();
+   }
+});
+
+test("a stack taller than the window scrolls from the newest to the oldest", async () => {
+   const { desktop, page } = await launch();
+   const card = (number: number) => page.locator(".toast", { hasText: new RegExp(`Problem ${number}$`) });
+   const scrollTop = () => page.locator(".toast-scroll").evaluate((node) => Math.abs(node.scrollTop));
+   try {
+      for (let number = 1; number <= 20; number++) await fail(page, `Problem ${number}`);
+      await expect(page.locator(".toast")).toHaveCount(3);
+      await page.getByRole("button", { name: "Show all 17 errors", exact: true }).click();
+      await expect(page.locator(".toast")).toHaveCount(20);
+      await expect(card(20)).toBeInViewport();
+      await expect(card(1)).not.toBeInViewport();
+      await card(17).hover();
+      await page.mouse.wheel(0, -5_000);
+      await expect(card(1)).toBeInViewport({ ratio: 1 });
+      await expect(page.getByRole("button", { name: "Dismiss all", exact: true })).toBeInViewport({ ratio: 1 });
+      expect(await scrollTop()).toBeGreaterThan(100);
+      await pull(page, "Problem 2", -170);
+      await expect(page.locator(".toast")).toHaveCount(19);
    } finally {
       await desktop.close();
    }
