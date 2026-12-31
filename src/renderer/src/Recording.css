@@ -34,6 +34,16 @@
    filter: brightness(0.3) saturate(0.5);
    transition: filter 0.6s ease-in-out;
 }
+.preview-surface > .preview-still.outdated {
+   filter: blur(0.75rem);
+   scale: 1.06;
+}
+.preview-surface[data-paused] > .preview-still.outdated {
+   filter: brightness(0.3) saturate(0.5) blur(0.75rem);
+   transition:
+      filter 1.2s ease-in-out,
+      scale 1.2s ease-in-out;
+}
 .preview-surface > :is(.ready, .cached) {
    opacity: 1;
 }

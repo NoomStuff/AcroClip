@@ -1,6 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, describeError } from "./desktop";
 import { useVideoReveal } from "./useVideoReveal";
+
+/** A still this old no longer tells what is on screen, so the shown one blurs and the others go. */
+const stillFreshMs = 60_000;
 
 type PreviewStatus = "idle" | "connecting" | "live" | "error";
 
@@ -28,6 +31,7 @@ export function useSourcePreview(
    const cacheKey = `${scope}\0${identity}\0${sourceId ?? ""}`;
    const [cachedSource, setCachedSource] = useState<string | null>(null);
    const cached = cachedSource === cacheKey;
+   const [outdated, setOutdated] = useState(false);
    const images = useRef(new Map<string, { canvas: HTMLCanvasElement; at: number }>());
    const expiry = useRef<number | undefined>(undefined);
    useEffect(
@@ -40,6 +44,16 @@ export function useSourcePreview(
    );
    const previousScope = useRef(scope);
    const statusSource = useRef(cacheKey);
+   const ageStills = useCallback(() => {
+      window.clearTimeout(expiry.current);
+      const now = Date.now();
+      const left = (image: { at: number }) => stillFreshMs - (now - image.at);
+      for (const [id, image] of images.current) if (left(image) <= 0 && id !== statusSource.current) images.current.delete(id);
+      const shown = images.current.get(statusSource.current);
+      setOutdated(!!shown && left(shown) <= 0);
+      const next = Math.min(...[...images.current.values()].map(left).filter((time) => time > 0));
+      if (Number.isFinite(next)) expiry.current = window.setTimeout(ageStills, next);
+   }, []);
 
    useLayoutEffect(() => {
       statusSource.current = cacheKey;
@@ -103,15 +117,7 @@ export function useSourcePreview(
          images.current.delete(cacheKey);
          images.current.set(cacheKey, { canvas: surface, at: Date.now() });
          while (images.current.size > 2) images.current.delete(images.current.keys().next().value!);
-         window.clearTimeout(expiry.current);
-         const sweep = () => {
-            const now = Date.now();
-            for (const [id, image] of images.current) if (now - image.at >= 60_000) images.current.delete(id);
-            setCachedSource((current) => (current && !images.current.has(current) ? null : current));
-            if (images.current.size)
-               expiry.current = window.setTimeout(sweep, Math.max(1, Math.min(...[...images.current.values()].map((image) => 60_000 - (now - image.at)))));
-         };
-         expiry.current = window.setTimeout(sweep, Math.max(1, Math.min(...[...images.current.values()].map((image) => 60_000 - (Date.now() - image.at)))));
+         ageStills();
       };
       const stop = (remember = true) => {
          if (remember) snapshot();
@@ -146,9 +152,9 @@ export function useSourcePreview(
       };
       window.addEventListener("pagehide", pagehide);
       const image = sourceId ? images.current.get(cacheKey) : undefined;
-      const reuse = !!image && Date.now() - image.at < 60_000;
-      setCachedSource(reuse ? cacheKey : null);
-      if (reuse && still.current && image) {
+      setCachedSource(image ? cacheKey : null);
+      ageStills();
+      if (image && still.current) {
          still.current.width = image.canvas.width;
          still.current.height = image.canvas.height;
          still.current.getContext("2d", { alpha: false })?.drawImage(image.canvas, 0, 0);
@@ -266,7 +272,7 @@ export function useSourcePreview(
          media.removeEventListener("change", reduce);
          void api.previewSource(null, owner).catch(() => undefined);
       };
-   }, [sourceId, visible, retry, nativeScreen, scope, cacheKey, fromRecorder, saved]);
+   }, [sourceId, visible, retry, nativeScreen, scope, cacheKey, fromRecorder, saved, ageStills]);
 
    const currentStatus: PreviewStatus = statusSource.current === cacheKey ? status : sourceId && visible ? "connecting" : "idle";
    useVideoReveal(nativeScreen || fromRecorder ? canvas : video, currentStatus === "live", cacheKey, () => {
@@ -284,6 +290,7 @@ export function useSourcePreview(
       status: currentStatus,
       error: statusSource.current === cacheKey ? error : "",
       cached,
+      outdated,
       retry: () => setRetry((value) => value + 1),
    };
 }

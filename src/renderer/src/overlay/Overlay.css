@@ -23,7 +23,7 @@ body::before {
    inset: 0;
    background: radial-gradient(#08070bd9 30%, #08070bc7 45%, #08070ba3 57%, #08070b73 70%, #08070b45 83%, #08070b1f);
    opacity: 0;
-   transition: opacity 180ms var(--ease-out);
+   transition: opacity 360ms ease-in-out;
 }
 body[data-open]::before {
    opacity: 1;
@@ -81,24 +81,35 @@ body[data-open] .overlay-deck {
    border-radius: 1.5rem;
    transition: --lighten 200ms var(--ease);
 }
-.overlay-face {
+.overlay-face,
+.overlay-card::before {
    position: absolute;
    inset: 0;
-   overflow: hidden;
-   border-radius: inherit;
-   /* A save has no picture yet, and the clip behind it shouldn't show through. */
-   background: #151518;
-   box-shadow: 0 0.5rem 2.5rem #0008;
    transition:
       scale 280ms var(--spring),
       translate 280ms var(--ease-out);
 }
-.overlay-card:active > .overlay-face {
+/* A shadow of its own, because blurring one with the face's squircle corners holds up drawing for 50 ms as the menu opens. */
+.overlay-card::before {
+   content: "";
+   border-radius: inherit;
+   corner-shape: round;
+   box-shadow: 0 0.5rem 2.5rem #0008;
+}
+.overlay-face {
+   overflow: hidden;
+   border-radius: inherit;
+   /* A save has no picture yet, and the clip behind it shouldn't show through. */
+   background: #151518;
+}
+.overlay-card:active > .overlay-face,
+.overlay-card:active::before {
    scale: 0.97;
 }
 .overlay-card:not([data-front]):hover {
    --lighten: 0.15;
-   > .overlay-face {
+   > .overlay-face,
+   &::before {
       translate: -1.25rem;
       /* Waits, so a card on the way to the one behind it doesn't slide over that one. */
       transition-delay: 0ms, 50ms;
