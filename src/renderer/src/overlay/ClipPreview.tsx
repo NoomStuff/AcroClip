@@ -32,7 +32,6 @@ function loop(
    const listeners = new AbortController();
    const { signal } = listeners;
    let range = { start: 0, end: Infinity };
-   let watching = 0;
    let drawing = 0;
    let found = false;
    // The last frame fades out over the first ones, so the loop has no hard cut.
@@ -43,14 +42,11 @@ function loop(
       lastFrame.dataset["holding"] = "";
       video.currentTime = to;
    };
-   const watch = () => {
-      if (found && !video.seeking && (video.ended || video.currentTime >= range.end)) rewind();
-      watching = requestAnimationFrame(watch);
-   };
    // The compositor shrinks a video without smoothing, which makes it shimmer as the card moves or zooms. A canvas of the card's size doesn't.
    const draw = () => {
       drawing = video.requestVideoFrameCallback(draw);
       if (!found || video.seeking) return;
+      if (video.currentTime >= range.end) return rewind();
       picture.getContext("2d")?.drawImage(video, 0, 0, picture.width, picture.height);
       delete lastFrame.dataset["holding"];
       onFrame();
@@ -80,12 +76,11 @@ function loop(
       },
       { signal }
    );
-   watching = requestAnimationFrame(watch);
+   video.addEventListener("ended", () => rewind(), { signal });
    drawing = video.requestVideoFrameCallback(draw);
    video.src = url;
    return () => {
       listeners.abort();
-      cancelAnimationFrame(watching);
       video.cancelVideoFrameCallback(drawing);
       // An element that's only paused keeps its decoder and file until it's collected.
       video.removeAttribute("src");
