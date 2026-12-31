@@ -1219,12 +1219,16 @@ kbd {
    border-radius: inherit;
    corner-shape: inherit;
    opacity: 0;
-   animation: recording-status-pulse 3.2s ease-out infinite;
+   animation: recording-status-pulse 3.2s steps(14) infinite var(--endless);
 }
 @keyframes recording-status-pulse {
    from {
       opacity: 0.3;
       transform: scale(1);
+   }
+   35% {
+      opacity: 0.1;
+      transform: scale(2.2);
    }
    70%,
    to {

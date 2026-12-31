@@ -432,7 +432,7 @@
    display: flex;
 }
 .player-boost-arrows > svg {
-   animation: player-boost-run 900ms ease-in-out infinite;
+   animation: player-boost-run 900ms ease-in-out infinite var(--endless);
 }
 .player-boost-arrows > svg:last-child {
    margin-left: -0.125rem;

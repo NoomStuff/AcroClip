@@ -123,6 +123,10 @@ export function App() {
       document.addEventListener("visibilitychange", update);
       return () => document.removeEventListener("visibilitychange", update);
    }, []);
+   const quiet = !windowVisible || !!state?.background;
+   useEffect(() => {
+      document.documentElement.toggleAttribute("data-quiet", quiet);
+   }, [quiet]);
    const settingUp = !!state && !state.preferences.setupComplete;
    useEffect(() => {
       if (settingUp) setPage("recording");
@@ -543,7 +547,7 @@ export function App() {
                </div>
             )}
          </main>
-         <RecordingStatus state={state} audioMessage={page === "recording" ? audioStatus : ""} />
+         <RecordingStatus state={state} quiet={quiet} audioMessage={page === "recording" ? audioStatus : ""} />
          <NotificationToast />
          <TooltipLayer />
          {dialog && <Dialog key={dialog.title} request={dialog} close={() => setDialog(null)} />}
