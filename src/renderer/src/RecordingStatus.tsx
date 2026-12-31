@@ -28,22 +28,24 @@ import { JobChips, slideChildren, useJobChips } from "./job-chips";
 import type { JobChipItem } from "./job-chips";
 
 const ringArc = 0.92;
-const ringSteps = 64;
+/** Its edge moves a few pixels a second at most, so each of these steps is a fraction of a pixel. */
+const ringStepMs = 1000 / 15;
 
-/** Turns about a pixel at a time, because a running animation would redraw the window at the monitor's full refresh rate. */
+/** Turns on a timer, because a running animation would redraw the window at the monitor's full refresh rate. */
 function BufferRing({ fill, capacity, quiet }: { fill: number; capacity: number; quiet: boolean }) {
    const ring = useRef<SVGSVGElement>(null);
-   const step = useRef(0);
+   const turned = useRef(0);
    const rolling = fill >= 1;
    useEffect(() => {
       if (!rolling || quiet) return;
-      const timer = window.setInterval(
-         () => {
-            step.current = (step.current + 1) % ringSteps;
-            if (ring.current) ring.current.style.rotate = `${(step.current * 360) / ringSteps}deg`;
-         },
-         (Math.max(1, capacity) * 1000) / ringArc / ringSteps
-      );
+      const turnMs = (Math.max(1, capacity) * 1000) / ringArc;
+      let last = performance.now();
+      const timer = window.setInterval(() => {
+         const now = performance.now();
+         turned.current = (turned.current + (now - last) / turnMs) % 1;
+         last = now;
+         if (ring.current) ring.current.style.rotate = `${turned.current}turn`;
+      }, ringStepMs);
       return () => window.clearInterval(timer);
    }, [rolling, quiet, capacity]);
    return (
