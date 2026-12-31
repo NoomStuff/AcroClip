@@ -8,6 +8,21 @@
 #include <string>
 
 namespace acroclip::windows {
+/** Sends every call of a library's function to another one. */
+template <class Function>
+bool replaceFunction(FARPROC function, Function *replacement) {
+  uint8_t jump[12] = {0x48, 0xB8, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0xE0};
+  const auto target = reinterpret_cast<uint64_t>(replacement);
+  std::memcpy(jump + 2, &target, sizeof(target));
+  const auto entry = reinterpret_cast<uint8_t *>(function);
+  DWORD previous = 0;
+  if (!VirtualProtect(entry, sizeof(jump), PAGE_EXECUTE_READWRITE, &previous)) return false;
+  std::memcpy(entry, jump, sizeof(jump));
+  VirtualProtect(entry, sizeof(jump), previous, &previous);
+  FlushInstructionCache(GetCurrentProcess(), entry, sizeof(jump));
+  return true;
+}
+
 /**
  * libOBS spins on the CPU for the last millisecond of each frame wait, costing about 40 ms of
  * CPU a second at 60 fps. A high-resolution waitable timer avoids the spin. The export is
@@ -36,16 +51,8 @@ inline std::string installFramePacing(const char *pinnedVersion) {
   HANDLE probe = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
   if (!probe) return "this Windows has no high-resolution timer";
   CloseHandle(probe);
-  auto *entry = reinterpret_cast<uint8_t *>(GetProcAddress(GetModuleHandleW(L"obs.dll"), "os_sleepto_ns"));
+  const auto entry = GetProcAddress(GetModuleHandleW(L"obs.dll"), "os_sleepto_ns");
   if (!entry) return "obs.dll has no os_sleepto_ns";
-  uint8_t jump[12] = {0x48, 0xB8, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0xE0};
-  const auto target = reinterpret_cast<uint64_t>(&frame_pacing::sleepTo);
-  std::memcpy(jump + 2, &target, sizeof(target));
-  DWORD previous = 0;
-  if (!VirtualProtect(entry, sizeof(jump), PAGE_EXECUTE_READWRITE, &previous)) return "os_sleepto_ns could not be replaced";
-  std::memcpy(entry, jump, sizeof(jump));
-  VirtualProtect(entry, sizeof(jump), previous, &previous);
-  FlushInstructionCache(GetCurrentProcess(), entry, sizeof(jump));
-  return {};
+  return replaceFunction(entry, &frame_pacing::sleepTo) ? "" : "os_sleepto_ns could not be replaced";
 }
 }

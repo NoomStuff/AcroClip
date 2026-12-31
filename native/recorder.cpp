@@ -31,6 +31,8 @@
 #include "windows/audio-health.hpp"
 #include "windows/desktop-audio.hpp"
 #include "windows/listen-safety.hpp"
+#include "windows/nvenc-encoder.hpp"
+#include "windows/frame-batching.hpp"
 #include "windows/frame-pacing.hpp"
 #include "windows/screen-recovery.hpp"
 #include "windows/screen-source.hpp"
@@ -91,6 +93,7 @@ obs_source_t *createCaptureSource(const char *id, obs_data_t *settings) {
                              "OBS module did not initialize on this session");
   return obs_source_create_private(id, "Capture", settings);
 }
+constexpr const char *batchedEncoder = "acroclip_nvenc_h264";
 std::vector<std::string> hardwareEncoders() {
 #ifdef __APPLE__
   return acroclip::macos::hardwareEncoders();
@@ -309,6 +312,7 @@ private:
   size_t historyByteLimit = 512ULL * 1024 * 1024;
   bool lowPower = false;
   std::atomic<bool> lowPowerRefused{false};
+  std::atomic<bool> batchedRefused{false};
   size_t savingByteLimit() const { return historyByteLimit / 2; }
   uint64_t historyLimitedAt = 0;
   int seconds = 60, width = 1920, height = 1080, fps = 60;
@@ -1973,12 +1977,19 @@ public:
       throw;
     }
   }
+  /** Has the next attempt use OBS's regular encoder. Returns false when that is what just failed. */
+  bool refuseSpecialEncoder() {
+    if (lowPower)
+      lowPowerRefused = true;
+    if (encoder == batchedEncoder)
+      batchedRefused = true;
+    return lowPower || encoder == batchedEncoder;
+  }
   void packets(encoder_packet *p) {
     if (!p) {
       active = false;
       encoderFailed = true;
-      if (lowPower)
-        lowPowerRefused = true;
+      refuseSpecialEncoder();
       {
         std::lock_guard<std::mutex> lock(mutex);
         for (auto &r : requests)
@@ -2977,6 +2988,10 @@ private:
       obs_data_set_string(d.get(), "opts", "enableTemporalAQ=0");
       obs_data_set_bool(d.get(), "lookahead", false);
       obs_data_set_string(d.get(), "multipass", "disabled");
+#ifdef _WIN32
+      if (encoder == "obs_nvenc_h264_tex" && !batchedRefused && acroclip::windows::frameBatchingInstalled())
+        encoder = batchedEncoder;
+#endif
     }
     if (encoder.find("amf") != std::string::npos)
       obs_data_set_string(d.get(), "preset", "balanced");
@@ -3049,11 +3064,10 @@ private:
     }
     active = true;
     if (!obs_output_start(output)) {
-      if (!lowPower)
+      if (!refuseSpecialEncoder())
         throw std::runtime_error(obs_output_get_last_error(output));
-      blog(LOG_WARNING, "The low power encoder did not start, using the regular one");
+      blog(LOG_WARNING, "The preferred encoder did not start, using the regular one");
       active = false;
-      lowPowerRefused = true;
       releaseEncoders();
       obs_wait_for_destroy_queue();
       startEncoding(c, cq, resuming);
@@ -3447,6 +3461,13 @@ int main(int argc, char **argv) {
     if (obs_reset_video(&initial) != OBS_VIDEO_SUCCESS)
       throw std::runtime_error("Graphics initialization failed");
 #ifdef _WIN32
+    // The video thread only calls the replaced functions with the graphics lock held.
+    obs_enter_graphics();
+    const std::string frameBatching = acroclip::windows::installFrameBatching(ACROCLIP_OBS_VERSION);
+    obs_leave_graphics();
+    blog(LOG_INFO, "Frame submission: %s", frameBatching.empty() ? "a few at a time where the encoder allows it" : frameBatching.c_str());
+    if (frameBatching.empty())
+      acroclip::windows::registerBatchedNvenc(batchedEncoder, [] { recorder->packets(nullptr); });
     // The pinned win-capture module resolves hook assets through ../../data, ignoring its configured module data path.
     const auto originalDirectory = std::filesystem::current_path();
     std::filesystem::current_path(root / "obs-plugins/64bit");

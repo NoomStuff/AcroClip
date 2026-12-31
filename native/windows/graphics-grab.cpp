@@ -7,11 +7,14 @@
 #include <winrt/Windows.Graphics.Capture.h>
 #include <winrt/Windows.Graphics.DirectX.h>
 #include <winrt/Windows.Graphics.DirectX.Direct3D11.h>
-#include <dxgi.h>
+#include <d3d11_1.h>
+#include <dxgi1_2.h>
 #include <roapi.h>
 #include <windows.graphics.capture.interop.h>
 #include <windows.graphics.directx.direct3d11.interop.h>
 #include <atomic>
+#include <deque>
+#include <map>
 #include <thread>
 
 namespace acroclip::windows {
@@ -59,10 +62,13 @@ bool askBorderless() {
 }
 
 struct GraphicsGrab::Session {
+  winrt::com_ptr<ID3D11Device1> reader;
+  std::map<ID3D11Texture2D *, Microsoft::WRL::ComPtr<ID3D11Texture2D>> shared;
   capture::GraphicsCaptureItem item{nullptr};
   capture::Direct3D11CaptureFramePool pool{nullptr};
   capture::GraphicsCaptureSession session{nullptr};
-  capture::Direct3D11CaptureFrame shown{nullptr};
+  std::deque<capture::Direct3D11CaptureFrame> held;
+  std::size_t heldPictures = 1;
   capture::GraphicsCaptureItem::Closed_revoker closed;
   winrt::Windows::Graphics::SizeInt32 size{};
   // The closed event can still be running on another thread while this goes away.
@@ -83,17 +89,28 @@ bool GraphicsGrab::supported() {
   }();
   return answer;
 }
-GraphicsGrab::GraphicsGrab(ID3D11Device *device, HMONITOR monitor, bool hdr) : session(std::make_unique<Session>()) {
-  Session &s = *session;
+Microsoft::WRL::ComPtr<ID3D11Device> GraphicsGrab::makeDevice(ID3D11Device *reader) {
   winrt::com_ptr<::IDXGIDevice> dxgi;
-  winrt::check_hresult(device->QueryInterface(__uuidof(::IDXGIDevice), dxgi.put_void()));
+  winrt::com_ptr<IDXGIAdapter> adapter;
+  Microsoft::WRL::ComPtr<ID3D11Device> device;
+  winrt::check_hresult(reader->QueryInterface(IID_PPV_ARGS(dxgi.put())));
+  winrt::check_hresult(dxgi->GetAdapter(adapter.put()));
+  winrt::check_hresult(D3D11CreateDevice(adapter.get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0, D3D11_SDK_VERSION, &device, nullptr, nullptr));
+  return device;
+}
+GraphicsGrab::GraphicsGrab(ID3D11Device *reader, ID3D11Device *idle, HMONITOR monitor, bool hdr, int heldPictures) : session(std::make_unique<Session>()) {
+  Session &s = *session;
+  s.heldPictures = std::size_t(heldPictures);
+  winrt::com_ptr<::IDXGIDevice> dxgi;
+  winrt::check_hresult(reader->QueryInterface(IID_PPV_ARGS(s.reader.put())));
+  winrt::check_hresult(idle->QueryInterface(IID_PPV_ARGS(dxgi.put())));
   winrt::com_ptr<::IInspectable> wrapped;
   winrt::check_hresult(CreateDirect3D11DeviceFromDXGIDevice(dxgi.get(), wrapped.put()));
   const auto items = winrt::get_activation_factory<capture::GraphicsCaptureItem, IGraphicsCaptureItemInterop>();
   winrt::check_hresult(items->CreateForMonitor(monitor, winrt::guid_of<ABI::Windows::Graphics::Capture::IGraphicsCaptureItem>(), winrt::put_abi(s.item)));
   s.size = s.item.Size();
   s.pool = capture::Direct3D11CaptureFramePool::CreateFreeThreaded(wrapped.as<directx::Direct3D11::IDirect3DDevice>(),
-                                                                   hdr ? directx::DirectXPixelFormat::R16G16B16A16Float : directx::DirectXPixelFormat::B8G8R8A8UIntNormalized, 2, s.size);
+                                                                   hdr ? directx::DirectXPixelFormat::R16G16B16A16Float : directx::DirectXPixelFormat::B8G8R8A8UIntNormalized, heldPictures + 1, s.size);
   s.session = s.pool.CreateCaptureSession(s.item);
   s.session.IsCursorCaptureEnabled(false);
   auto *raw = reinterpret_cast<::IUnknown *>(winrt::get_abi(s.session));
@@ -107,8 +124,8 @@ GraphicsGrab::GraphicsGrab(ID3D11Device *device, HMONITOR monitor, bool hdr) : s
 }
 GraphicsGrab::~GraphicsGrab() {
   try {
-    release();
     session->closed.revoke();
+    session->held.clear();
     if (session->session) session->session.Close();
     if (session->pool) session->pool.Close();
   } catch (...) {
@@ -116,25 +133,34 @@ GraphicsGrab::~GraphicsGrab() {
 }
 Microsoft::WRL::ComPtr<ID3D11Texture2D> GraphicsGrab::newest() {
   Session &s = *session;
-  auto next = s.pool.TryGetNextFrame();
-  if (!next) return nullptr;
-  release();
-  s.shown = std::move(next);
-  const auto now = s.shown.ContentSize();
+  bool fresh = false;
+  // Only the first call finds more than one, because every buffer starts out free.
+  while (auto next = s.held.size() <= s.heldPictures ? s.pool.TryGetNextFrame() : nullptr) {
+    s.held.push_back(std::move(next));
+    fresh = true;
+  }
+  if (s.held.size() > s.heldPictures) {
+    s.held.front().Close();
+    s.held.pop_front();
+  }
+  if (!fresh) return nullptr;
+  const auto now = s.held.back().ContentSize();
   if (now.Width != s.size.Width || now.Height != s.size.Height) {
     *s.over = true;
-    release();
     return nullptr;
   }
   Microsoft::WRL::ComPtr<ID3D11Texture2D> texture;
-  const auto access = s.shown.Surface().as<::Windows::Graphics::DirectX::Direct3D11::IDirect3DDxgiInterfaceAccess>();
+  const auto access = s.held.back().Surface().as<::Windows::Graphics::DirectX::Direct3D11::IDirect3DDxgiInterfaceAccess>();
   winrt::check_hresult(access->GetInterface(IID_PPV_ARGS(&texture)));
-  return texture;
-}
-void GraphicsGrab::release() {
-  if (!session->shown) return;
-  session->shown.Close();
-  session->shown = nullptr;
+  auto &shared = s.shared[texture.Get()];
+  if (!shared) {
+    Microsoft::WRL::ComPtr<IDXGIResource1> resource;
+    winrt::check_hresult(texture.As(&resource));
+    winrt::handle handle;
+    winrt::check_hresult(resource->CreateSharedHandle(nullptr, DXGI_SHARED_RESOURCE_READ, nullptr, handle.put()));
+    winrt::check_hresult(s.reader->OpenSharedResource1(handle.get(), IID_PPV_ARGS(&shared)));
+  }
+  return shared;
 }
 bool GraphicsGrab::ended() const { return *session->over; }
 }
