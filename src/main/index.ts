@@ -258,6 +258,7 @@ const tokenStore = (file: string) => portalTokenStore(userData(file), (message) 
 let loggedCapture = "";
 const recorder: Recorder = new Recorder({
    gameCatalogPath: userData("game-catalog.json"),
+   fillShown: (availableSeconds) => mainWindow.shown && availableSeconds < preferences().clipSeconds,
    onDesktopGameTick: () =>
       void presence
          .watchDesktopGame()

@@ -31,6 +31,8 @@ const nearby = 5;
 /** Until the menu opens, the cards behind the front one stay tucked under it. */
 const tucked = 0.3;
 const deleteMs = 280;
+/** Opening a video holds up drawing for up to 160 ms, so the first preview waits until the menu has faded in. Matches Overlay.css. */
+const arriveMs = 360;
 /** Moves closer together than this are scrolling past clips. */
 const hurryMs = 300;
 /** Tags show their names up to this many, and only their icons beyond. */
@@ -48,6 +50,13 @@ export function Overlay({ view }: { view: OverlayView }) {
    const index = Math.max(0, Math.min(cards.length - 1, found >= 0 ? found : picked!.index));
    const front = cards[index];
    const clip = front?.clip;
+
+   const [arrived, setArrived] = useState(false);
+   useEffect(() => {
+      if (!view.open) return setArrived(false);
+      const timer = setTimeout(() => setArrived(true), arriveMs);
+      return () => clearTimeout(timer);
+   }, [view.open]);
 
    const [hurried, setHurried] = useState(false);
    const movedAt = useRef(-Infinity);
@@ -234,7 +243,7 @@ export function Overlay({ view }: { view: OverlayView }) {
                         cardRef={deck.ref(card.key)}
                         depth={depth}
                         gone={card === gone}
-                        playing={view.open}
+                        playing={view.open && arrived}
                         hurried={hurried}
                         onClick={depth ? () => pick(index + depth) : () => void open()}
                      />

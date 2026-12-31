@@ -77,6 +77,8 @@ interface RecorderOptions {
    systemPicker?: () => boolean;
    onPortalPicks?: () => void;
    onDesktopGameTick?: () => void;
+   /** Whether someone can see the replay memory still filling up. */
+   fillShown?: (availableSeconds: number) => boolean;
    onLifecycle?: (event: { kind: "started"; executable: string } | { kind: "closed"; code: number | null; signal: string | null; expected: boolean }) => void;
 }
 interface PendingCommand {
@@ -800,6 +802,7 @@ export class Recorder {
          following: !!this.autoPreferences || !!this.waitingApp,
          searching: (!!this.autoPreferences && (this.current.state === "waiting" || !!this.autoFailure)) || !!this.waitingApp,
          pendingAudio: this.pendingAudio.length > 0,
+         fillShown: this.capturing && this.options.fillShown?.(this.current.availableSeconds) === true,
       };
    }
    private settle(value: RecorderEventOf<"response"> | RecorderEventOf<"error">): boolean {
