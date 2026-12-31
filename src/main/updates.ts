@@ -159,6 +159,6 @@ export class Updates {
          return null;
       }
       this.log(`update: ${targetVersion} did not apply; still ${current}`);
-      return `The update to AcroClip ${targetVersion} didn't install. Try it again from the update button, or download it from the release page.`;
+      return `AcroClip ${targetVersion} didn't install. Try it again from the update button, or download it from the release page.`;
    }
 }
