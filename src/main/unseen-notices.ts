@@ -50,7 +50,7 @@ export class UnseenNotices {
       if (!this.watching) return;
       const notices = [...this.held.values()];
       this.held.clear();
-      for (const notice of notices) this.deliver({ ...notice, chip: true, toast: false });
+      for (const notice of notices) this.deliver({ ...notice, keep: true, toast: false });
    }
 
    private get watching(): boolean {

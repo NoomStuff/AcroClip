@@ -1,119 +1,197 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { AlertCircle, Check, Trash2, TriangleAlert, Undo2, X } from "lucide-react";
-import { closeOpen, dismiss, expire, useNotifications, type NotificationEntry, type NotificationTone } from "./notifications";
-import { flyFromChip, flyToChip, glide, leave } from "./notification-motion";
-import { api } from "./desktop";
+import type { KeyboardEvent as ReactKeyboardEvent } from "react";
+import { AlertCircle, ChevronDown, TriangleAlert, X } from "lucide-react";
+import { useNotifications, type NotificationEntry, type NotificationTone } from "./notifications";
+import { fadeOut, flyFromChip, glide } from "./notification-motion";
+import { focusNotifications, putAway, throwOut } from "./notification-actions";
+import { NotificationMenu, type MenuFor } from "./NotificationMenu";
+import { useThrow, type Aim, type Vector } from "./throw";
+import { age } from "./format";
 import { Button, IconButton } from "./ui";
 
-const NOTICE_MS = 4000;
-const ERROR_MS = 6500;
-// A moment shorter than the main process waits, so the button never outlives the chance.
-const UNDO_MS = 7500;
+const SHOWN_MS = 6500;
+/** What's left to read after someone looked away again. */
+const LEAST_MS = 1500;
 const MAX_TOASTS = 3;
 
 export function NotificationIcon({ tone, size }: { tone: NotificationTone; size: number }) {
-   if (tone === "error") return <AlertCircle size={size} />;
-   if (tone === "warning") return <TriangleAlert size={size} />;
-   return <Check size={size} />;
+   return tone === "error" ? <AlertCircle size={size} /> : <TriangleAlert size={size} />;
 }
 
 export const NotificationToast = memo(function NotificationToast() {
    const { entries, open } = useNotifications();
    const stack = useRef<HTMLDivElement>(null);
-   const places = useRef(new Map<string, { x: number; y: number }>());
-   const pinned = open !== null ? entries.find((entry) => entry.id === open) : undefined;
-   const live = entries.filter((entry) => entry.phase === "toast").slice(0, MAX_TOASTS);
-   const shown = [...(pinned ? [pinned] : []), ...live].reverse();
+   const scroll = useRef<HTMLDivElement>(null);
+   const scrolled = useRef(0);
+   const list = useRef<HTMLDivElement>(null);
+   const places = useRef({ stack: new Map<string, Vector>(), list: new Map<string, Vector>() });
+   const [menu, setMenu] = useState<MenuFor>();
+   const closeMenu = useCallback(() => setMenu(undefined), []);
+   const opened = entries.filter((entry) => open.includes(entry.id));
+   const arrived = entries.filter((entry) => entry.phase === "toast");
+   const shown = [...arrived, ...opened].reverse();
+   // The oldest makes room for a new one by going to its chip early.
+   const surplus = arrived[MAX_TOASTS];
    useLayoutEffect(() => {
-      if (stack.current) glide(stack.current, places.current, (element) => element.dataset["toastId"]);
+      if (surplus) queueMicrotask(() => putAway([surplus]));
+   }, [surplus]);
+   useLayoutEffect(() => {
+      if (stack.current) glide(stack.current, places.current.stack, (element) => element.dataset["glide"]);
+      if (!scroll.current || !list.current) return;
+      const { scrollTop } = scroll.current;
+      glide(list.current, places.current.list, (element) => element.dataset["toastId"], scrollTop - scrolled.current);
+      scrolled.current = scrollTop;
    });
+   useEffect(() => {
+      const key = (event: KeyboardEvent) => {
+         if (event.key !== "F6" || event.defaultPrevented || document.querySelector('[role="dialog"]')) return;
+         if (focusNotifications()) event.preventDefault();
+      };
+      window.addEventListener("keydown", key);
+      return () => window.removeEventListener("keydown", key);
+   }, []);
+   const openedKey = opened.map((entry) => entry.id).join(" ");
+   const latest = useRef(opened);
+   latest.current = opened;
+   useEffect(() => {
+      if (!openedKey) return;
+      const outside = (event: PointerEvent) => {
+         if (event.target instanceof Element && !event.target.closest(".toast-stack, .notification-area, .menu")) putAway(latest.current);
+      };
+      document.addEventListener("pointerdown", outside);
+      return () => document.removeEventListener("pointerdown", outside);
+   }, [openedKey]);
    return (
-      <div className="toast-stack" ref={stack}>
-         {shown.map((entry) => (
-            <Toast key={entry.id} entry={entry} pinned={entry === pinned} />
-         ))}
-      </div>
+      <>
+         <div className="toast-stack" ref={stack}>
+            {opened.length > 1 && (
+               <button className="toast-dismiss-all" data-glide="all" onClick={() => throwOut([...shown].reverse().map((entry) => entry.id))}>
+                  Dismiss all
+               </button>
+            )}
+            {shown.length > 0 && (
+               <div className="toast-scroll" ref={scroll} onScroll={(event) => (scrolled.current = event.currentTarget.scrollTop)}>
+                  <div className="toast-bleed">
+                     <div className="toast-list" ref={list}>
+                        {shown.map((entry) => (
+                           <Toast
+                              key={entry.id}
+                              entry={entry}
+                              opened={opened.includes(entry)}
+                              first={entry === opened[0]}
+                              menuOpen={menu?.entries[0] === entry}
+                              showMenu={setMenu}
+                           />
+                        ))}
+                     </div>
+                  </div>
+               </div>
+            )}
+         </div>
+         <NotificationMenu target={menu} close={closeMenu} />
+      </>
    );
 });
 
-function Toast({ entry, pinned }: { entry: NotificationEntry; pinned: boolean }) {
-   const element = useRef<HTMLDivElement>(null);
-   const [hovering, setHovering] = useState(false);
-   const counting = !pinned && (!hovering || !!entry.undo);
-   const { undo } = entry;
-   const duration = undo ? UNDO_MS : entry.tone === "success" ? NOTICE_MS : ERROR_MS;
-
-   const undoDelete = useCallback(() => {
-      leave(element.current, () => dismiss(entry.id));
-      void api.undoDelete().catch(() => undefined);
-   }, [entry.id]);
+/** Counts down only while nobody is reading or holding the card, and goes on where it stopped. */
+function useCountdown(running: boolean, done: () => void) {
+   const left = useRef(SHOWN_MS);
+   const latest = useRef(done);
+   latest.current = done;
    useEffect(() => {
-      if (!undo || pinned) return;
-      // Focus often returns to the search field after a delete. Once someone types, undo is for their text again.
-      let typed = false;
-      const input = () => (typed = true);
-      const key = (event: KeyboardEvent) => {
-         if (typed || event.defaultPrevented || !(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || event.key.toLowerCase() !== "z") return;
-         event.preventDefault();
-         undoDelete();
-      };
-      window.addEventListener("input", input);
-      window.addEventListener("keydown", key);
+      if (!running) return;
+      const start = performance.now();
+      const timer = window.setTimeout(() => latest.current(), left.current);
       return () => {
-         window.removeEventListener("input", input);
-         window.removeEventListener("keydown", key);
+         window.clearTimeout(timer);
+         left.current = Math.max(LEAST_MS, left.current - (performance.now() - start));
       };
-   }, [undo, pinned, undoDelete]);
+   }, [running]);
+}
 
-   useEffect(() => {
-      if (!counting) return;
-      const timer = window.setTimeout(() => {
-         if (entry.chip) flyToChip(element.current, entry.id, entry.tone, () => expire(entry.id));
-         else leave(element.current, () => expire(entry.id));
-      }, duration);
-      return () => window.clearTimeout(timer);
-   }, [counting, duration, entry.id, entry.chip, entry.tone]);
+interface ToastProps {
+   entry: NotificationEntry;
+   opened: boolean;
+   /** The newest opened card takes the keyboard. */
+   first: boolean;
+   menuOpen: boolean;
+   showMenu: (menu: MenuFor) => void;
+}
+
+function Toast({ entry, opened, first, menuOpen, showMenu }: ToastProps) {
+   const { id, tone, source } = entry;
+   const element = useRef<HTMLDivElement>(null);
+   const [reading, setReading] = useState(false);
+   const [held, setHeld] = useState(false);
+   const [aim, setAim] = useState<Aim | null>(null);
+   const away = (speed?: Vector) => putAway([entry], speed);
+   const start = useThrow(element, {
+      onThrow: (side, speed) => (side === "left" ? throwOut([id], speed) : away(speed)),
+      onTap: () => away(),
+      onAim: setAim,
+      onHold: setHeld,
+   });
+   useCountdown(!opened && !reading && !held && !menuOpen, away);
 
    useLayoutEffect(() => {
-      if (pinned && element.current) flyFromChip(element.current, entry.id);
-   }, [pinned, entry.id]);
+      const card = element.current;
+      if (!card) return;
+      if (opened && first) card.focus({ preventScroll: true });
+      flyFromChip(card, id, source);
+      return () => fadeOut(card);
+      // Only how it came up counts.
+   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+   const keys = (event: ReactKeyboardEvent<HTMLElement>) => {
+      if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+      if (event.key === "Escape" || event.key === "ArrowRight" || (event.key === "Enter" && event.target === event.currentTarget)) away();
+      else if (event.key === "Delete" || event.key === "ArrowLeft") throwOut([id]);
+      else return;
+      event.preventDefault();
+      focusNotifications(id);
+   };
    return (
       <div
          ref={element}
-         data-toast-id={entry.id}
-         className={`toast toast-surface ${entry.tone}${pinned ? " pinned" : ""}`}
-         role={entry.tone === "success" ? "status" : "alert"}
-         onMouseEnter={() => setHovering(true)}
-         onMouseLeave={() => setHovering(false)}
+         data-toast-id={id}
+         data-aim={aim ?? undefined}
+         className={`toast toast-surface ${tone}`}
+         role="alert"
+         aria-keyshortcuts="F6"
+         tabIndex={0}
+         onPointerDown={start}
+         onKeyDown={keys}
+         onMouseEnter={() => setReading(true)}
+         onMouseLeave={() => setReading(false)}
+         onFocus={() => setReading(true)}
+         onBlur={() => setReading(false)}
+         onContextMenu={(event) => {
+            event.preventDefault();
+            showMenu({ entries: [entry], request: { left: event.clientX, top: event.clientY, restoreFocus: event.currentTarget } });
+         }}
       >
-         <span className="toast-icon">{undo ? <Trash2 size={15} /> : <NotificationIcon tone={entry.tone} size={15} />}</span>
+         <span className="toast-icon" key={aim}>
+            {aim === "left" ? <X size={16} /> : aim === "right" ? <ChevronDown size={16} /> : <NotificationIcon tone={tone} size={16} />}
+         </span>
          <div className="toast-text">
             <strong>{entry.title}</strong>
             {entry.detail && <p>{entry.detail}</p>}
          </div>
-         {undo && (
-            <IconButton label="Undo" className="toast-undo" onClick={undoDelete}>
-               <Undo2 size={16} />
-            </IconButton>
-         )}
+         {opened && !entry.condition && <time>{age(entry.createdAt)}</time>}
          {entry.action && (
             <Button
                className="toast-action"
                onClick={() => {
                   window.dispatchEvent(new CustomEvent(entry.action!.event));
-                  leave(element.current, () => (pinned ? closeOpen() : expire(entry.id)));
+                  away();
                }}
             >
                {entry.action.label}
             </Button>
          )}
-         <IconButton label="Dismiss" onClick={() => leave(element.current, () => dismiss(entry.id))}>
+         <IconButton label="Dismiss" onClick={() => throwOut([id])}>
             <X size={14} />
          </IconButton>
-         {!pinned && (
-            <span key={counting ? "run" : "hold"} className={`toast-timer${counting ? "" : " held"}`} style={{ animationDuration: `${duration}ms` }} />
-         )}
       </div>
    );
 }

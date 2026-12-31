@@ -1,18 +1,33 @@
-import { Check, LoaderCircle } from "lucide-react";
+import { Check, LoaderCircle, Trash2 } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Job } from "../../shared/types";
+import { forgetDismissed, restoreDismissed } from "./notifications";
 import { taskHoldMs } from "./tasks";
+
+export interface ChipResult {
+   icon: "check" | "trash";
+   undo?: () => void;
+   holdMs: number;
+   /** Changes each time the result is shown again. */
+   stamp: number;
+}
 
 export interface JobChipItem {
    key: string;
    label: string;
+   detail?: string;
    /** Shown once done. The chip reserves room for whichever text is longer, so it never changes width. */
    outcome?: string;
    state: "active" | "done";
+   /** Key of the notification that says it failed. */
+   failure?: string;
+   result?: ChipResult;
 }
 
+const resultIcons = { check: Check, trash: Trash2 };
 const ease = "cubic-bezier(0.22, 0.8, 0.3, 1)";
 const active = (job: Job) => job.state === "queued" || job.state === "running";
+const slideMs = 300;
 const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /** Chips for running jobs, plus jobs seen running that just completed, held while their outcome shows. */
@@ -33,7 +48,7 @@ export function useJobChips(jobs: readonly Job[] | undefined): JobChipItem[] {
    }, [next, now]);
    for (const [id, until] of finished.current) if (until <= now) finished.current.delete(id);
    return list.flatMap((job): JobChipItem[] => {
-      const shown = { key: job.id, label: job.label, outcome: job.outcome };
+      const shown = { key: job.id, label: job.label, outcome: job.outcome, failure: `shareable:${job.clipId}` };
       if (active(job)) return [{ ...shown, state: "active" }];
       return finished.current.has(job.id) ? [{ ...shown, state: "done" }] : [];
    });
@@ -55,7 +70,7 @@ export function slideChildren(container: HTMLElement, places: Map<string, number
       next.set(id, place);
       const before = places.get(id);
       if (before === undefined || still() || Math.abs(place - before) < 0.5) continue;
-      child.animate([{ transform: `translateX(${place - before}px)` }, { transform: "none" }], { duration: 300, easing: ease, composite: "add" });
+      child.animate([{ transform: `translateX(${place - before}px)` }, { transform: "none" }], { duration: slideMs, easing: ease, composite: "add" });
    }
    places.clear();
    for (const [id, place] of next) places.set(id, place);
@@ -130,20 +145,81 @@ export function JobChips({ chips, onLayout }: { chips: readonly JobChipItem[]; o
 }
 
 function JobChip({ chip, exiting }: { chip: JobChipItem; exiting: boolean }) {
+   const { result } = chip;
    const done = chip.state === "done";
+   const element = useRef<HTMLSpanElement>(null);
+   const shown = useRef({ stamp: result?.stamp, width: 0 });
+   useLayoutEffect(() => {
+      const node = element.current;
+      if (!node) return;
+      const { stamp, width } = shown.current;
+      shown.current = { stamp: result?.stamp, width: node.offsetWidth };
+      if (stamp === result?.stamp || still()) return;
+      node.animate([{ color: "#fff", background: "color-mix(in srgb, var(--accent) 55%, transparent)" }, {}], { duration: 420, easing: "ease-out" });
+      // In step with the neighbours that slide over.
+      if (width && width !== node.offsetWidth) node.animate([{ width: `${width}px` }, { width: `${node.offsetWidth}px` }], { duration: slideMs, easing: ease });
+   }, [result?.stamp]);
+   const Icon = done ? resultIcons[result?.icon ?? "check"] : LoaderCircle;
    return (
       <span
-         className={`job-chip${done ? " done" : ""}`}
+         ref={element}
+         className={`job-chip${done ? " done" : ""}${result ? " result" : ""}`}
          role={exiting ? undefined : "listitem"}
          aria-hidden={exiting || undefined}
+         inert={exiting}
          data-chip={chip.key}
+         data-source={chip.failure ?? chip.key}
          data-exiting={exiting ? "" : undefined}
       >
-         {done ? <Check size={12} /> : <LoaderCircle size={12} className="spin" />}
-         <span className="job-chip-text">
-            <span aria-hidden={done}>{chip.label}</span>
-            {chip.outcome && <span aria-hidden={!done}>{chip.outcome}</span>}
+         <Icon size={12} className={done ? undefined : "spin"} />
+         <span
+            className={`job-chip-text${result ? " truncate" : ""}`}
+            role={result ? "status" : undefined}
+            data-tooltip={result ? (chip.detail ?? chip.label) : undefined}
+            data-tooltip-overflow={result && !chip.detail ? "" : undefined}
+         >
+            {result ? (
+               chip.label
+            ) : (
+               <>
+                  <span aria-hidden={done}>{chip.label}</span>
+                  {chip.outcome && <span aria-hidden={!done}>{chip.outcome}</span>}
+               </>
+            )}
          </span>
+         {result?.undo && (
+            <button className="chip-undo" aria-keyshortcuts="Control+Z" onClick={result.undo}>
+               Undo
+               <svg key={result.stamp} viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
+                  <circle cx="6" cy="6" r="4.5" pathLength="100" style={{ animationDuration: `${result.holdMs}ms` }} />
+               </svg>
+            </button>
+         )}
       </span>
    );
+}
+
+/** Ctrl+Z takes back the newest result that can be, else the last dismissed problem, unless someone typed since. Then undo is for their text again. */
+export function useUndoKey(chips: readonly JobChipItem[]): void {
+   const newest = chips.reduce<ChipResult | undefined>((found, { result }) => (result?.undo && result.stamp > (found?.stamp ?? 0) ? result : found), undefined);
+   useEffect(() => {
+      let typed = false;
+      const input = () => {
+         typed = true;
+         forgetDismissed();
+      };
+      const key = (event: KeyboardEvent) => {
+         if (event.defaultPrevented || !(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || event.key.toLowerCase() !== "z") return;
+         const undo = typed ? undefined : newest?.undo;
+         if (!undo && !restoreDismissed()) return;
+         event.preventDefault();
+         undo?.();
+      };
+      window.addEventListener("input", input);
+      window.addEventListener("keydown", key);
+      return () => {
+         window.removeEventListener("input", input);
+         window.removeEventListener("keydown", key);
+      };
+   }, [newest]);
 }

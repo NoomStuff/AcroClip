@@ -83,7 +83,7 @@ export function AudioListening({
             if (event.type === "audio-monitor" && event.listeningError) {
                invalidate();
                if (current.current)
-                  reportFeedback({ kind: "notice", error: true, chip: true, key: "listening", message: `Listening stopped. ${event.listeningError}` });
+                  reportFeedback({ kind: "notice", error: true, keep: true, key: "listening", message: `Listening stopped. ${event.listeningError}` });
                setListening(null);
                setBusy(false);
                void api.listenAudio(null).catch(() => undefined);
@@ -105,7 +105,7 @@ export function AudioListening({
       } catch (reason) {
          if (token === generation.current) {
             setListening(null);
-            reportFeedback({ kind: "notice", error: true, chip: true, key: "listening", message: describeError(reason) });
+            reportFeedback({ kind: "notice", error: true, keep: true, key: "listening", message: describeError(reason) });
          }
       } finally {
          if (token === generation.current) setBusy(false);

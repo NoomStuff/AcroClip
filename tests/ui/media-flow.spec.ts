@@ -246,7 +246,7 @@ test("real media plays, creates a verified shareable, and supports overlapping t
       // The clip is under 2000 MB as it is, so there's nothing to create and it can be copied right away.
       await expect(page.locator(".viewer-create-main").getByRole("button", { name: "Copy clip", exact: true })).toBeEnabled();
       await page.evaluate(() => window.dispatchEvent(new CustomEvent("acroclip-shortcut", { detail: "createShareable" })));
-      await expect(page.locator(".toast")).toContainText("Copied clip");
+      await expect(page.locator(".job-chip")).toContainText("Copied clip");
       expect((await page.evaluate(() => window.acroClip.state())).jobs).toHaveLength(0);
       await page.getByRole("combobox", { name: /Shareable size:/ }).click();
       await page.getByRole("option", { name: "Custom", exact: true }).click();
@@ -472,7 +472,7 @@ test("real media plays, creates a verified shareable, and supports overlapping t
       await page.getByRole("button", { name: "Back to clip", exact: true }).click();
       await page.getByRole("button", { name: "File actions", exact: true }).click();
       await page.getByRole("menuitem", { name: "Delete clip", exact: true }).click();
-      await expect(page.locator(".toast")).toContainText("Moving clip to the trash");
+      await expect(page.locator(".job-chip")).toContainText("Deleted clip");
       expect((await page.evaluate(() => window.acroClip.state())).clips).toHaveLength(0);
       expect(await readFile(firstShare.path)).toEqual(firstBytes);
       await page.getByRole("button", { name: "Undo", exact: true }).click();

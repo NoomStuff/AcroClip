@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import type { JobChipItem } from "./job-chips";
+import type { ChipResult, JobChipItem } from "./job-chips";
 
 /** How long a finished task shows its outcome before it leaves. */
 export const taskHoldMs = 1800;
@@ -35,6 +35,17 @@ export function finishTask(key: string, label: string, outcome: string): void {
    leaving.set(
       key,
       setTimeout(() => clearTask(key), taskHoldMs)
+   );
+}
+
+let stamp = 0;
+
+/** Says in the status bar that something worked. A later result with the same key takes its place. */
+export function showResult({ key, label, detail, holdMs, ...result }: Omit<ChipResult, "stamp"> & { key: string; label: string; detail?: string }): void {
+   put({ key, label, state: "done", ...(detail ? { detail } : {}), result: { ...result, holdMs, stamp: ++stamp } });
+   leaving.set(
+      key,
+      setTimeout(() => clearTask(key), holdMs)
    );
 }
 

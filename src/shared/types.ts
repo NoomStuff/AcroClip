@@ -349,7 +349,8 @@ export interface AutosaveResult {
 export interface NoticeOptions {
    tone?: "error" | "warning" | "success";
    detail?: string;
-   chip?: boolean;
+   /** Keeps a problem's chip for minutes, because it may have gone unseen or a later success clears it. */
+   keep?: boolean;
    toast?: boolean;
    key?: string;
    /** Keeps a warning without its sound, for news that lost nothing. */

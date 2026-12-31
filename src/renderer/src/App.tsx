@@ -58,8 +58,13 @@ const RecordingPage = memo(Recording);
 // until anything else changes, including whether there is a second of footage to save.
 const captureKey = (recorder: RecorderState | undefined) => (recorder ? JSON.stringify({ ...recorder, availableSeconds: recorder.availableSeconds >= 1 }) : "");
 const jobsKey = (jobs: Job[] | undefined) => (jobs ? JSON.stringify(jobs) : "");
-function noticeInput({ message, error, tone, ...options }: { message: string; error: boolean } & NoticeOptions): NotificationInput {
-   return { ...options, message, tone: tone ?? (error ? "error" : "success") };
+function noticeInput({ message, error, tone, undo, ...options }: { message: string; error: boolean } & NoticeOptions): NotificationInput {
+   return {
+      ...options,
+      message,
+      tone: tone ?? (error ? "error" : "success"),
+      ...(undo ? { undo: () => void api.undoDelete().catch(() => undefined) } : {}),
+   };
 }
 
 export function App() {
@@ -165,7 +170,7 @@ export function App() {
          return true;
       } catch (error) {
          if (options?.feedback !== "external")
-            notify({ message: describeError(error), tone: "error", ...(options?.key ? { key: options.key, chip: true } : {}) });
+            notify({ message: describeError(error), tone: "error", ...(options?.key ? { key: options.key, keep: true } : {}) });
          return false;
       }
    }, []);

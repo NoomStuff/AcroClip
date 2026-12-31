@@ -1,30 +1,17 @@
 import { capturedApplicationName } from "../../shared/application-label";
-import { Popover } from "./Popover";
-import { AlertCircle, ChevronDown, CirclePause, LoaderCircle, Monitor, X } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { AlertCircle, CirclePause, LoaderCircle, Monitor } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { AppState, CaptureSource } from "../../shared/types";
-import { age, formatTime } from "./format";
+import { formatTime } from "./format";
 import { api } from "./desktop";
 import { ApplicationIcon } from "./ApplicationIcon";
 import { useAudioWarning } from "./useAudioWarning";
-import { IconButton } from "./ui";
-import {
-   chipGroups,
-   clearAll,
-   closeOpen,
-   dismiss,
-   toggleOpen,
-   useCondition,
-   useNotifications,
-   type NotificationEntry,
-   type NotificationTone,
-} from "./notifications";
-import { closePinned, glide, chipTargets, popIn, sweepOut } from "./notification-motion";
+import { useCondition } from "./notifications";
 import { makeRoomEvent } from "./MakeRoom";
-import { NotificationIcon } from "./NotificationToast";
+import { NotificationChips } from "./NotificationChips";
 import { recorderCondition } from "./recorder-condition";
 import { useTasks } from "./tasks";
-import { JobChips, slideChildren, useJobChips } from "./job-chips";
+import { JobChips, slideChildren, useJobChips, useUndoKey } from "./job-chips";
 import type { JobChipItem } from "./job-chips";
 
 const ringArc = 0.92;
@@ -153,6 +140,7 @@ export function RecordingStatus({ state, quiet, audioMessage = "" }: { state: Ap
       ...jobs,
       ...tasks,
    ];
+   useUndoKey(tasks);
    return (
       <footer className={`status-strip ${recorder?.state === "error" ? "has-error" : ""}`}>
          <div key={`${status}|${pauseReason}`} className="status-primary">
@@ -202,139 +190,5 @@ export function RecordingStatus({ state, quiet, audioMessage = "" }: { state: Ap
             <JobChips chips={chips} onLayout={slideRight} />
          </div>
       </footer>
-   );
-}
-
-const toneNames: Record<NotificationTone, [string, string]> = {
-   error: ["error", "errors"],
-   warning: ["warning", "warnings"],
-   success: ["message", "messages"],
-};
-const countLabel = (tone: NotificationTone, count: number) => `${count} ${toneNames[tone][count === 1 ? 0 : 1]}`;
-
-function NotificationChips({ onLayout }: { onLayout: () => void }) {
-   const { entries, open } = useNotifications();
-   const groups = chipGroups(entries);
-   const [logOpen, setLogOpen] = useState(false);
-   const closeLog = useCallback(() => setLogOpen(false), []);
-   const area = useRef<HTMLDivElement>(null);
-   const places = useRef(new Map<string, { x: number; y: number }>());
-   const total = groups.reduce((sum, group) => sum + group.entries.length, 0);
-   useLayoutEffect(() => {
-      chipTargets.clear();
-      const element = area.current;
-      if (!element) return;
-      const origin = element.getBoundingClientRect();
-      for (const chip of Array.from(element.querySelectorAll<HTMLElement>(".notification-chip"))) {
-         const tone = chip.dataset["tone"] as NotificationTone | undefined;
-         if (tone) chipTargets.set(tone, new DOMRect(origin.left + chip.offsetLeft, origin.top + chip.offsetTop, chip.offsetWidth, chip.offsetHeight));
-      }
-      for (const chip of Array.from(element.querySelectorAll<HTMLElement>(".notification-chip")))
-         if (!places.current.has(chip.dataset["tone"] ?? "") && !chip.classList.contains("awaiting")) popIn(chip);
-      glide(element, places.current, (child) => child.dataset["tone"]);
-   });
-   useLayoutEffect(onLayout);
-   useEffect(() => {
-      if (total < 2) setLogOpen(false);
-   }, [total]);
-   const opened = entries.find((entry) => entry.id === open);
-   useEffect(() => {
-      if (!opened) return;
-      const outside = (event: PointerEvent) => {
-         if (event.target instanceof Element && !event.target.closest(".toast, .notification-area, .notification-log-popover"))
-            closePinned(opened.id, opened.tone, closeOpen);
-      };
-      document.addEventListener("pointerdown", outside);
-      return () => document.removeEventListener("pointerdown", outside);
-   }, [opened]);
-   if (!groups.length) return null;
-   const toggle = (entry: NotificationEntry) => {
-      if (open === entry.id) return closePinned(entry.id, entry.tone, closeOpen);
-      const current = entries.find((item) => item.id === open);
-      if (current) closePinned(current.id, current.tone, closeOpen);
-      toggleOpen(entry.id);
-   };
-   return (
-      <div className="notification-area" ref={area} data-slot="notifications">
-         {[...groups].reverse().map(({ tone, entries: group }) => {
-            const newest = group[0]!;
-            const shown = open === newest.id;
-            return (
-               <div
-                  key={tone}
-                  className={`notification-chip${tone === groups[0]!.tone ? " primary" : ""}`}
-                  data-tone={tone}
-                  data-notification-chip={group.map((entry) => entry.id).join(" ")}
-               >
-                  <button
-                     className={`notification-chip-main${shown ? " holding" : ""}`}
-                     data-tooltip={shown ? undefined : newest.detail ? `${newest.title}. ${newest.detail}` : newest.title}
-                     aria-label={`Notification: ${newest.title}`}
-                     aria-expanded={shown}
-                     onClick={() => toggle(newest)}
-                  >
-                     <NotificationIcon tone={tone} size={12} />
-                     <span className="truncate">{newest.title}</span>
-                     <ChevronDown className="notification-chip-collapse" size={13} aria-hidden="true" />
-                  </button>
-                  {group.length > 1 && (
-                     <button
-                        className="notification-chip-count"
-                        aria-label={`${countLabel(tone, group.length)}, show all`}
-                        aria-expanded={logOpen}
-                        onClick={() => setLogOpen((value) => !value)}
-                     >
-                        <span key={group.length} className="tabular">
-                           +{group.length - 1}
-                        </span>
-                     </button>
-                  )}
-               </div>
-            );
-         })}
-         <Popover open={logOpen} anchor={area} onClose={closeLog} label="Notification log" className="notification-log-popover" placement="above" align="end">
-            <NotificationLog entries={groups.flatMap((group) => group.entries)} close={closeLog} show={(entry) => open !== entry.id && toggle(entry)} />
-         </Popover>
-      </div>
-   );
-}
-
-function NotificationLog({ entries, close, show }: { entries: NotificationEntry[]; close: () => void; show: (entry: NotificationEntry) => void }) {
-   return (
-      <>
-         <div className="notification-log-entries">
-            {entries.map((entry) => (
-               <div key={entry.id} className={`notification-log-row ${entry.tone}`}>
-                  <NotificationIcon tone={entry.tone} size={13} />
-                  <button
-                     onClick={() => {
-                        close();
-                        show(entry);
-                     }}
-                  >
-                     <strong>{entry.title}</strong>
-                     {entry.detail && <p>{entry.detail}</p>}
-                  </button>
-                  <time>{entry.condition ? "Ongoing" : age(entry.createdAt)}</time>
-                  <IconButton label={`Dismiss: ${entry.title}`} onClick={() => dismiss(entry.id)}>
-                     <X size={12} />
-                  </IconButton>
-               </div>
-            ))}
-         </div>
-         <footer>
-            <span>
-               {entries.length} {entries.length === 1 ? "notification" : "notifications"}
-            </span>
-            <button
-               onClick={() => {
-                  close();
-                  sweepOut(clearAll);
-               }}
-            >
-               Clear all
-            </button>
-         </footer>
-      </>
    );
 }
