@@ -1033,7 +1033,7 @@ export class Recorder {
    }
    private async configuration(preferences: Preferences, sources: CaptureSource[]): Promise<SourceConfiguration> {
       this.sourceAudioId = preferences.audioSources.find((source) => source.kind === "source")?.id ?? null;
-      if (!this.sourceKinds.includes(preferences.sourceKind)) throw new Error("This desktop can only share whole screens. Choose Screen instead.");
+      if (!this.sourceKinds.includes(preferences.sourceKind)) throw new Error("Only screens work here. Choose Screen instead.");
       if (preferences.sourceKind === "auto") return this.autoConfiguration(preferences, sources);
       const selected = captureSourceFor(sources, preferences);
       // A choice saved without its app cannot be found again, so capture waits for the user to pick it.
@@ -1049,7 +1049,7 @@ export class Recorder {
       const screenIndex = sources.filter((s) => s.kind === "screen").findIndex((s) => s.id === selected.id);
       const window = this.windows.find((w) => w.value.split(":")[0] === selected.name || w.name.endsWith(`: ${selected.name}`));
       if (preferences.sourceKind === "app" && !selected.id.startsWith("window:") && selected.id !== portalWindowId)
-         throw new Error("This app can't be captured on its own. Choose Screen instead.");
+         throw new Error("Can't capture just this app. Choose Screen instead.");
       return {
          ...nativeAudioPreferences(preferences),
          // The recorder needs the resolved id, or a Wayland session cannot tell it means the portal picker.

@@ -1,6 +1,6 @@
 import { globalShortcut } from "electron";
 import type { Preferences } from "../shared/types";
-import { bindingFor, clipLengthLabel, globalShortcutProblem, shortcutRegistry, type ShortcutAction } from "../shared/shortcuts";
+import { bindingFor, clipLengthLabel, formatBinding, globalShortcutProblem, shortcutRegistry, type ShortcutAction } from "../shared/shortcuts";
 import { helperPath } from "./app-paths";
 import type { AppNotices } from "./app-notices";
 import type { LogLevel } from "./diagnostics";
@@ -48,8 +48,10 @@ function globalBindings(value: Preferences): Map<GlobalBinding, string> {
    );
 }
 
-const shortcutTaken = (id: GlobalBinding) =>
-   `The ${shortcutLabel(id)} shortcut couldn't be set. Another app may already use those keys, so choose others in Settings.`;
+const shortcutTaken = (id: GlobalBinding) => `Couldn't set a shortcut. Another app may use the keys for ${shortcutLabel(id)}. Choose others in Settings.`;
+
+const blocksKey = (label: string, key: string) =>
+   `Couldn't set a shortcut. ${formatBinding(key, false)} alone for ${label} would block that key in every app. Add Ctrl or Alt in Settings.`;
 
 /** Global shortcuts through whatever the desktop offers: Hyprland binds, the desktop portal, or Electron's key grabs. */
 export class GlobalShortcuts {
@@ -82,7 +84,7 @@ export class GlobalShortcuts {
               unavailable: (reason) => {
                  log(`shortcuts: unavailable: ${reason}`, "error");
                  notices.notice(
-                    `Your desktop doesn't offer apps global shortcuts. To save clips, set a key in its settings that runs ${options.environment["APPIMAGE"] ?? "acroclip"} --clip`,
+                    `No shortcuts on this desktop. To save clips, set a key in its settings that runs ${options.environment["APPIMAGE"] ?? "acroclip"} --clip`,
                     true
                  );
               },
@@ -168,12 +170,11 @@ export class GlobalShortcuts {
    installSaved(preferences: Preferences): void {
       this.install(preferences, null);
       for (const item of shortcutRegistry.filter((entry) => entry.scope === "global")) {
-         const problem = globalShortcutProblem(bindingFor(preferences, item.id));
-         if (problem) this.report(item.id, `${item.label}: ${problem} Change it in Settings.`);
+         const key = bindingFor(preferences, item.id);
+         if (globalShortcutProblem(key)) this.report(item.id, blocksKey(item.label, key));
       }
       for (const [index, length] of preferences.extraClips.entries()) {
-         const problem = globalShortcutProblem(length.shortcut);
-         if (problem) this.report(`clipLength:${index}`, `${clipLengthLabel(length.seconds)}: ${problem} Change it in Settings.`);
+         if (globalShortcutProblem(length.shortcut)) this.report(`clipLength:${index}`, blocksKey(clipLengthLabel(length.seconds), length.shortcut));
       }
    }
 

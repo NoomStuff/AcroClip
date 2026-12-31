@@ -28,9 +28,10 @@ import { CollectionRefresh } from "./collection-refresh";
 import { Diagnostics, type LogLevel, type SessionRecord } from "./diagnostics";
 import { DISCORD_CLIENT_ID, DiscordPresence, discordIpcPaths } from "./discord-presence";
 import { errorMessage } from "./error-message";
+import { shareableFailed } from "./notice-routing";
 import { HeldDeletions } from "./held-deletions";
 import { ExitFlow } from "./exit-flow";
-import { Feedback } from "./feedback";
+import { Feedback, type BannerTarget } from "./feedback";
 import { GlobalShortcuts } from "./global-shortcuts";
 import { isPackagedApp, registerWindowsIdentity, windowsAppId } from "./identity";
 import { installDate } from "./install-date";
@@ -143,11 +144,8 @@ const notices: AppNotices = new AppNotices({
    clips: () => collections.clips,
    recorderErrored: () => recorder.status.state === "error",
    away: () => powerMonitor.getSystemIdleTime() >= AWAY_AFTER_SECONDS && recorder.status.foregroundFullscreen !== true,
-   captureTarget: () =>
-      session.active
-         ? (captureBannerTarget(recorder.status, captureSources.cached, process.platform) ??
-           chosenBannerTarget(preferences(), captureSources.cached, process.platform))
-         : undefined,
+   captureTarget: () => (session.active ? (captureBannerTarget(recorder.status, captureSources.cached, process.platform) ?? chosenScreen()) : undefined),
+   idleTarget: chosenScreen,
    recordedIcon: () => presence.recordedApplication?.icon,
    chosenApplicationClosed,
    log,
@@ -174,7 +172,7 @@ const collections: CollectionService = new CollectionService({
    onChange: () => emitState(),
    onJob: (job) => {
       const key = `shareable:${job.clipId}`;
-      if (job.state === "failed") notice(job.message, true, "info", job.automatic ? "background" : "action", { key });
+      if (job.state === "failed") notice(shareableFailed, true, "info", job.automatic ? "background" : "action", { key, detail: job.message });
       if (job.state === "complete") notices.send({ type: "notice-clear", key });
       if (job.state === "running" && !jobStarts.has(job.id)) jobStarts.set(job.id, Date.now());
       if (job.state !== "complete" && job.state !== "failed" && job.state !== "cancelled") return;
@@ -429,7 +427,7 @@ const overlay: ClipOverlay = new ClipOverlay({
    categories: () => collections.categories,
    shareSizeMB: () => preferences().shareSizeMB,
    saveShortcut: () => preferences().shortcut,
-   target: () => feedback.locate(),
+   target: () => notices.capturedScreen(),
    exclusiveFullscreen: () => feedback.exclusiveFullscreen(),
    takeFocus: (window) => feedback.takeFocus(window),
    handBack: () => feedback.handBackFocus(),
@@ -597,6 +595,10 @@ function logCaptureState(current: RecorderState): void {
 
 function libraryWork(): number {
    return libraryWorkers({ capturing: session.active || recorder.writingClip, background: activity.background, processors });
+}
+
+function chosenScreen(): BannerTarget | undefined {
+   return preferenceFlow.loaded ? chosenBannerTarget(preferences(), captureSources.cached, process.platform) : undefined;
 }
 
 function libraryInView(): boolean {
@@ -869,9 +871,10 @@ async function ready(desktopIdentityError: string): Promise<void> {
    });
    updateTray();
    presence.update();
-   if (desktopIdentityError) notice(desktopIdentityError, true);
+   if (desktopIdentityError) notice("Desktop setup failed", true, "info", "background", { detail: desktopIdentityError });
    // AppImage updates can replace the versioned executable path, and older login items lack the startup argument.
-   if (isPackagedApp() && loaded.startWithOS) await applyStartup(true).catch((error: unknown) => notice(errorMessage(error), true));
+   if (isPackagedApp() && loaded.startWithOS)
+      await applyStartup(true).catch((error: unknown) => notice("Won't start with your computer", true, "info", "background", { detail: errorMessage(error) }));
    shortcuts.installSaved(preferences());
    if (autoCapture()) void session.start({ quiet: !(loaded.startInTray && launchedAtLogin()) }).catch(captureError);
    const command = clipArgument(process.argv);

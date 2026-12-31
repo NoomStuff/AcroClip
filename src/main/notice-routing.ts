@@ -30,6 +30,8 @@ const feedbackSounds: Partial<Record<NoticeKind, string>> = {
    "recording-stopped": "capture-off.wav",
 };
 const problemSound = "critical-error.wav";
+export const shareableFailed = "Couldn't make shareable";
+
 export function bannerOpen(kind: NoticeKind): BannerOpen | undefined {
    if (kind === "update") return { update: true };
    return kind.startsWith("screen-") || kind.startsWith("recording-") || kind.startsWith("game-") ? { page: "recording" } : undefined;

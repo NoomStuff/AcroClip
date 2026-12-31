@@ -530,7 +530,6 @@ struct Banner {
       cairo_stroke(cr);
     }
     drawThumbnail(cr, imageScale, flash);
-    const Rgb accent = error ? failure : purple;
     cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
     if (saving) {
       rounded(cr, 20, 20, 64, 64, 15);
@@ -542,18 +541,7 @@ struct Banner {
       cairo_stroke(cr);
       const double angle = ((animate ? (at - spinningAt) * .28 : 0) - 90) * tau / 360;
       cairo_arc(cr, 52, 52, 21, angle, angle + 265 * tau / 360);
-      source(cr, accent);
-      cairo_stroke(cr);
-    } else if (error) {
-      cairo_arc(cr, 73.5, 73.5, 12.5, 0, tau);
-      cairo_set_source_rgb(cr, 28. / 255, 26. / 255, 33. / 255);
-      cairo_fill(cr);
-      source(cr, accent);
-      cairo_set_line_width(cr, 2.3);
-      cairo_move_to(cr, 73.5, 67);
-      cairo_line_to(cr, 73.5, 74);
-      cairo_move_to(cr, 73.5, 78);
-      cairo_line_to(cr, 73.5, 78.3);
+      source(cr, purple);
       cairo_stroke(cr);
     }
   }
@@ -1289,7 +1277,7 @@ private:
     for (int index = 0; index < count; index++)
       if (monitors[index].primary) chosen = index;
     int x = 0, y = 0;
-    if (targetCenter(x, y) || activeCenter(x, y))
+    if (targetCenter(x, y))
       for (int index = 0; index < count; index++) {
         const auto &item = monitors[index];
         if (x >= item.x && x < item.x + item.width && y >= item.y && y < item.y + item.height) chosen = index;
@@ -1307,22 +1295,6 @@ private:
     x = target.x + target.width / 2;
     y = target.y + target.height / 2;
     return true;
-  }
-
-  bool activeCenter(int &x, int &y) const {
-    Atom type = 0;
-    int format = 0;
-    unsigned long items = 0, after = 0;
-    unsigned char *data = nullptr;
-    if (XGetWindowProperty(display, root, XInternAtom(display, "_NET_ACTIVE_WINDOW", False), 0, 1, False, XA_WINDOW, &type, &format, &items, &after, &data) !=
-            Success ||
-        !data || items != 1 || format != 32) {
-      if (data) XFree(data);
-      return false;
-    }
-    const Window active = Window(*reinterpret_cast<unsigned long *>(data));
-    XFree(data);
-    return windowCenter(active, x, y);
   }
 
   bool windowCenter(Window active, int &x, int &y) const {

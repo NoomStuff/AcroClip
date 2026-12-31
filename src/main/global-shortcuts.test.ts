@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { defaultPreferences } from "../shared/defaults";
 import { GlobalShortcuts } from "./global-shortcuts";
 import type { WindowsHotkey } from "./held-keys";
+import { problemHeading } from "./notice-routing";
 
 const electron = vi.hoisted(() => ({ callbacks: new Map<string, () => void>(), taken: new Set<string>() }));
 vi.mock("electron", () => ({
@@ -26,9 +27,10 @@ afterEach(() => {
 
 const altC: WindowsHotkey = { key: 0x43, modifiers: 1 };
 const altV: WindowsHotkey = { key: 0x56, modifiers: 1 };
-function installed() {
-   const preferences = { ...defaultPreferences, shortcut: "Alt+C", shortcuts: { toggleRecording: "", lastClips: "Alt+V" }, extraClips: [] };
+function installed(saveClip = "Alt+C") {
+   const preferences = { ...defaultPreferences, shortcut: saveClip, shortcuts: { toggleRecording: "", lastClips: "Alt+V" }, extraClips: [] };
    const action = vi.fn();
+   const notice = vi.fn<(message: string) => void>();
    const watchKeys = vi.fn<(keys: WindowsHotkey[]) => void>();
    const shortcuts = new GlobalShortcuts({
       enabled: true,
@@ -39,11 +41,11 @@ function installed() {
       saveLength: vi.fn(),
       keyReleased: () => new Promise(() => undefined),
       watchKeys,
-      notices: { notice: vi.fn(), send: vi.fn() },
+      notices: { notice, send: vi.fn() },
       log: vi.fn(),
    });
-   shortcuts.install(preferences, null);
-   return { shortcuts, action, watchKeys };
+   shortcuts.installSaved(preferences);
+   return { shortcuts, action, watchKeys, notice };
 }
 
 it("runs a shortcut that a game keeps from Windows", () => {
@@ -70,4 +72,15 @@ it("leaves a key alone that another app took, and all of them while a shortcut i
    expect(action).not.toHaveBeenCalled();
    shortcuts.suspend(false);
    expect(watchKeys).toHaveBeenLastCalledWith([altC]);
+});
+it.each([
+   ["another app took the keys", "Alt+C"],
+   ["the key would be blocked everywhere", "C"],
+])("gives the banner a title when %s", (_, key) => {
+   electron.taken.add("Alt+C");
+   const { notice } = installed(key);
+   expect(notice).toHaveBeenCalledOnce();
+   const heading = problemHeading(notice.mock.calls[0]![0]);
+   expect(heading?.title).toBe("Couldn't set a shortcut");
+   expect(heading?.detail).toContain("Save clip");
 });

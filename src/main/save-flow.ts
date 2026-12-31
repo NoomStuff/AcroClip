@@ -8,6 +8,7 @@ import { clipLength, saveOutcomeNotice, savingNotice, type SaveOutcome } from ".
 import type { SaveTrigger } from "../shared/stats";
 import { normalizeApplicationLabel } from "../shared/application-label";
 import { bannerArtwork, type AppNotices } from "./app-notices";
+import { shareableFailed } from "./notice-routing";
 import type { CapturePresence } from "./capture-presence";
 import type { CaptureSession } from "./capture-session";
 import type { CollectionService, MergeOutcome } from "./collection";
@@ -416,6 +417,6 @@ export class SaveFlow {
       if (!clip || !preferences.autoShare || !shareableTargetAllowed(clip.size, preferences.shareSizeMB)) return;
       void this.options.collections
          .createShareable(clip.id, preferences.shareSizeMB, true)
-         .catch((error: unknown) => this.options.notices.notice(errorMessage(error), true));
+         .catch((error: unknown) => this.options.notices.notice(shareableFailed, true, "info", "background", { detail: errorMessage(error) }));
    }
 }

@@ -310,7 +310,6 @@ void paint() {
     g.FillPath(&background, &shape);
     g.SetClip(&shape);
     g.TranslateTransform(contentOffset, 0);
-    const Color accent = error ? Color(255, 250, 137, 137) : Color(255, 177, 151, 252);
     if (!recordingStatus.empty()) drawRecordingStatus(g);
     else {
       const double confirmationAge = double(animationTime() - confirmedAt);
@@ -331,7 +330,7 @@ void paint() {
       drawThumbnail(g, imageScale, flash);
       GraphicsPath tile;
       rounded(tile, 20, 20, 64, 64, 15);
-      Pen pen(accent, 3.5f);
+      Pen pen(Color(255, 177, 151, 252), 3.5f);
       pen.SetStartCap(LineCapRound); pen.SetEndCap(LineCapRound);
       if (saving) {
         SolidBrush dim(Color(125, 17, 17, 19));
@@ -340,13 +339,6 @@ void paint() {
         g.DrawEllipse(&track, 31.f, 31.f, 42.f, 42.f);
         float angle = animate ? float(animationTime() - spinningAt) * .28f - 90.f : -90.f;
         g.DrawArc(&pen, 31.f, 31.f, 42.f, 42.f, angle, 265.f);
-      } else if (error) {
-        SolidBrush badge(Color(255, 28, 26, 33));
-        g.FillEllipse(&badge, 61.f, 61.f, 25.f, 25.f);
-        Pen status(accent, 2.3f);
-        status.SetStartCap(LineCapRound); status.SetEndCap(LineCapRound);
-        g.DrawLine(&status, 73.5f, 67.f, 73.5f, 74.f);
-        g.DrawLine(&status, 73.5f, 78.f, 73.5f, 78.3f);
       }
     }
     FontFamily family(L"Segoe UI");
@@ -600,7 +592,7 @@ LRESULT CALLBACK events(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
     HWND foreground = GetForegroundWindow();
     // A banner already up moves once the captured screen is known, but never just because another window got focus.
     const HMONITOR wanted = targetMonitor(*input);
-    const HMONITOR place = visibleMonitor(wanted ? wanted : wasVisible ? screen : MonitorFromWindow(foreground, MONITOR_DEFAULTTOPRIMARY));
+    const HMONITOR place = visibleMonitor(wanted ? wanted : wasVisible ? screen : MonitorFromPoint({0, 0}, MONITOR_DEFAULTTOPRIMARY));
     if (!wasVisible || place != screen) {
       screen = place;
       MONITORINFO monitor{sizeof(MONITORINFO)};
