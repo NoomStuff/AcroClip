@@ -90,7 +90,7 @@
 .preview-placeholder {
    position: relative;
    opacity: 0.55;
-   animation: preview-icon-pulse 1.5s ease-in-out 1s infinite;
+   animation: preview-icon-pulse 1.5s ease-in-out 1s infinite var(--endless);
 }
 .preview-loading.complete .preview-placeholder {
    animation: none;
@@ -98,7 +98,7 @@
 .preview-loading-spinner {
    opacity: 0;
    animation:
-      rotate 1.2s linear 1s infinite,
+      rotate 1.2s linear 1s infinite var(--endless),
       preview-spinner-in 180ms ease 1s forwards;
 }
 @keyframes preview-spinner-in {

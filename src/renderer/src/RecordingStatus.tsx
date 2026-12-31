@@ -28,8 +28,52 @@ import { JobChips, slideChildren, useJobChips } from "./job-chips";
 import type { JobChipItem } from "./job-chips";
 
 const ringArc = 0.92;
+const ringSteps = 64;
 
-export function RecordingStatus({ state, audioMessage = "" }: { state: AppState | null; audioMessage?: string }) {
+/** Turns about a pixel at a time, because a running animation would redraw the window at the monitor's full refresh rate. */
+function BufferRing({ fill, capacity, quiet }: { fill: number; capacity: number; quiet: boolean }) {
+   const ring = useRef<SVGSVGElement>(null);
+   const step = useRef(0);
+   const rolling = fill >= 1;
+   useEffect(() => {
+      if (!rolling || quiet) return;
+      const timer = window.setInterval(
+         () => {
+            step.current = (step.current + 1) % ringSteps;
+            if (ring.current) ring.current.style.rotate = `${(step.current * 360) / ringSteps}deg`;
+         },
+         (Math.max(1, capacity) * 1000) / ringArc / ringSteps
+      );
+      return () => window.clearInterval(timer);
+   }, [rolling, quiet, capacity]);
+   return (
+      <svg
+         ref={ring}
+         className="buffer-ring"
+         viewBox="0 0 20 20"
+         role="img"
+         aria-label={`Replay memory ${Math.round(fill * 100)}% full${rolling ? ", rolling" : ""}`}
+      >
+         <circle cx="10" cy="10" r="8" fill="none" stroke="var(--line)" strokeWidth="2" />
+         <circle
+            className="buffer-ring-fill"
+            cx="10"
+            cy="10"
+            r="8"
+            fill="none"
+            stroke="var(--accent)"
+            strokeWidth="2"
+            strokeOpacity={fill > 0 ? 1 : 0}
+            strokeLinecap="round"
+            pathLength="100"
+            strokeDasharray={`${ringArc * 100} 100`}
+            strokeDashoffset={ringArc * 100 * (1 - fill)}
+         />
+      </svg>
+   );
+}
+
+export function RecordingStatus({ state, quiet, audioMessage = "" }: { state: AppState | null; quiet: boolean; audioMessage?: string }) {
    const [sources, setSources] = useState<CaptureSource[]>([]);
    const sourceId = state?.recorder.sourceId;
    const applicationRecording = state?.recorder.state === "recording" && state.recorder.sourceKind === "app";
@@ -146,29 +190,7 @@ export function RecordingStatus({ state, audioMessage = "" }: { state: AppState 
                      {captureName}
                   </span>
                   <span className="status-divider" />
-                  <svg
-                     className={`buffer-ring${fill >= 1 ? " rolling" : ""}`}
-                     style={{ animationDuration: `${Math.max(1, capacity) / ringArc}s` }}
-                     viewBox="0 0 20 20"
-                     role="img"
-                     aria-label={`Replay memory ${Math.round(fill * 100)}% full${fill >= 1 ? ", rolling" : ""}`}
-                  >
-                     <circle cx="10" cy="10" r="8" fill="none" stroke="var(--line)" strokeWidth="2" />
-                     <circle
-                        className="buffer-ring-fill"
-                        cx="10"
-                        cy="10"
-                        r="8"
-                        fill="none"
-                        stroke="var(--accent)"
-                        strokeWidth="2"
-                        strokeOpacity={fill > 0 ? 1 : 0}
-                        strokeLinecap="round"
-                        pathLength="100"
-                        strokeDasharray={`${ringArc * 100} 100`}
-                        strokeDashoffset={ringArc * 100 * (1 - fill)}
-                     />
-                  </svg>
+                  <BufferRing fill={fill} capacity={capacity} quiet={quiet} />
                   <span className="tabular">{formatTime(available)} available</span>
                </>
             )}

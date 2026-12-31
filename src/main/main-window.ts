@@ -65,25 +65,18 @@ export class MainWindow {
       this.visibilityChanged();
    }
 
-   /** Shows the window, creating it again if it was destroyed. */
+   /** Reopens the window, also when it's minimized. */
    open(): BrowserWindow | undefined {
-      if (!this.current) this.create();
-      const window = this.current;
-      if (!window) return undefined;
-      if (window.isMinimized()) window.restore();
-      window.show();
-      return window;
-   }
-
-   showIfOpen(): void {
-      this.current?.show();
+      if (this.current?.isMinimized()) this.current.restore();
+      this.reopen();
+      return this.current;
    }
 
    hide(): void {
       this.current?.hide();
    }
 
-   /** Shows an existing window, or makes one when none is left. */
+   /** Shows the window, or makes one, which shows itself once its page is ready. */
    reopen(): void {
       if (!this.current) this.create();
       else this.current.show();
@@ -92,6 +85,15 @@ export class MainWindow {
    setCapturing(capturing: boolean): void {
       this.capturingIcons = capturing;
       if (this.window) this.showCapturing(this.window);
+   }
+
+   /** Opens the first window. A login start into the tray leaves the page unloaded until someone asks for it. */
+   start(): void {
+      // Icons on Linux are SVGs that only a page can decode, so its page always loads.
+      if (process.platform === "linux" || !this.options.startsInTray()) return this.create();
+      this.firstWindow = false;
+      this.visibilityChanged();
+      releaseSplash();
    }
 
    create(): void {

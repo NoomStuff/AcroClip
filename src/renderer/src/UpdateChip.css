@@ -74,7 +74,7 @@
    transition: stroke-dashoffset 200ms ease;
 }
 .update-chip-ring.indeterminate {
-   animation: update-ring-spin 1.2s linear infinite;
+   animation: update-ring-spin 1.2s linear infinite var(--endless);
 }
 @keyframes update-ring-spin {
    to {

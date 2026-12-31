@@ -85,7 +85,7 @@ export class ExitFlow {
          if (await this.exit()) app.quit();
       } catch (error) {
          this.restoreFade();
-         this.options.window.showIfOpen();
+         this.options.window.reopen();
          this.options.notices.notice(`AcroClip couldn't finish exiting: ${errorMessage(error)}`, true);
       }
    }
@@ -100,7 +100,7 @@ export class ExitFlow {
       if (!this.options.collections.pendingJobs.length) this.options.window.hide();
       if (!(await this.prepare({ update: true, progress }))) {
          this.restoreFade();
-         this.options.window.showIfOpen();
+         this.options.window.reopen();
          return false;
       }
       this.options.window.hide();
