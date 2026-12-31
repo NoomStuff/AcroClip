@@ -75,22 +75,25 @@ test("problems are thrown away, brought back, put in their chip and fanned out a
 
 test("a stack taller than the window scrolls from the newest to the oldest", async () => {
    const { desktop, page } = await launch();
-   const card = (number: number) => page.locator(".toast", { hasText: new RegExp(`Problem ${number}$`) });
+   const title = (number: number) => `Problem ${String(number).padStart(2, "0")}`;
+   const card = (number: number) => page.locator(".toast", { hasText: title(number) });
    const scrollTop = () => page.locator(".toast-scroll").evaluate((node) => Math.abs(node.scrollTop));
    try {
-      for (let number = 1; number <= 20; number++) await fail(page, `Problem ${number}`);
+      for (let number = 1; number <= 20; number++) await fail(page, title(number));
       await expect(page.locator(".toast")).toHaveCount(3);
       await page.getByRole("button", { name: "Show all 17 errors", exact: true }).click();
       await expect(page.locator(".toast")).toHaveCount(20);
       await expect(card(20)).toBeInViewport();
+      await expect(card(1)).toBeAttached();
       await expect(card(1)).not.toBeInViewport();
       await card(17).hover();
       await page.mouse.wheel(0, -5_000);
       await expect(card(1)).toBeInViewport({ ratio: 1 });
       await expect(page.getByRole("button", { name: "Dismiss all", exact: true })).toBeInViewport({ ratio: 1 });
       expect(await scrollTop()).toBeGreaterThan(100);
-      await pull(page, "Problem 2", -170);
-      await expect(page.locator(".toast")).toHaveCount(19);
+      await pull(page, title(2), -170);
+      await expect(card(2)).toHaveCount(0);
+      await expect(card(1)).toBeInViewport({ ratio: 1 });
    } finally {
       await desktop.close();
    }
