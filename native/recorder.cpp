@@ -2975,6 +2975,8 @@ private:
       obs_data_set_int(d.get(), "bitrate", ceiling);
       obs_data_set_int(d.get(), "max_bitrate", ceiling);
       obs_data_set_string(d.get(), "opts", "enableTemporalAQ=0");
+      obs_data_set_bool(d.get(), "lookahead", false);
+      obs_data_set_string(d.get(), "multipass", "disabled");
     }
     if (encoder.find("amf") != std::string::npos)
       obs_data_set_string(d.get(), "preset", "balanced");
@@ -3311,6 +3313,7 @@ public:
           {"laggedFrames", obs_get_lagged_frames()},
 #ifdef _WIN32
           {"framePacing", framePacing.empty() ? "timer" : framePacing},
+          {"screenGrab", capture && obs_source_get_id(capture) == std::string(acroclip::windows::screenSourceId) && acroclip::windows::screenSourceReport(capture).graphics ? "graphics" : "duplication"},
 #endif
           {"width", video.output_width},
           {"height", video.output_height},

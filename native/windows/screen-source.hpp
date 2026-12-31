@@ -10,6 +10,7 @@ struct ScreenSourceReport {
   uint64_t losses = 0, refusals = 0, strays = 0;
   bool held = false;
   long refusal = 0;
+  bool graphics = false;
 };
 ScreenSourceReport screenSourceReport(obs_source_t *source);
 }

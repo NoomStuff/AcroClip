@@ -138,7 +138,9 @@ export class MainWindow {
       window.once("ready-to-show", () => {
          const stayInTray = this.firstWindow && this.options.startsInTray();
          this.firstWindow = false;
-         if (!stayInTray) window.show();
+         // Chromium takes a window that never showed for a visible one, and keeps animating its page.
+         if (stayInTray) window.hide();
+         else window.show();
          releaseSplash();
       });
       // In-app navigation uses pushState, and did-start-loading fires for those too.

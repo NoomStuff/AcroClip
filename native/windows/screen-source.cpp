@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Drawing follows OBS Studio's win-capture/duplicator-monitor-capture.c, Copyright Lain Bailey.
 #include "screen-source.hpp"
+#include "frame-pacing.hpp"
+#include "graphics-grab.hpp"
+#include "screen-pixels.hpp"
 #include "screen-state.hpp"
 #include <util/platform.h>
 #include <d3d11.h>
@@ -9,8 +12,10 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <memory>
 #include <mutex>
 #include <vector>
 extern "C" {
@@ -25,6 +30,8 @@ constexpr uint64_t millisecond = 1000000;
 constexpr uint64_t holdFor = 1500 * millisecond;
 constexpr uint64_t noticeHoldAfter = 250 * millisecond, emptyLimit = 500 * millisecond, firstPictureWithin = 50 * millisecond, doubtfulFor = 100 * millisecond, settledAfter = 10000 * millisecond;
 constexpr uint64_t desktopLimit = 1200 * millisecond, blackLimit = 400 * millisecond, ownershipEvery = 100 * millisecond;
+constexpr uint64_t movingFor = 50 * millisecond, lateBy = 2 * millisecond;
+constexpr uint64_t calmAfter = 2000 * millisecond, brightnessEvery = 5000 * millisecond;
 constexpr uint64_t retryAtLeast = 30 * millisecond, retryAtMost = 500 * millisecond;
 
 struct Graphics {
@@ -42,6 +49,15 @@ D3D11_TEXTURE2D_DESC shapeOf(ID3D11Texture2D *texture) {
   D3D11_TEXTURE2D_DESC shape{};
   texture->GetDesc(&shape);
   return shape;
+}
+
+// Battery laptops with two graphics cards get repeated frames from graphics capture.
+bool canGrab() {
+  if (const char *choice = std::getenv("ACROCLIP_NATIVE_TEST_SCREEN_GRAB"); choice && std::string(choice) == "duplication") return false;
+  if (!GraphicsGrab::supported()) return false;
+  SYSTEM_POWER_STATUS power{};
+  Graphics graphics;
+  return !(GetSystemPowerStatus(&power) && power.BatteryFlag < 128 && gs_get_adapter_count() >= 2);
 }
 
 // Remembers a few pixel rows of the last seconds before a game took the screen.
@@ -119,9 +135,10 @@ private:
   }
   bool stage(ID3D11Texture2D *texture) {
     const auto shape = shapeOf(texture);
-    if ((shape.Format != DXGI_FORMAT_B8G8R8A8_UNORM && shape.Format != DXGI_FORMAT_B8G8R8A8_TYPELESS) || shape.Height < rowCount) return false;
-    if (!surface || shapeOf(surface.Get()).Width != shape.Width) {
-      const CD3D11_TEXTURE2D_DESC wanted(DXGI_FORMAT_B8G8R8A8_UNORM, shape.Width, rowCount, 1, 1, 0, D3D11_USAGE_STAGING, D3D11_CPU_ACCESS_READ);
+    const DXGI_FORMAT format = comparable(shape.Format);
+    if (format == DXGI_FORMAT_UNKNOWN || shape.Height < rowCount) return false;
+    if (!surface || shapeOf(surface.Get()).Width != shape.Width || shapeOf(surface.Get()).Format != format) {
+      const CD3D11_TEXTURE2D_DESC wanted(format, shape.Width, rowCount, 1, 1, 0, D3D11_USAGE_STAGING, D3D11_CPU_ACCESS_READ);
       ComPtr<ID3D11Device> device;
       texture->GetDevice(&device);
       surface.Reset();
@@ -140,9 +157,10 @@ private:
     const auto context = contextOf(surface.Get());
     D3D11_MAPPED_SUBRESOURCE mapped{};
     if (FAILED(context->Map(surface.Get(), 0, D3D11_MAP_READ, 0, &mapped))) return rows;
-    const std::size_t wide = shapeOf(surface.Get()).Width;
+    const auto shape = shapeOf(surface.Get());
+    const std::size_t wide = shape.Width;
     rows.resize(wide * rowCount);
-    for (std::size_t row = 0; row < rowCount; ++row) std::memcpy(rows.data() + row * wide, static_cast<const uint8_t *>(mapped.pData) + row * mapped.RowPitch, wide * 4);
+    for (std::size_t row = 0; row < rowCount; ++row) toBgra(shape.Format, static_cast<const uint8_t *>(mapped.pData) + row * mapped.RowPitch, rows.data() + row * wide, wide);
     context->Unmap(surface.Get(), 0);
     return rows;
   }
@@ -175,7 +193,11 @@ public:
     exclusive = false;
     ownershipChecked = 0;
     useGraphicsCapture(method == ScreenMethod::graphics ? settings : nullptr);
+    const bool able = method == ScreenMethod::duplication && canGrab();
     Graphics graphics;
+    // The recorder opens a screen again when its picture is missing or black, so whatever delivered that isn't trusted twice.
+    if (grabbing) ++grabFailures;
+    mayGrab = able && grabFailures < 2;
     close();
   }
   void tick() {
@@ -192,7 +214,7 @@ public:
       close();
       return;
     }
-    if (acquire(now)) pictureAt = now;
+    if (grabbed(now) || acquire(now)) pictureAt = now;
     else if (width && now - pictureAt > holdFor) forget();
     holding = !width || now - pictureAt > noticeHoldAfter;
     cursor_capture(&cursor);
@@ -215,9 +237,75 @@ public:
   void eachChild(obs_source_enum_proc_t visit, void *parameter) {
     if (child) visit(source, child, parameter);
   }
-  ScreenSourceReport report() const { return {losses, refusals, strays, method == ScreenMethod::duplication && holding, refusal}; }
+  ScreenSourceReport report() const { return {losses, refusals, strays, method == ScreenMethod::duplication && holding, refusal, grabbing}; }
 
 private:
+  // Graphics capture takes over once duplication has shown an ordinary desktop for a while, and hands back as soon as anything changes, because only duplication shows a game in exclusive fullscreen and reports a covered screen.
+  bool grabbed(uint64_t now) {
+    if (!mayGrab || (!grab && (!accepted || now - openedAt < calmAfter || now - troubleAt < calmAfter || (lossAt && now - lossAt < settledAfter)))) return false;
+    if (now - calmChecked >= ownershipEvery) {
+      calmChecked = now;
+      if (!calm(now)) {
+        troubleAt = now;
+        if (grab) handBack(now);
+        return false;
+      }
+    }
+    try {
+      if (!grab) {
+        grabHdr = gs_is_monitor_hdr(monitor);
+        hdrChecked = grabbedAt = now;
+        grab = std::make_unique<GraphicsGrab>(static_cast<ID3D11Device *>(gs_get_device_obj()), monitor, grabHdr, obs_get_frame_interval_ns());
+      }
+      auto frame = grab->newest();
+      // Pictures come a little after their refresh, so one that just misses this frame would leave it a repeat.
+      if (!frame && grabbing && now - movedAt < movingFor)
+        for (uint64_t at = os_gettime_ns(); !frame && at < now + lateBy && !grab->ended(); at = os_gettime_ns()) {
+          frame_pacing::sleepTo(at + millisecond / 2);
+          frame = grab->newest();
+        }
+      if (frame) movedAt = now;
+      if (grab->ended()) {
+        troubleAt = now;
+        handBack(now);
+        return false;
+      }
+      if (frame && keep(frame.Get(), true)) {
+        desktop.follow(frame.Get(), now, monitor);
+        if (!grabbing) blog(LOG_INFO, "The screen is captured with graphics capture%s", grab->paced() ? ", at no more than the pictures it needs" : "");
+        grabbing = true;
+        duplication.Reset();
+      }
+      grab->release();
+      if (!grabbing && now - grabbedAt > emptyLimit) throw std::runtime_error("no picture came");
+    } catch (...) {
+      blog(LOG_WARNING, "Graphics capture of the screen failed. Desktop duplication stays in use");
+      mayGrab = false;
+      handBack(now);
+      return false;
+    }
+    return grabbing;
+  }
+  bool calm(uint64_t now) {
+    if (exclusivelyOwned(monitor) || desktopCovered()) return false;
+    MONITORINFO info{};
+    info.cbSize = sizeof(info);
+    if (!GetMonitorInfoW(monitor, &info) || !EqualRect(&info.rcMonitor, &place.DesktopCoordinates)) return false;
+    if (!grab || now - hdrChecked < brightnessEvery) return true;
+    hdrChecked = now;
+    return gs_is_monitor_hdr(monitor) == grabHdr;
+  }
+  void handBack(uint64_t now) {
+    if (grabbing) {
+      if (picture && width) desktop.learnLast(static_cast<ID3D11Texture2D *>(gs_texture_get_obj(picture)));
+      lossAt = now;
+      duplication.Reset();
+      retryAt = 0;
+      blog(LOG_INFO, "The screen is captured with desktop duplication again");
+    }
+    grabbing = false;
+    grab.reset();
+  }
   // A game in exclusive fullscreen can end the duplication after every frame it shows, and each new one starts with the current picture.
   bool acquire(uint64_t now) {
     const uint64_t patience = obs_get_frame_interval_ns() * 3 / 5;
@@ -243,7 +331,9 @@ private:
         continue;
       }
       ComPtr<ID3D11Texture2D> frame;
-      const bool shown = SUCCEEDED(resource.As(&frame)) && !(doubtful && stray(frame.Get(), at)) && keep(frame.Get());
+      const bool readable = SUCCEEDED(resource.As(&frame));
+      const bool strange = readable && doubtful && stray(frame.Get(), at, info.LastPresentTime.QuadPart != 0);
+      const bool shown = readable && !strange && keep(frame.Get());
       if (shown && !interrupted) desktop.follow(frame.Get(), at, monitor);
       frame.Reset();
       resource.Reset();
@@ -253,12 +343,21 @@ private:
         strayAt = 0;
       }
       if (accepted) return true;
-      duplication.Reset();
+      // Nobody presented the picture a duplication starts with, so a wrong one says nothing about the next.
+      if (!strange || info.LastPresentTime.QuadPart) duplication.Reset();
     }
     return false;
   }
   // Windows sometimes hands a new duplication the desktop behind the game first, or black, with nothing in the frame to tell it apart.
-  bool stray(ID3D11Texture2D *frame, uint64_t now) {
+  bool stray(ID3D11Texture2D *frame, uint64_t now, bool presented) {
+    // A game in another format makes every duplication start with a blank picture in the game's format, which was never asked for.
+    if (!presented && !askedFor(shapeOf(frame).Format) && exclusivelyOwned(monitor)) {
+      if (!strayAt) strayAt = now;
+      if (now - strayAt < desktopLimit) {
+        ++strays;
+        return true;
+      }
+    }
     const auto rows = desktop.rowsOf(frame);
     const bool behind = desktop.knows(rows) || desktop.cameBack(rows);
     const bool black = DesktopMemory::black(rows);
@@ -268,7 +367,7 @@ private:
     }
     if (!exclusivelyOwned(monitor)) return false;
     if (!strayAt) strayAt = now;
-    if (now - strayAt < (behind ? desktopLimit : blackLimit)) {
+    if (now - strayAt < (behind || !presented ? desktopLimit : blackLimit)) {
       ++strays;
       return true;
     }
@@ -289,8 +388,7 @@ private:
       const auto device = static_cast<ID3D11Device *>(gs_get_device_obj());
       ComPtr<IDXGIOutput5> modern;
       ComPtr<IDXGIOutput1> plain;
-      constexpr DXGI_FORMAT formats[]{DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_B8G8R8A8_UNORM};
-      if (SUCCEEDED(output.As(&modern))) result = modern->DuplicateOutput1(device, 0, UINT(std::size(formats)), formats, &duplication);
+      if (SUCCEEDED(output.As(&modern))) result = modern->DuplicateOutput1(device, 0, UINT(screenFormats.size()), screenFormats.data(), &duplication);
       else if (SUCCEEDED(output.As(&plain))) result = plain->DuplicateOutput(device, &duplication);
     }
     openedAt = now;
@@ -316,7 +414,7 @@ private:
     }
     return nullptr;
   }
-  bool keep(ID3D11Texture2D *frame) {
+  bool keep(ID3D11Texture2D *frame, bool upright = false) {
     const auto shape = shapeOf(frame);
     if (!picture || kept.Width != shape.Width || kept.Height != shape.Height || kept.Format != shape.Format) {
       const gs_color_format format = shape.Format == DXGI_FORMAT_B8G8R8A8_UNORM       ? GS_BGRA
@@ -335,13 +433,15 @@ private:
       hdr = shape.Format == DXGI_FORMAT_R16G16B16A16_FLOAT && gs_is_monitor_hdr(monitor);
       whiteLevel = hdr ? sdrWhiteLevel(monitor) : 80.f;
     }
-    rotation = place.Rotation == DXGI_MODE_ROTATION_ROTATE90 ? 90 : place.Rotation == DXGI_MODE_ROTATION_ROTATE180 ? 180 : place.Rotation == DXGI_MODE_ROTATION_ROTATE270 ? 270 : 0;
+    rotation = upright ? 0 : place.Rotation == DXGI_MODE_ROTATION_ROTATE90 ? 90 : place.Rotation == DXGI_MODE_ROTATION_ROTATE180 ? 180 : place.Rotation == DXGI_MODE_ROTATION_ROTATE270 ? 270 : 0;
     width = shape.Width;
     height = shape.Height;
     return true;
   }
   void forget() { width = height = 0; }
   void releaseDevice() {
+    grabbing = false;
+    grab.reset();
     duplication.Reset();
     desktop.release();
   }
@@ -352,7 +452,7 @@ private:
     picture = nullptr;
     cursor_data_free(&cursor);
     retryAt = strayAt = 0;
-    holding = false;
+    accepted = holding = false;
   }
   void useGraphicsCapture(obs_data_t *settings) {
     obs_source_t *next = settings ? obs_source_create_private("monitor_capture", "Screen", settings) : nullptr;
@@ -402,12 +502,16 @@ private:
   D3D11_TEXTURE2D_DESC kept{};
   cursor_data cursor{};
   DesktopMemory desktop;
+  std::unique_ptr<GraphicsGrab> grab;
+  bool mayGrab = false, grabHdr = false;
+  int grabFailures = 0;
+  uint64_t grabbedAt = 0, movedAt = 0, troubleAt = 0, calmChecked = 0, hdrChecked = 0;
   bool accepted = false, shownBlack = false, hdr = false;
   float whiteLevel = 80.f;
   uint64_t openedAt = 0, retryAt = 0, pictureAt = 0, lossAt = 0, strayAt = 0, ownershipChecked = 0, brightnessAt = 0;
   std::atomic<uint32_t> width{0}, height{0};
   std::atomic<int> rotation{0};
-  std::atomic<bool> exclusive{false}, holding{false};
+  std::atomic<bool> exclusive{false}, holding{false}, grabbing{false};
   std::atomic<uint64_t> losses{0}, refusals{0}, strays{0};
   std::atomic<long> refusal{0};
 };
