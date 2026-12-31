@@ -102,7 +102,11 @@ export function CapturePreview({
             />
          ) : source ? (
             <>
-               <canvas ref={preview.still} className={`preview-still ${preview.cached ? "cached" : ""}`} aria-hidden="true" />
+               <canvas
+                  ref={preview.still}
+                  className={`preview-still ${preview.cached ? "cached" : ""} ${preview.outdated ? "outdated" : ""}`}
+                  aria-hidden="true"
+               />
                <video
                   ref={preview.video}
                   muted

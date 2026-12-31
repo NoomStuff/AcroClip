@@ -9,6 +9,8 @@ export interface PollState {
    searching: boolean;
    following: boolean;
    pendingAudio: boolean;
+   /** Someone can see the replay memory fill up. */
+   fillShown: boolean;
 }
 
 export type PollJob = "status" | "followGame" | "pendingAudio" | "desktopGame";
@@ -16,7 +18,7 @@ export type PollJob = "status" | "followGame" | "pendingAudio" | "desktopGame";
 function pollEvery(job: PollJob, state: PollState): number | null {
    switch (job) {
       case "status":
-         return state.fastStatus ? 1 : state.background ? 8 : 4;
+         return state.fastStatus ? 1 : state.background && !state.fillShown ? 8 : 4;
       case "followGame":
          if (!state.capturing || !state.following) return null;
          // A newly opened game is footage at risk, so search stays at 1 s even while a game is in front.
