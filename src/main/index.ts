@@ -854,13 +854,13 @@ async function ready(desktopIdentityError: string): Promise<void> {
    preview.installPermissions();
    media.serve(() => collections.root);
    registerIpc();
-   mainWindow.create();
+   mainWindow.start();
    trayUpdate = createAppTray({
       open: () => {
-         mainWindow.showIfOpen();
+         mainWindow.reopen();
          mainWindow.current?.focus();
       },
-      reveal: () => mainWindow.showIfOpen(),
+      reveal: () => mainWindow.reopen(),
       toggleRecording: () => void (session.capturing ? session.stop() : session.start()).catch(captureError),
       saveClip: (seconds) => void saves.save("tray", seconds).catch(captureError),
       copyLastClip: () => void lastClip.copy().catch(captureError),

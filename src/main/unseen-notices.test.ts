@@ -27,6 +27,19 @@ describe("problems reported while nobody can see the window", () => {
       expect(sent).toEqual([{ ...problem("The Save clip shortcut couldn't be set.", "shortcut:saveClip"), chip: true, toast: false }]);
    });
 
+   it("opens what a banner points at once a new page listens, and only the last one", () => {
+      const { notices } = hiddenWindow();
+      const opened: string[] = [];
+      notices.whenPageReady(() => opened.push("first"));
+      notices.whenPageReady(() => opened.push("second"));
+      expect(opened).toEqual([]);
+      notices.setPageReady(true);
+      notices.setPageReady(true);
+      expect(opened).toEqual(["second"]);
+      notices.whenPageReady(() => opened.push("third"));
+      expect(opened).toEqual(["second", "third"]);
+   });
+
    it("keeps the latest of each problem until the window opens from the tray, without solved ones or passing news", () => {
       const { page, sent, notices } = hiddenWindow();
       notices.setPageReady(true);

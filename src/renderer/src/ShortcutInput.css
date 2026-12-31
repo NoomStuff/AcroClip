@@ -60,7 +60,7 @@
    border-radius: 9999px;
    corner-shape: round;
    background: var(--accent);
-   animation: shortcut-listening 1.2s ease-in-out infinite;
+   animation: shortcut-listening 1.2s ease-in-out infinite var(--endless);
 }
 @keyframes shortcut-listening {
    50% {

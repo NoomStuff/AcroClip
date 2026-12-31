@@ -234,8 +234,9 @@ export class AppNotices {
       const target: BannerOpen | undefined = open && "clip" in open ? (clip ? { ...open, clip: clip.id } : undefined) : open;
       if (!target) return;
       const event: AppEvent = { type: "open", open: target };
-      if (window.webContents.isLoading()) window.webContents.once("did-finish-load", () => window.webContents.send("app-event", event));
-      else window.webContents.send("app-event", event);
+      this.unseen.whenPageReady(() => {
+         if (!window.isDestroyed()) window.webContents.send("app-event", event);
+      });
    }
 
    private bannerClip(open: Extract<BannerOpen, { clip: string }>): Clip | undefined {

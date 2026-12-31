@@ -203,13 +203,8 @@
 .buffer-ring-fill {
    transition: stroke-dashoffset 1s linear;
 }
-.buffer-ring.rolling {
-   animation: buffer-roll 60s linear 1s infinite;
-}
-@keyframes buffer-roll {
-   to {
-      transform: rotate(270deg);
-   }
+:root[data-quiet] .buffer-ring-fill {
+   transition: none;
 }
 
 .job-chips,
@@ -525,9 +520,11 @@
    }
    .toast,
    .job-chip.done,
-   .notification-chip-count > span,
-   .buffer-ring.rolling {
+   .notification-chip-count > span {
       animation: none;
+   }
+   .buffer-ring {
+      rotate: none !important;
    }
    .buffer-ring-fill,
    .rail-button::before {

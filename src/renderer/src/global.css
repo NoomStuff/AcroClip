@@ -75,6 +75,11 @@
 
 :root {
    --accent: #b197fc;
+   /* A single running animation redraws the window at the monitor's full refresh rate, so the ones that never end stop while nobody uses it. */
+   --endless: running;
+}
+:root[data-quiet] {
+   --endless: paused;
 }
 
 *,
@@ -273,7 +278,7 @@ svg {
 }
 
 .spin {
-   animation: rotate 1.2s linear infinite;
+   animation: rotate 1.2s linear infinite var(--endless);
 }
 
 @keyframes rotate {
@@ -287,7 +292,7 @@ svg {
    display: block;
    background: var(--skeleton-color, var(--raised));
    border-radius: 0.5rem;
-   animation: skeleton-breathe 1.6s ease-in-out infinite;
+   animation: skeleton-breathe 1.6s ease-in-out infinite var(--endless);
 }
 .skeleton-reveal {
    animation: skeleton-reveal 200ms 150ms both;

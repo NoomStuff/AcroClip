@@ -8,6 +8,7 @@ const maximum = 20;
 export class UnseenNotices {
    private readonly held = new Map<string, Notice>();
    private pageReady = false;
+   private opening: (() => void) | undefined;
    private readonly shown: () => boolean;
    private readonly deliver: (event: AppEvent) => void;
 
@@ -19,7 +20,17 @@ export class UnseenNotices {
    /** The page listens from its first state request until it's released. */
    setPageReady(ready: boolean): void {
       this.pageReady = ready;
+      if (ready) {
+         this.opening?.();
+         this.opening = undefined;
+      }
       this.show();
+   }
+
+   /** Runs once the page listens, right away when it already does. Only the latest request counts. */
+   whenPageReady(action: () => void): void {
+      if (this.pageReady) action();
+      else this.opening = action;
    }
 
    send(event: AppEvent): void {

@@ -55,7 +55,7 @@
 
 /* Rests between turns, so it doesn't look like it's loading. */
 .restart-icon {
-   animation: restart-turn 3.6s ease-in-out infinite;
+   animation: restart-turn 3.6s ease-in-out infinite var(--endless);
 }
 @keyframes restart-turn {
    40%,

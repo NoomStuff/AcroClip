@@ -95,7 +95,7 @@
    height: 2.25rem;
 }
 .shared-source[data-restoring] .shared-source-frame {
-   animation: shared-source-restoring 1.5s ease-in-out infinite;
+   animation: shared-source-restoring 1.5s ease-in-out infinite var(--endless);
 }
 @keyframes shared-source-restoring {
    50% {
