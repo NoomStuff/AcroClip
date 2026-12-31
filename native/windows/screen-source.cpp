@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Drawing follows OBS Studio's win-capture/duplicator-monitor-capture.c, Copyright Lain Bailey.
 #include "screen-source.hpp"
-#include "frame-pacing.hpp"
 #include "graphics-grab.hpp"
 #include "screen-pixels.hpp"
 #include "screen-state.hpp"
@@ -30,7 +29,6 @@ constexpr uint64_t millisecond = 1000000;
 constexpr uint64_t holdFor = 1500 * millisecond;
 constexpr uint64_t noticeHoldAfter = 250 * millisecond, emptyLimit = 500 * millisecond, firstPictureWithin = 50 * millisecond, doubtfulFor = 100 * millisecond, settledAfter = 10000 * millisecond;
 constexpr uint64_t desktopLimit = 1200 * millisecond, blackLimit = 400 * millisecond, ownershipEvery = 100 * millisecond;
-constexpr uint64_t movingFor = 50 * millisecond, lateBy = 2 * millisecond;
 constexpr uint64_t calmAfter = 2000 * millisecond, brightnessEvery = 5000 * millisecond;
 constexpr uint64_t retryAtLeast = 30 * millisecond, retryAtMost = 500 * millisecond;
 
@@ -255,16 +253,9 @@ private:
       if (!grab) {
         grabHdr = gs_is_monitor_hdr(monitor);
         hdrChecked = grabbedAt = now;
-        grab = std::make_unique<GraphicsGrab>(static_cast<ID3D11Device *>(gs_get_device_obj()), monitor, grabHdr, obs_get_frame_interval_ns());
+        grab = std::make_unique<GraphicsGrab>(static_cast<ID3D11Device *>(gs_get_device_obj()), monitor, grabHdr);
       }
-      auto frame = grab->newest();
-      // Pictures come a little after their refresh, so one that just misses this frame would leave it a repeat.
-      if (!frame && grabbing && now - movedAt < movingFor)
-        for (uint64_t at = os_gettime_ns(); !frame && at < now + lateBy && !grab->ended(); at = os_gettime_ns()) {
-          frame_pacing::sleepTo(at + millisecond / 2);
-          frame = grab->newest();
-        }
-      if (frame) movedAt = now;
+      const auto frame = grab->newest();
       if (grab->ended()) {
         troubleAt = now;
         handBack(now);
@@ -272,11 +263,10 @@ private:
       }
       if (frame && keep(frame.Get(), true)) {
         desktop.follow(frame.Get(), now, monitor);
-        if (!grabbing) blog(LOG_INFO, "The screen is captured with graphics capture%s", grab->paced() ? ", at no more than the pictures it needs" : "");
+        if (!grabbing) blog(LOG_INFO, "The screen is captured with graphics capture");
         grabbing = true;
         duplication.Reset();
       }
-      grab->release();
       if (!grabbing && now - grabbedAt > emptyLimit) throw std::runtime_error("no picture came");
     } catch (...) {
       blog(LOG_WARNING, "Graphics capture of the screen failed. Desktop duplication stays in use");
@@ -505,7 +495,7 @@ private:
   std::unique_ptr<GraphicsGrab> grab;
   bool mayGrab = false, grabHdr = false;
   int grabFailures = 0;
-  uint64_t grabbedAt = 0, movedAt = 0, troubleAt = 0, calmChecked = 0, hdrChecked = 0;
+  uint64_t grabbedAt = 0, troubleAt = 0, calmChecked = 0, hdrChecked = 0;
   bool accepted = false, shownBlack = false, hdr = false;
   float whiteLevel = 80.f;
   uint64_t openedAt = 0, retryAt = 0, pictureAt = 0, lossAt = 0, strayAt = 0, ownershipChecked = 0, brightnessAt = 0;

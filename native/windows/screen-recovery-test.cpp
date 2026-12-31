@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "screen-recovery.hpp"
-#include "graphics-grab.hpp"
 #include "screen-pixels.hpp"
 #include <iostream>
 #include <stdexcept>
@@ -200,19 +199,6 @@ int main() {
     require(!hook.missingFor(3s, false, true, start + 2h + 30s));
     require(!hook.missingFor(3s, false, false, start + 2h + 33s));
     require(hook.missingFor(3s, false, false, start + 2h + 34s));
-  }
-  {
-    // Regression: at 90 fps on a 240 Hz screen, room for only 80 pictures a second repeated 72 of 387 frames.
-    for (const uint32_t refresh : {24, 30, 50, 59, 60, 75, 100, 120, 144, 165, 180, 240, 280, 360, 500})
-      for (const uint64_t rate : {24, 30, 60, 120}) {
-        const uint64_t frame = 1000000000ULL / rate, refreshNs = 1000000000ULL / refresh;
-        const uint64_t interval = uint64_t(grabInterval(refresh, frame)) * 100;
-        const uint64_t between = std::max<uint64_t>(1, (interval + refreshNs - 1) / refreshNs) * refreshNs;
-        require(between <= std::max(frame / 2, refreshNs));
-        require(!interval || interval > refreshNs);
-      }
-    require(grabInterval(60, 16666667) == 0 && grabInterval(0, 16666667) == 0 && grabInterval(1, 16666667) == 0);
-    require(grabInterval(240, 16666667) > 41667 && grabInterval(240, 16666667) < 83333);
   }
   {
     // Regression: only BGRA pictures were read, so the blank RGBA one before every picture of an exclusive game was recorded.

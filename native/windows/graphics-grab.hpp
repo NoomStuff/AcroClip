@@ -7,32 +7,24 @@
 #include <memory>
 
 namespace acroclip::windows {
-/** How long Windows should wait between pictures, in 100 ns, or 0 for every refresh. Each picture costs the game a copy, but Windows holds back one that comes too early, so anything under twice the recorded rate repeats frames of a game running in between. */
-constexpr int64_t grabInterval(uint32_t refreshRate, uint64_t frameNs) {
-  if (refreshRate < 2) return 0;
-  const uint64_t refreshNs = 1000000000ULL / refreshRate;
-  const uint64_t refreshes = frameNs / 2 / refreshNs;
-  return refreshes < 2 ? 0 : int64_t((refreshes * refreshNs - refreshNs / 2) / 100);
-}
-
 // Windows Graphics Capture of one screen. Takes a game's frame rate down less than desktop duplication, but shows the desktop behind a game in exclusive fullscreen.
+// Every picture costs the game a copy, so Windows gets two buffers and one of them is held here. It can only make one new picture after each call to newest().
 class GraphicsGrab {
 public:
   /** Whether Windows can leave out its yellow border and the cursor. Asks once, away from the calling thread. */
   static bool supported();
   /** Throws when Windows refuses. Call with a COM apartment on the thread. */
-  GraphicsGrab(ID3D11Device *device, HMONITOR monitor, bool hdr, uint64_t frameNs);
+  GraphicsGrab(ID3D11Device *device, HMONITOR monitor, bool hdr);
   ~GraphicsGrab();
   GraphicsGrab(const GraphicsGrab &) = delete;
   GraphicsGrab &operator=(const GraphicsGrab &) = delete;
-  /** The newest picture since the last call, or nothing. Windows reuses it after release. */
+  /** The first picture since the last one was taken, or nothing. It keeps its pixels until the next one is taken. */
   Microsoft::WRL::ComPtr<ID3D11Texture2D> newest();
-  void release();
   /** The screen changed size or went away. */
   bool ended() const;
-  bool paced() const;
 
 private:
+  void release();
   struct Session;
   std::unique_ptr<Session> session;
 };
