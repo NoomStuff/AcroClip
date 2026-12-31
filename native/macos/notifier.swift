@@ -181,17 +181,23 @@ final class FeedbackView: NSView {
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineBreakMode = .byTruncatingTail
         let label = textFrame(ProcessInfo.processInfo.systemUptime)
-        let sameTitle = previousMessage == message
-        label.message.draw(in: NSRect(x: 100, y: 49 - (sameTitle ? 0 : label.offset), width: 279, height: 26), withAttributes: [
+        let detailFont = NSFont.systemFont(ofSize: 12)
+        func wraps(_ value: String, _ allowed: Bool) -> Bool {
+            allowed && (value as NSString).size(withAttributes: [.font: detailFont]).width > 279
+        }
+        let twoLines = wraps(label.detail, label.tall)
+        let sameTitle = previousMessage == message && wraps(previousDetail, previousTall) == wraps(detail, tall)
+        let raise = twoLines ? 7.0 : 0.0
+        label.message.draw(in: NSRect(x: 100, y: 49 + raise - (sameTitle ? 0 : label.offset), width: 279, height: 26), withAttributes: [
             .font: NSFont.systemFont(ofSize: 17, weight: .semibold),
             .foregroundColor: NSColor(srgbRed: 245.0 / 255, green: 244.0 / 255, blue: 247.0 / 255, alpha: sameTitle ? 1 : label.opacity),
             .paragraphStyle: paragraph,
         ])
         let body = NSMutableParagraphStyle()
-        body.lineBreakMode = label.tall ? .byWordWrapping : .byTruncatingTail
-        let place = NSRect(x: 100, y: (label.tall ? 19 : 27) - label.offset, width: 279, height: label.tall ? 34 : 20)
+        body.lineBreakMode = twoLines ? .byWordWrapping : .byTruncatingTail
+        let place = NSRect(x: 100, y: (twoLines ? 20 : 27) - label.offset, width: 279, height: twoLines ? 34 : 20)
         label.detail.draw(with: place, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: [
-            .font: NSFont.systemFont(ofSize: 12),
+            .font: detailFont,
             .foregroundColor: NSColor(srgbRed: 162.0 / 255, green: 159.0 / 255, blue: 169.0 / 255, alpha: label.opacity),
             .paragraphStyle: body,
         ])

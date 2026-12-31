@@ -345,14 +345,24 @@ void paint() {
     Font title(&family, 17, FontStyleBold, UnitPixel);
     Font subtitle(&family, 12, FontStyleRegular, UnitPixel);
     const auto label = textFrame(animationTime());
-    const bool sameTitle = previousText == text;
+    StringFormat wrapped;
+    wrapped.SetTrimming(StringTrimmingEllipsisCharacter);
+    wrapped.SetFormatFlags(StringFormatFlagsLineLimit);
+    const auto wraps = [&](const std::wstring &value, bool allowed) {
+      if (!allowed) return false;
+      RectF box; int lines = 0;
+      g.MeasureString(value.c_str(), int(value.size()), &subtitle, RectF(0, 0, 279, 1000), &wrapped, &box, nullptr, &lines);
+      return lines > 1;
+    };
+    const bool twoLines = wraps(label.subtitle, label.tall);
+    const bool sameTitle = previousText == text && wraps(previousDetail, previousTall) == wraps(detail, tall);
+    const float top = twoLines ? 22.f : 29.f;
     SolidBrush muted(Color(BYTE(255 * label.opacity), 162, 159, 169)), ink(Color(BYTE(255 * (sameTitle ? 1 : label.opacity)), 245, 244, 247));
     StringFormat format;
     format.SetTrimming(StringTrimmingEllipsisCharacter);
     format.SetFormatFlags(StringFormatFlagsNoWrap);
-    g.DrawString(label.title.c_str(), int(label.title.size()), &title, RectF(100, 29 + (sameTitle ? 0 : label.offset), 279, 26), &format, &ink);
-    if (label.tall) format.SetFormatFlags(StringFormatFlagsLineLimit);
-    g.DrawString(label.subtitle.c_str(), int(label.subtitle.size()), &subtitle, RectF(100, (label.tall ? 51.f : 57.f) + label.offset, 279, label.tall ? 34.f : 20.f), &format, &muted);
+    g.DrawString(label.title.c_str(), int(label.title.size()), &title, RectF(100, top + (sameTitle ? 0 : label.offset), 279, 26), &format, &ink);
+    g.DrawString(label.subtitle.c_str(), int(label.subtitle.size()), &subtitle, RectF(100, top + 28 + label.offset, 279, twoLines ? 34.f : 20.f), twoLines ? &wrapped : &format, &muted);
     if (!proofPath.empty() && (renderOnly || !animate || entryAge >= 480.)) {
       const CLSID png{0x557cf406, 0x1a04, 0x11d3, {0x9a, 0x73, 0x00, 0x00, 0xf8, 0x1e, 0xf3, 0x2e}};
       bitmap.Save(proofPath.c_str(), &png);
