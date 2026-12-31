@@ -403,22 +403,33 @@ struct Banner {
     return recordPulseAt && status == "recording" && at - recordPulseAt < 460;
   }
 
-  void drawText(cairo_t *cr, const std::string &value, double x, double y, double size, bool bold, Rgb color, double alpha, int lines) const {
+  static PangoLayout *textLayout(cairo_t *cr, const std::string &value, double size, bool bold) {
     PangoLayout *layout = pango_cairo_create_layout(cr);
     PangoFontDescription *font = pango_font_description_from_string(bold ? "Sans Bold" : "Sans");
     pango_font_description_set_absolute_size(font, size * PANGO_SCALE);
     pango_layout_set_font_description(layout, font);
     pango_layout_set_text(layout, value.c_str(), -1);
     pango_layout_set_width(layout, 279 * PANGO_SCALE);
+    pango_layout_set_wrap(layout, PANGO_WRAP_WORD_CHAR);
+    pango_font_description_free(font);
+    return layout;
+  }
+
+  static bool wraps(cairo_t *cr, const std::string &value, bool allowed) {
+    if (!allowed) return false;
+    PangoLayout *layout = textLayout(cr, value, 12, false);
+    const bool wrapped = pango_layout_get_line_count(layout) > 1;
+    g_object_unref(layout);
+    return wrapped;
+  }
+
+  void drawText(cairo_t *cr, const std::string &value, double x, double y, double size, bool bold, Rgb color, double alpha, int lines) const {
+    PangoLayout *layout = textLayout(cr, value, size, bold);
     pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_END);
-    if (lines > 1) {
-      pango_layout_set_wrap(layout, PANGO_WRAP_WORD_CHAR);
-      pango_layout_set_height(layout, -lines);
-    }
+    if (lines > 1) pango_layout_set_height(layout, -lines);
     source(cr, color, alpha);
     cairo_move_to(cr, x, y);
     pango_cairo_show_layout(cr, layout);
-    pango_font_description_free(font);
     g_object_unref(layout);
   }
 
@@ -530,7 +541,6 @@ struct Banner {
       cairo_stroke(cr);
     }
     drawThumbnail(cr, imageScale, flash);
-    const Rgb accent = error ? failure : purple;
     cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
     if (saving) {
       rounded(cr, 20, 20, 64, 64, 15);
@@ -542,18 +552,7 @@ struct Banner {
       cairo_stroke(cr);
       const double angle = ((animate ? (at - spinningAt) * .28 : 0) - 90) * tau / 360;
       cairo_arc(cr, 52, 52, 21, angle, angle + 265 * tau / 360);
-      source(cr, accent);
-      cairo_stroke(cr);
-    } else if (error) {
-      cairo_arc(cr, 73.5, 73.5, 12.5, 0, tau);
-      cairo_set_source_rgb(cr, 28. / 255, 26. / 255, 33. / 255);
-      cairo_fill(cr);
-      source(cr, accent);
-      cairo_set_line_width(cr, 2.3);
-      cairo_move_to(cr, 73.5, 67);
-      cairo_line_to(cr, 73.5, 74);
-      cairo_move_to(cr, 73.5, 78);
-      cairo_line_to(cr, 73.5, 78.3);
+      source(cr, purple);
       cairo_stroke(cr);
     }
   }
@@ -589,9 +588,11 @@ struct Banner {
       if (!status.empty()) drawStatus(cr, at);
       else drawArtwork(cr, at);
       const auto label = textFrame(at);
-      const bool sameTitle = previousTitle == title;
-      drawText(cr, label.title, 100, 29 + (sameTitle ? 0 : label.offset), 17, true, ink, 255 * (sameTitle ? 1 : label.opacity), 1);
-      drawText(cr, label.subtitle, 100, (label.tall ? 51 : 57) + label.offset, 12, false, muted, 255 * label.opacity, label.tall ? 2 : 1);
+      const bool twoLines = wraps(cr, label.subtitle, label.tall);
+      const bool sameTitle = previousTitle == title && wraps(cr, previousDetail, previousTall) == wraps(cr, detail, tall);
+      const double top = twoLines ? 22 : 29;
+      drawText(cr, label.title, 100, top + (sameTitle ? 0 : label.offset), 17, true, ink, 255 * (sameTitle ? 1 : label.opacity), 1);
+      drawText(cr, label.subtitle, 100, top + 28 + label.offset, 12, false, muted, 255 * label.opacity, twoLines ? 2 : 1);
     }
     cairo_restore(cr);
   }
@@ -1289,7 +1290,7 @@ private:
     for (int index = 0; index < count; index++)
       if (monitors[index].primary) chosen = index;
     int x = 0, y = 0;
-    if (targetCenter(x, y) || activeCenter(x, y))
+    if (targetCenter(x, y))
       for (int index = 0; index < count; index++) {
         const auto &item = monitors[index];
         if (x >= item.x && x < item.x + item.width && y >= item.y && y < item.y + item.height) chosen = index;
@@ -1307,22 +1308,6 @@ private:
     x = target.x + target.width / 2;
     y = target.y + target.height / 2;
     return true;
-  }
-
-  bool activeCenter(int &x, int &y) const {
-    Atom type = 0;
-    int format = 0;
-    unsigned long items = 0, after = 0;
-    unsigned char *data = nullptr;
-    if (XGetWindowProperty(display, root, XInternAtom(display, "_NET_ACTIVE_WINDOW", False), 0, 1, False, XA_WINDOW, &type, &format, &items, &after, &data) !=
-            Success ||
-        !data || items != 1 || format != 32) {
-      if (data) XFree(data);
-      return false;
-    }
-    const Window active = Window(*reinterpret_cast<unsigned long *>(data));
-    XFree(data);
-    return windowCenter(active, x, y);
   }
 
   bool windowCenter(Window active, int &x, int &y) const {

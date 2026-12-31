@@ -89,9 +89,7 @@ final class FeedbackView: NSView {
         shape.addClip()
         let motion = AffineTransform(translationByX: contentOffset, byY: 0)
         (motion as NSAffineTransform).concat()
-        let accent = failure
-            ? NSColor(srgbRed: 250.0 / 255, green: 137.0 / 255, blue: 137.0 / 255, alpha: 1)
-            : NSColor(srgbRed: 177.0 / 255, green: 151.0 / 255, blue: 252.0 / 255, alpha: 1)
+        let accent = NSColor(srgbRed: 177.0 / 255, green: 151.0 / 255, blue: 252.0 / 255, alpha: 1)
         if recordingStatus.isEmpty {
             let imageScale = confirmationScale(confirmationAge, from: imageFromScale)
             var flash = 0.0
@@ -123,7 +121,7 @@ final class FeedbackView: NSView {
             if saving { NSColor.black.withAlphaComponent(0.45).setFill(); tile.fill() }
             NSGraphicsContext.restoreGraphicsState()
             let icon = NSBezierPath()
-            icon.lineWidth = saving ? 3.5 : 2.3
+            icon.lineWidth = 3.5
             icon.lineCapStyle = .round
             icon.lineJoinStyle = .round
             if saving {
@@ -132,11 +130,6 @@ final class FeedbackView: NSView {
                 track.lineWidth = 3.5; track.stroke()
                 icon.appendArc(withCenter: NSPoint(x: 52, y: 52), radius: 21,
                                startAngle: CGFloat(-phase * 360), endAngle: CGFloat(-phase * 360 + 265))
-            } else if failure {
-                NSColor(srgbRed: 28.0 / 255, green: 26.0 / 255, blue: 33.0 / 255, alpha: 1).setFill()
-                NSBezierPath(ovalIn: NSRect(x: 61, y: 18, width: 25, height: 25)).fill()
-                icon.move(to: NSPoint(x: 73.5, y: 37)); icon.line(to: NSPoint(x: 73.5, y: 30))
-                icon.move(to: NSPoint(x: 73.5, y: 26)); icon.line(to: NSPoint(x: 73.5, y: 25.7))
             }
             accent.setStroke(); icon.stroke()
         } else {
@@ -188,17 +181,23 @@ final class FeedbackView: NSView {
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineBreakMode = .byTruncatingTail
         let label = textFrame(ProcessInfo.processInfo.systemUptime)
-        let sameTitle = previousMessage == message
-        label.message.draw(in: NSRect(x: 100, y: 49 - (sameTitle ? 0 : label.offset), width: 279, height: 26), withAttributes: [
+        let detailFont = NSFont.systemFont(ofSize: 12)
+        func wraps(_ value: String, _ allowed: Bool) -> Bool {
+            allowed && (value as NSString).size(withAttributes: [.font: detailFont]).width > 279
+        }
+        let twoLines = wraps(label.detail, label.tall)
+        let sameTitle = previousMessage == message && wraps(previousDetail, previousTall) == wraps(detail, tall)
+        let raise = twoLines ? 7.0 : 0.0
+        label.message.draw(in: NSRect(x: 100, y: 49 + raise - (sameTitle ? 0 : label.offset), width: 279, height: 26), withAttributes: [
             .font: NSFont.systemFont(ofSize: 17, weight: .semibold),
             .foregroundColor: NSColor(srgbRed: 245.0 / 255, green: 244.0 / 255, blue: 247.0 / 255, alpha: sameTitle ? 1 : label.opacity),
             .paragraphStyle: paragraph,
         ])
         let body = NSMutableParagraphStyle()
-        body.lineBreakMode = label.tall ? .byWordWrapping : .byTruncatingTail
-        let place = NSRect(x: 100, y: (label.tall ? 19 : 27) - label.offset, width: 279, height: label.tall ? 34 : 20)
+        body.lineBreakMode = twoLines ? .byWordWrapping : .byTruncatingTail
+        let place = NSRect(x: 100, y: (twoLines ? 20 : 27) - label.offset, width: 279, height: twoLines ? 34 : 20)
         label.detail.draw(with: place, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: [
-            .font: NSFont.systemFont(ofSize: 12),
+            .font: detailFont,
             .foregroundColor: NSColor(srgbRed: 162.0 / 255, green: 159.0 / 255, blue: 169.0 / 255, alpha: label.opacity),
             .paragraphStyle: body,
         ])
@@ -321,7 +320,7 @@ final class Feedback {
         // A banner already up moves once the captured screen is known, but never just because the pointer moved.
         if let captured = capturedScreen(data["target"] as? [String: Any]) { bannerScreen = captured }
         else if !wasVisible || bannerScreen.map({ !NSScreen.screens.contains($0) }) ?? true {
-            bannerScreen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main
+            bannerScreen = NSScreen.screens.first
         }
         guard let screen = bannerScreen else { return }
         let area = screen.visibleFrame

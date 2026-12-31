@@ -86,7 +86,7 @@ export class ExitFlow {
       } catch (error) {
          this.restoreFade();
          this.options.window.reopen();
-         this.options.notices.notice(`AcroClip couldn't finish exiting: ${errorMessage(error)}`, true);
+         this.options.notices.notice("AcroClip couldn't exit", true, "info", "background", { detail: errorMessage(error) });
       }
    }
 

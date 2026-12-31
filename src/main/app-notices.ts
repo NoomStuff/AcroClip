@@ -35,6 +35,8 @@ interface AppNoticesOptions {
    away: () => boolean;
    /** Where capture happens, so banners stay off the captured screen or window. */
    captureTarget: () => BannerTarget | undefined;
+   /** The screen banners use while nothing is captured. */
+   idleTarget: () => BannerTarget | undefined;
    /** The icon of the app being recorded, for capture banners. */
    recordedIcon: () => string | undefined;
    /** Whether an app chosen for capture has closed, which needs choosing it again on Linux. */
@@ -71,7 +73,7 @@ export function captureBannerTarget(status: RecorderState, sources: readonly Cap
 
 type ChosenSource = Pick<Preferences, "sourceKind" | "sourceId" | "sourceApplicationId" | "sourceScreen" | "desktopFallback">;
 
-/** Where capture will happen, for the banners shown before the recorder has a source. */
+/** Where capture will happen, for the banners shown while the recorder has no source. */
 export function chosenBannerTarget(preferences: ChosenSource, sources: readonly CaptureSource[], platform: NodeJS.Platform): BannerTarget | undefined {
    if (preferences.sourceKind === "auto" && !preferences.desktopFallback) return undefined;
    // Auto keeps its fallback screen in the same fields as a chosen one.
@@ -113,11 +115,14 @@ export class AppNotices {
          () => options.chosenApplicationClosed()
       );
       options.feedback.clicked = (open) => this.open(open);
-      options.feedback.locate = () => {
-         const target = this.noteBannerTarget();
-         if (!target && this.lastTarget && Date.now() - this.lastTarget.at < 10_000) return this.lastTarget.target;
-         return target;
-      };
+      options.feedback.locate = () => this.capturedScreen() ?? options.idleTarget();
+   }
+
+   /** Where capture is, or was a moment ago. */
+   capturedScreen(): BannerTarget | undefined {
+      const target = this.noteBannerTarget();
+      if (!target && this.lastTarget && Date.now() - this.lastTarget.at < 10_000) return this.lastTarget.target;
+      return target;
    }
 
    /** Remembers where capture is, so a banner shown just after capture stops still avoids that screen. */
@@ -148,7 +153,7 @@ export class AppNotices {
    }
 
    critical(title: string, detail: string, key: CaptureNoticeKey = "capture"): void {
-      this.notice(title, true, "critical-error", "background", { key, ...(detail ? { detail } : {}) }, { errorTitle: title, recordingStatus: "error" });
+      this.notice(title, true, "critical-error", "background", { key, ...(detail ? { detail } : {}) }, { errorTitle: title });
    }
 
    /** Reports a failed capture action once, whether the recorder already reported it or not. */
@@ -191,9 +196,10 @@ export class AppNotices {
       const sound = request.sound && this.options.sounds ? feedbackSound(request.sound) : undefined;
       const open = details.open ?? bannerOpen(kind);
       this.options.feedback.show(message, error, request.busy, {
+         ...(error ? { recordingStatus: "error" as const } : {}),
          ...(warning ? { recordingStatus: "warning" as const, lingers: true } : {}),
          ...details,
-         ...(heading && error ? { errorTitle: heading.title } : {}),
+         ...(error && options.detail && !details.errorTitle ? { errorTitle: message } : {}),
          ...(open ? { open } : {}),
          ...(options.detail ? { detail: options.detail } : {}),
          completed: request.completed,
