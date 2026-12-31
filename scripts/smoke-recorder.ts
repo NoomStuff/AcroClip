@@ -82,7 +82,7 @@ try {
       allowSoftwareEncoder: software,
    });
    const recording = await wait((event) => event.event === "recording");
-   assert(software ? recording.encoder === "obs_x264" : recording.encoder?.startsWith("obs_nvenc"), recording.encoder ?? "The actual encoder must be reported");
+   assert(software ? recording.encoder === "obs_x264" : /nvenc/.test(recording.encoder ?? ""), recording.encoder ?? "The actual encoder must be reported");
    await wait((event) => event.event === "status" && (event.availableSeconds ?? 0) > 1.5);
    const first = path.join(folder, "first.mkv");
    const second = path.join(folder, "second.mp4");

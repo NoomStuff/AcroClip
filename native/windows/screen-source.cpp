@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Drawing follows OBS Studio's win-capture/duplicator-monitor-capture.c, Copyright Lain Bailey.
 #include "screen-source.hpp"
+#include "frame-batching.hpp"
 #include "graphics-grab.hpp"
 #include "screen-pixels.hpp"
 #include "screen-state.hpp"
@@ -48,6 +49,9 @@ D3D11_TEXTURE2D_DESC shapeOf(ID3D11Texture2D *texture) {
   texture->GetDesc(&shape);
   return shape;
 }
+
+// A picture is read when its frame is submitted, and has to last until the graphics card is done with that.
+int picturesHeld() { return framesPerSubmission() == 1 ? 1 : framesPerSubmission() + 2; }
 
 // Battery laptops with two graphics cards get repeated frames from graphics capture.
 bool canGrab() {
@@ -175,7 +179,11 @@ public:
   ScreenSource(obs_data_t *settings, obs_source_t *source) : source(source) {
     update(settings);
     Graphics graphics;
-    const gs_device_loss callbacks{[](void *data) { static_cast<ScreenSource *>(data)->releaseDevice(); }, [](void *, void *) {}, this};
+    const gs_device_loss callbacks{[](void *data) {
+      auto *lost = static_cast<ScreenSource *>(data);
+      lost->releaseDevice();
+      lost->idle.Reset();
+    }, [](void *, void *) {}, this};
     gs_register_loss_callbacks(&callbacks);
   }
   ~ScreenSource() {
@@ -192,6 +200,16 @@ public:
     ownershipChecked = 0;
     useGraphicsCapture(method == ScreenMethod::graphics ? settings : nullptr);
     const bool able = method == ScreenMethod::duplication && canGrab();
+    // Making a device takes about two frames, so it's done here instead of while recording.
+    if (able && !idle) try {
+      ComPtr<ID3D11Device> device;
+      {
+        Graphics graphics;
+        device = static_cast<ID3D11Device *>(gs_get_device_obj());
+      }
+      idle = GraphicsGrab::makeDevice(device.Get());
+    } catch (...) {
+    }
     Graphics graphics;
     // The recorder opens a screen again when its picture is missing or black, so whatever delivered that isn't trusted twice.
     if (grabbing) ++grabFailures;
@@ -212,7 +230,9 @@ public:
       close();
       return;
     }
-    if (grabbed(now) || acquire(now)) pictureAt = now;
+    const bool kept = grabbed(now);
+    if (kept && picturesKept > 1) frameStaysReadable();
+    if (kept || acquire(now)) pictureAt = now;
     else if (width && now - pictureAt > holdFor) forget();
     holding = !width || now - pictureAt > noticeHoldAfter;
     cursor_capture(&cursor);
@@ -253,7 +273,9 @@ private:
       if (!grab) {
         grabHdr = gs_is_monitor_hdr(monitor);
         hdrChecked = grabbedAt = now;
-        grab = std::make_unique<GraphicsGrab>(static_cast<ID3D11Device *>(gs_get_device_obj()), monitor, grabHdr);
+        if (!idle) idle = GraphicsGrab::makeDevice(static_cast<ID3D11Device *>(gs_get_device_obj()));
+        picturesKept = picturesHeld();
+        grab = std::make_unique<GraphicsGrab>(static_cast<ID3D11Device *>(gs_get_device_obj()), idle.Get(), monitor, grabHdr, picturesKept);
       }
       const auto frame = grab->newest();
       if (grab->ended()) {
@@ -493,8 +515,9 @@ private:
   cursor_data cursor{};
   DesktopMemory desktop;
   std::unique_ptr<GraphicsGrab> grab;
+  ComPtr<ID3D11Device> idle;
   bool mayGrab = false, grabHdr = false;
-  int grabFailures = 0;
+  int grabFailures = 0, picturesKept = 1;
   uint64_t grabbedAt = 0, troubleAt = 0, calmChecked = 0, hdrChecked = 0;
   bool accepted = false, shownBlack = false, hdr = false;
   float whiteLevel = 80.f;

@@ -118,7 +118,13 @@ export async function validateRecorderBuild(parsed: RecorderBuildProvenance, sta
       inputs.push(
          "native/windows/screen-source.cpp",
          "native/windows/screen-source.hpp",
+         "native/windows/graphics-grab.cpp",
+         "native/windows/graphics-grab.hpp",
+         "native/windows/frame-batching.hpp",
+         "native/windows/nvenc-encoder.cpp",
+         "native/windows/nvenc-encoder.hpp",
          "native/windows/exclusive-fullscreen.hpp",
+         "native/vendor/nvenc/nvEncodeAPI.h",
          "native/vendor/win-capture/cursor-capture.c",
          "native/vendor/win-capture/cursor-capture.h"
       );

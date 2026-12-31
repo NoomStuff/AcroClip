@@ -216,7 +216,7 @@ await writeFile(
          build: "scripts/build-native.ts",
          modules,
          controlledWasapi: controlledWasapi.record,
-         encoder: "Device-probed NVENC, AMD AMF or Intel QSV H.264; explicit x264 software fallback",
+         encoder: "Device-probed NVENC, AMD AMF or Intel QSV H.264, with an own NVENC encoder in front of OBS's; explicit x264 software fallback",
          format: "Matroska",
          platform: "Windows x64",
          runtimeArchive: process.env["ACROCLIP_OBS_ROOT"]
@@ -245,6 +245,7 @@ await writeFile(
                   "native/notifications/CMakeLists.txt",
                   "native/windows/audio-health.hpp",
                   "native/windows/capture-window.hpp",
+                  "native/windows/frame-batching.hpp",
                   "native/windows/frame-pacing.hpp",
                   "native/windows/listen-safety.hpp",
                   "native/windows/audio-health-policy.hpp",
@@ -256,8 +257,11 @@ await writeFile(
                   "native/windows/screen-source.hpp",
                   "native/windows/graphics-grab.cpp",
                   "native/windows/graphics-grab.hpp",
+                  "native/windows/nvenc-encoder.cpp",
+                  "native/windows/nvenc-encoder.hpp",
                   "native/windows/screen-pixels.hpp",
                   "native/windows/exclusive-fullscreen.hpp",
+                  "native/vendor/nvenc/nvEncodeAPI.h",
                   "native/vendor/win-capture/cursor-capture.c",
                   "native/vendor/win-capture/cursor-capture.h",
                   "native/windows/wasapi/CMakeLists.txt",
@@ -289,6 +293,7 @@ await writeFile(
    )
 );
 await cp(path.join(source, "COPYING"), path.join(runtime, "LICENSE-OBS"));
+await cp(path.join(root, "native/vendor/nvenc/LICENSE"), path.join(runtime, "LICENSE-nvenc"));
 await download("https://raw.githubusercontent.com/nlohmann/json/v3.12.0/LICENSE.MIT", path.join(runtime, "LICENSE-json"));
 console.log(
    `Built real libOBS ${version} recorder and staged ${binaries.length} runtime files. Runtime ${await stat(path.join(runtime, "acroclip-recorder.exe")).then((s) => s.size)} bytes.`
